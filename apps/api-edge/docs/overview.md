@@ -18,6 +18,7 @@ Part of the up runtime: a Cloudflare Worker deployed per environment (`stage`, `
 - **membership-worker** — Cloudflare Worker for the Membership org runtime
 - **metering-worker** — Cloudflare Worker for the Metering API surface (usage recording, quota checks)
 - **notifications-worker** — Cloudflare Worker for the Notifications bounded context
+- **messaging-worker** — Cloudflare Worker for the Up messenger key directory (devices, public prekeys, prekey bundles)
 - **policy-worker** — Cloudflare Worker for policy authorization decisions
 
 ## Depended on by
