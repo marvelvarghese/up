@@ -270,6 +270,25 @@ test("sender keys: one ciphertext, read by every member", () => {
   assert.equal(code(() => dave.groupDecrypt("alice", 1, two)), "no_sender_key");
 });
 
+test("what it publishes is what the server accepts", () => {
+  // MESSAGING_LIMITS in packages/contracts/src/messaging.ts.
+  for (let i = 0; i < 50; i++) {
+    const store = CryptoStore.create("alice", 1);
+    assert.ok(store.registrationId >= 1 && store.registrationId <= 16380);
+    assert.equal(store.identityKey.length, 33);
+    assert.equal(store.identityKey[0], 0x05);
+    store.free();
+  }
+  const store = CryptoStore.create("alice", 1);
+  const signed = store.generateSignedPreKey(now());
+  const [kyber] = store.generateKyberPreKeys(1, false, now());
+  const [preKey] = store.generatePreKeys(1);
+  assert.deepEqual([signed.publicKey.length, signed.publicKey[0], signed.signature.length], [33, 0x05, 64]);
+  assert.deepEqual([kyber.publicKey.length, kyber.publicKey[0], kyber.signature.length], [1569, 0x08, 64]);
+  assert.deepEqual([preKey.publicKey.length, preKey.publicKey[0]], [33, 0x05]);
+  for (const id of [signed.keyId, kyber.keyId, preKey.keyId]) assert.ok(id >= 1 && id <= 2147483647);
+});
+
 test("arguments are checked", () => {
   assert.equal(code(() => CryptoStore.create("", 1)), "invalid_argument");
   assert.equal(code(() => CryptoStore.create("alice", 0)), "invalid_argument");

@@ -54,8 +54,10 @@ use crate::stores::{
 
 /// libsignal's prekey ids are 24-bit ("medium") values in Signal's clients.
 const MAX_KEY_ID: u32 = 0x00FF_FFFF;
-/// Signal's registration ids are 14-bit and non-zero.
-const MAX_REGISTRATION_ID: u32 = 0x3FFD;
+/// Signal's registration ids are 14-bit and non-zero: 1..=16380, the range
+/// its clients generate and the one the server accepts
+/// (`MESSAGING_LIMITS.maxRegistrationId` in packages/contracts).
+const MAX_REGISTRATION_ID: u32 = 16380;
 /// The safety number: Signal's parameters (version 2, 5200 hash rounds).
 const FINGERPRINT_VERSION: u32 = 2;
 const FINGERPRINT_ITERATIONS: u32 = 5200;
