@@ -192,5 +192,23 @@ export const manifest: MigrationManifest = {
       description:
         "Messaging persistence foundation (up-messenger UP2) — a member's devices and their public prekeys (signed, Kyber last-resort, EC and Kyber one-time); public keys only, as base64 text",
     },
+    {
+      id: "201_messaging_conversations",
+      context: "messaging",
+      path: "201_messaging_conversations/up.sql",
+      checksum:
+        "f5591b2e55cf1e04618c34fb27cd26adf597987f67b5b7d698c4bbeca5ddba4a",
+      description:
+        "Conversations and their members (up-messenger UP3) — which workspace a conversation is in, whether it is direct or a group, and who is in it; no title and no message: envelopes live only in each device's Mailbox Durable Object",
+    },
+    {
+      id: "202_messaging_device_numbers",
+      context: "messaging",
+      path: "202_messaging_device_numbers/up.sql",
+      checksum:
+        "a764312eda8a7c379c1c15191dee32e24b0d826c2c6ef3ddc614fadca7ad2543",
+      description:
+        "Per-member device number on messaging_devices (up-messenger UP3) — the libsignal device id, 1..127, allocated at registration and never reused after revocation; backfills existing rows and adds the unique index",
+    },
   ],
 };

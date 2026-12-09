@@ -18,8 +18,9 @@ import type {
   StoredSignedPreKey,
 } from "./types.js";
 
-// The messaging context's tables: `messaging_devices` and `messaging_prekeys`
-// (migration 200). Three rules shape every statement here.
+// The messaging context's device tables: `messaging_devices` and
+// `messaging_prekeys` (migration 200). Conversations are next door, in
+// ./conversations.ts. Three rules shape every statement here.
 //
 //   1. D1 HAS NO INTERACTIVE TRANSACTIONS. Anything that must be
 //      all-or-nothing is ONE statement, or one atomic `batch` whose statements
@@ -34,7 +35,11 @@ import type {
 //      nothing here decodes one, and no error message carries one.
 
 const DEVICE_COLUMNS =
-  "id, org_id, user_id, registration_id, identity_key, name, last_seen_at, revoked_at, created_at";
+  "id, org_id, user_id, device_number, registration_id, identity_key, name, last_seen_at, revoked_at, created_at";
+
+/** Device numbers are libsignal device ids: 1..127. */
+const MAX_DEVICE_NUMBER = 127;
+const DEVICE_NUMBER_CANDIDATES = JSON.stringify(Array.from({ length: MAX_DEVICE_NUMBER }, (_, i) => i + 1));
 
 /** Rows per `json_each` insert. A Kyber key is about 2.2 KB as base64, so forty
  *  of them are about 90 KB in one bound parameter: far below D1's 2 MB limit on
@@ -53,7 +58,11 @@ const PREKEY_INSERT_CHUNK = 40;
  * has no key of a kind left, the subquery has no row for that pair and the
  * caller falls back (no EC one-time key; the Kyber last-resort key).
  *
- * Params: $1 = consumed_at (ISO-8601), $2 = org_id, $3 = user_id.
+ * $4 names one device to leave alone, or is NULL: a member fetching their own
+ * bundles to reach their other devices must not spend the asking device's keys.
+ *
+ * Params: $1 = consumed_at (ISO-8601), $2 = org_id, $3 = user_id,
+ * $4 = excluded device id or NULL.
  */
 export const CONSUME_ONE_TIME_PREKEYS_SQL = `UPDATE messaging_prekeys
 SET consumed_at = $1
@@ -64,6 +73,7 @@ WHERE rowid IN (
   WHERE d.org_id = $2
     AND d.user_id = $3
     AND d.revoked_at IS NULL
+    AND ($4 IS NULL OR d.id <> $4)
     AND p.kind IN ('one_time', 'kyber_one_time')
     AND p.consumed_at IS NULL
   GROUP BY p.device_id, p.kind
@@ -93,6 +103,7 @@ function mapDevice(row: SqlRow): Device {
     id: row.id as string,
     orgId: row.org_id as string,
     userId: row.user_id as string,
+    deviceNumber: Number(row.device_number),
     registrationId: Number(row.registration_id),
     identityKey: row.identity_key as string,
     name: row.name as string,
@@ -238,16 +249,33 @@ export function createMessagingRepository(executor: SqlExecutor): MessagingRepos
         statements.push(deleteRevokedPreKeysStatement(input.orgId, input.userId));
       }
 
-      // ONE STATEMENT decides whether the device may exist. It inserts only if
-      // the member has no active device with a different identity key and is
-      // under the device limit, so two registrations racing each other cannot
-      // both pass a check that either would have failed alone.
+      // ONE STATEMENT decides whether the device may exist, and which number
+      // it gets. It inserts only if the member has no active device with a
+      // different identity key and is under the device limit, so two
+      // registrations racing each other cannot both pass a check that either
+      // would have failed alone.
+      //
+      // The device number is the smallest of 1..127 that NO device of this
+      // member in this workspace has ever held, revoked ones included: a
+      // number is never handed out twice, so a session someone still holds
+      // with a revoked device cannot address a new one. Chosen and written by
+      // the same statement, so two racing registrations cannot pick the same
+      // number (the unique index is behind it all the same). When all 127 are
+      // spent the subquery yields NULL and nothing is inserted.
       const insertIndex = statements.length;
       statements.push({
         text: `INSERT INTO messaging_devices
-                 (id, org_id, user_id, registration_id, identity_key, name, last_seen_at, created_at)
-               SELECT $1, $2, $3, $4, $5, $6, $7, $7
-               WHERE NOT EXISTS (
+                 (id, org_id, user_id, registration_id, identity_key, name, last_seen_at, created_at, device_number)
+               SELECT $1, $2, $3, $4, $5, $6, $7, $7, free.number
+               FROM (
+                       SELECT MIN(c.value) AS number FROM json_each($9) AS c
+                       WHERE NOT EXISTS (
+                               SELECT 1 FROM messaging_devices used
+                               WHERE used.org_id = $2 AND used.user_id = $3 AND used.device_number = c.value
+                             )
+                     ) AS free
+               WHERE free.number IS NOT NULL
+                 AND NOT EXISTS (
                        SELECT 1 FROM messaging_devices
                        WHERE org_id = $2 AND user_id = $3 AND revoked_at IS NULL AND identity_key <> $5
                      )
@@ -265,6 +293,7 @@ export function createMessagingRepository(executor: SqlExecutor): MessagingRepos
           input.name,
           nowIso,
           input.maxActiveDevices,
+          DEVICE_NUMBER_CANDIDATES,
         ],
       });
 
@@ -307,6 +336,14 @@ export function createMessagingRepository(executor: SqlExecutor): MessagingRepos
           }
           if (active.length >= input.maxActiveDevices) {
             return { ok: false, error: { kind: "device_limit_reached" } };
+          }
+          const used = await executor.execute(
+            `SELECT COUNT(DISTINCT device_number) AS n FROM messaging_devices
+             WHERE org_id = $1 AND user_id = $2 AND device_number BETWEEN 1 AND $3`,
+            [input.orgId, input.userId, MAX_DEVICE_NUMBER],
+          );
+          if (Number(used.rows[0]?.n ?? 0) >= MAX_DEVICE_NUMBER) {
+            return { ok: false, error: { kind: "device_numbers_exhausted" } };
           }
         } catch {
           // fall through
@@ -375,6 +412,17 @@ export function createMessagingRepository(executor: SqlExecutor): MessagingRepos
           params: [deviceId, orgId, userId, now.toISOString()],
         },
       ];
+      // Housekeeping that rides along: a one-time key handed out more than
+      // `consumedRetentionMs` ago has done its job (the session it started is
+      // long established or long abandoned), so its row goes. Until then the
+      // row stays, which is what refuses a reused key id.
+      if (input.consumedRetentionMs !== undefined) {
+        statements.push({
+          text: `DELETE FROM messaging_prekeys
+WHERE device_id = $1 AND consumed_at IS NOT NULL AND consumed_at < $2 AND ${ownedActiveDevice("$3", "$4")}`,
+          params: [deviceId, new Date(now.getTime() - input.consumedRetentionMs).toISOString(), orgId, userId],
+        });
+      }
       if (input.signedPreKey) {
         statements.push(...replaceSingletonKeyStatements(deviceId, orgId, userId, "signed", input.signedPreKey, now));
       }
@@ -425,7 +473,45 @@ export function createMessagingRepository(executor: SqlExecutor): MessagingRepos
       }
     },
 
-    async consumePreKeyBundles(orgId: string, userId: string, now: Date): Promise<MessagingResult<ConsumedBundles>> {
+    async findActiveDevice(orgId: string, deviceId: string): Promise<MessagingResult<Device>> {
+      try {
+        const result = await executor.execute(
+          `SELECT ${DEVICE_COLUMNS} FROM messaging_devices
+           WHERE id = $1 AND org_id = $2 AND revoked_at IS NULL`,
+          [deviceId, orgId],
+        );
+        const row = result.rows[0];
+        if (!row) return { ok: false, error: { kind: "not_found" } };
+        return { ok: true, value: mapDevice(row) };
+      } catch {
+        return internal("Failed to read device");
+      }
+    },
+
+    async touchDevice(orgId: string, userId: string, deviceId: string, now: Date): Promise<MessagingResult<Device>> {
+      try {
+        // One statement proves the device is active and the caller's, and
+        // records that it was just used.
+        const result = await executor.execute(
+          `UPDATE messaging_devices SET last_seen_at = $4
+           WHERE id = $1 AND org_id = $2 AND user_id = $3 AND revoked_at IS NULL
+           RETURNING ${DEVICE_COLUMNS}`,
+          [deviceId, orgId, userId, now.toISOString()],
+        );
+        const row = result.rows[0];
+        if (!row) return { ok: false, error: { kind: "not_found" } };
+        return { ok: true, value: mapDevice(row) };
+      } catch {
+        return internal("Failed to update device");
+      }
+    },
+
+    async consumePreKeyBundles(
+      orgId: string,
+      userId: string,
+      now: Date,
+      excludeDeviceId: string | null = null,
+    ): Promise<MessagingResult<ConsumedBundles>> {
       let results;
       try {
         // One atomic batch, so the device list, the consumed keys and the
@@ -435,17 +521,19 @@ export function createMessagingRepository(executor: SqlExecutor): MessagingRepos
           {
             text: `SELECT ${DEVICE_COLUMNS} FROM messaging_devices
                    WHERE org_id = $1 AND user_id = $2 AND revoked_at IS NULL
+                     AND ($3 IS NULL OR id <> $3)
                    ORDER BY created_at, id`,
-            params: [orgId, userId],
+            params: [orgId, userId, excludeDeviceId],
           },
-          { text: CONSUME_ONE_TIME_PREKEYS_SQL, params: [now.toISOString(), orgId, userId] },
+          { text: CONSUME_ONE_TIME_PREKEYS_SQL, params: [now.toISOString(), orgId, userId, excludeDeviceId] },
           {
             text: `SELECT p.device_id, p.kind, p.key_id, p.public_key, p.signature
                    FROM messaging_prekeys p
                    JOIN messaging_devices d ON d.id = p.device_id
                    WHERE d.org_id = $1 AND d.user_id = $2 AND d.revoked_at IS NULL
+                     AND ($3 IS NULL OR d.id <> $3)
                      AND p.kind IN ('signed', 'kyber_last_resort')`,
-            params: [orgId, userId],
+            params: [orgId, userId, excludeDeviceId],
           },
         ]);
       } catch {
