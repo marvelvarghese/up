@@ -62,6 +62,24 @@ function sessionFetcher(userId = "usr_abc123"): Fetcher {
   ).fetcher;
 }
 
+/** A session whose account is the part of the token before the dot: several tokens, one account. */
+function tokenNamedSessionFetcher(): Fetcher {
+  return {
+    fetch(_input: string | Request | URL, init?: RequestInit): Promise<Response> {
+      const authorization = new Headers(init?.headers).get("authorization") ?? "";
+      const userId = authorization.replace("Bearer ", "").split(".")[0]!;
+      return Promise.resolve(
+        Response.json({
+          data: {
+            actor: { actorType: "user", actorId: userId, email: `${userId}@test.com` },
+            user: { id: userId, email: `${userId}@test.com` },
+          },
+        }),
+      );
+    },
+  } as unknown as Fetcher;
+}
+
 /** Routes idFromName→get→fetch to a per-key in-memory RateLimiterDO instance. */
 function rateLimiterNamespace(): { ns: DurableObjectNamespace; keys: string[] } {
   const instances = new Map<string, RateLimiterDO>();
@@ -115,8 +133,20 @@ function req(path: string, method = "GET", init: { body?: string; headers?: Reco
 // that is running every other suite at the same time.
 const LOOP_TIMEOUT_MS = 30_000;
 
+// The limiter's buckets refill as time passes (one bundle token a second),
+// and sixty-one requests through the whole facade can take longer than that
+// on a runner that is busy with every other suite. The clock is stopped for
+// each test, so "the 61st request in a minute" is exactly that.
+const realNow = Date.now;
+
 beforeEach(() => {
   __resetRateLimitMemoryForTest();
+  const at = realNow();
+  Date.now = () => at;
+});
+
+afterEach(() => {
+  Date.now = realNow;
 });
 
 describe("api-edge messaging facade", () => {
@@ -344,15 +374,48 @@ describe("api-edge messaging facade", () => {
       expect(body.error.details.scope).toBe("identity");
     }, LOOP_TIMEOUT_MS);
 
-    it("gives each caller their own bundle budget", async () => {
+    it("gives each account its own bundle budget", async () => {
       const { ns } = rateLimiterNamespace();
-      const { env } = makeEnv({ RATE_LIMITER_DO: ns });
+      const { env } = makeEnv({ RATE_LIMITER_DO: ns, IDENTITY_WORKER: tokenNamedSessionFetcher() });
       for (let i = 0; i < 60; i++) {
-        await handleMessagingRoute(req(BUNDLES, "GET", { bearer: "tok_first" }), env, "req_test", BUNDLES);
+        await handleMessagingRoute(req(BUNDLES, "GET", { bearer: "usr_first.session1" }), env, "req_test", BUNDLES);
       }
-      const other = await handleMessagingRoute(req(BUNDLES, "GET", { bearer: "tok_second" }), env, "req_test", BUNDLES);
+      const other = await handleMessagingRoute(req(BUNDLES, "GET", { bearer: "usr_second.session1" }), env, "req_test", BUNDLES);
       expect(other.status).toBe(200);
     }, LOOP_TIMEOUT_MS);
+
+    it("counts per ACCOUNT, not per session: a second session does not get a second budget", async () => {
+      const { ns, keys } = rateLimiterNamespace();
+      const { env, messaging } = makeEnv({ RATE_LIMITER_DO: ns, IDENTITY_WORKER: tokenNamedSessionFetcher() });
+      await exhaustAcrossSessions(env);
+      // The refused fetches never reached the worker, so they spent no prekey.
+      expect(messaging).toHaveLength(61);
+      expect(keys).toContain("rl:v1:account:prekey_bundles:usr_drainer");
+    }, LOOP_TIMEOUT_MS);
+
+    async function exhaustAcrossSessions(env: Env): Promise<void> {
+      // Forty fetches from one browser, twenty from another: sixty for the account.
+      for (let i = 0; i < 40; i++) {
+        const res = await handleMessagingRoute(req(BUNDLES, "GET", { bearer: "usr_drainer.laptop" }), env, "req_test", BUNDLES);
+        expect(res.status).toBe(200);
+      }
+      for (let i = 0; i < 20; i++) {
+        const res = await handleMessagingRoute(req(BUNDLES, "GET", { bearer: "usr_drainer.phone" }), env, "req_test", BUNDLES);
+        expect(res.status).toBe(200);
+      }
+      // Each session token is far below its own sixty. The account is not.
+      const refused = await handleMessagingRoute(req(BUNDLES, "GET", { bearer: "usr_drainer.phone" }), env, "req_test", BUNDLES);
+      expect(refused.status).toBe(429);
+      expect(Number(refused.headers.get("Retry-After"))).toBeGreaterThanOrEqual(1);
+      const body = (await refused.json()) as { error: { code: string; details: { scope: string } } };
+      expect(body.error.code).toBe("rate_limited");
+      expect(body.error.details.scope).toBe("account");
+      // A third session of the same account is refused too; another account is not.
+      const third = await handleMessagingRoute(req(BUNDLES, "GET", { bearer: "usr_drainer.tablet" }), env, "req_test", BUNDLES);
+      expect(third.status).toBe(429);
+      const someoneElse = await handleMessagingRoute(req(BUNDLES, "GET", { bearer: "usr_other.laptop" }), env, "req_test", BUNDLES);
+      expect(someoneElse.status).toBe(200);
+    }
 
     it("does not spend the bundle budget on other messaging reads", async () => {
       const { ns, keys } = rateLimiterNamespace();

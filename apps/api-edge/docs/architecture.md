@@ -14,6 +14,28 @@ from `apps/api-edge`, deployed per environment by its CI lane.
   ISO-8601 text, JSON is text, booleans are 0/1, and there is no
   interactive transaction (see `packages/db/src/d1`).
 
+## The messenger's routes
+
+`src/messaging-facade.ts` forwards devices, prekeys, bundles, conversations,
+sends, socket tickets and acks to `messaging-worker` with the resolved actor.
+Bodies (public keys, ciphertext) pass through as streams; the edge reads and
+logs none of them. Three things here are not the baseline's:
+
+- **The device socket** (`GET …/devices/{dev}/socket`) is a WebSocket upgrade
+  with no session: a browser cannot put `Authorization` on a WebSocket. The
+  edge checks the `Origin` against the console's, forwards only the
+  `Sec-WebSocket-Protocol` header (which carries a single-use ticket), drops
+  the query string, and returns the worker's `101` response untouched. The
+  Worker's entry skips CORS decoration for a `101`: rebuilding that response
+  would drop the socket.
+- **Per-account rate limits.** The baseline's identity bucket is keyed on the
+  session token and consumed before the token is resolved. Bundle fetches (60
+  a minute) and sends (600 a minute) also consume a bucket keyed on the
+  account, after authentication, so several sessions of one account share one
+  budget (`ACCOUNT_LIMITS` in `src/rate-limit.ts`).
+- **A `429` is never written to the idempotency store** (`src/idempotency.ts`),
+  and a socket ticket is not either: its route bypasses the store.
+
 ## Boundaries
 
 This Worker owns its bounded context: its data, its invariants, its
