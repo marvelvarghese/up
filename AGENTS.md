@@ -6,10 +6,10 @@ the people running them.
 ## What this is
 
 Up is a multi-tenant SaaS on Cloudflare alone.
-`apps/api-edge` is the only public Worker; it reaches twelve bounded-context
+`apps/api-edge` is the only public Worker; it reaches thirteen bounded-context
 Workers (`apps/*-worker`: identity, membership, projects, policy, events,
-config, metering, billing, notifications, webhooks, integrations, admin)
-over service bindings. `apps/web-console-next` is the console, and it talks
+config, metering, billing, notifications, webhooks, integrations, admin,
+messaging) over service bindings. `apps/web-console-next` is the console, and it talks
 only to the edge. The data plane is a D1 database per environment and a KV
 namespace for the edge's idempotency store. `stage` and `prod` deploy; `dev`
 only verifies.

@@ -18,6 +18,7 @@ import { ConfigClient } from "./config.js";
 import { EnvironmentsClient } from "./environments.js";
 import { EventsClient } from "./events.js";
 import { MembershipsClient } from "./memberships.js";
+import { MessagingClient } from "./messaging.js";
 import { MeteringClient } from "./metering.js";
 import { NotificationsClient } from "./notifications.js";
 import { OrganizationsClient } from "./organizations.js";
@@ -41,6 +42,7 @@ export class Up {
   readonly notifications: NotificationsClient;
   readonly auth: AuthClient;
   readonly integrations: IntegrationsClient;
+  readonly messaging: MessagingClient;
   /** Underlying HTTP transport. Exposed for advanced extension. */
   readonly transport: Transport;
 
@@ -60,6 +62,7 @@ export class Up {
     this.notifications = new NotificationsClient(this.transport);
     this.auth = new AuthClient(this.transport);
     this.integrations = new IntegrationsClient(this.transport);
+    this.messaging = new MessagingClient(this.transport);
   }
 }
 
@@ -98,6 +101,7 @@ export { ConfigClient, type ConfigScope } from "./config.js";
 export { NotificationsClient } from "./notifications.js";
 export { AuthClient } from "./auth.js";
 export { IntegrationsClient } from "./integrations.js";
+export { MessagingClient } from "./messaging.js";
 
 // Transport surface.
 export {
@@ -299,6 +303,27 @@ export type {
   SuppressRecipientRequest,
   SuppressRecipientResponse,
 } from "@saas/contracts/notifications";
+
+export type {
+  PublicDevice,
+  OneTimePreKey,
+  SignedPreKey,
+  KyberPreKey,
+  PreKeyCounts,
+  RegisterDeviceRequest,
+  RegisterDeviceResponse,
+  ListDevicesResponse,
+  RevokeDeviceResponse,
+  ReplenishPreKeysRequest,
+  ReplenishPreKeysResponse,
+  PreKeyCountResponse,
+  BundleKyberPreKey,
+  PreKeyBundle,
+  PreKeyBundlesResponse,
+  MessagingErrorCode,
+} from "@saas/contracts/messaging";
+
+export { MESSAGING_LIMITS, MESSAGING_ERROR_CODES } from "@saas/contracts/messaging";
 
 export { ERROR_CODES, type ErrorCode } from "@saas/contracts/errors";
 

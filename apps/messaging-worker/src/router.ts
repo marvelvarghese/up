@@ -1,0 +1,137 @@
+import type { Env } from "./env.js";
+import { handleHealth } from "./handlers/health.js";
+import { handleRegisterDevice } from "./handlers/register-device.js";
+import { handleListDevices } from "./handlers/list-devices.js";
+import { handleRevokeDevice } from "./handlers/revoke-device.js";
+import { handleReplenishPreKeys } from "./handlers/replenish-prekeys.js";
+import { handlePreKeyCount } from "./handlers/prekey-count.js";
+import { handlePreKeyBundles } from "./handlers/prekey-bundles.js";
+import { errorResponse, notFound, methodNotAllowed } from "./http.js";
+import { generateRequestId, isSubjectId, parseDevicePublicId, parseOrgPublicId } from "./ids.js";
+
+const REQUEST_ID_RE = /^[\w-]{1,128}$/;
+
+export interface ActorContext {
+  subjectId: string;
+  subjectType: string;
+}
+
+function resolveRequestId(request: Request): string {
+  const header = request.headers.get("x-request-id");
+  if (header && REQUEST_ID_RE.test(header)) return header;
+  return generateRequestId();
+}
+
+/** The actor api-edge resolved from the session and forwarded as headers.
+ *  This Worker is reachable only over a service binding, so the headers are
+ *  the edge's word, not the browser's. */
+function resolveActor(request: Request): ActorContext | null {
+  const subjectId = request.headers.get("x-actor-subject-id");
+  const subjectType = request.headers.get("x-actor-subject-type");
+  if (!subjectId || !subjectType) return null;
+  return { subjectId, subjectType };
+}
+
+// ── Route patterns ──────────────────────────────────────────
+const DEVICES_RE = /^\/v1\/organizations\/([^/]+)\/devices$/;
+const DEVICE_RE = /^\/v1\/organizations\/([^/]+)\/devices\/([^/]+)$/;
+const DEVICE_PREKEYS_RE = /^\/v1\/organizations\/([^/]+)\/devices\/([^/]+)\/prekeys$/;
+const DEVICE_PREKEY_COUNT_RE = /^\/v1\/organizations\/([^/]+)\/devices\/([^/]+)\/prekeys\/count$/;
+const MEMBER_BUNDLES_RE = /^\/v1\/organizations\/([^/]+)\/members\/([^/]+)\/prekey-bundles$/;
+
+type Matched =
+  | { route: "devices"; orgId: string }
+  | { route: "device"; orgId: string; deviceId: string }
+  | { route: "prekeys"; orgId: string; deviceId: string }
+  | { route: "prekey-count"; orgId: string; deviceId: string }
+  | { route: "bundles"; orgId: string; userId: string };
+
+/** `undefined`: no messaging route has this shape. `null`: the shape matched
+ *  but an id in it is not one, which is a 404 like any unknown resource. */
+function matchRoute(pathname: string): Matched | null | undefined {
+  let m = pathname.match(DEVICES_RE);
+  if (m) {
+    const orgId = parseOrgPublicId(m[1]!);
+    return orgId ? { route: "devices", orgId } : null;
+  }
+
+  m = pathname.match(DEVICE_PREKEY_COUNT_RE);
+  if (m) {
+    const orgId = parseOrgPublicId(m[1]!);
+    const deviceId = parseDevicePublicId(m[2]!);
+    return orgId && deviceId ? { route: "prekey-count", orgId, deviceId } : null;
+  }
+
+  m = pathname.match(DEVICE_PREKEYS_RE);
+  if (m) {
+    const orgId = parseOrgPublicId(m[1]!);
+    const deviceId = parseDevicePublicId(m[2]!);
+    return orgId && deviceId ? { route: "prekeys", orgId, deviceId } : null;
+  }
+
+  m = pathname.match(DEVICE_RE);
+  if (m) {
+    const orgId = parseOrgPublicId(m[1]!);
+    const deviceId = parseDevicePublicId(m[2]!);
+    return orgId && deviceId ? { route: "device", orgId, deviceId } : null;
+  }
+
+  m = pathname.match(MEMBER_BUNDLES_RE);
+  if (m) {
+    const orgId = parseOrgPublicId(m[1]!);
+    const userId = m[2]!;
+    return orgId && isSubjectId(userId) ? { route: "bundles", orgId, userId } : null;
+  }
+
+  return undefined;
+}
+
+export async function route(request: Request, env: Env): Promise<Response> {
+  const url = new URL(request.url);
+  const requestId = resolveRequestId(request);
+
+  try {
+    if (url.pathname === "/health" && request.method === "GET") {
+      return handleHealth(env, requestId);
+    }
+
+    const matched = matchRoute(url.pathname);
+    if (matched === undefined) return notFound(requestId, url.pathname);
+
+    const actor = resolveActor(request);
+    if (!actor) {
+      return errorResponse("unauthenticated", "Authentication required", 401, requestId);
+    }
+    if (matched === null) return errorResponse("not_found", "Not found", 404, requestId);
+
+    switch (matched.route) {
+      case "devices":
+        if (request.method === "POST") return handleRegisterDevice(request, env, requestId, actor, matched.orgId);
+        if (request.method === "GET") return handleListDevices(env, requestId, actor, matched.orgId);
+        return methodNotAllowed(requestId);
+      case "device":
+        if (request.method === "DELETE") {
+          return handleRevokeDevice(env, requestId, actor, matched.orgId, matched.deviceId);
+        }
+        return methodNotAllowed(requestId);
+      case "prekeys":
+        if (request.method === "PUT") {
+          return handleReplenishPreKeys(request, env, requestId, actor, matched.orgId, matched.deviceId);
+        }
+        return methodNotAllowed(requestId);
+      case "prekey-count":
+        if (request.method === "GET") {
+          return handlePreKeyCount(env, requestId, actor, matched.orgId, matched.deviceId);
+        }
+        return methodNotAllowed(requestId);
+      case "bundles":
+        if (request.method === "GET") {
+          return handlePreKeyBundles(env, requestId, actor, matched.orgId, matched.userId);
+        }
+        return methodNotAllowed(requestId);
+    }
+  } catch {
+    // Never echo the error: a driver message can quote a bound value.
+    return errorResponse("internal_error", "Internal error", 500, requestId);
+  }
+}

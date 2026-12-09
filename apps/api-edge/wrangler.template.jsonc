@@ -11,9 +11,11 @@
   "vars": {
     "ENVIRONMENT": "local",
     "CONSOLE_CUSTOM_DOMAIN": "",
-    // M0 / Solo profile (up ships single-user). Set "false" to restore the
-    // full multi-tenant baseline. See specs/profiles/solo-m0.md.
-    "SOLO_MODE": "true"
+    // The M0 / Solo profile is OFF: Up is a messenger for closed groups, so
+    // a workspace has members and invitations (up-messenger UP2). "true" would
+    // hide the members, invitations, projects and API-key routes again
+    // (src/solo-mode.ts).
+    "SOLO_MODE": "false"
   },
   "durable_objects": {
     "bindings": [
@@ -28,7 +30,7 @@
       "vars": {
         "ENVIRONMENT": "dev",
         "CONSOLE_CUSTOM_DOMAIN": "",
-        "SOLO_MODE": "true"
+        "SOLO_MODE": "false"
       },
       "durable_objects": {
         "bindings": [
@@ -43,7 +45,7 @@
       "vars": {
         "ENVIRONMENT": "stage",
         "CONSOLE_CUSTOM_DOMAIN": "stage.up.example.com",
-        "SOLO_MODE": "true"
+        "SOLO_MODE": "false"
       },
       "d1_databases": [
         {
@@ -98,6 +100,10 @@
         {
           "binding": "INTEGRATIONS_WORKER",
           "service": "up-integrations-worker-stage"
+        },
+        {
+          "binding": "MESSAGING_WORKER",
+          "service": "up-messaging-worker-stage"
         }
       ],
       "durable_objects": {
@@ -113,7 +119,7 @@
       "vars": {
         "ENVIRONMENT": "prod",
         "CONSOLE_CUSTOM_DOMAIN": "prod.up.example.com",
-        "SOLO_MODE": "true"
+        "SOLO_MODE": "false"
       },
       "d1_databases": [
         {
@@ -168,6 +174,10 @@
         {
           "binding": "INTEGRATIONS_WORKER",
           "service": "up-integrations-worker-prod"
+        },
+        {
+          "binding": "MESSAGING_WORKER",
+          "service": "up-messaging-worker-prod"
         }
       ],
       "durable_objects": {

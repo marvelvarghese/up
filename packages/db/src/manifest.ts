@@ -183,5 +183,14 @@ export const manifest: MigrationManifest = {
       description:
         "Connection pointer on the inbound-delivery inbox (nullable connection_id + partial index) — lets the per-connection delivery log scope precisely; attributed by the IG2 cron drain",
     },
+    {
+      id: "200_messaging_devices_prekeys",
+      context: "messaging",
+      path: "200_messaging_devices_prekeys/up.sql",
+      checksum:
+        "ab829a89ab8170f30554b01e58444b5eebfeda53b4795f5f146bdedadd5dc27c",
+      description:
+        "Messaging persistence foundation (up-messenger UP2) — a member's devices and their public prekeys (signed, Kyber last-resort, EC and Kyber one-time); public keys only, as base64 text",
+    },
   ],
 };

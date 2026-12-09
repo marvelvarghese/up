@@ -1,5 +1,10 @@
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import worker from "@api-edge/index";
 import { isSoloMode, isSoloSuppressed } from "@api-edge/solo-mode";
+
+const TEMPLATE_DIR = dirname(fileURLToPath(import.meta.url));
 
 // ── Fake service bindings (mirrors the other facade tests) ──────────────
 
@@ -184,5 +189,90 @@ describe("worker.fetch with SOLO_MODE off (baseline restored)", () => {
   it("allows creating an org (POST /v1/organizations) in baseline", async () => {
     const res = await worker.fetch(req("/v1/organizations", "POST"), env as never);
     expect(res.status).not.toBe(404);
+  });
+});
+
+// ── The profile THIS product ships ──────────────────────────────────────
+//
+// Up is a messenger for closed groups: a workspace has members, and an owner
+// invites them (up-messenger UP2). So the committed template turns the Solo
+// profile off in every environment, and the edge, configured exactly as the
+// template configures it, lets the collaboration routes through to
+// membership-worker.
+
+describe("the shipped profile (wrangler.template.jsonc)", () => {
+  const template = JSON.parse(
+    readFileSync(resolve(TEMPLATE_DIR, "../../../apps/api-edge/wrangler.template.jsonc"), "utf-8").replace(
+      /^\s*\/\/.*$/gm,
+      "",
+    ),
+  ) as { vars: Record<string, string>; env: Record<string, { vars: Record<string, string> }> };
+
+  it.each(["dev", "stage", "prod"])("ships SOLO_MODE off in %s", (name) => {
+    expect(template.vars.SOLO_MODE).toBe("false");
+    expect(template.env[name]!.vars.SOLO_MODE).toBe("false");
+    expect(isSoloMode(template.env[name]!.vars as never)).toBe(false);
+  });
+
+  describe.each(["stage", "prod"])("with %s's vars", (name) => {
+    function shippedEnv(membership: Fetcher) {
+      return { ...makeEnv(false), ...template.env[name]!.vars, MEMBERSHIP_WORKER: membership };
+    }
+
+    function recordingMembership(): { fetcher: Fetcher; calls: Array<{ url: string; method: string; actor: string | null }> } {
+      const calls: Array<{ url: string; method: string; actor: string | null }> = [];
+      const fetcher = {
+        fetch(input: string | Request | URL, init?: RequestInit): Promise<Response> {
+          const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+          calls.push({
+            url,
+            method: init?.method ?? "GET",
+            actor: new Headers(init?.headers).get("x-actor-subject-id"),
+          });
+          return Promise.resolve(
+            Response.json({ data: { invitation: { id: "inv_1" } }, meta: { requestId: "req_inner", cursor: null } }, { status: 201 }),
+          );
+        },
+        connect() {
+          throw new Error("not implemented");
+        },
+      } as unknown as Fetcher;
+      return { fetcher, calls };
+    }
+
+    it("an owner's invitation reaches membership-worker", async () => {
+      const membership = recordingMembership();
+      const res = await worker.fetch(
+        new Request("https://api.test/v1/organizations/org_x/invitations", {
+          method: "POST",
+          headers: { authorization: `Bearer tok_owner_${name}`, "content-type": "application/json" },
+          body: JSON.stringify({ email: "new.member@example.test", role: "builder" }),
+        }),
+        shippedEnv(membership.fetcher) as never,
+      );
+      expect(res.status).toBe(201);
+      expect(membership.calls).toEqual([
+        { url: "https://membership.internal/v1/organizations/org_x/invitations", method: "POST", actor: "usr_abc123" },
+      ]);
+    });
+
+    it.each([
+      ["/v1/organizations/org_x/members", "GET"],
+      ["/v1/organizations/org_x/invitations", "GET"],
+      ["/v1/organizations/org_x/invitations/accept", "POST"],
+      ["/v1/organizations/org_x/members/mbr_y", "DELETE"],
+    ])("the members and invitations surface is served: %s %s", async (path, method) => {
+      const membership = recordingMembership();
+      const res = await worker.fetch(
+        new Request(`https://api.test${path}`, {
+          method,
+          headers: { authorization: `Bearer tok_member_${name}_${method}` },
+          ...(method === "POST" ? { body: "{}" } : {}),
+        }),
+        shippedEnv(membership.fetcher) as never,
+      );
+      expect(res.status).not.toBe(404);
+      expect(membership.calls).toHaveLength(1);
+    });
   });
 });

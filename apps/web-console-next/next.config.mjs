@@ -42,10 +42,12 @@ const nextConfig = {
   },
   env: {
     NEXT_PUBLIC_DEPLOY_ENV: process.env.NEXT_PUBLIC_DEPLOY_ENV ?? "",
-    // M0 / Solo profile (Up ships single-user). Build with
-    // NEXT_PUBLIC_SOLO_MODE=false to restore the full multi-tenant baseline.
-    // See specs/profiles/solo-m0.md.
-    NEXT_PUBLIC_SOLO_MODE: process.env.NEXT_PUBLIC_SOLO_MODE ?? "true",
+    // The M0 / Solo profile is OFF (up-messenger UP2): the API serves members
+    // and invitations again, so the console shows the multi-tenant baseline
+    // (organizations, members, invitations). Build with
+    // NEXT_PUBLIC_SOLO_MODE=true to hide them again. Must match SOLO_MODE in
+    // api-edge, identity-worker and membership-worker.
+    NEXT_PUBLIC_SOLO_MODE: process.env.NEXT_PUBLIC_SOLO_MODE ?? "false",
   },
 };
 

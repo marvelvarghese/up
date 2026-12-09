@@ -1,0 +1,76 @@
+import type { MembershipFact, PolicyResource } from "@saas/contracts/policy";
+import type { Env } from "./env.js";
+import type { ActorContext } from "./router.js";
+import { fetchAuthorizationContext } from "./membership-client.js";
+import { authorizeViaPolicy } from "./policy-client.js";
+import { errorResponse } from "./http.js";
+
+/** The one policy action behind every messaging route (packages/policy-engine). */
+export const MESSAGING_ACTION = "organization.messaging.use";
+
+export type Authorized = { ok: true } | { ok: false; response: Response };
+
+/**
+ * The gate on every route: the caller is a signed-in person and a member of
+ * the workspace, as membership-worker reports and policy-worker decides.
+ *
+ * A caller who is not a member gets the same 404 as a workspace that does not
+ * exist, so the route never confirms that an organization id is real.
+ */
+export async function authorizeMember(
+  env: Env,
+  actor: ActorContext,
+  orgId: string,
+  requestId: string,
+): Promise<Authorized> {
+  // Devices belong to people. An API key (service principal) has no browser,
+  // no identity key and nothing to say here.
+  if (actor.subjectType !== "user") {
+    return {
+      ok: false,
+      response: errorResponse("forbidden", "Messaging is available to signed-in members only", 403, requestId),
+    };
+  }
+
+  const context = await fetchAuthorizationContext(
+    env.MEMBERSHIP_WORKER!,
+    actor.subjectId,
+    actor.subjectType,
+    orgId,
+    requestId,
+  );
+  if (!context.ok) {
+    return { ok: false, response: errorResponse("not_found", "Not found", 404, requestId) };
+  }
+
+  const resource: PolicyResource = { kind: "organization", id: orgId, orgId };
+  const decision = await authorizeViaPolicy(
+    env.POLICY_WORKER!,
+    actor.subjectId,
+    actor.subjectType,
+    MESSAGING_ACTION,
+    resource,
+    context.memberships,
+    requestId,
+  );
+  if (!decision.allow) {
+    return { ok: false, response: errorResponse("not_found", "Not found", 404, requestId) };
+  }
+  return { ok: true };
+}
+
+function isOrganizationRole(fact: MembershipFact, orgId: string): boolean {
+  return fact.kind === "role_assignment" && fact.scope.kind === "organization" && fact.scope.orgId === orgId;
+}
+
+/**
+ * Is `userId` an active member of the workspace? Removing a member revokes
+ * their role assignments, so a live organization-scoped role is membership.
+ * Any failure to find out reads as "no": the bundle route then answers 404,
+ * which is also what a member of another workspace gets.
+ */
+export async function isActiveMember(env: Env, userId: string, orgId: string, requestId: string): Promise<boolean> {
+  const context = await fetchAuthorizationContext(env.MEMBERSHIP_WORKER!, userId, "user", orgId, requestId);
+  if (!context.ok) return false;
+  return context.memberships.some((fact) => isOrganizationRole(fact, orgId));
+}
