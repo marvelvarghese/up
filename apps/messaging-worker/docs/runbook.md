@@ -8,8 +8,18 @@ Merges to `main` converge automatically: CI plans changed components
 run is the deployment; the DAG orders this component after everything it
 depends on. Failed lanes resume with `gh run rerun --failed`.
 
-Its tables arrive with `db-migrate` (migration `200_messaging_devices_prekeys`).
-Until that has applied in an environment, every route answers 503.
+Its tables arrive with `db-migrate` (migrations `200_messaging_devices_prekeys`,
+`201_messaging_conversations`, `202_messaging_device_numbers`). Until they have
+applied in an environment, the routes that need them answer 503.
+
+The `Mailbox` Durable Object class is declared in `wrangler.template.jsonc`
+(`durable_objects` and `migrations`, repeated per environment because wrangler
+inherits neither). The deploy that first carries tag `v1` creates the class;
+later deploys see the tag already applied and do nothing. The class list is
+changed only by ADDING a migration entry with a new tag (`v2`, …): never edit
+or remove an applied one. The class lives in this Worker's own script, so no
+placeholder Worker is needed for it (`tooling/deploy/fleet-stubs.mjs` handles
+service bindings only).
 
 ## Rollback
 
@@ -17,6 +27,12 @@ Revert the offending commit on `main`; the next convergence applies the
 previous desired state. There is no out-of-band mutation to undo — the
 repo is the source of truth. Reverting does not drop the tables: a
 migration that has applied stays applied.
+
+Reverting to code from before the `Mailbox` class existed is the one revert
+that does not deploy cleanly: Cloudflare refuses a script that no longer
+exports a Durable Object class it has created, unless the config carries a
+`deleted_classes` migration, and that migration deletes every Mailbox's
+contents. Fix forward instead.
 
 ## Verify
 
@@ -29,8 +45,18 @@ curl -s -o /dev/null -w '%{http_code}\n' \
   https://up-api-edge-stage.<subdomain>.workers.dev/v1/organizations/org_00000000000000000000000000000000/devices
 ```
 
+```bash
+# The socket route is deployed and routed: 426 for a request that is not an upgrade.
+curl -s -o /dev/null -w '%{http_code}\n' \
+  https://up-api-edge-stage.<subdomain>.workers.dev/v1/organizations/org_00000000000000000000000000000000/devices/dev_00000000000000000000000000000000/socket
+```
+
 `tests/messaging-worker` runs the routes against a real SQLite engine,
-including fifty parallel bundle fetches that must never repeat a one-time key.
+including fifty parallel bundle fetches that must never repeat a one-time key,
+and runs the real `Mailbox` class over a real SQLite database with a new
+instance for every event. It does not run workerd: the socket path was also
+exercised by hand under `wrangler dev` (see
+`specs/epics/up-messenger/IMPLEMENTATION-STATUS.md`).
 
 ## Common failures
 
@@ -56,3 +82,25 @@ including fifty parallel bundle fetches that must never repeat a one-time key.
 - **A device ran out of one-time keys**: bundles still work (the Kyber
   last-resort key, no EC one-time key). The client tops up below 20; a count
   stuck at 0 means that client is not running.
+- **Sends answer `409 device_list_mismatch`**: working as designed. The body
+  lists the devices to encrypt to; the client fetches bundles for the missing
+  ones, drops the extra ones and sends again.
+- **Sends answer 503 although everything is deployed**: membership-worker
+  could not be asked about a member of the conversation. A send never guesses
+  who is still in the workspace; it is retried.
+- **Sends answer `502 delivery_incomplete`**: a recipient's Mailbox could not
+  be reached twice. `details.failed` names the devices. The client sends
+  again.
+- **A socket upgrade answers 401**: the ticket is older than thirty seconds,
+  was already used, was minted for another device, or the device was revoked
+  or its owner removed in between. The client asks for a new ticket.
+- **A socket upgrade answers 403**: the page's `Origin` is not one of the
+  console's (`apps/api-edge/src/cors.ts`).
+- **`DELETE /devices/{dev}` answers 503**: the device IS revoked (no send can
+  reach it any more) but its Mailbox could not be told. Repeat the call; it is
+  idempotent and asks the Mailbox again.
+- **A device stopped receiving after a long absence**: envelopes older than
+  thirty days are dropped by the Mailbox's alarm, and a Mailbox keeps at most
+  10,000.
+- **`409 device_numbers_exhausted`**: the member has registered 127 devices in
+  that workspace. Numbers are never reused; there is no way to free one.

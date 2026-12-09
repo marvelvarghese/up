@@ -1,0 +1,555 @@
+import {
+  MAILBOX_CLOSE_CODES,
+  MAILBOX_FRAME_VERSION,
+  MAILBOX_PING_FRAME,
+  MAILBOX_PONG_FRAME,
+  MAILBOX_SUBPROTOCOL,
+  MESSAGING_LIMITS,
+} from "@saas/contracts/messaging";
+import type { EphemeralEnvelope, MailboxServerFrame, ReceivedEnvelope } from "@saas/contracts/messaging";
+
+// The Mailbox Durable Object: one per device (up-messenger UP3).
+//
+// It is the ONLY place an envelope is ever stored and the only writer of
+// envelopes. messaging-worker authorises a request and then calls the
+// recipient device's Mailbox, which
+//   - stores the envelope in its own SQLite database,
+//   - pushes it down the device's WebSocket if one is open,
+//   - sends everything still stored, oldest first, when a socket opens,
+//   - deletes an envelope when the device acks it,
+//   - drops anything older than thirty days from an alarm.
+//
+// CIPHERTEXT IS OPAQUE. The bytes are stored as a BLOB and handed back
+// exactly; nothing here reads, logs or measures them beyond their length.
+// This file has no `console` call on purpose.
+//
+// NOTHING LIVES IN MEMORY. The runtime may evict this object between any two
+// events while its socket stays connected (the WebSocket Hibernation API), so
+// every fact is in SQLite or on the socket itself, and each handler works from
+// a freshly constructed object. The tests construct a new instance for every
+// event to hold this to its word.
+//
+// ONE THING AT A TIME. A Durable Object runs one event at a time and its SQL
+// is synchronous, so "store, then push" and "read the last id, write the next"
+// cannot interleave with another delivery. That is what makes envelope ids
+// strictly increasing and a socket's frames ordered.
+
+/** Origin of the worker-to-mailbox calls. Never leaves the Worker. */
+export const MAILBOX_ORIGIN = "https://mailbox.internal";
+
+/** Outstanding (unused, unexpired) socket tickets one mailbox keeps. */
+const MAX_OUTSTANDING_TICKETS = 8;
+
+const RETENTION_MS = MESSAGING_LIMITS.envelopeRetentionDays * 86_400_000;
+
+const WS_OPEN = 1;
+
+// ── The worker-to-mailbox protocol (JSON over the stub's fetch) ──
+
+export interface DeliverRequest {
+  /** `cnv_…` */
+  conversationId: string;
+  senderUserId: string;
+  /** `dev_…` */
+  senderDeviceId: string;
+  /** 1..127: the sending device's libsignal device id. */
+  senderDeviceNumber: number;
+  type: number;
+  /** Canonical base64: validated by the worker before it gets here. */
+  ciphertext: string;
+  /** The send's timestamp, epoch milliseconds: the same for every copy of a message. */
+  sentAt: number;
+  /** Push to an open socket and store nothing. */
+  ephemeral: boolean;
+}
+
+export interface DeliverResponse {
+  /** `env_…`, or null for an ephemeral envelope. */
+  id: string | null;
+}
+
+export interface StoreTicketRequest {
+  /** SHA-256 of the ticket, hex. The ticket itself never reaches the mailbox. */
+  hash: string;
+  userId: string;
+  orgId: string;
+  /** Epoch milliseconds. */
+  expiresAt: number;
+}
+
+export interface AckRequest {
+  /** `env_…` ids. */
+  ids: string[];
+}
+
+export interface AckResponse {
+  acked: number;
+}
+
+export interface RevokeResponse {
+  closedSockets: number;
+  deletedEnvelopes: number;
+}
+
+/** Headers of the socket upgrade the worker forwards. */
+export const MAILBOX_HEADERS = {
+  ticketHash: "x-mailbox-ticket-hash",
+  userId: "x-mailbox-user-id",
+  orgId: "x-mailbox-org-id",
+  deviceId: "x-mailbox-device-id",
+} as const;
+
+interface EnvelopeRow extends Record<string, SqlStorageValue> {
+  id: string;
+  conversation_id: string;
+  sender_user_id: string;
+  sender_device_id: string;
+  sender_device_number: number;
+  type: number;
+  ciphertext: ArrayBuffer;
+  received_at: number;
+}
+
+interface SocketAttachment {
+  deviceId: string;
+  connectedAt: number;
+}
+
+// ── Bytes ───────────────────────────────────────────────────
+
+function base64ToBytes(value: string): ArrayBuffer {
+  const binary = atob(value);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes.buffer;
+}
+
+function bytesToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  // In chunks: a 64 KiB argument list is more than some engines accept.
+  for (let i = 0; i < bytes.length; i += 0x2000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x2000));
+  }
+  return btoa(binary);
+}
+
+function hex(bytes: Uint8Array): string {
+  let out = "";
+  for (const byte of bytes) out += byte.toString(16).padStart(2, "0");
+  return out;
+}
+
+function json(body: unknown, status = 200): Response {
+  return Response.json(body, { status });
+}
+
+function refused(status: number, code: string): Response {
+  return Response.json({ error: code }, { status });
+}
+
+const ENVELOPE_PUBLIC_ID_RE = /^env_[0-9a-f]{32}$/;
+
+function toReceived(row: EnvelopeRow): ReceivedEnvelope {
+  return {
+    id: `env_${row.id}`,
+    conversationId: row.conversation_id,
+    senderUserId: row.sender_user_id,
+    senderDeviceId: row.sender_device_id,
+    senderDeviceNumber: Number(row.sender_device_number),
+    type: Number(row.type),
+    ciphertext: bytesToBase64(row.ciphertext),
+    receivedAt: new Date(Number(row.received_at)).toISOString(),
+  };
+}
+
+export class Mailbox {
+  private readonly sql: SqlStorage;
+
+  constructor(
+    private readonly state: DurableObjectState,
+    _env: unknown,
+  ) {
+    this.sql = state.storage.sql;
+    this.ensureSchema();
+    // A keepalive is answered by the runtime itself, so a ping never wakes a
+    // hibernating mailbox.
+    state.setWebSocketAutoResponse(new WebSocketRequestResponsePair(MAILBOX_PING_FRAME, MAILBOX_PONG_FRAME));
+  }
+
+  private ensureSchema(): void {
+    // ids are 32 lowercase hex characters: text order is arrival order.
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS envelopes (
+      id                    TEXT    PRIMARY KEY,
+      conversation_id       TEXT    NOT NULL,
+      sender_user_id        TEXT    NOT NULL,
+      sender_device_id      TEXT    NOT NULL,
+      sender_device_number  INTEGER NOT NULL,
+      type                  INTEGER NOT NULL,
+      ciphertext            BLOB    NOT NULL,
+      received_at           INTEGER NOT NULL
+    )`);
+    this.sql.exec("CREATE INDEX IF NOT EXISTS envelopes_received_at_idx ON envelopes (received_at)");
+    // A ticket is kept as its hash, bound to who asked for it, until it is
+    // used once or expires.
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS tickets (
+      hash        TEXT    PRIMARY KEY,
+      user_id     TEXT    NOT NULL,
+      org_id      TEXT    NOT NULL,
+      expires_at  INTEGER NOT NULL
+    )`);
+    // Two facts that must outlive the rows they are about: the last envelope
+    // id handed out (acked rows are deleted, ids must still never repeat or
+    // go backwards) and whether the device was revoked.
+    this.sql.exec("CREATE TABLE IF NOT EXISTS mailbox_state (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+  }
+
+  private readState(key: string): string | null {
+    const rows = this.sql.exec<{ value: string }>("SELECT value FROM mailbox_state WHERE key = ?", key).toArray();
+    return rows[0]?.value ?? null;
+  }
+
+  private writeState(key: string, value: string): void {
+    this.sql.exec(
+      "INSERT INTO mailbox_state (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+      key,
+      value,
+    );
+  }
+
+  private get revoked(): boolean {
+    return this.readState("revoked_at") !== null;
+  }
+
+  // ── Entry points ──────────────────────────────────────────
+
+  async fetch(request: Request): Promise<Response> {
+    const { pathname } = new URL(request.url);
+    if (pathname === "/socket" && request.method === "GET") return this.openSocket(request);
+    if (request.method !== "POST") return refused(405, "method_not_allowed");
+
+    if (pathname === "/revoke") return this.revoke();
+
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return refused(400, "invalid_body");
+    }
+    switch (pathname) {
+      case "/deliver":
+        return this.deliver(body as DeliverRequest);
+      case "/acks":
+        return json({ acked: this.ack((body as AckRequest).ids) } satisfies AckResponse);
+      case "/tickets":
+        return this.storeTicket(body as StoreTicketRequest);
+      default:
+        return refused(404, "not_found");
+    }
+  }
+
+  // ── Delivery ──────────────────────────────────────────────
+
+  private async deliver(input: DeliverRequest): Promise<Response> {
+    // A revoked device takes nothing, ever again. This is what a send that
+    // was validated a moment before the revocation runs into.
+    if (this.revoked) return refused(410, "revoked");
+
+    if (input.ephemeral) {
+      const envelope: EphemeralEnvelope = {
+        conversationId: input.conversationId,
+        senderUserId: input.senderUserId,
+        senderDeviceId: input.senderDeviceId,
+        senderDeviceNumber: input.senderDeviceNumber,
+        type: input.type,
+        ciphertext: input.ciphertext,
+        sentAt: new Date(input.sentAt).toISOString(),
+      };
+      // Nobody listening means nobody is told. Nothing is written.
+      this.push({ v: MAILBOX_FRAME_VERSION, type: "ephemeral", envelope });
+      return json({ id: null } satisfies DeliverResponse);
+    }
+
+    const id = this.nextEnvelopeId(input.sentAt);
+    this.sql.exec(
+      `INSERT INTO envelopes
+         (id, conversation_id, sender_user_id, sender_device_id, sender_device_number, type, ciphertext, received_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      id,
+      input.conversationId,
+      input.senderUserId,
+      input.senderDeviceId,
+      input.senderDeviceNumber,
+      input.type,
+      base64ToBytes(input.ciphertext),
+      input.sentAt,
+    );
+    // Bounded: past the cap the oldest go first, the newest are kept.
+    this.sql.exec(
+      "DELETE FROM envelopes WHERE id IN (SELECT id FROM envelopes ORDER BY id DESC LIMIT -1 OFFSET ?)",
+      MESSAGING_LIMITS.maxPendingEnvelopesPerMailbox,
+    );
+
+    // Stored first, pushed second: if the push fails or nobody is connected,
+    // the envelope is still there for the next connection.
+    this.push({
+      v: MAILBOX_FRAME_VERSION,
+      type: "envelope",
+      envelope: {
+        id: `env_${id}`,
+        conversationId: input.conversationId,
+        senderUserId: input.senderUserId,
+        senderDeviceId: input.senderDeviceId,
+        senderDeviceNumber: input.senderDeviceNumber,
+        type: input.type,
+        ciphertext: input.ciphertext,
+        receivedAt: new Date(input.sentAt).toISOString(),
+      },
+    });
+
+    if ((await this.state.storage.getAlarm()) === null) {
+      await this.state.storage.setAlarm(input.sentAt + RETENTION_MS);
+    }
+    return json({ id: `env_${id}` } satisfies DeliverResponse);
+  }
+
+  /**
+   * The next envelope id: 12 hex characters of the timestamp, then 20 random
+   * ones. If that would not be greater than the last id handed out (two
+   * envelopes in one millisecond, or a clock that stepped back), it is the
+   * last id plus one instead. So ids only ever go up, and they say nothing
+   * about how many envelopes this device has received.
+   */
+  private nextEnvelopeId(now: number): string {
+    const random = new Uint8Array(10);
+    crypto.getRandomValues(random);
+    let candidate = Math.max(0, Math.floor(now)).toString(16).padStart(12, "0") + hex(random);
+    const last = this.readState("last_envelope_id");
+    if (last !== null && candidate <= last) {
+      candidate = (BigInt(`0x${last}`) + 1n).toString(16).padStart(32, "0");
+    }
+    this.writeState("last_envelope_id", candidate);
+    return candidate;
+  }
+
+  private openSockets(): WebSocket[] {
+    return this.state.getWebSockets().filter((socket) => socket.readyState === WS_OPEN);
+  }
+
+  /** Send a frame to the device's socket, if it has one. Never throws. */
+  private push(frame: MailboxServerFrame): number {
+    const text = JSON.stringify(frame);
+    let sent = 0;
+    for (const socket of this.openSockets()) {
+      try {
+        socket.send(text);
+        sent += 1;
+      } catch {
+        // A socket that died between the check and the send. The envelope is
+        // stored; the next connection gets it.
+      }
+    }
+    return sent;
+  }
+
+  // ── Acks ──────────────────────────────────────────────────
+
+  /** Delete the named envelopes. Unknown and malformed ids are ignored. */
+  private ack(ids: unknown): number {
+    if (!Array.isArray(ids)) return 0;
+    const wanted = ids
+      .filter((id): id is string => typeof id === "string" && ENVELOPE_PUBLIC_ID_RE.test(id))
+      .slice(0, MESSAGING_LIMITS.maxAckIds)
+      .map((id) => id.slice(4));
+    if (wanted.length === 0) return 0;
+    // One JSON parameter: SQLite here binds at most 100 values a statement.
+    return this.sql
+      .exec("DELETE FROM envelopes WHERE id IN (SELECT value FROM json_each(?)) RETURNING id", JSON.stringify(wanted))
+      .toArray().length;
+  }
+
+  // ── Socket tickets ────────────────────────────────────────
+
+  private storeTicket(input: StoreTicketRequest): Response {
+    if (this.revoked) return refused(410, "revoked");
+    this.sql.exec("DELETE FROM tickets WHERE expires_at <= ?", Date.now());
+    this.sql.exec(
+      "INSERT INTO tickets (hash, user_id, org_id, expires_at) VALUES (?, ?, ?, ?) ON CONFLICT (hash) DO NOTHING",
+      input.hash,
+      input.userId,
+      input.orgId,
+      input.expiresAt,
+    );
+    this.sql.exec(
+      "DELETE FROM tickets WHERE hash IN (SELECT hash FROM tickets ORDER BY expires_at DESC LIMIT -1 OFFSET ?)",
+      MAX_OUTSTANDING_TICKETS,
+    );
+    return new Response(null, { status: 204 });
+  }
+
+  /** True exactly once per ticket: the row is deleted by the statement that finds it. */
+  private redeemTicket(hash: string, userId: string, orgId: string): boolean {
+    return (
+      this.sql
+        .exec(
+          "DELETE FROM tickets WHERE hash = ? AND user_id = ? AND org_id = ? AND expires_at > ? RETURNING hash",
+          hash,
+          userId,
+          orgId,
+          Date.now(),
+        )
+        .toArray().length === 1
+    );
+  }
+
+  // ── The socket ────────────────────────────────────────────
+
+  private openSocket(request: Request): Response {
+    if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") return refused(426, "upgrade_required");
+    if (this.revoked) return refused(410, "revoked");
+
+    const hash = request.headers.get(MAILBOX_HEADERS.ticketHash);
+    const userId = request.headers.get(MAILBOX_HEADERS.userId);
+    const orgId = request.headers.get(MAILBOX_HEADERS.orgId);
+    const deviceId = request.headers.get(MAILBOX_HEADERS.deviceId);
+    if (!hash || !userId || !orgId || !deviceId || !this.redeemTicket(hash, userId, orgId)) {
+      return refused(401, "invalid_ticket");
+    }
+
+    // One live socket per device: the newcomer replaces whatever was there.
+    for (const old of this.state.getWebSockets()) {
+      try {
+        old.close(MAILBOX_CLOSE_CODES.REPLACED, "replaced by a newer connection");
+      } catch {
+        // already closed
+      }
+    }
+
+    const pair = new WebSocketPair();
+    const client = pair[0];
+    const server = pair[1];
+    this.state.acceptWebSocket(server);
+    server.serializeAttachment({ deviceId, connectedAt: Date.now() } satisfies SocketAttachment);
+
+    // Everything still stored, oldest first, before anything that arrives
+    // later. No other event can run between these sends, so a delivery that
+    // lands during a reconnect is pushed after the backlog, never inside it.
+    const pending = Number(this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM envelopes").one().n);
+    this.sendTo(server, { v: MAILBOX_FRAME_VERSION, type: "hello", deviceId, pending });
+    for (const row of this.sql.exec<EnvelopeRow>("SELECT * FROM envelopes ORDER BY id")) {
+      this.sendTo(server, { v: MAILBOX_FRAME_VERSION, type: "envelope", envelope: toReceived(row) });
+    }
+
+    return new Response(null, {
+      status: 101,
+      webSocket: client,
+      // The ticket came in as a subprotocol too; only this one is echoed.
+      headers: { "sec-websocket-protocol": MAILBOX_SUBPROTOCOL },
+    });
+  }
+
+  private sendTo(socket: WebSocket, frame: MailboxServerFrame): void {
+    try {
+      socket.send(JSON.stringify(frame));
+    } catch {
+      // The socket is gone; whatever was stored stays stored.
+    }
+  }
+
+  /** A frame from the device. Called by the runtime, waking the object if it slept. */
+  webSocketMessage(socket: WebSocket, message: string | ArrayBuffer): void {
+    if (typeof message !== "string") {
+      this.sendTo(socket, { v: 1, type: "error", code: "invalid_frame", message: "Frames are JSON text" });
+      return;
+    }
+    if (message.length > MESSAGING_LIMITS.maxClientFrameLength) {
+      this.sendTo(socket, { v: 1, type: "error", code: "frame_too_large", message: "Frame too large" });
+      return;
+    }
+    let frame: unknown;
+    try {
+      frame = JSON.parse(message);
+    } catch {
+      frame = null;
+    }
+    if (typeof frame !== "object" || frame === null || Array.isArray(frame)) {
+      this.sendTo(socket, { v: 1, type: "error", code: "invalid_frame", message: "Frames are JSON objects" });
+      return;
+    }
+    const { v, type, ids } = frame as { v?: unknown; type?: unknown; ids?: unknown };
+    if (v !== MAILBOX_FRAME_VERSION) {
+      this.sendTo(socket, { v: 1, type: "error", code: "unsupported_version", message: "Only v 1 is spoken here" });
+      return;
+    }
+    if (type === "ack" && Array.isArray(ids) && ids.length <= MESSAGING_LIMITS.maxAckIds) {
+      this.ack(ids);
+      return;
+    }
+    if (type === "ping") {
+      // A ping spelled differently from MAILBOX_PING_FRAME ends up here.
+      this.sendTo(socket, { v: 1, type: "pong" });
+      return;
+    }
+    this.sendTo(socket, { v: 1, type: "error", code: "invalid_frame", message: "Unknown frame" });
+  }
+
+  /**
+   * The device's Close frame arrived: either it closed first, or it is
+   * answering a close this object started (replaced, revoked). Finish the
+   * handshake either way. Nothing else to clean up: there is no state here.
+   */
+  webSocketClose(socket: WebSocket, code: number, reason: string): void {
+    try {
+      socket.close(code, reason);
+    } catch {
+      try {
+        // 1005 and 1006 are not codes an endpoint may send.
+        socket.close(1000, "closed");
+      } catch {
+        // already closed
+      }
+    }
+  }
+
+  webSocketError(socket: WebSocket): void {
+    try {
+      socket.close(1011, "socket error");
+    } catch {
+      // already closed
+    }
+  }
+
+  // ── Revocation ────────────────────────────────────────────
+
+  /**
+   * The device was revoked: close its socket, delete everything, and refuse
+   * every later delivery, ticket and connection. Idempotent.
+   */
+  private async revoke(): Promise<Response> {
+    let closedSockets = 0;
+    for (const socket of this.state.getWebSockets()) {
+      try {
+        socket.close(MAILBOX_CLOSE_CODES.REVOKED, "device revoked");
+        closedSockets += 1;
+      } catch {
+        // already closed
+      }
+    }
+    const deletedEnvelopes = this.sql.exec("DELETE FROM envelopes RETURNING id").toArray().length;
+    this.sql.exec("DELETE FROM tickets");
+    if (!this.revoked) this.writeState("revoked_at", String(Date.now()));
+    await this.state.storage.deleteAlarm();
+    return json({ closedSockets, deletedEnvelopes } satisfies RevokeResponse);
+  }
+
+  // ── Expiry ────────────────────────────────────────────────
+
+  /** Drop what nobody collected in thirty days, then sleep until the next envelope is due. */
+  async alarm(): Promise<void> {
+    const now = Date.now();
+    this.sql.exec("DELETE FROM envelopes WHERE received_at <= ?", now - RETENTION_MS);
+    this.sql.exec("DELETE FROM tickets WHERE expires_at <= ?", now);
+    const oldest = this.sql.exec<{ at: number | null }>("SELECT MIN(received_at) AS at FROM envelopes").one().at;
+    if (oldest !== null) await this.state.storage.setAlarm(Number(oldest) + RETENTION_MS);
+  }
+}

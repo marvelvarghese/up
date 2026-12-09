@@ -8,6 +8,7 @@ import type { RegisterDeviceRequest } from "@saas/contracts/messaging";
 import { D1ApiAdapter } from "@saas/db/runner";
 import { route } from "@messaging-worker/router";
 import type { Env } from "@messaging-worker/env";
+import { FakeSocket, MailboxRuntime, type FakeObject } from "./mailbox-runtime";
 
 // The suite runs the Worker's real router against:
 //   - a REAL SQLite engine (node:sqlite) migrated with the repo's migrations,
@@ -15,7 +16,10 @@ import type { Env } from "@messaging-worker/env";
 //     is a statement D1 runs;
 //   - the REAL policy engine, behind a fetcher shaped like policy-worker;
 //   - a small in-memory membership directory, behind a fetcher shaped like
-//     membership-worker's authorization-context route.
+//     membership-worker's authorization-context route;
+//   - the REAL Mailbox class behind a `MAILBOX` namespace whose objects each
+//     have a real SQLite database and are re-instantiated for every event
+//     (./mailbox-runtime.ts).
 // Nothing about the SQL, the routing, the validation or the policy decision
 // is mocked.
 
@@ -200,6 +204,10 @@ export interface Harness {
   env: Env;
   database: TestDatabase;
   directory: Directory;
+  /** The Mailbox Durable Objects: one per device that has been addressed. */
+  mailboxes: MailboxRuntime;
+  /** The Mailbox of a device in workspace A (or the workspace given). */
+  mailbox(device: RegisteredDevice | string, orgId?: string): FakeObject;
   /** Call the Worker as `subjectId`, the way api-edge forwards a request. */
   call(method: string, path: string, subjectId: string | null, body?: unknown, subjectType?: string): Promise<Response>;
   close(): void;
@@ -212,21 +220,28 @@ export function createHarness(options: TestDatabaseOptions = {}): Harness {
     .add(ORG_A, ALICE, "owner")
     .add(ORG_A, BOB, "builder")
     .add(ORG_B, CAROL, "owner");
+  const mailboxes = new MailboxRuntime();
   const env: Env = {
     PLATFORM_DB: database.binding,
     MEMBERSHIP_WORKER: membershipFetcher(directory),
     POLICY_WORKER: policyFetcher(),
+    MAILBOX: mailboxes.namespace,
     ENVIRONMENT: "test",
   };
   return {
     env,
     database,
     directory,
+    mailboxes,
+    mailbox(device, orgId = ORG_A) {
+      return mailboxes.object(`${orgId}/${typeof device === "string" ? device : device.uuid}`);
+    },
     call(method, path, subjectId, body, subjectType = "user") {
       return callWorker(env, method, path, subjectId, body, subjectType);
     },
     close() {
       database.close();
+      mailboxes.close();
     },
   };
 }
@@ -343,3 +358,109 @@ export async function registerDevice(
   const uuid = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
   return { id, uuid };
 }
+
+// ── Conversations, sends and sockets ────────────────────────
+
+/** Base64 of a UTF-8 string: a stand-in for ciphertext the server cannot tell from the real thing. */
+export const ciphertext = (text: string): string => Buffer.from(text, "utf8").toString("base64");
+
+export async function openDirect(harness: Harness, me: string, other: string, org = ORG_A_PUBLIC): Promise<string> {
+  const response = await harness.call("POST", `/v1/organizations/${org}/conversations`, me, {
+    kind: "direct",
+    userId: other,
+  });
+  if (response.status !== 201 && response.status !== 200) {
+    throw new Error(`openDirect: got ${response.status}: ${await response.text()}`);
+  }
+  return (await json<{ data: { conversation: { id: string } } }>(response)).data.conversation.id;
+}
+
+export async function createGroup(harness: Harness, me: string, others: string[], org = ORG_A_PUBLIC): Promise<string> {
+  const response = await harness.call("POST", `/v1/organizations/${org}/conversations`, me, {
+    kind: "group",
+    userIds: others,
+  });
+  if (response.status !== 201) throw new Error(`createGroup: got ${response.status}: ${await response.text()}`);
+  return (await json<{ data: { conversation: { id: string } } }>(response)).data.conversation.id;
+}
+
+export interface OutgoingTestEnvelope {
+  to: RegisteredDevice;
+  text: string;
+  type?: number;
+}
+
+/** POST …/messages as `sender` from `from`, one envelope per entry. */
+export function send(
+  harness: Harness,
+  sender: string,
+  conversationId: string,
+  from: RegisteredDevice,
+  envelopes: OutgoingTestEnvelope[],
+  options: { ephemeral?: boolean; org?: string } = {},
+): Promise<Response> {
+  return harness.call(
+    "POST",
+    `/v1/organizations/${options.org ?? ORG_A_PUBLIC}/conversations/${conversationId}/messages`,
+    sender,
+    {
+      senderDeviceId: from.id,
+      envelopes: envelopes.map((e) => ({ deviceId: e.to.id, type: e.type ?? 1, ciphertext: ciphertext(e.text) })),
+      ...(options.ephemeral !== undefined ? { ephemeral: options.ephemeral } : {}),
+    },
+  );
+}
+
+/** Ask for a socket ticket as `owner`; returns the response and the ticket when there is one. */
+export async function mintTicket(
+  harness: Harness,
+  owner: string,
+  device: RegisteredDevice,
+  org = ORG_A_PUBLIC,
+): Promise<{ response: Response; ticket: string | null; expiresAt: string | null }> {
+  const response = await harness.call("POST", `/v1/organizations/${org}/devices/${device.id}/socket-tickets`, owner);
+  if (response.status !== 201) return { response, ticket: null, expiresAt: null };
+  const body = await json<{ data: { ticket: string; expiresAt: string } }>(response.clone());
+  return { response, ticket: body.data.ticket, expiresAt: body.data.expiresAt };
+}
+
+export interface OpenedSocket {
+  response: Response;
+  /** The device's end of the socket, or null when the upgrade was refused. */
+  socket: FakeSocket | null;
+}
+
+/** The WebSocket upgrade, as api-edge forwards it: no actor, the ticket as a subprotocol. */
+export async function upgrade(
+  harness: Harness,
+  device: RegisteredDevice | string,
+  protocols: string | null,
+  org = ORG_A_PUBLIC,
+): Promise<OpenedSocket> {
+  const headers: Record<string, string> = { "x-request-id": "req_test", upgrade: "websocket" };
+  if (protocols !== null) headers["sec-websocket-protocol"] = protocols;
+  const id = typeof device === "string" ? device : device.id;
+  const response = await route(
+    new Request(`https://messaging.internal/v1/organizations/${org}/devices/${id}/socket`, { method: "GET", headers }),
+    harness.env,
+  );
+  const socket = response.status === 101 ? (response as unknown as { webSocket: FakeSocket }).webSocket : null;
+  return { response, socket };
+}
+
+/** Mint a ticket as `owner` and open the device's socket with it; fails the test if either is refused. */
+export async function connect(
+  harness: Harness,
+  owner: string,
+  device: RegisteredDevice,
+  org = ORG_A_PUBLIC,
+): Promise<FakeSocket> {
+  const { ticket, response } = await mintTicket(harness, owner, device, org);
+  if (!ticket) throw new Error(`connect: no ticket, got ${response.status}`);
+  const opened = await upgrade(harness, device, `up.v1, up.ticket.${ticket}`, org);
+  if (!opened.socket) throw new Error(`connect: upgrade refused with ${opened.response.status}`);
+  return opened.socket;
+}
+
+/** Let deferred runtime work (a device's Close answer) run. */
+export const settle = (): Promise<void> => new Promise((done) => setTimeout(done, 0));

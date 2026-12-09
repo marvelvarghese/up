@@ -4,22 +4,49 @@ Cloudflare Worker for the Up messenger key directory (devices, public prekeys, p
 
 Part of the up runtime: a Cloudflare Worker deployed per environment (`stage`, `prod`; `dev` is verify-only). Not publicly routable — reached only through `api-edge` service bindings.
 
-It is the server half of end-to-end encryption, and it is deliberately small: it stores each member's devices and their **public** prekeys, and hands a sender the bundle it needs to start a Signal session with a device. It does not link libsignal. A key is opaque bytes of a checked length; private keys, sessions and messages never reach it.
+It is the server half of end-to-end encryption, and it is deliberately small. It stores each member's devices and their **public** prekeys, and hands a sender the bundle it needs to start a Signal session with a device. It knows which conversations exist and who is in them. It takes ciphertext envelopes from a sender, checks they cover exactly the devices they must, and hands each to the recipient device's Mailbox, which keeps it until that device acknowledges it. It does not link libsignal. A key is opaque bytes of a checked length and a message is opaque bytes of a bounded length; private keys, sessions and plaintext never reach it.
 
 ## Routes
 
-All under `/v1/organizations/{org}`, answered in the `{ data, meta }` envelope. Every route needs a session and membership of `{org}`; device routes also need the caller to own `{dev}`.
+All under `/v1/organizations/{org}`, answered in the `{ data, meta }` envelope. Every route but the socket upgrade needs a session and membership of `{org}`; device routes also need the caller to own `{dev}`, and conversation routes need the caller to be a current member of `{cnv}` (anyone else gets 404).
 
 | Method | Path | What it does |
 |---|---|---|
-| `POST` | `/devices` | Register a device: registration id, identity key, signed prekey, Kyber last-resort key, one-time keys of both kinds |
+| `POST` | `/devices` | Register a device: registration id, identity key, signed prekey, Kyber last-resort key, one-time keys of both kinds. The server assigns its `deviceNumber` (1..127) |
 | `GET` | `/devices` | The caller's own active devices |
-| `DELETE` | `/devices/{dev}` | Revoke a device (soft: `revoked_at`) |
-| `PUT` | `/devices/{dev}/prekeys` | Upload more one-time keys; optionally rotate the signed prekey and the Kyber last-resort key |
+| `DELETE` | `/devices/{dev}` | Revoke a device (soft: `revoked_at`), close its socket and empty its Mailbox for good |
+| `PUT` | `/devices/{dev}/prekeys` | Upload more one-time keys; optionally rotate the signed prekey and the Kyber last-resort key. Prunes this device's keys consumed more than 7 days ago |
 | `GET` | `/devices/{dev}/prekeys/count` | Unconsumed one-time keys left, by kind |
-| `GET` | `/members/{user}/prekey-bundles` | One bundle per active device of the member, and the member's device ids. Consumes the one-time keys it returns |
+| `GET` | `/members/{user}/prekey-bundles` | One bundle per active device of the member, and the member's devices. Consumes the one-time keys it returns. `?excludeDevice=dev_…` (own bundles only) leaves out the device that is asking |
+| `POST` | `/conversations` | `{ kind: "direct", userId }`: the one conversation between two members, opened if need be (idempotent). `{ kind: "group", userIds }`: a new group, the caller its admin, 2..100 members |
+| `GET` | `/conversations` | The caller's conversations with their current members, newest first, paged (`limit`, `cursor`) |
+| `GET` | `/conversations/{cnv}` | One conversation |
+| `PUT` | `/conversations/{cnv}/members` | `{ add, remove }`: a group's admin adds and removes; any member may remove themselves. A direct conversation never changes (409) |
+| `POST` | `/conversations/{cnv}/messages` | `{ senderDeviceId, envelopes: [{ deviceId, type, ciphertext }], ephemeral? }`: one envelope per recipient device, all or nothing against the device list (`409 device_list_mismatch`) |
+| `POST` | `/devices/{dev}/socket-tickets` | A single-use ticket, good for 30 seconds, to open the device's socket |
+| `GET` | `/devices/{dev}/socket` | WebSocket upgrade to the device's Mailbox. No session: the ticket, in `Sec-WebSocket-Protocol`, is the credential |
+| `POST` | `/devices/{dev}/acks` | `{ ids }`: delete envelopes the device has processed (also a socket frame) |
 
-Wire types: `packages/contracts/src/messaging.ts`. Client: `packages/sdk/src/messaging.ts`.
+Wire types, limits and the socket's frame protocol: `packages/contracts/src/messaging.ts`. Client: `packages/sdk/src/messaging.ts`.
+
+## Limits
+
+| What | Limit |
+|---|---|
+| Members of a conversation | 2 to 100 |
+| Active devices per member per workspace | 10 |
+| Device numbers per member per workspace, ever | 127 (never reused) |
+| Ciphertext of one envelope | 1 byte to 64 KiB, canonical padded base64 |
+| Envelope `type` | 0..255, opaque to the server |
+| Envelopes in one send | 1000 |
+| Body of one send | 4 MiB (1 MiB on every other route) |
+| Ids in one ack | 1000 |
+| How long an unacknowledged envelope is kept | 30 days |
+| Stored envelopes per Mailbox | 10,000; past it the oldest are dropped |
+| Socket ticket lifetime | 30 seconds, one connection |
+| A frame a device sends | 64 KiB of text |
+| Sends | 300 a minute per session, 600 a minute per account, 6000 a minute per workspace |
+| Bundle fetches | 60 a minute per session and per account |
 
 ## Depends on
 

@@ -1,7 +1,7 @@
 import type { SqlExecutor } from "@saas/db/d1";
 import { createEventsRepository } from "@saas/db/events";
 import type { ActorContext } from "./router.js";
-import { devicePublicId } from "./ids.js";
+import { conversationPublicId, devicePublicId } from "./ids.js";
 
 function randomHex(bytes: number): string {
   const buf = new Uint8Array(bytes);
@@ -69,6 +69,64 @@ export async function recordDeviceEvent(executor: SqlExecutor, input: DeviceAudi
         type: input.type,
         requestId: input.requestId,
         deviceId: devicePublicId(input.deviceId),
+      }),
+    );
+  }
+}
+
+export interface ConversationAuditInput {
+  type: "conversation.created" | "conversation.member_added" | "conversation.member_removed";
+  orgId: string;
+  actor: ActorContext;
+  conversationId: string;
+  requestId: string;
+  occurredAt: Date;
+  description: string;
+  /** Facts about the change: ids, kinds and counts. A conversation has no name here to leak. */
+  payload: Record<string, string | number | boolean | string[]>;
+}
+
+/**
+ * Append a conversation event and its audit entry. Best-effort for the same
+ * reason as `recordDeviceEvent`: the membership write has committed.
+ *
+ * NEVER A MESSAGE. Sending, receiving and acknowledging leave no audit entry
+ * at all: who wrote to whom, and when, is not something this trail records.
+ */
+export async function recordConversationEvent(executor: SqlExecutor, input: ConversationAuditInput): Promise<void> {
+  const publicId = conversationPublicId(input.conversationId);
+  try {
+    const result = await createEventsRepository(executor).appendEventWithAudit({
+      event: {
+        id: randomHex(16),
+        type: input.type,
+        version: 1,
+        source: "messaging-worker",
+        occurredAt: input.occurredAt,
+        actorType: input.actor.subjectType,
+        actorId: input.actor.subjectId,
+        orgId: input.orgId,
+        subjectKind: "conversation",
+        subjectId: input.conversationId,
+        subjectName: null,
+        requestId: input.requestId,
+        payload: { conversationId: publicId, ...input.payload },
+      },
+      audit: {
+        id: randomHex(16),
+        category: "messaging",
+        description: input.description,
+      },
+    });
+    if (!result.ok) throw new Error(result.error.kind);
+  } catch {
+    console.warn(
+      JSON.stringify({
+        level: "warn",
+        msg: "messaging.audit_append_failed",
+        type: input.type,
+        requestId: input.requestId,
+        conversationId: publicId,
       }),
     );
   }

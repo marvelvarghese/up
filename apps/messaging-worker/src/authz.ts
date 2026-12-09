@@ -63,14 +63,52 @@ function isOrganizationRole(fact: MembershipFact, orgId: string): boolean {
   return fact.kind === "role_assignment" && fact.scope.kind === "organization" && fact.scope.orgId === orgId;
 }
 
+export type MembershipStatus = "active" | "inactive" | "unknown";
+
 /**
  * Is `userId` an active member of the workspace? Removing a member revokes
  * their role assignments, so a live organization-scoped role is membership.
- * Any failure to find out reads as "no": the bundle route then answers 404,
- * which is also what a member of another workspace gets.
+ * `unknown` means membership-worker could not be asked: the caller decides
+ * whether that reads as "no" (a bundle fetch) or as "try again" (a send, where
+ * guessing would change who a message goes to).
+ */
+export async function membershipStatus(
+  env: Env,
+  userId: string,
+  orgId: string,
+  requestId: string,
+): Promise<MembershipStatus> {
+  const context = await fetchAuthorizationContext(env.MEMBERSHIP_WORKER!, userId, "user", orgId, requestId);
+  if (!context.ok) return "unknown";
+  return context.memberships.some((fact) => isOrganizationRole(fact, orgId)) ? "active" : "inactive";
+}
+
+/**
+ * `membershipStatus` where any failure to find out reads as "no": the bundle
+ * route then answers 404, which is also what a member of another workspace
+ * gets.
  */
 export async function isActiveMember(env: Env, userId: string, orgId: string, requestId: string): Promise<boolean> {
-  const context = await fetchAuthorizationContext(env.MEMBERSHIP_WORKER!, userId, "user", orgId, requestId);
-  if (!context.ok) return false;
-  return context.memberships.some((fact) => isOrganizationRole(fact, orgId));
+  return (await membershipStatus(env, userId, orgId, requestId)) === "active";
+}
+
+/**
+ * Which of `userIds` are active members of the workspace, asked in parallel.
+ * `null` when any one of them could not be determined.
+ *
+ * ONE CALL PER MEMBER. membership-worker has no internal route that answers
+ * for a set of subjects (or lists a workspace's active members) in one
+ * request; `authorization-context` takes a single subject. Two calls for a
+ * direct conversation; a hundred for the largest group. Recorded as a gap in
+ * specs/epics/up-messenger/IMPLEMENTATION-STATUS.md.
+ */
+export async function activeMembersAmong(
+  env: Env,
+  userIds: string[],
+  orgId: string,
+  requestId: string,
+): Promise<Set<string> | null> {
+  const statuses = await Promise.all(userIds.map((userId) => membershipStatus(env, userId, orgId, requestId)));
+  if (statuses.includes("unknown")) return null;
+  return new Set(userIds.filter((_, index) => statuses[index] === "active"));
 }

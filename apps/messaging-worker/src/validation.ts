@@ -6,6 +6,7 @@ import type {
   ReplenishPreKeysRequest,
   SignedPreKey,
 } from "@saas/contracts/messaging";
+import { isEnvelopePublicId, isSubjectId, parseDevicePublicId } from "./ids.js";
 
 // Shape and size checks for uploaded key material.
 //
@@ -284,17 +285,184 @@ export function validateReplenishPreKeys(body: unknown): Validated<ValidReplenis
   return { ok: true, value: { oneTimePreKeys, kyberOneTimePreKeys, signedPreKey, kyberLastResortPreKey } };
 }
 
+// ── Conversations ───────────────────────────────────────────
+
+function parseSubjectIds(c: Collector, field: string, value: unknown, max: number): string[] {
+  if (!Array.isArray(value)) {
+    c.add(field, "Must be an array of member ids");
+    return [];
+  }
+  if (value.length > max) {
+    c.add(field, `At most ${max} member ids`);
+    return [];
+  }
+  const seen = new Set<string>();
+  for (let i = 0; i < value.length; i++) {
+    const id: unknown = value[i];
+    if (typeof id !== "string" || !isSubjectId(id)) {
+      c.add(`${field}[${i}]`, "Must be a member id");
+      continue;
+    }
+    seen.add(id);
+  }
+  return [...seen];
+}
+
+export type ValidCreateConversation = { kind: "direct"; userId: string } | { kind: "group"; userIds: string[] };
+
+/** Shape only: who the ids name, and how many members that makes with the caller, is the handler's question. */
+export function validateCreateConversation(body: unknown): Validated<ValidCreateConversation> {
+  if (!isPlainObject(body)) return { ok: false, fields: { body: ["Request body must be a JSON object"] } };
+  const c = new Collector();
+  if (body.kind === "direct") {
+    if (typeof body.userId !== "string" || !isSubjectId(body.userId)) {
+      c.add("userId", "Must be a member id");
+      return { ok: false, fields: c.fields };
+    }
+    return { ok: true, value: { kind: "direct", userId: body.userId } };
+  }
+  if (body.kind === "group") {
+    const userIds = parseSubjectIds(c, "userIds", body.userIds, MESSAGING_LIMITS.maxConversationMembers);
+    if (!c.empty) return { ok: false, fields: c.fields };
+    return { ok: true, value: { kind: "group", userIds } };
+  }
+  c.add("kind", "Must be direct or group");
+  return { ok: false, fields: c.fields };
+}
+
+export interface ValidUpdateMembers {
+  add: string[];
+  remove: string[];
+}
+
+export function validateUpdateMembers(body: unknown): Validated<ValidUpdateMembers> {
+  if (!isPlainObject(body)) return { ok: false, fields: { body: ["Request body must be a JSON object"] } };
+  const c = new Collector();
+  const add =
+    body.add === undefined ? [] : parseSubjectIds(c, "add", body.add, MESSAGING_LIMITS.maxConversationMembers);
+  const remove =
+    body.remove === undefined
+      ? []
+      : parseSubjectIds(c, "remove", body.remove, MESSAGING_LIMITS.maxConversationMembers);
+  if (!c.empty) return { ok: false, fields: c.fields };
+  if (add.length === 0 && remove.length === 0) {
+    return { ok: false, fields: { body: ["Provide add or remove"] } };
+  }
+  if (add.some((id) => remove.includes(id))) {
+    return { ok: false, fields: { body: ["A member id cannot be in both add and remove"] } };
+  }
+  return { ok: true, value: { add, remove } };
+}
+
+// ── Sending ─────────────────────────────────────────────────
+
+/** A send's body may be this large; every other route keeps `MAX_BODY_BYTES`. */
+export const MAX_SEND_BODY_BYTES = MESSAGING_LIMITS.maxSendBodyBytes;
+
+/** Longest base64 text of a ciphertext at the size cap. */
+const MAX_CIPHERTEXT_CHARS = Math.ceil(MESSAGING_LIMITS.maxCiphertextBytes / 3) * 4;
+
+export interface ValidEnvelope {
+  /** Device UUID. */
+  deviceId: string;
+  type: number;
+  /** Canonical base64, exactly as supplied. */
+  ciphertext: string;
+}
+
+export interface ValidSendMessage {
+  /** Device UUID. */
+  senderDeviceId: string;
+  envelopes: ValidEnvelope[];
+  ephemeral: boolean;
+}
+
+/**
+ * A ciphertext is bytes the server will never read. It is checked for exactly
+ * two things: that it is canonical base64 (one spelling per byte string, so
+ * what is stored and handed on is what was sent) and that it is 1 byte to
+ * 64 KiB long.
+ */
+export function validateSendMessage(body: unknown): Validated<ValidSendMessage> {
+  if (!isPlainObject(body)) return { ok: false, fields: { body: ["Request body must be a JSON object"] } };
+  const c = new Collector();
+
+  const senderDeviceId = typeof body.senderDeviceId === "string" ? parseDevicePublicId(body.senderDeviceId) : null;
+  if (!senderDeviceId) c.add("senderDeviceId", "Must be a device id");
+
+  if (body.ephemeral !== undefined && typeof body.ephemeral !== "boolean") {
+    c.add("ephemeral", "Must be a boolean");
+  }
+
+  const envelopes: ValidEnvelope[] = [];
+  if (!Array.isArray(body.envelopes)) {
+    c.add("envelopes", "Must be an array");
+  } else if (body.envelopes.length > MESSAGING_LIMITS.maxEnvelopesPerSend) {
+    c.add("envelopes", `At most ${MESSAGING_LIMITS.maxEnvelopesPerSend} envelopes per send`);
+  } else {
+    const seen = new Set<string>();
+    for (let i = 0; i < body.envelopes.length; i++) {
+      const envelope: unknown = body.envelopes[i];
+      const field = `envelopes[${i}]`;
+      if (!isPlainObject(envelope)) {
+        c.add(field, "Must be an object with deviceId, type and ciphertext");
+        continue;
+      }
+      const deviceId = typeof envelope.deviceId === "string" ? parseDevicePublicId(envelope.deviceId) : null;
+      if (!deviceId) c.add(`${field}.deviceId`, "Must be a device id");
+      else if (seen.has(deviceId)) c.add(`${field}.deviceId`, "Duplicate device id in this send");
+      const okType = checkInteger(c, `${field}.type`, envelope.type, 0, MESSAGING_LIMITS.maxEnvelopeType);
+
+      let okCiphertext = false;
+      const ciphertext = envelope.ciphertext;
+      if (typeof ciphertext !== "string") {
+        c.add(`${field}.ciphertext`, "Must be a base64 string");
+      } else if (ciphertext.length === 0 || ciphertext.length > MAX_CIPHERTEXT_CHARS) {
+        c.add(`${field}.ciphertext`, `Must be 1 to ${MESSAGING_LIMITS.maxCiphertextBytes} bytes of standard padded base64`);
+      } else {
+        const info = inspectBase64(ciphertext);
+        if (!info || info.length < 1 || info.length > MESSAGING_LIMITS.maxCiphertextBytes) {
+          c.add(`${field}.ciphertext`, `Must be 1 to ${MESSAGING_LIMITS.maxCiphertextBytes} bytes of standard padded base64`);
+        } else {
+          okCiphertext = true;
+        }
+      }
+
+      if (deviceId && !seen.has(deviceId) && okType && okCiphertext) {
+        seen.add(deviceId);
+        envelopes.push({ deviceId, type: envelope.type as number, ciphertext: ciphertext as string });
+      }
+    }
+  }
+
+  if (!c.empty || !senderDeviceId) return { ok: false, fields: c.fields };
+  return { ok: true, value: { senderDeviceId, envelopes, ephemeral: body.ephemeral === true } };
+}
+
+export function validateAcks(body: unknown): Validated<{ ids: string[] }> {
+  if (!isPlainObject(body)) return { ok: false, fields: { body: ["Request body must be a JSON object"] } };
+  const ids = body.ids;
+  if (!Array.isArray(ids) || ids.length < 1 || ids.length > MESSAGING_LIMITS.maxAckIds) {
+    return { ok: false, fields: { ids: [`Must be an array of 1 to ${MESSAGING_LIMITS.maxAckIds} envelope ids`] } };
+  }
+  if (!ids.every(isEnvelopePublicId)) {
+    return { ok: false, fields: { ids: ["Every id must be an envelope id (env_ and 32 lowercase hex characters)"] } };
+  }
+  return { ok: true, value: { ids: [...new Set(ids)] } };
+}
+
 export type ParsedBody = { ok: true; body: unknown } | { ok: false; reason: "too_large" | "invalid_json" };
 
 /**
- * Read a JSON body of at most `MAX_BODY_BYTES`. The stream is read chunk by
- * chunk and abandoned the moment it passes the cap, so a caller cannot make
- * the Worker buffer a body it was always going to refuse (this runs before
- * the membership check, on purpose: validation needs no round-trip).
+ * Read a JSON body of at most `maxBytes` (`MAX_BODY_BYTES` unless the route
+ * says otherwise). The stream is read chunk by chunk and abandoned the moment
+ * it passes the cap, so a caller cannot make the Worker buffer a body it was
+ * always going to refuse (this runs before the membership check, on purpose:
+ * validation needs no round-trip).
  */
-export async function readJsonBody(request: Request): Promise<ParsedBody> {
+export async function readJsonBody(request: Request, maxBytes: number = MAX_BODY_BYTES): Promise<ParsedBody> {
   const declared = Number(request.headers.get("content-length") ?? "0");
-  if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) return { ok: false, reason: "too_large" };
+  if (Number.isFinite(declared) && declared > maxBytes) return { ok: false, reason: "too_large" };
   if (!request.body) return { ok: false, reason: "invalid_json" };
 
   const reader = request.body.getReader();
@@ -305,7 +473,7 @@ export async function readJsonBody(request: Request): Promise<ParsedBody> {
       const { done, value } = await reader.read();
       if (done) break;
       total += value.byteLength;
-      if (total > MAX_BODY_BYTES) {
+      if (total > maxBytes) {
         await reader.cancel();
         return { ok: false, reason: "too_large" };
       }

@@ -3,8 +3,17 @@
 // resolved from the workspace's orun secrets at deploy time (wire-live) or from the
 // committed wiring.fixture.json for offline dry-runs (wire-fixture).
 //
-// The messaging worker is a key directory (up-messenger UP2): devices and their
-// PUBLIC prekeys in the platform database. It holds no secrets and no private key.
+// The messaging worker is a key directory and a mailbox (up-messenger UP2, UP3):
+// devices, their PUBLIC prekeys and conversation membership in the platform
+// database; ciphertext envelopes in one Mailbox Durable Object per device. It
+// holds no secrets and no private key.
+//
+// MAILBOX is a SQLite-backed Durable Object class (`new_sqlite_classes`), the
+// only kind the Workers Free plan allows. The binding and its migration are
+// repeated in every environment because wrangler inherits neither. The class
+// is in this Worker's own script, so its first deploy needs no placeholder.
+// A migration tag is applied once per deployed Worker and never edited: the
+// next change to the class list is a new entry with tag "v2".
 {
   "name": "up-messaging-worker",
   "compatibility_date": "2025-05-01",
@@ -14,11 +23,27 @@
   "vars": {
     "ENVIRONMENT": "local"
   },
+  "durable_objects": {
+    "bindings": [
+      { "name": "MAILBOX", "class_name": "Mailbox" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["Mailbox"] }
+  ],
   "env": {
     "dev": {
       "vars": {
         "ENVIRONMENT": "dev"
-      }
+      },
+      "durable_objects": {
+        "bindings": [
+          { "name": "MAILBOX", "class_name": "Mailbox" }
+        ]
+      },
+      "migrations": [
+        { "tag": "v1", "new_sqlite_classes": ["Mailbox"] }
+      ]
     },
     "stage": {
       "workers_dev": false,
@@ -41,6 +66,14 @@
           "binding": "POLICY_WORKER",
           "service": "up-policy-worker-stage"
         }
+      ],
+      "durable_objects": {
+        "bindings": [
+          { "name": "MAILBOX", "class_name": "Mailbox" }
+        ]
+      },
+      "migrations": [
+        { "tag": "v1", "new_sqlite_classes": ["Mailbox"] }
       ]
     },
     "prod": {
@@ -64,6 +97,14 @@
           "binding": "POLICY_WORKER",
           "service": "up-policy-worker-prod"
         }
+      ],
+      "durable_objects": {
+        "bindings": [
+          { "name": "MAILBOX", "class_name": "Mailbox" }
+        ]
+      },
+      "migrations": [
+        { "tag": "v1", "new_sqlite_classes": ["Mailbox"] }
       ]
     }
   }
