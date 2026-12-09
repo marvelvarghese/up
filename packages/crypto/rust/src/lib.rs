@@ -61,6 +61,8 @@ const MAX_REGISTRATION_ID: u32 = 16380;
 /// The safety number: Signal's parameters (version 2, 5200 hash rounds).
 const FINGERPRINT_VERSION: u32 = 2;
 const FINGERPRINT_ITERATIONS: u32 = 5200;
+/// The application's record kept beside the keys holds identifiers only.
+const MAX_APP_DATA_BYTES: usize = 4096;
 
 type SignalResult<T> = std::result::Result<T, SignalProtocolError>;
 
@@ -219,6 +221,7 @@ pub struct CryptoStore {
     next_pre_key_id: u32,
     next_signed_pre_key_id: u32,
     next_kyber_pre_key_id: u32,
+    app_data: String,
 }
 
 #[wasm_bindgen]
@@ -247,6 +250,7 @@ impl CryptoStore {
             next_pre_key_id: rng.random_range(1..=MAX_KEY_ID),
             next_signed_pre_key_id: rng.random_range(1..=MAX_KEY_ID),
             next_kyber_pre_key_id: rng.random_range(1..=MAX_KEY_ID),
+            app_data: String::new(),
         })
     }
 
@@ -281,6 +285,7 @@ impl CryptoStore {
             next_pre_key_id: state.next_pre_key_id,
             next_signed_pre_key_id: state.next_signed_pre_key_id,
             next_kyber_pre_key_id: state.next_kyber_pre_key_id,
+            app_data: state.app_data,
         };
         for entry in state.identities {
             store.identity.known.insert(
@@ -351,9 +356,58 @@ impl CryptoStore {
         self.local.device_id().into()
     }
 
+    /// Give this device the number its server assigned at registration.
+    ///
+    /// A store is created before the server has seen it, so it starts with a
+    /// provisional device id. The number is part of the address every session
+    /// and sender key is bound to, so it can change only while there are
+    /// none: afterwards this fails with `invalid_argument`. Setting the id it
+    /// already has always succeeds.
+    #[wasm_bindgen(js_name = setLocalDeviceId)]
+    pub fn set_local_device_id(&mut self, device: u32) -> Result<(), JsError> {
+        let id = device_id(device)?;
+        if id == self.local.device_id() {
+            return Ok(());
+        }
+        if !self.sessions.records.is_empty() || !self.sender_keys.records.is_empty() {
+            return Err(invalid(
+                "the device id cannot change once a session or a sender key exists",
+            ));
+        }
+        self.local = ProtocolAddress::new(self.local.name().to_owned(), id);
+        Ok(())
+    }
+
     #[wasm_bindgen(getter, js_name = registrationId)]
     pub fn registration_id(&self) -> u32 {
         self.identity.registration_id
+    }
+
+    /// Sessions this device holds with other devices.
+    #[wasm_bindgen(js_name = sessionCount)]
+    pub fn session_count(&self) -> u32 {
+        self.sessions.records.len() as u32
+    }
+
+    /// The application's own record, exported and imported with the keys.
+    /// Opaque here; empty until `setAppData` is called.
+    #[wasm_bindgen(getter, js_name = appData)]
+    pub fn app_data(&self) -> String {
+        self.app_data.clone()
+    }
+
+    /// Replace the application's record. At most 4096 bytes: it is for a few
+    /// identifiers, not for messages.
+    #[wasm_bindgen(js_name = setAppData)]
+    pub fn set_app_data(&mut self, value: &str) -> Result<(), JsError> {
+        if value.len() > MAX_APP_DATA_BYTES {
+            return Err(invalid(format!(
+                "app data is {} bytes; the limit is {MAX_APP_DATA_BYTES}",
+                value.len()
+            )));
+        }
+        self.app_data = value.to_owned();
+        Ok(())
     }
 
     /// The public identity key: 33 bytes, what a server stores and a bundle
@@ -756,6 +810,7 @@ impl CryptoStore {
             next_pre_key_id: self.next_pre_key_id,
             next_signed_pre_key_id: self.next_signed_pre_key_id,
             next_kyber_pre_key_id: self.next_kyber_pre_key_id,
+            app_data: self.app_data.clone(),
             ..Default::default()
         };
         for ((name, device_id), key) in &self.identity.known {

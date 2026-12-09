@@ -19,6 +19,8 @@ import {
   type Fingerprint,
   type MethodName,
   type Methods,
+  type ModuleInfo,
+  type ModuleInfoRequest,
   type OpenRequest,
   type PreKeyBundle,
   type PublicPreKey,
@@ -35,6 +37,7 @@ export {
   type Ciphertext,
   type CryptoErrorCode,
   type Fingerprint,
+  type ModuleInfo,
   type PreKeyBundle,
   type PublicPreKey,
   type SignedPublicPreKey,
@@ -88,6 +91,24 @@ export interface CryptoClient {
   processSenderKeyDistributionMessage(sender: Address, message: Uint8Array): Promise<void>;
   groupEncrypt(distributionId: string, plaintext: Uint8Array): Promise<Uint8Array>;
   groupDecrypt(sender: Address, ciphertext: Uint8Array): Promise<Uint8Array>;
+
+  /**
+   * Give this device the number its server assigned at registration, and
+   * resolve with the address it now has. A store is created before the
+   * server has seen it, so it starts with a provisional number. Refused with
+   * `invalid_argument` once a session or a sender key exists: they are bound
+   * to the address.
+   */
+  setLocalDeviceId(deviceId: number): Promise<Address>;
+  /** Sessions this device holds with other devices. */
+  sessionCount(): Promise<number>;
+  /**
+   * The application's own record, kept (and encrypted) with the keys so the
+   * two cannot drift apart: the web client keeps the server's id for this
+   * device here. Opaque to the crypto core; at most 4096 bytes.
+   */
+  appData(): Promise<string>;
+  setAppData(value: string): Promise<void>;
 
   /** Stop the worker. The state stays in IndexedDB. */
   close(): Promise<void>;
@@ -208,6 +229,18 @@ class Client implements CryptoClient {
   groupDecrypt(sender: Address, ciphertext: Uint8Array) {
     return this.call("groupDecrypt", sender, ciphertext);
   }
+  setLocalDeviceId(deviceId: number) {
+    return this.call("setLocalDeviceId", deviceId);
+  }
+  sessionCount() {
+    return this.call("sessionCount");
+  }
+  appData() {
+    return this.call("appData");
+  }
+  async setAppData(value: string) {
+    await this.call("setAppData", value);
+  }
 
   async close() {
     await this.stop("close");
@@ -258,4 +291,32 @@ export async function openCryptoStore(options: OpenOptions): Promise<CryptoClien
     throw error;
   });
   return new Client(worker, info, persisted);
+}
+
+/**
+ * What the crypto module is: the libsignal tag it was built from and the
+ * integrity value it is fetched with. Loads the module in a short-lived
+ * worker and opens no store, so it works while another tab holds the store.
+ */
+export async function cryptoModuleInfo(options: { worker?: Worker; wasmUrl?: string | URL } = {}): Promise<ModuleInfo> {
+  const worker = options.worker ?? spawnCryptoWorker();
+  try {
+    return await new Promise<ModuleInfo>((resolve, reject) => {
+      worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
+        const response = event.data;
+        if (response.kind === "module-info") resolve(response.info);
+        else if (response.kind === "module-info-failed") reject(new CryptoError(response.code, response.message));
+      };
+      worker.onerror = (event) => {
+        reject(new CryptoError("worker_failed", event.message || "the crypto worker did not start"));
+      };
+      const request: ModuleInfoRequest = {
+        kind: "module-info",
+        ...(options.wasmUrl !== undefined ? { wasmUrl: String(options.wasmUrl) } : {}),
+      };
+      worker.postMessage(request);
+    });
+  } finally {
+    worker.terminate();
+  }
 }

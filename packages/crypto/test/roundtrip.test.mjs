@@ -297,3 +297,50 @@ test("arguments are checked", () => {
   assert.equal(code(() => alice.encrypt("nobody", 1, enc.encode("x"), now())), "session_not_found");
   assert.equal(code(() => alice.decrypt("bob", 1, 7, new Uint8Array(4))), "invalid_argument");
 });
+
+test("a device takes the number its server assigned, until a session exists", () => {
+  // Registration: the store exists before the server has seen it.
+  let alice = CryptoStore.create("usr_alice", 1);
+  const bob = CryptoStore.create("usr_bob", 1);
+  const bundle = publish(alice);
+  assert.equal(alice.sessionCount(), 0);
+
+  alice.setLocalDeviceId(7);
+  assert.equal(alice.deviceId, 7);
+  assert.equal(code(() => alice.setLocalDeviceId(0)), "invalid_argument");
+  assert.equal(code(() => alice.setLocalDeviceId(128)), "invalid_argument");
+
+  // The number survives export and import, and the keys published before it
+  // changed still start a session at the new address.
+  const identity = alice.identityKey;
+  alice = CryptoStore.importState(alice.exportState());
+  assert.equal(alice.deviceId, 7);
+  assert.deepEqual(alice.identityKey, identity);
+  startSession(bob, { ...bundle, deviceId: 7 });
+  assert.equal(receive(alice, bob, send(bob, alice, "to device 7")), "to device 7");
+  assert.equal(receive(bob, alice, send(alice, bob, "from device 7")), "from device 7");
+
+  // Sessions are bound to the address: it cannot move under them.
+  assert.equal(alice.sessionCount(), 1);
+  assert.equal(code(() => alice.setLocalDeviceId(8)), "invalid_argument");
+  assert.equal(alice.deviceId, 7);
+  alice.setLocalDeviceId(7); // the number it already has is always fine
+});
+
+test("a sender key also pins the device number", () => {
+  const alice = CryptoStore.create("usr_alice", 1);
+  alice.createSenderKeyDistributionMessage("01234567-89ab-4def-8123-456789abcdef");
+  assert.equal(code(() => alice.setLocalDeviceId(2)), "invalid_argument");
+});
+
+test("the application's record travels with the keys", () => {
+  let store = CryptoStore.create("usr_alice", 1);
+  assert.equal(store.appData, "");
+  const record = JSON.stringify({ deviceId: "dev_0123456789abcdef0123456789abcdef" });
+  store.setAppData(record);
+  store = CryptoStore.importState(store.exportState());
+  assert.equal(store.appData, record);
+  store.setAppData("");
+  assert.equal(CryptoStore.importState(store.exportState()).appData, "");
+  assert.equal(code(() => store.setAppData("x".repeat(4097))), "invalid_argument");
+});
