@@ -11,4 +11,5 @@ Applies this repo's ordered migrations to the environment's Cloudflare D1 databa
 
 ## Depended on by
 
+- **messaging-worker** — Cloudflare Worker for the Up messenger key directory (devices, public prekeys, prekey bundles)
 - **notifications-worker** — Cloudflare Worker for the Notifications bounded context

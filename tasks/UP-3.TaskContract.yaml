@@ -1,0 +1,36 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+spec:
+  goal: A messaging worker stores each member's devices and public prekeys and hands out prekey bundles, with workspaces that have members and invites.
+  affects:
+    - apps/messaging-worker/**
+    - apps/api-edge/**
+    - apps/identity-worker/**
+    - apps/membership-worker/**
+    - apps/policy-worker/**
+    - apps/web-console-next/**
+    - packages/contracts/**
+    - packages/db/**
+    - packages/sdk/**
+    - packages/policy-engine/**
+    - packages/testing/**
+    - infra/**
+    - tests/**
+    - tooling/**
+    - intent.yaml
+    - package.json
+    - pnpm-lock.yaml
+    - pnpm-workspace.yaml
+    - turbo.json
+    - specs/epics/up-messenger/**
+    - tasks/**
+    - .gitignore
+    - AGENTS.md
+    - README.md
+  doneWhen:
+    - the device and prekey migration is applied on stage and prod
+    - POST devices registers a device with its identity key and prekeys, and GET lists the caller's devices
+    - a concurrency test fetches bundles 50 times in parallel and no one-time prekey is returned twice
+    - a bundle fetch for a member of another workspace answers 404
+    - solo mode is off on stage and prod, so a workspace owner can invite a member
+  gates: []

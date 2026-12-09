@@ -2,7 +2,7 @@
 
 A multi-tenant SaaS on Cloudflare alone, kept as an
 [Orun](https://github.com/sourceplane/orun) desired-state repository:
-twelve bounded-context Workers behind one public edge API, a Next.js console
+thirteen bounded-context Workers behind one public edge API, a Next.js console
 on Workers + Static Assets, and Cloudflare D1 and KV as the data plane.
 Merges to `main` deploy it to `stage` and `prod`.
 
@@ -21,7 +21,7 @@ operate it: [ai/context/operations.md](ai/context/operations.md).
 | Surface | Where |
 |---|---|
 | The public HTTP API — the only Worker with a public route | `apps/api-edge` |
-| Bounded-context Workers (identity, membership, projects, policy, events, config, metering, billing, notifications, webhooks, integrations, admin), reached only through the edge | `apps/*-worker` |
+| Bounded-context Workers (identity, membership, projects, policy, events, config, metering, billing, notifications, webhooks, integrations, admin, messaging), reached only through the edge | `apps/*-worker` |
 | The console | `apps/web-console-next` |
 | API, tenancy, event and error types shared by every Worker and the console | `packages/contracts` |
 | D1 executor, repositories and migrations | `packages/db` |
