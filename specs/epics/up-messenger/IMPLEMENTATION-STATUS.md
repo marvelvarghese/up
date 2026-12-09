@@ -6,7 +6,7 @@ the code departed from `design.md`.
 | Milestone | State | PR |
 |---|---|---|
 | UP0 — the spec | | |
-| UP1 — the crypto core | In review (UP-2). Built, tested in CI and in a browser; not yet on stage | #PR_NUMBER |
+| UP1 — the crypto core | In review (UP-2). Built, tested in CI and in a browser; not yet on stage | #4 |
 | UP2 — devices and keys | | |
 | UP3 — one-to-one messages | | |
 | UP4 — groups and a second device | | |
@@ -39,8 +39,8 @@ The spike succeeded: `libsignal-protocol` at tag `v0.109.2` compiles to
 
 | What | Value |
 |---|---|
-| `up_crypto_bg.wasm`, raw | WASM_RAW bytes |
-| `up_crypto_bg.wasm`, gzip -9 | **WASM_GZ bytes (WASM_GZ_KB KB)** — budget 1.5 MB |
+| `up_crypto_bg.wasm`, raw | 656,533 bytes |
+| `up_crypto_bg.wasm`, gzip -9 | **263,471 bytes (0.26 MB)** — budget 1.5 MB |
 | Build settings | `opt-level = "z"`, LTO, one codegen unit, `panic = "abort"`, then `wasm-opt -Oz` |
 | Toolchain | Rust 1.98.1 (image pinned by digest), wasm-bindgen 0.2.130, binaryen version_134.a |
 | First message of a session (prekey message, 9-byte plaintext) | 1767 bytes: it carries a Kyber-1024 ciphertext |
