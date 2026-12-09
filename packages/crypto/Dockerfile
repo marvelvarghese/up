@@ -8,7 +8,10 @@
 # compares the module it produces with the committed one
 # (.github/workflows/crypto.yml).
 #
-#   docker build -t up-crypto-build packages/crypto
+# Run it through scripts/build-in-docker.sh, which builds and runs this image
+# as linux/amd64 on every host: the module's bytes depend on the machine rustc
+# runs on, and linux/amd64 is the canonical one.
+#
 #   packages/crypto/scripts/build-in-docker.sh
 FROM rust:1.98.1@sha256:a8a5f0a1e5fe7dfe1d352591e4a1c7dd2c08fd70475cae872cf3458ba0df0546
 

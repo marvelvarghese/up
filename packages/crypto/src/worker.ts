@@ -215,8 +215,10 @@ const handlers: Handlers = {
 async function call(request: CallRequest): Promise<unknown> {
   const current = opened;
   if (!current) throw new CryptoError("store_closed", "the store is not open");
+  if (!Object.hasOwn(handlers, request.method)) {
+    throw new CryptoError("invalid_argument", `unknown method ${String(request.method)}`);
+  }
   const handler = handlers[request.method] as (current: OpenStore, ...args: unknown[]) => unknown;
-  if (!handler) throw new CryptoError("invalid_argument", `unknown method ${String(request.method)}`);
   const result = await handler(current, ...request.args);
   // Durable before the answer leaves: see StateVault.save.
   if (MUTATING.has(request.method)) await current.vault.save(current.store.exportState());

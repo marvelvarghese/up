@@ -40,13 +40,26 @@ The spike succeeded: `libsignal-protocol` at tag `v0.109.2` compiles to
 | What | Value |
 |---|---|
 | `up_crypto_bg.wasm`, raw | 656,533 bytes |
-| `up_crypto_bg.wasm`, gzip -9 | **263,471 bytes (0.26 MB)** — budget 1.5 MB |
+| `up_crypto_bg.wasm`, gzip -9 (as the runner measures it) | **263,855 bytes (0.26 MB)** — budget 1.5 MB |
 | Build settings | `opt-level = "z"`, LTO, one codegen unit, `panic = "abort"`, then `wasm-opt -Oz` |
 | Toolchain | Rust 1.98.1 (image pinned by digest), wasm-bindgen 0.2.130, binaryen version_134.a |
 | First message of a session (prekey message, 9-byte plaintext) | 1767 bytes: it carries a Kyber-1024 ciphertext |
 | Later messages (16-byte plaintext) | 72–121 bytes |
 | A prekey bundle's public keys and signatures | 1796 bytes |
 | Exported state with 100 EC and 100 Kyber one-time prekeys | 497 KB |
+
+**Reproducibility**
+
+The module is byte-reproducible when it is built as `linux/amd64`, and only
+then: rustc's wasm32 output depends on the machine it runs on. A native arm64
+build of the same source is 658,518 bytes; the x86_64 build is 656,533.
+
+So the build script always runs the pinned image as `linux/amd64`. Three
+builds of this source gave the same bytes (`up_crypto_bg.wasm` sha256
+`9cdb74cb…dbdc5`): two GitHub runners from nothing, and an Apple-silicon Mac
+under emulation. The committed `pkg/` is that build, taken from the pull
+request's first Crypto core run, and `crypto.yml` fails if a fresh build ever
+differs from it by a byte.
 
 **The "done when" list**
 

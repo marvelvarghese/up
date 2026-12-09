@@ -17,12 +17,18 @@ pnpm --filter @saas/crypto test           # the round trip, against that build
 git add packages/crypto/pkg
 ```
 
+The build always runs the pinned image as `linux/amd64`, because the bytes
+depend on the machine rustc runs on: a native arm64 build of the same source
+is a different module. On an Apple-silicon Mac that means emulation, about
+twelve minutes from cold and seconds after that. Do not build the image for
+another platform and commit the result; CI will refuse it.
+
 `pkg/` is committed on purpose. `.github/workflows/crypto.yml` rebuilds it on
 a clean runner from the pinned toolchain and the pinned libsignal tag, runs
 the tests against that fresh build, and fails if the committed files are not
-byte-for-byte what it built. If it fails after a legitimate change, download
-the run's `up-crypto-pkg` artifact (`gh run download <run> -n up-crypto-pkg`)
-into `pkg/` and commit that.
+byte-for-byte what it built. Without Docker, push the source change, let that
+job fail, and commit its `up-crypto-pkg` artifact
+(`gh run download <run> -n up-crypto-pkg -D packages/crypto/pkg`).
 
 ## Upgrading libsignal
 
