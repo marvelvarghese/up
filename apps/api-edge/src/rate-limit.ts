@@ -57,7 +57,9 @@ export type RouteFamily =
   | "billing"
   | "audit"
   | "notifications"
-  | "integrations";
+  | "integrations"
+  | "messaging"
+  | "prekey_bundles";
 
 interface BucketLimits {
   /** Bucket capacity (max tokens). */
@@ -120,6 +122,21 @@ const LIMITS: Record<RouteFamily, FamilyConfig> = {
     identity: { limit: 60, windowSec: 60 },
     org: { limit: 300, windowSec: 60 },
   },
+  // Up messenger: device registration, listing, revocation, prekey uploads
+  // and counts.
+  messaging: {
+    identity: { limit: 60, windowSec: 60 },
+    org: { limit: 300, windowSec: 60 },
+  },
+  // Prekey-bundle fetches. Each one spends a one-time prekey of every device
+  // of the member it asks about, so this is the route a caller could use to
+  // drain someone's keys: 60 a minute per caller. The workspace bucket is
+  // wider than the others because a workspace's honest traffic here grows
+  // with its size (every member fetches bundles for the people they write to).
+  prekey_bundles: {
+    identity: { limit: 60, windowSec: 60 },
+    org: { limit: 1200, windowSec: 60 },
+  },
 };
 
 const KV_PREFIX = "rl:v1";
@@ -134,6 +151,15 @@ const DURABLE_LIMIT_METHODS: ReadonlySet<string> = new Set([
   "PATCH",
   "PUT",
   "DELETE",
+]);
+
+// Families whose READS also pay the durable cross-isolate limiter. A read is
+// normally limited in-isolate (approximate: the effective cap scales with the
+// number of live isolates), which is fine for a read that changes nothing. A
+// prekey-bundle fetch is a GET that consumes keys, so its cap has to hold
+// across isolates exactly as a write's does.
+const DURABLE_READ_FAMILIES: ReadonlySet<RouteFamily> = new Set<RouteFamily>([
+  "prekey_bundles",
 ]);
 
 // In-isolate token-bucket state for safe (read) methods. Colo-local and
@@ -250,8 +276,9 @@ export async function enforceRateLimit(
   let decisions: BucketDecision[];
   let failureOpen = false;
 
-  if (DURABLE_LIMIT_METHODS.has(request.method)) {
-    // Unsafe (mutating) methods → durable, cross-isolate limiter.
+  if (DURABLE_LIMIT_METHODS.has(request.method) || DURABLE_READ_FAMILIES.has(routeFamily)) {
+    // Unsafe (mutating) methods, and the reads that spend something
+    // (DURABLE_READ_FAMILIES) → durable, cross-isolate limiter.
     const ns = env.RATE_LIMITER_DO;
     if (ns) {
       // PERF5 Stage B: precise per-(scope,key) counters in Durable Objects.

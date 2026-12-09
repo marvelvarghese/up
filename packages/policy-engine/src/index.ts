@@ -57,6 +57,7 @@ const ORG_ROLE_PERMISSIONS: Record<OrganizationRole, readonly string[]> = {
     "organization.integration.manage",
     "organization.integration.token.issue",
     "project.repo_link.write",
+    "organization.messaging.use",
   ],
   admin: [
     "organization.read",
@@ -98,6 +99,7 @@ const ORG_ROLE_PERMISSIONS: Record<OrganizationRole, readonly string[]> = {
     "organization.integration.manage",
     "organization.integration.token.issue",
     "project.repo_link.write",
+    "organization.messaging.use",
   ],
   builder: [
     "organization.read",
@@ -114,6 +116,7 @@ const ORG_ROLE_PERMISSIONS: Record<OrganizationRole, readonly string[]> = {
     "project.webhook.read",
     "organization.metering.read",
     "organization.integration.read",
+    "organization.messaging.use",
   ],
   viewer: [
     "organization.read",
@@ -126,11 +129,13 @@ const ORG_ROLE_PERMISSIONS: Record<OrganizationRole, readonly string[]> = {
     "project.webhook.read",
     "organization.metering.read",
     "organization.integration.read",
+    "organization.messaging.use",
   ],
   billing_admin: [
     "organization.read",
     "billing.read",
     "billing.manage",
+    "organization.messaging.use",
   ],
 };
 
@@ -247,6 +252,10 @@ const ALL_KNOWN_ACTIONS: ReadonlySet<string> = new Set([
   "organization.integration.manage",
   "organization.integration.token.issue",
   "project.repo_link.write",
+  // Up messenger (UP2): register devices, publish prekeys, fetch bundles.
+  // Every organization role holds it: messaging is open to every member of a
+  // workspace, and to nobody outside it.
+  "organization.messaging.use",
 ]);
 
 function isOrgRole(role: string): role is OrganizationRole {

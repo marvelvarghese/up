@@ -1,0 +1,161 @@
+/**
+ * Deployment-config tests for the messaging worker, and for the product
+ * profile UP2 turns on: workspaces with members and invitations (SOLO_MODE
+ * off in every Worker that reads it, and in the console's build default).
+ *
+ * They read the committed templates and render them from the offline wiring
+ * fixture themselves, so they are hermetic on a fresh checkout.
+ */
+
+import { spawnSync } from "node:child_process";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { REPO_ROOT } from "./helpers";
+
+function parseJsonc(raw: string): Record<string, unknown> {
+  return JSON.parse(raw.replace(/^\s*\/\/.*$/gm, "")) as Record<string, unknown>;
+}
+
+function read(relPath: string): string {
+  return fs.readFileSync(path.join(REPO_ROOT, relPath), "utf-8");
+}
+
+function renderFromFixture(appDir: string): Record<string, unknown> {
+  const outFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "wire-render-")), "wrangler.jsonc");
+  const result = spawnSync(
+    process.execPath,
+    [
+      path.join(REPO_ROOT, "tooling", "wire", "render.mjs"),
+      "--template",
+      path.join(REPO_ROOT, appDir, "wrangler.template.jsonc"),
+      "--out",
+      outFile,
+      "--map",
+      path.join(REPO_ROOT, appDir, "wiring.fixture.json"),
+    ],
+    { encoding: "utf-8" },
+  );
+  if (result.status !== 0) throw new Error(`wire render failed for ${appDir}: ${result.stderr}`);
+  return parseJsonc(fs.readFileSync(outFile, "utf-8"));
+}
+
+type Service = { binding: string; service: string };
+type D1 = { binding: string; database_name?: string; database_id: string };
+type EnvBlock = { vars?: Record<string, string>; services?: Service[]; d1_databases?: D1[]; workers_dev?: boolean };
+type Wrangler = { name: string; vars?: Record<string, string>; env: Record<string, EnvBlock> };
+
+const D1_ID_RE = /^[0-9a-f]{32}$|^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+describe("messaging-worker deployment config", () => {
+  const template = parseJsonc(read("apps/messaging-worker/wrangler.template.jsonc")) as unknown as Wrangler;
+  const rendered = renderFromFixture("apps/messaging-worker") as unknown as Wrangler;
+
+  it("is named for the fleet's worker prefix", () => {
+    expect(template.name).toBe("up-messaging-worker");
+  });
+
+  it.each(["stage", "prod"])("binds the %s platform database by wiring token, never a literal id", (env) => {
+    const db = template.env[env]!.d1_databases!.find((b) => b.binding === "PLATFORM_DB")!;
+    expect(db.database_id).toBe(`@@wiring(cloudflare-d1/${env}:d1_database_id)@@`);
+    expect(db.database_name).toBe(`up-${env}`);
+    const renderedDb = rendered.env[env]!.d1_databases!.find((b) => b.binding === "PLATFORM_DB")!;
+    expect(renderedDb.database_id).toMatch(D1_ID_RE);
+  });
+
+  it("renders different databases for stage and prod", () => {
+    const id = (env: string) => rendered.env[env]!.d1_databases![0]!.database_id;
+    expect(id("stage")).not.toBe(id("prod"));
+  });
+
+  it.each(["stage", "prod"])("binds membership and policy in %s, each to its own environment", (env) => {
+    expect(template.env[env]!.services).toEqual([
+      { binding: "MEMBERSHIP_WORKER", service: `up-membership-worker-${env}` },
+      { binding: "POLICY_WORKER", service: `up-policy-worker-${env}` },
+    ]);
+  });
+
+  it.each(["stage", "prod"])("is not publicly routable in %s", (env) => {
+    expect(template.env[env]!.workers_dev).toBe(false);
+  });
+
+  it("declares no secrets and no vars beyond the environment name", () => {
+    for (const env of ["dev", "stage", "prod"]) {
+      expect(Object.keys(template.env[env]!.vars ?? {})).toEqual(["ENVIRONMENT"]);
+    }
+    expect(read("apps/messaging-worker/component.yaml")).not.toContain("runtimeSecrets");
+  });
+
+  it("is registered as a component the way its neighbours are", () => {
+    const component = read("apps/messaging-worker/component.yaml");
+    expect(component).toContain("name: messaging-worker");
+    expect(component).toContain("type: cloudflare-worker-turbo");
+    expect(component).toContain("path: apps/messaging-worker");
+    expect(component).toContain('turboFilter: "@saas/messaging-worker"');
+    // Deploys on a merge to main, verifies on a pull request.
+    expect(component).toContain("triggerRef: github-push-main");
+    for (const dependency of ["membership-worker", "policy-worker", "cloudflare-d1", "db-migrate"]) {
+      expect(component).toContain(`- component: ${dependency}`);
+    }
+    for (const page of ["overview", "architecture", "runbook"]) {
+      expect(fs.existsSync(path.join(REPO_ROOT, "apps/messaging-worker/docs", `${page}.md`))).toBe(true);
+    }
+  });
+
+  it("keeps its rendered wrangler.jsonc out of git", () => {
+    expect(read(".gitignore")).toContain("apps/messaging-worker/wrangler.jsonc");
+  });
+});
+
+describe("api-edge reaches the messaging worker", () => {
+  const edge = parseJsonc(read("apps/api-edge/wrangler.template.jsonc")) as unknown as Wrangler;
+
+  it.each(["stage", "prod"])("binds MESSAGING_WORKER in %s to that environment's worker", (env) => {
+    const binding = edge.env[env]!.services!.find((s) => s.binding === "MESSAGING_WORKER");
+    expect(binding).toEqual({ binding: "MESSAGING_WORKER", service: `up-messaging-worker-${env}` });
+  });
+
+  it("declares the dependency, so the catalog and the plan know the edge", () => {
+    expect(read("apps/api-edge/component.yaml")).toContain("- component: messaging-worker");
+  });
+
+  it.each(["stage", "prod"])(
+    "is a binding target the fleet's placeholder step knows in %s (so the edge's first deploy cannot fail on it)",
+    (env) => {
+      const result = spawnSync(
+        process.execPath,
+        [path.join(REPO_ROOT, "tooling/deploy/fleet-stubs.mjs"), "--root", REPO_ROOT, "--env", env, "--list"],
+        { encoding: "utf-8" },
+      );
+      expect(result.status).toBe(0);
+      expect(result.stdout.split("\n")).toContain(`up-messaging-worker-${env}`);
+    },
+  );
+});
+
+describe("the product profile: workspaces with members and invitations", () => {
+  const SOLO_WORKERS = ["apps/api-edge", "apps/identity-worker", "apps/membership-worker"];
+
+  it.each(SOLO_WORKERS)("%s ships SOLO_MODE off in every environment", (app) => {
+    const template = parseJsonc(read(`${app}/wrangler.template.jsonc`)) as unknown as Wrangler;
+    expect(template.vars?.SOLO_MODE).toBe("false");
+    for (const env of ["dev", "stage", "prod"]) {
+      expect([app, env, template.env[env]!.vars?.SOLO_MODE]).toEqual([app, env, "false"]);
+    }
+  });
+
+  it("no worker template anywhere still turns the solo profile on", () => {
+    const apps = fs.readdirSync(path.join(REPO_ROOT, "apps"));
+    for (const app of apps) {
+      const file = path.join(REPO_ROOT, "apps", app, "wrangler.template.jsonc");
+      if (!fs.existsSync(file)) continue;
+      expect([app, /"SOLO_MODE"\s*:\s*"true"/.test(fs.readFileSync(file, "utf-8"))]).toEqual([app, false]);
+    }
+  });
+
+  it("the console builds with the solo profile off unless told otherwise", () => {
+    expect(read("apps/web-console-next/next.config.mjs")).toContain(
+      'NEXT_PUBLIC_SOLO_MODE: process.env.NEXT_PUBLIC_SOLO_MODE ?? "false"',
+    );
+  });
+});

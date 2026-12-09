@@ -732,3 +732,101 @@ describe("NotificationsClient", () => {
     ).rejects.toBeInstanceOf(NotFoundError);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Messaging (up-messenger UP2): devices, prekeys, prekey bundles
+// ---------------------------------------------------------------------------
+
+describe("MessagingClient", () => {
+  const registration = {
+    registrationId: 1234,
+    identityKey: "BQ==",
+    name: "Chrome on Mac",
+    signedPreKey: { keyId: 1, publicKey: "BQ==", signature: "AA==" },
+    kyberLastResortPreKey: { keyId: 1, publicKey: "CA==", signature: "AA==" },
+    oneTimePreKeys: [{ keyId: 1, publicKey: "BQ==" }],
+    kyberOneTimePreKeys: [{ keyId: 1, publicKey: "CA==", signature: "AA==" }],
+  };
+
+  it("registerDevice POSTs the registration to the org-scoped devices path", async () => {
+    const { fetch, calls } = captureFetch(
+      jsonResponse(envelope({ device: {}, revokedDeviceIds: [], prekeys: { oneTime: 1, kyberOneTime: 1 } }), {
+        status: 201,
+      }),
+    );
+    const res = await client(fetch).messaging.registerDevice("org_1", registration, { idempotencyKey: "idem-1" });
+    expect(calls[0]!.url).toBe("https://api.test/v1/organizations/org_1/devices");
+    expect(calls[0]!.init.method).toBe("POST");
+    expect(JSON.parse(String(calls[0]!.init.body))).toEqual(registration);
+    expect(new Headers(calls[0]!.init.headers).get("idempotency-key")).toBe("idem-1");
+    expect(res.prekeys).toEqual({ oneTime: 1, kyberOneTime: 1 });
+  });
+
+  it("listDevices GETs the caller's devices", async () => {
+    const { fetch, calls } = captureFetch(jsonResponse(envelope({ devices: [] })));
+    await client(fetch).messaging.listDevices("org_1");
+    expect(calls[0]!.url).toBe("https://api.test/v1/organizations/org_1/devices");
+    expect(calls[0]!.init.method).toBe("GET");
+  });
+
+  it("revokeDevice DELETEs the device", async () => {
+    const { fetch, calls } = captureFetch(jsonResponse(envelope({ device: {} })));
+    await client(fetch).messaging.revokeDevice("org_1", "dev_9");
+    expect(calls[0]!.url).toBe("https://api.test/v1/organizations/org_1/devices/dev_9");
+    expect(calls[0]!.init.method).toBe("DELETE");
+  });
+
+  it("replenishPreKeys PUTs to the device's prekeys path", async () => {
+    const { fetch, calls } = captureFetch(jsonResponse(envelope({ prekeys: { oneTime: 100, kyberOneTime: 100 } })));
+    const body = { oneTimePreKeys: [{ keyId: 2, publicKey: "BQ==" }] };
+    const res = await client(fetch).messaging.replenishPreKeys("org_1", "dev_9", body);
+    expect(calls[0]!.url).toBe("https://api.test/v1/organizations/org_1/devices/dev_9/prekeys");
+    expect(calls[0]!.init.method).toBe("PUT");
+    expect(JSON.parse(String(calls[0]!.init.body))).toEqual(body);
+    expect(res.prekeys.oneTime).toBe(100);
+  });
+
+  it("getPreKeyCount GETs the count path", async () => {
+    const { fetch, calls } = captureFetch(jsonResponse(envelope({ prekeys: { oneTime: 19, kyberOneTime: 80 } })));
+    const res = await client(fetch).messaging.getPreKeyCount("org_1", "dev_9");
+    expect(calls[0]!.url).toBe("https://api.test/v1/organizations/org_1/devices/dev_9/prekeys/count");
+    expect(calls[0]!.init.method).toBe("GET");
+    expect(res.prekeys).toEqual({ oneTime: 19, kyberOneTime: 80 });
+  });
+
+  it("fetchPreKeyBundles GETs the member's bundles", async () => {
+    const { fetch, calls } = captureFetch(jsonResponse(envelope({ userId: "usr_2", deviceIds: [], bundles: [] })));
+    const res = await client(fetch).messaging.fetchPreKeyBundles("org_1", "usr_2");
+    expect(calls[0]!.url).toBe("https://api.test/v1/organizations/org_1/members/usr_2/prekey-bundles");
+    expect(calls[0]!.init.method).toBe("GET");
+    expect(res.deviceIds).toEqual([]);
+  });
+
+  it("escapes ids placed in the path", async () => {
+    const { fetch, calls } = captureFetch(jsonResponse(envelope({ userId: "x", deviceIds: [], bundles: [] })));
+    await client(fetch).messaging.fetchPreKeyBundles("org/1", "usr 2");
+    expect(calls[0]!.url).toBe("https://api.test/v1/organizations/org%2F1/members/usr%202/prekey-bundles");
+  });
+
+  it("surfaces identity_key_mismatch with its code on a 409", async () => {
+    const { fetch } = captureFetch(errorResponse("identity_key_mismatch", 409));
+    await expect(client(fetch).messaging.registerDevice("org_1", registration)).rejects.toMatchObject({
+      code: "identity_key_mismatch",
+      status: 409,
+    });
+  });
+
+  it("surfaces NotFoundError for a member of another workspace", async () => {
+    const { fetch } = captureFetch(errorResponse("not_found", 404));
+    await expect(client(fetch).messaging.fetchPreKeyBundles("org_1", "usr_elsewhere")).rejects.toBeInstanceOf(
+      NotFoundError,
+    );
+  });
+
+  it("surfaces ValidationError for a malformed upload", async () => {
+    const { fetch } = captureFetch(errorResponse("validation_failed", 422));
+    await expect(client(fetch).messaging.replenishPreKeys("org_1", "dev_9", {})).rejects.toBeInstanceOf(
+      ValidationError,
+    );
+  });
+});
