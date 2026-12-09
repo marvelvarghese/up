@@ -43,7 +43,7 @@ export default function AppError({
           <Button variant="outline" onClick={() => reset()}>
             Try again
           </Button>
-          <Button onClick={() => router.push("/orgs")}>Back to organizations</Button>
+          <Button onClick={() => router.push("/")}>Back to Up</Button>
         </div>
       </div>
     </div>

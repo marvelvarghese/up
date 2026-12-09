@@ -9,7 +9,25 @@ export default {
       screens: { "2xl": "1400px" },
     },
     extend: {
+      // The messenger's one layout switch (up-messenger design §3.1): a phone,
+      // up to 640 px, shows one pane; from 641 px there are two.
+      screens: {
+        wide: "641px",
+      },
       colors: {
+        // Up's accent (indigo) and the surfaces built from it. Defined once,
+        // in globals.css, for light and dark.
+        up: {
+          accent: "hsl(var(--up-accent))",
+          "accent-foreground": "hsl(var(--up-accent-foreground))",
+          "accent-soft": "hsl(var(--up-accent-soft))",
+          "bubble-own": "hsl(var(--up-bubble-own))",
+          "bubble-own-foreground": "hsl(var(--up-bubble-own-foreground))",
+          "bubble-other": "hsl(var(--up-bubble-other))",
+          pane: "hsl(var(--up-pane))",
+          thread: "hsl(var(--up-thread))",
+          row: "hsl(var(--up-row))",
+        },
         border: "hsl(var(--border))",
         input: "hsl(var(--input))",
         ring: "hsl(var(--ring))",

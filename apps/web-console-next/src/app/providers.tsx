@@ -5,7 +5,6 @@ import { ThemeProvider as NextThemesProvider } from "next-themes";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { SessionProvider, useSession } from "@/lib/session";
 import { ToastProvider } from "@/components/ui/toast";
-import { CommandPaletteProvider } from "@/components/shell/command-palette";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { setAppConfig, type AppConfig } from "@/lib/app-config";
 
@@ -55,15 +54,16 @@ export function Providers({ config, children }: { config: AppConfig; children: R
   const [queryClient] = React.useState(makeQueryClient);
 
   return (
-    <NextThemesProvider attribute="class" defaultTheme="dark" enableSystem={false}>
+    <NextThemesProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
       <QueryClientProvider client={queryClient}>
         <QueryClientCtx.Provider value={queryClient}>
           <SessionProvider>
             <CacheResetOnAuthChange />
             <ToastProvider>
-              <TooltipProvider delayDuration={200}>
-                <CommandPaletteProvider>{children}</CommandPaletteProvider>
-              </TooltipProvider>
+              {/* The baseline console's command palette is not mounted: it
+                  navigated to projects, API keys and the rest, which the
+                  messenger no longer offers (up-messenger UP2). */}
+              <TooltipProvider delayDuration={200}>{children}</TooltipProvider>
             </ToastProvider>
           </SessionProvider>
         </QueryClientCtx.Provider>

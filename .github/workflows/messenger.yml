@@ -1,0 +1,81 @@
+name: Messenger shell
+
+# Up in a real browser, against a mocked API (tests/web-console-next/e2e):
+# sign-in state → first run (the real crypto module, in its worker, with its
+# IndexedDB vault) → the messenger shell at 1280 px and at 390 px.
+#
+# Plain Actions, not an Orun lane: it deploys nothing, needs no workspace and
+# no secret, and reaches no deployed environment: every API request is
+# answered by the test, and anything else off the runner is refused.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/web-console-next/**"
+      - "tests/web-console-next/**"
+      - "packages/crypto/**"
+      - "packages/sdk/**"
+      - "packages/contracts/**"
+      - "pnpm-lock.yaml"
+      - ".github/workflows/messenger.yml"
+  pull_request:
+    paths:
+      - "apps/web-console-next/**"
+      - "tests/web-console-next/**"
+      - "packages/crypto/**"
+      - "packages/sdk/**"
+      - "packages/contracts/**"
+      - "pnpm-lock.yaml"
+      - ".github/workflows/messenger.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: messenger-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    name: First run and the shell in a headless browser
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # The committed crypto module (packages/crypto/pkg); "Crypto core"
+      # proves it is what the source builds.
+      - name: Build the app
+        run: pnpm --filter @saas/web-console-next exec next build
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+
+      - name: Install Chromium
+        run: pnpm --filter @saas/web-console-next-tests exec playwright install --with-deps chromium
+
+      - name: First run, the shell at 1280 px and 390 px, against a mocked API
+        run: pnpm --filter @saas/web-console-next-tests test:e2e
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: messenger-screenshots
+          path: tests/web-console-next/e2e/.screenshots
+          if-no-files-found: ignore
+
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: messenger-playwright-traces
+          path: tests/web-console-next/test-results
+          if-no-files-found: ignore

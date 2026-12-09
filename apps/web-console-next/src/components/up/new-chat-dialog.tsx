@@ -1,0 +1,77 @@
+"use client";
+
+import * as React from "react";
+import { Search, UserPlus } from "lucide-react";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { visiblePeople, type Person } from "@/lib/up/people";
+import { chatPath } from "@/lib/up/routes";
+import { PersonRow } from "./chat-list";
+import { useWorkspace } from "./workspace-context";
+
+/** "New chat": pick someone in the workspace, or invite someone who is not. */
+export function NewChatDialog({
+  open,
+  onOpenChange,
+  people,
+  onInvite,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  people: Person[];
+  onInvite: () => void;
+}) {
+  const { org } = useWorkspace();
+  const [query, setQuery] = React.useState("");
+  React.useEffect(() => {
+    if (!open) setQuery("");
+  }, [open]);
+  const rows = visiblePeople(people, { selfId: null, query, filter: "all" });
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-md gap-3 p-4" data-testid="new-chat-dialog">
+        <DialogHeader className="px-1">
+          <DialogTitle>New chat</DialogTitle>
+          <DialogDescription>Choose someone in {org.name}.</DialogDescription>
+        </DialogHeader>
+        <label className="relative block">
+          <span className="sr-only">Search people</span>
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+          <input
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Search people"
+            className="h-9 w-full rounded-full border border-transparent bg-up-row pl-9 pr-3 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-up-accent"
+          />
+        </label>
+        <div className="scrollbar-thin -mx-1 max-h-[50dvh] overflow-y-auto">
+          <button
+            type="button"
+            onClick={onInvite}
+            className="flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left text-sm font-medium outline-none hover:bg-up-row focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <span className="grid h-10 w-10 place-items-center rounded-full bg-up-accent-soft text-up-accent">
+              <UserPlus className="h-5 w-5" aria-hidden />
+            </span>
+            Invite people
+          </button>
+          {rows.map((person) => (
+            <PersonRow
+              key={person.userId}
+              person={person}
+              href={chatPath(org.slug, person.userId)}
+              active={false}
+              onNavigate={() => onOpenChange(false)}
+            />
+          ))}
+          {rows.length === 0 && (
+            <p className="px-3 py-6 text-center text-xs text-muted-foreground">
+              {people.length === 0 ? "Nobody else is in this workspace yet." : "No one matches."}
+            </p>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

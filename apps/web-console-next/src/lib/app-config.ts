@@ -40,7 +40,7 @@ const BUILD_DEPLOY_ENV: string | undefined =
 /** This tree's own identity: what a deploy with no runtime `vars` serves. */
 export const DEFAULT_APP_CONFIG: AppConfig = {
   productName: "up",
-  productDescription: "Next-gen control plane for your projects, environments, and entitlements.",
+  productDescription: "End-to-end encrypted messaging for closed groups.",
   workersDevSubdomain: "cookpool",
   apiWorkerPrefix: "up-api-edge",
   storagePrefix: "up.next",
@@ -131,9 +131,18 @@ export function setAppConfig(config: AppConfig): void {
   current = config;
 }
 
-/** Browser/document title of the console. */
-export function consoleTitle(config: AppConfig = appConfig()): string {
-  return `${config.productName} Console`;
+/**
+ * The product's name as people read it: "Up". The configured name is the
+ * lowercase identifier the deploy uses ("up"), so its first letter is raised.
+ */
+export function brandName(config: AppConfig = appConfig()): string {
+  const name = config.productName.trim();
+  return name ? name.charAt(0).toUpperCase() + name.slice(1) : "Up";
+}
+
+/** Browser/document title of the app. The deploy smoke looks for `<title>` + this. */
+export function appTitle(config: AppConfig = appConfig()): string {
+  return brandName(config);
 }
 
 /** api-edge workers.dev URL for a given environment name. */

@@ -2,9 +2,9 @@ import Link from "next/link";
 import { Compass } from "lucide-react";
 
 /**
- * Designed 404 — every unmatched console URL lands here instead of the
- * unbranded Next.js default. Server component (no session hooks): the route
- * may be hit logged-out, and `/orgs` re-routes through the auth guard anyway.
+ * Designed 404 — every unmatched URL lands here instead of the unbranded
+ * Next.js default. Server component (no session hooks): the route may be hit
+ * logged-out, and `/` re-routes through the auth guard anyway.
  */
 export default function NotFound() {
   return (
@@ -16,22 +16,16 @@ export default function NotFound() {
         <div className="space-y-1.5">
           <h1 className="text-lg font-semibold tracking-tight">Page not found</h1>
           <p className="text-sm text-muted-foreground">
-            That address doesn&apos;t match anything in the console. It may have
-            moved, or the link may be stale.
+            That address doesn&apos;t match anything in Up. It may have moved, or
+            the link may be stale.
           </p>
         </div>
         <div className="flex items-center justify-center gap-2">
           <Link
-            href="/orgs"
+            href="/"
             className="inline-flex h-9 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground shadow-sm hover:bg-primary/90"
           >
-            Back to organizations
-          </Link>
-          <Link
-            href="/account"
-            className="inline-flex h-9 items-center rounded-md border border-border px-4 text-sm font-medium hover:bg-accent"
-          >
-            Account
+            Back to chats
           </Link>
         </div>
         <p className="font-mono text-[11px] text-muted-foreground/70">404 · not_found</p>

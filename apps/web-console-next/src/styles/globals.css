@@ -32,6 +32,18 @@
     --input: 240 6% 90%;
     --ring: 245 80% 60%;
     --radius: 0.625rem;
+
+    /* Up, the messenger (up-messenger design §3). One accent, indigo, and the
+       few surfaces derived from it. No brand but Up's own. */
+    --up-accent: 243 75% 59%;
+    --up-accent-foreground: 0 0% 100%;
+    --up-accent-soft: 243 90% 96%;
+    --up-bubble-own: 243 88% 93%;
+    --up-bubble-own-foreground: 243 45% 18%;
+    --up-bubble-other: 0 0% 100%;
+    --up-pane: 0 0% 100%;
+    --up-thread: 240 14% 96%;
+    --up-row: 240 10% 95%;
   }
 
   .dark {
@@ -59,6 +71,16 @@
     --border: 240 6% 16%;
     --input: 240 6% 16%;
     --ring: 245 90% 68%;
+
+    --up-accent: 243 85% 70%;
+    --up-accent-foreground: 240 10% 4%;
+    --up-accent-soft: 243 40% 16%;
+    --up-bubble-own: 243 45% 26%;
+    --up-bubble-own-foreground: 0 0% 98%;
+    --up-bubble-other: 240 7% 13%;
+    --up-pane: 240 9% 7%;
+    --up-thread: 240 10% 4%;
+    --up-row: 240 7% 12%;
   }
 
   * {

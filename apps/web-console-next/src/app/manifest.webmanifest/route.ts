@@ -1,4 +1,4 @@
-import { appConfig } from "@/lib/app-config";
+import { appConfig, brandName } from "@/lib/app-config";
 
 // The web app manifest, built per request from the runtime config
 // (saas-console-artifact CA2) instead of a static file in public/, so a console
@@ -9,10 +9,10 @@ export const dynamic = "force-dynamic";
 export function GET(): Response {
   const config = appConfig();
   const manifest = {
-    name: `${config.productName} Console`,
-    short_name: config.productName,
-    description: "Control plane for your projects, environments, and entitlements.",
-    start_url: "/orgs",
+    name: brandName(config),
+    short_name: brandName(config),
+    description: config.productDescription,
+    start_url: "/",
     scope: "/",
     display: "standalone",
     background_color: "#09090b",

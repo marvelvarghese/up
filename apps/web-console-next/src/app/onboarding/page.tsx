@@ -5,66 +5,84 @@ import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { LogOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
-import { CreateOrgFlow } from "@/components/orgs/create-org-flow";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { pickAccountBillingOrg } from "@/components/billing/account-org";
+import { PendingInvitations, useMyInvitations } from "@/components/up/invitations";
+import { UpMark } from "@/components/up/up-mark";
 import { useSession } from "@/lib/session";
 import { useRequireAuth } from "@/lib/use-async";
 import { useApiQuery, qk } from "@/lib/query";
-import { wrap, type ApiErrorBody } from "@/lib/api";
-import { defaultOrgDestination, readLastOrgSlug } from "@/lib/last-org";
-import { consoleTitle } from "@/lib/app-config";
-import { SOLO_MODE } from "@/lib/solo-mode";
-import { personalWorkspaceName, personalWorkspaceSlug } from "@/lib/personal-workspace";
+import { wrap } from "@/lib/api";
+import { brandName } from "@/lib/app-config";
+import { defaultOrgDestination, readLastOrgSlug, writeLastOrgSlug } from "@/lib/last-org";
 
 /**
- * Mandatory first-run onboarding (Supabase/Vercel-style): a focused, full-screen
- * surface — no app shell — where a freshly signed-up user names their parent
- * organization and picks a billing plan before anything else. The console has
- * no org-less working view, so this page is the only destination for an
- * authenticated user with zero organizations (the app shell's `OnboardingGate`
- * funnels here); once an org exists this page forwards to it instead.
+ * The first screen for an account that belongs to no workspace: join one it
+ * was invited to, or start one.
  *
- * Under the Solo profile the user IS the tenant, so there is nothing to ask:
- * the page provisions the one personal workspace itself and forwards. That path
- * only runs when the identity-worker's login-time `ensurePersonalOrg` didn't
- * land (it is best-effort by design), which is precisely the case this page has
- * always been documented to catch.
+ * Up has no view without a workspace, so the messenger sends such an account
+ * here, and this page forwards anyone who already has one. Starting a
+ * workspace asks for a name and nothing else: it is created on the free plan,
+ * and its creator is its owner. (The baseline console's multi-step flow, with
+ * a plan and a Git starting point, is still in components/orgs; nothing links
+ * to it.)
  */
 export default function OnboardingPage() {
   const ready = useRequireAuth();
   const router = useRouter();
+  const qc = useQueryClient();
   const { client, setToken } = useSession();
   const orgs = useApiQuery(
     qk.orgs(),
     () => wrap(async () => (await client.organizations.list()).organizations),
     { enabled: ready },
   );
+  // Asked only once the account is known to have no workspace: everyone else
+  // is forwarded and finds their invitations under "Workspaces".
+  const invitations = useMyInvitations(ready && orgs.data?.length === 0);
 
-  // Already onboarded — forward to the remembered org if it's still accessible,
-  // else the account's billing-parent org. Covers deep links to /onboarding and
-  // the post-create transition before the router leaves this page.
+  const [name, setName] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+
+  // Already in a workspace: go to the remembered one, else the first created.
   const onboarded = (orgs.data?.length ?? 0) > 0;
   React.useEffect(() => {
     if (!orgs.data || orgs.data.length === 0) return;
     const last = readLastOrgSlug();
-    const slug = orgs.data.some((o) => o.slug === last)
-      ? last
-      : pickAccountBillingOrg(orgs.data)!.slug;
+    const slug = orgs.data.some((o) => o.slug === last) ? last : pickAccountBillingOrg(orgs.data)!.slug;
     router.replace(defaultOrgDestination(slug));
   }, [orgs.data, router]);
 
-  const selfHeal = useSoloSelfHeal(SOLO_MODE && orgs.data?.length === 0);
+  const trimmed = name.trim();
+  const valid = trimmed.length >= 2 && trimmed.length <= 64;
+
+  const create = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!valid || busy) return;
+    setBusy(true);
+    setError(null);
+    const created = await wrap(async () => (await client.organizations.create({ name: trimmed })).organization);
+    if (!created.ok) {
+      setBusy(false);
+      setError(created.error.message);
+      return;
+    }
+    writeLastOrgSlug(created.data.slug);
+    await qc.invalidateQueries({ queryKey: qk.orgs() });
+    router.replace(defaultOrgDestination(created.data.slug));
+  };
+
+  const loading = !ready || orgs.loading || onboarded;
+  const hasInvitations = (invitations.data?.length ?? 0) > 0;
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-background via-background to-primary/5">
-      <header className="mx-auto flex h-14 w-full max-w-5xl items-center justify-between px-4 md:px-8">
+    <div className="min-h-dvh bg-up-thread" data-testid="onboarding">
+      <header className="mx-auto flex h-14 w-full max-w-md items-center justify-between px-4">
         <div className="flex items-center gap-2.5">
-          <div className="grid h-7 w-7 place-items-center rounded-lg bg-gradient-to-br from-primary to-primary/40 text-sm font-bold text-primary-foreground">
-            S
-          </div>
-          <span className="text-sm font-semibold tracking-tight">{consoleTitle()}</span>
+          <UpMark className="h-7 w-7" />
+          <span className="text-sm font-semibold tracking-tight">{brandName()}</span>
         </div>
         <Button
           variant="ghost"
@@ -79,93 +97,58 @@ export default function OnboardingPage() {
         </Button>
       </header>
 
-      <main className="mx-auto w-full max-w-5xl px-4 pb-16 pt-8 md:px-8">
-        {!ready || orgs.loading || onboarded ? (
-          <OnboardingSkeleton />
+      <main className="mx-auto w-full max-w-md space-y-6 px-4 pb-16 pt-6">
+        {loading ? (
+          <p className="pt-10 text-center text-sm text-muted-foreground" role="status">
+            Opening {brandName()}…
+          </p>
         ) : orgs.error ? (
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-destructive">Failed to load your account</CardTitle>
-              <CardDescription>{orgs.error.message}</CardDescription>
-            </CardHeader>
-          </Card>
-        ) : SOLO_MODE ? (
-          selfHeal.error ? (
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-destructive">Couldn&apos;t finish setting up</CardTitle>
-                <CardDescription>{selfHeal.error.message}</CardDescription>
-              </CardHeader>
-            </Card>
-          ) : (
-            <OnboardingSkeleton />
-          )
+          <div className="rounded-2xl border bg-card p-6">
+            <h1 className="text-lg font-semibold tracking-tight">Couldn&apos;t load your account</h1>
+            <p className="mt-2 text-sm text-muted-foreground">{orgs.error.message}</p>
+            <Button className="mt-4" onClick={orgs.reload}>
+              Try again
+            </Button>
+          </div>
         ) : (
-          <CreateOrgFlow mode="parent" billingParent={null} variant="onboarding" />
+          <>
+            {hasInvitations && (
+              <div className="rounded-2xl border bg-card p-6">
+                <PendingInvitations heading="You've been invited" />
+              </div>
+            )}
+            <form onSubmit={(event) => void create(event)} className="rounded-2xl border bg-card p-6" noValidate>
+              <h1 className="text-lg font-semibold tracking-tight">
+                {hasInvitations ? "Or start your own workspace" : "Start a workspace"}
+              </h1>
+              <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+                A workspace is a closed group: only people you invite can join it, and only they can read what is said
+                in it. You can invite them next.
+              </p>
+              <div className="mt-4 space-y-1.5">
+                <Label htmlFor="workspace-name">Workspace name</Label>
+                <Input
+                  id="workspace-name"
+                  value={name}
+                  maxLength={64}
+                  onChange={(event) => setName(event.target.value)}
+                  placeholder="Family, a team, a club…"
+                  data-testid="workspace-name-input"
+                  autoFocus={!hasInvitations}
+                />
+              </div>
+              {error && (
+                <p role="alert" className="mt-3 text-sm text-destructive" data-testid="onboarding-error">
+                  {error}
+                </p>
+              )}
+              <Button type="submit" className="mt-4" loading={busy} disabled={!valid} data-testid="create-workspace">
+                Create workspace
+              </Button>
+            </form>
+          </>
         )}
       </main>
-    </div>
-  );
-}
-
-/**
- * Solo profile: create the account's one personal workspace, once, and refresh
- * the org list so the forward effect above takes over. A 409 means a concurrent
- * login (or a retried identity-side provision) already created it — the
- * deterministic slug guarantees it is the SAME workspace, so that is success.
- *
- * Inert (and zero requests) off the profile, or once an org exists.
- */
-function useSoloSelfHeal(active: boolean): { error: ApiErrorBody | null } {
-  const { client } = useSession();
-  const qc = useQueryClient();
-  const [error, setError] = React.useState<ApiErrorBody | null>(null);
-  // One attempt per mount: the org-list refetch below is what ends this state,
-  // so a retry loop would only stack duplicate creates behind the same slug.
-  const attempted = React.useRef(false);
-
-  React.useEffect(() => {
-    if (!active || attempted.current) return;
-    attempted.current = true;
-
-    void (async () => {
-      const me = await wrap(async () => (await client.auth.getProfile()).user);
-      if (!me.ok) {
-        setError(me.error);
-        return;
-      }
-      const created = await wrap(() =>
-        client.organizations.create({
-          name: personalWorkspaceName(me.data),
-          slug: personalWorkspaceSlug(me.data.id),
-        }),
-      );
-      if (!created.ok && created.error.code !== "conflict") {
-        setError(created.error);
-        return;
-      }
-      void qc.invalidateQueries({ queryKey: qk.orgs() });
-    })();
-  }, [active, client, qc]);
-
-  return { error };
-}
-
-function OnboardingSkeleton() {
-  return (
-    <div className="space-y-6" aria-hidden>
-      <div className="space-y-2">
-        <Skeleton className="h-7 w-72 max-w-full" />
-        <Skeleton className="h-4 w-96 max-w-full" />
-      </div>
-      <div className="flex gap-10 pt-2">
-        <div className="hidden w-56 shrink-0 space-y-8 md:block">
-          {[0, 1, 2].map((i) => (
-            <Skeleton key={i} className="h-8 w-full" />
-          ))}
-        </div>
-        <Skeleton className="h-72 flex-1 rounded-lg" />
-      </div>
     </div>
   );
 }
