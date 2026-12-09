@@ -1,5 +1,8 @@
 apiVersion: orun.io/v1
 kind: TaskContract
+metadata:
+  name: UP-2
+  title: "UP1: the crypto core — libsignal as WebAssembly"
 spec:
   goal: libsignal-protocol runs in the browser as WebAssembly behind packages/crypto, proven by a round-trip test in CI and a lab page.
   affects:
@@ -17,6 +20,10 @@ spec:
     - intent.yaml
     - specs/epics/up-messenger/**
     - tasks/**
+    # The two components the paths above cover, by catalog reference:
+    # `orun task check --base` compares component refs, not path globs.
+    - default/up/crypto
+    - default/up/web-console-next
   doneWhen:
     - CI builds the WebAssembly module from libsignal tag v0.109.2 on a clean runner with the Rust toolchain pinned
     - a test runs X3DH with a Kyber prekey, then a 20-message double-ratchet exchange in both directions
