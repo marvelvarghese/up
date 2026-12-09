@@ -1,0 +1,11 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+spec:
+  goal: The Up messenger epic's doc set and its first task contract are on main.
+  affects:
+    - specs/epics/up-messenger/**
+    - tasks/**
+  doneWhen:
+    - README, design, implementation-plan, risks and status are on main under specs/epics/up-messenger
+    - task_get up-messenger shows the epic with milestones UP0 to UP6
+  gates: []
