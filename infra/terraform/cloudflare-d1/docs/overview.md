@@ -19,7 +19,6 @@ Terraform-managed infrastructure for up, per environment (`stage`, `prod`; `dev`
 - **identity-worker** — Cloudflare Worker for the Identity auth runtime
 - **integrations-worker** — Cloudflare Worker for the integrations bounded context — provider connections (GitHub App first), inbound delivery inbox, repo links, and the installation-token broker
 - **membership-worker** — Cloudflare Worker for the Membership org runtime
-- **messaging-worker** — Cloudflare Worker for the Up messenger key directory (devices, public prekeys, prekey bundles)
 - **metering-worker** — Cloudflare Worker for the Metering API surface (usage recording, quota checks)
 - **notifications-worker** — Cloudflare Worker for the Notifications bounded context
 - **projects-worker** — Cloudflare Worker for the Projects runtime
