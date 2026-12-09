@@ -25,6 +25,7 @@ operate it: [ai/context/operations.md](ai/context/operations.md).
 | The console | `apps/web-console-next` |
 | API, tenancy, event and error types shared by every Worker and the console | `packages/contracts` |
 | D1 executor, repositories and migrations | `packages/db` |
+| The crypto core: Signal's `libsignal-protocol` as WebAssembly, run in a Web Worker in the browser (the server never links it) | `packages/crypto` |
 | SDK and CLI | `packages/sdk`, `packages/cli` |
 | Data plane (D1 per environment, the edge's KV) and the parked custom domain | `infra/terraform/*` |
 | Migration runner, applied on merge | `infra/db-migrate` |
@@ -102,3 +103,15 @@ secret in the workspace.
 The product answers on workers.dev from its first deploy. To serve it on
 your own domain, follow "Setting the domain later" in
 [ai/context/operations.md](ai/context/operations.md).
+
+## Licence and source
+
+Up is free software under the [GNU Affero General Public License,
+version 3](LICENSE). Its web client includes
+[libsignal](https://github.com/signalapp/libsignal) (© Signal Messenger, LLC,
+AGPL-3.0-only), compiled to WebAssembly in `packages/crypto`; see
+[NOTICE](NOTICE). Because Up is used over a network, the licence gives every
+person who uses it the right to its source, which is this repository:
+<https://github.com/marvelvarghese/up>.
+
+Up is not affiliated with or endorsed by Signal.

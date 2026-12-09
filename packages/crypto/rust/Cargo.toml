@@ -1,0 +1,38 @@
+# The Up crypto core: Signal's libsignal-protocol, compiled to WebAssembly.
+#
+# libsignal is AGPL-3.0-only and so is this crate. The tag below is the ONLY
+# place the libsignal version is chosen; CI (.github/workflows/crypto.yml)
+# rebuilds from it and compares the result with the committed pkg/.
+[package]
+name = "up-crypto"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98.1"
+license = "AGPL-3.0-only"
+description = "libsignal-protocol behind a small wasm-bindgen surface, for the Up web client"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+libsignal-protocol = { git = "https://github.com/signalapp/libsignal", tag = "v0.109.2" }
+async-trait = "0.1"
+prost = "0.14"
+rand = "0.9"
+uuid = "1"
+wasm-bindgen = "=0.2.130"
+
+# The dependency tree carries two majors of getrandom. Neither has an entropy
+# source on wasm32-unknown-unknown unless the `wasm_js` backend is switched on
+# here AND selected with RUSTFLAGS='--cfg getrandom_backend="wasm_js"'
+# (build.sh does that). It reads crypto.getRandomValues.
+getrandom = { version = "0.4", features = ["wasm_js"] }
+getrandom03 = { package = "getrandom", version = "0.3", features = ["wasm_js"] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = "debuginfo"

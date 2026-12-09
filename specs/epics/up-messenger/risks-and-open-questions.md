@@ -4,26 +4,30 @@ Each entry is a letter, a title, and a state: **RISK** (open, with a
 mitigation), **RESOLVED** (decided; say what and why), **ACCEPTED** (a cost we
 carry knowingly), **SETTLED** (decided for now; revisit on a stated cadence).
 
-## UP-A — libsignal has no WebAssembly build (RISK, mitigated)
+## UP-A — libsignal has no WebAssembly build (RESOLVED in UP1)
 
 Signal ships libsignal for Java, Swift and Node. The Node package
 (`@signalapp/libsignal-client`) is a native add-on loaded through
 `node-gyp-build`, so it runs in neither a browser nor a Worker. We have to
 build the Rust crate to WebAssembly ourselves.
 
-What was checked on 2026-12-10, from the crate manifests, without compiling:
-`libsignal-protocol`, `libsignal-core` and `signal-crypto` depend only on
-pure-Rust cryptography (RustCrypto, `curve25519-dalek`, `libcrux-ml-kem`,
-`spqr`). BoringSSL appears elsewhere in the workspace, not in these three.
-Two dependencies need attention on `wasm32`: `rand` (needs the browser
-entropy source wired) and `rayon` (must fall back to single-threaded). Five
-community `libsignal-wasm` repositories exist; none has a star or a release,
-so none is a dependency we would take.
+Resolved by UP1 (UP-2): `libsignal-protocol` at tag `v0.109.2` builds for
+`wasm32-unknown-unknown` and runs. PQXDH, the double ratchet, the safety
+number and sender keys all execute in the browser and in Node
+(`packages/crypto`). The fallback, `vodozemac`, was not needed. What the
+build needed, for the record:
 
-Mitigation: UP1 is this spike and nothing else, time-boxed to two days.
-Fallback if it fails: `vodozemac`, Matrix's Rust implementation of the same
-double-ratchet family (Apache-2.0, with JavaScript bindings). The server
-design in UP2–UP5 does not change, because the server never sees the protocol.
+- **`rand`**: both getrandom 0.3 and 0.4 are in the tree; each needs its
+  `wasm_js` feature and `--cfg getrandom_backend="wasm_js"`.
+- **the clock**: `SystemTime::now()` panics on this target. Only one function
+  on our path reads it (`KyberPreKeyRecord::generate`); the wrapper builds
+  that record by hand and passes the time in from JavaScript everywhere else.
+- **`rayon`**: only sealed sender's multi-recipient encrypt uses it, which Up
+  does not call (UP-F), so it never spawns a thread.
+- **`protoc`** at build time, for libsignal's prost build script.
+
+What remains of the risk is UP-B: the next tag may not build the same way.
+The round-trip tests and the reproducible-build check are the gate.
 
 ## UP-B — libsignal is unsupported outside Signal (ACCEPTED)
 

@@ -11,7 +11,11 @@ const nextConfig = {
   // import specifiers that resolve to the sibling `.ts` source. Next's
   // webpack pipeline does not perform that pairing for source-mode workspace
   // deps, so register an extension alias and run the package through SWC.
-  transpilePackages: ["@saas/sdk"],
+  // `@saas/crypto` is the same kind of package, and is where the crypto Web
+  // Worker and the WebAssembly module come from: webpack compiles the worker
+  // entry it finds in `new Worker(new URL("./worker.ts", import.meta.url))`
+  // and emits the `.wasm` as a hashed static asset.
+  transpilePackages: ["@saas/sdk", "@saas/crypto"],
   webpack(config) {
     config.resolve = config.resolve || {};
     config.resolve.extensionAlias = {

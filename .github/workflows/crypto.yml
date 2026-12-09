@@ -1,0 +1,129 @@
+name: Crypto core
+
+# The WebAssembly build of libsignal (packages/crypto) is COMMITTED, so the
+# deploy lanes in ci.yml need no Rust. This workflow is what makes that safe:
+# on a clean runner it rebuilds the module from the pinned libsignal tag with
+# the pinned toolchain, runs the round-trip tests against THAT build, and
+# fails if the committed files are not byte-for-byte what it built.
+#
+# Plain Actions, not an Orun lane: it deploys nothing and needs no workspace.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "packages/crypto/**"
+      - "apps/web-console-next/src/app/lab/**"
+      - ".github/workflows/crypto.yml"
+  pull_request:
+    paths:
+      - "packages/crypto/**"
+      - "apps/web-console-next/src/app/lab/**"
+      - ".github/workflows/crypto.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: crypto-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build libsignal to WebAssembly and test it
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+
+      # Everything that decides the module's bytes is pinned in
+      # packages/crypto/Dockerfile (Rust 1.98.1 by digest, wasm-bindgen's CLI,
+      # binaryen) and packages/crypto/rust (the libsignal tag, Cargo.lock).
+      # CI=1 makes the script build without any cargo cache.
+      - name: Build the module from source
+        run: OUT="$RUNNER_TEMP/up-crypto-pkg" bash packages/crypto/scripts/build-in-docker.sh
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+
+      - name: Round trip against the fresh build
+        run: node --test packages/crypto/test/roundtrip.test.mjs
+        env:
+          UP_CRYPTO_PKG: ${{ runner.temp }}/up-crypto-pkg
+
+      - name: Size
+        run: |
+          wasm="$RUNNER_TEMP/up-crypto-pkg/up_crypto_bg.wasm"
+          raw=$(wc -c < "$wasm")
+          gz=$(gzip -9 -c "$wasm" | wc -c)
+          {
+            echo "### up_crypto_bg.wasm"
+            echo ""
+            echo "| | bytes |"
+            echo "|---|---|"
+            echo "| raw | $raw |"
+            echo "| gzip -9 | $gz |"
+            echo ""
+            echo '```'
+            cat "$RUNNER_TEMP/up-crypto-pkg/SHA256SUMS"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          # The UP1 budget: the module is fetched on every cold load.
+          if [ "$gz" -gt 1500000 ]; then
+            echo "::error title=Crypto core::the gzipped module is $gz bytes, over the 1.5 MB budget"
+            exit 1
+          fi
+
+      # Uploaded before the comparison, so a mismatch leaves the canonical
+      # build to download and commit.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: up-crypto-pkg
+          path: ${{ runner.temp }}/up-crypto-pkg
+          if-no-files-found: error
+
+      - name: The committed module is this build
+        run: node packages/crypto/scripts/verify-pkg.mjs "$RUNNER_TEMP/up-crypto-pkg"
+
+  browser:
+    name: The lab page in a headless browser
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+
+      # The page is built around the module this run compiled, not the
+      # committed copy (the job above proves they are the same bytes).
+      - uses: actions/download-artifact@v8
+        with:
+          name: up-crypto-pkg
+          path: packages/crypto/pkg
+
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Build the console
+        run: pnpm --filter @saas/web-console-next exec next build
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+
+      - name: Install Chromium
+        run: pnpm --filter @saas/crypto exec playwright install --with-deps chromium
+
+      - name: PQXDH, 20 messages each way, reload, in the browser
+        run: pnpm --filter @saas/crypto test:browser
+
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: playwright-traces
+          path: packages/crypto/test-results
+          if-no-files-found: ignore

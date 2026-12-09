@@ -2,6 +2,7 @@
   "name": "@saas/web-console-next",
   "version": "0.0.0",
   "private": true,
+  "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
     "dev": "next dev -p 3001",
@@ -24,6 +25,7 @@
     "@radix-ui/react-toast": "^1.2.2",
     "@radix-ui/react-tooltip": "^1.1.3",
     "@saas/contracts": "workspace:*",
+    "@saas/crypto": "workspace:*",
     "@saas/sdk": "workspace:*",
     "@tanstack/react-query": "^5.62.7",
     "class-variance-authority": "^0.7.1",

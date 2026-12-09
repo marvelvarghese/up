@@ -1,0 +1,50 @@
+Up
+Copyright (C) 2026 the Up contributors
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU Affero General Public License as published by the Free
+Software Foundation, version 3. It is distributed in the hope that it will be
+useful, but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the LICENSE file for
+the full text.
+
+The source of the running service is public, as the licence requires of a
+program used over a network:
+
+    https://github.com/marvelvarghese/up
+
+--------------------------------------------------------------------------------
+libsignal
+--------------------------------------------------------------------------------
+
+Up's web client includes libsignal (the libsignal-protocol, libsignal-core
+and signal-crypto crates, and the SparsePostQuantumRatchet crate they depend
+on), compiled to WebAssembly from the unmodified source at tag v0.109.2:
+
+    https://github.com/signalapp/libsignal
+    Copyright 2020-2026 Signal Messenger, LLC
+    Licensed under the GNU Affero General Public License v3.0 only
+    (SPDX-License-Identifier: AGPL-3.0-only)
+
+The built module is packages/crypto/pkg/up_crypto_bg.wasm. The Rust code that
+wraps libsignal is packages/crypto/rust, and packages/crypto/Dockerfile with
+packages/crypto/scripts/build-wasm.sh is everything needed to rebuild the
+module from source. The other crates compiled into it, and their licences,
+are listed in packages/crypto/THIRD-PARTY-LICENSES.md.
+
+Up is an independent project. It is not affiliated with, sponsored by or
+endorsed by Signal Messenger, LLC or the Signal Technology Foundation.
+"Signal" is a trademark of its owner. Up uses the Signal Protocol through
+libsignal; it does not talk to the Signal service, and libsignal's authors
+state that use of the library outside Signal is unsupported.
+
+--------------------------------------------------------------------------------
+Cryptography
+--------------------------------------------------------------------------------
+
+This distribution includes cryptographic software. The country in which you
+currently reside may have restrictions on the import, possession, use, and/or
+re-export to another country, of encryption software. Before using any
+encryption software, please check your country's laws, regulations and
+policies concerning the import, possession, or use, and re-export of
+encryption software, to see if this is permitted.
