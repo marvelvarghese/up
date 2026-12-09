@@ -1,0 +1,39 @@
+apiVersion: sourceplane.io/v1
+kind: Component
+metadata:
+  name: crypto
+  description: The Up crypto core — Signal's libsignal-protocol as WebAssembly, run in a Web Worker, with its state encrypted in IndexedDB
+spec:
+  type: turbo-package
+  lifecycle: production
+  owner: platform
+  # Its pages, attached to it in the workspace's catalog: what the Docs
+  # library shows for it, and what the catalog's docs and runbook checks read.
+  docs:
+    overview: docs/overview.md
+    pages:
+      - { path: docs/architecture.md, role: architecture, title: Architecture }
+      - { path: docs/runbook.md, role: runbook, title: Runbook }
+  domain: up-messenger
+  subscribe:
+    environments:
+      - name: dev
+        profile: quick-check
+      - name: stage
+        profile: quick-check
+      - name: prod
+        profile: quick-check
+  parameters:
+    nodeVersion: "20"
+    pnpmVersion: "10.12.1"
+    # No Rust here: the lane type-checks the wrapper and runs the round-trip
+    # test against the COMMITTED module (pkg/). Rebuilding the module from
+    # source, and proving the committed one is that build, is
+    # .github/workflows/crypto.yml.
+    buildCommand: pnpm exec turbo run build --filter=./
+    typecheckCommand: pnpm exec turbo run typecheck --filter=./
+    preBuildCommand: pnpm exec turbo run test --filter=./
+  labels:
+    team: platform
+    layer: shared
+    surface: crypto

@@ -1,0 +1,280 @@
+// The round trip the UP1 milestone is gated on, run against the real
+// WebAssembly module: PQXDH (X3DH with a Kyber prekey) between two fresh
+// identities, a double-ratchet exchange in both directions, the state
+// surviving export and import, and the safety number agreeing on both sides.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { CryptoStore, compareFingerprints, libsignalVersion, pkgDir } from "./load.mjs";
+
+const enc = new TextEncoder();
+const dec = new TextDecoder();
+const now = () => Date.now();
+
+const PREKEY = 3;
+const WHISPER = 2;
+
+/** What a server would hold for a device, and hand out as one bundle. */
+function publish(store, { oneTime = true } = {}) {
+  const signed = store.generateSignedPreKey(now());
+  const [lastResort] = store.generateKyberPreKeys(1, true, now());
+  const kyber = oneTime ? store.generateKyberPreKeys(1, false, now())[0] : lastResort;
+  const preKey = oneTime ? store.generatePreKeys(1)[0] : undefined;
+  return {
+    name: store.name,
+    deviceId: store.deviceId,
+    registrationId: store.registrationId,
+    identityKey: store.identityKey,
+    signed: { keyId: signed.keyId, publicKey: signed.publicKey, signature: signed.signature },
+    kyber: { keyId: kyber.keyId, publicKey: kyber.publicKey, signature: kyber.signature },
+    preKey: preKey && { keyId: preKey.keyId, publicKey: preKey.publicKey },
+  };
+}
+
+function startSession(store, bundle) {
+  store.processPreKeyBundle(
+    bundle.name,
+    bundle.deviceId,
+    bundle.registrationId,
+    bundle.identityKey,
+    bundle.signed.keyId,
+    bundle.signed.publicKey,
+    bundle.signed.signature,
+    bundle.kyber.keyId,
+    bundle.kyber.publicKey,
+    bundle.kyber.signature,
+    bundle.preKey?.keyId,
+    bundle.preKey?.publicKey,
+    now(),
+  );
+}
+
+function send(from, to, text) {
+  const message = from.encrypt(to.name, to.deviceId, enc.encode(text), now());
+  return { type: message.messageType, body: message.body };
+}
+
+function receive(to, from, message) {
+  return dec.decode(to.decrypt(from.name, from.deviceId, message.type, message.body));
+}
+
+function code(fn) {
+  try {
+    fn();
+  } catch (error) {
+    return String(error.message).split(":")[0];
+  }
+  return "no error";
+}
+
+test(`the module loads (${pkgDir})`, () => {
+  assert.equal(libsignalVersion(), "v0.109.2");
+});
+
+test("PQXDH, then 20 messages each way, interleaved", () => {
+  const alice = CryptoStore.create("alice", 1);
+  const bob = CryptoStore.create("bob", 1);
+  assert.equal(alice.identityKey.length, 33);
+  assert.notDeepEqual(alice.identityKey, bob.identityKey);
+
+  const bundle = publish(bob);
+  assert.equal(bundle.kyber.publicKey.length, 1569, "a Kyber-1024 public key and its type byte");
+  assert.equal(bob.preKeyCount(), 1);
+  assert.equal(bob.kyberPreKeyCount(), 1);
+
+  assert.equal(alice.hasSession("bob", 1, now()), false);
+  startSession(alice, bundle);
+  assert.equal(alice.hasSession("bob", 1, now()), true);
+
+  // The first message carries the handshake: a prekey message.
+  const first = send(alice, bob, "hello bob");
+  assert.equal(first.type, PREKEY);
+  assert.equal(receive(bob, alice, first), "hello bob");
+
+  // Decrypting it consumed Bob's one-time EC and Kyber prekeys.
+  assert.equal(bob.preKeyCount(), 0);
+  assert.equal(bob.kyberPreKeyCount(), 0);
+
+  // Bob's reply acknowledges the session; from here both sides send normal messages.
+  const reply = send(bob, alice, "hello alice");
+  assert.equal(reply.type, WHISPER);
+  assert.equal(receive(alice, bob, reply), "hello alice");
+
+  let sizes = 0;
+  for (let i = 0; i < 20; i++) {
+    const a = send(alice, bob, `alice → bob #${i}`);
+    assert.equal(a.type, WHISPER);
+    assert.equal(receive(bob, alice, a), `alice → bob #${i}`);
+
+    const b = send(bob, alice, `bob → alice #${i}`);
+    assert.equal(b.type, WHISPER);
+    assert.equal(receive(alice, bob, b), `bob → alice #${i}`);
+    sizes += a.body.length + b.body.length;
+  }
+  assert.ok(sizes > 0);
+});
+
+test("messages delivered out of order still decrypt, and a replay does not", () => {
+  const alice = CryptoStore.create("alice", 1);
+  const bob = CryptoStore.create("bob", 1);
+  startSession(alice, publish(bob));
+  assert.equal(receive(bob, alice, send(alice, bob, "0")), "0");
+  assert.equal(receive(alice, bob, send(bob, alice, "ack")), "ack");
+
+  const one = send(alice, bob, "1");
+  const two = send(alice, bob, "2");
+  const three = send(alice, bob, "3");
+  assert.equal(receive(bob, alice, three), "3");
+  assert.equal(receive(bob, alice, one), "1");
+  assert.equal(receive(bob, alice, two), "2");
+  assert.equal(code(() => receive(bob, alice, two)), "duplicate_message");
+});
+
+test("a tampered ciphertext is refused", () => {
+  const alice = CryptoStore.create("alice", 1);
+  const bob = CryptoStore.create("bob", 1);
+  startSession(alice, publish(bob));
+
+  // The handshake itself: a prekey message ends with the Kyber ciphertext,
+  // so a flipped bit there derives a different secret and the MAC fails.
+  const handshake = send(alice, bob, "0");
+  assert.equal(handshake.type, PREKEY);
+  const forged = { type: PREKEY, body: Uint8Array.from(handshake.body) };
+  forged.body[forged.body.length - 12] ^= 0x01;
+  assert.equal(code(() => receive(bob, alice, forged)), "invalid_message");
+  assert.equal(bob.hasSession("alice", 1, now()), false, "a failed handshake leaves no session");
+  assert.equal(receive(bob, alice, handshake), "0");
+  assert.equal(receive(alice, bob, send(bob, alice, "ack")), "ack");
+
+  // An established session: a flipped bit in the body fails the MAC.
+  const message = send(alice, bob, "untouched");
+  assert.equal(message.type, WHISPER);
+  const tampered = { type: WHISPER, body: Uint8Array.from(message.body) };
+  tampered.body[tampered.body.length - 12] ^= 0x01;
+  assert.equal(code(() => receive(bob, alice, tampered)), "invalid_message");
+  assert.equal(receive(bob, alice, message), "untouched", "the real message still decrypts");
+});
+
+test("export → import → the session continues", () => {
+  let alice = CryptoStore.create("alice", 1);
+  let bob = CryptoStore.create("bob", 2);
+  startSession(alice, publish(bob));
+  assert.equal(receive(bob, alice, send(alice, bob, "before")), "before");
+  assert.equal(receive(alice, bob, send(bob, alice, "before too")), "before too");
+
+  // A message in flight while both sides are written out and read back.
+  const inFlight = send(alice, bob, "in flight");
+
+  const aliceIdentity = alice.identityKey;
+  const aliceBytes = alice.exportState();
+  const bobBytes = bob.exportState();
+  alice.free();
+  bob.free();
+  alice = CryptoStore.importState(aliceBytes);
+  bob = CryptoStore.importState(bobBytes);
+
+  assert.equal(alice.name, "alice");
+  assert.equal(bob.deviceId, 2);
+  assert.deepEqual(alice.identityKey, aliceIdentity);
+  assert.deepEqual(alice.exportState(), aliceBytes, "export is stable");
+
+  assert.equal(receive(bob, alice, inFlight), "in flight");
+  for (let i = 0; i < 20; i++) {
+    const a = send(alice, bob, `after a${i}`);
+    assert.equal(a.type, WHISPER, "no new handshake after import");
+    assert.equal(receive(bob, alice, a), `after a${i}`);
+    assert.equal(receive(alice, bob, send(bob, alice, `after b${i}`)), `after b${i}`);
+  }
+
+  assert.equal(code(() => CryptoStore.importState(new Uint8Array([1, 2, 3]))), "corrupt_state");
+});
+
+test("the safety number is the same on both sides", () => {
+  const alice = CryptoStore.create("alice", 1);
+  const bob = CryptoStore.create("bob", 1);
+  const carol = CryptoStore.create("carol", 1);
+  startSession(alice, publish(bob));
+  assert.equal(receive(bob, alice, send(alice, bob, "hi")), "hi");
+
+  // Each side uses the identity key the session taught it.
+  const aliceSees = alice.fingerprint(enc.encode("alice"), enc.encode("bob"), alice.remoteIdentity("bob", 1));
+  const bobSees = bob.fingerprint(enc.encode("bob"), enc.encode("alice"), bob.remoteIdentity("alice", 1));
+
+  assert.match(aliceSees.display, /^\d{60}$/);
+  assert.equal(aliceSees.display, bobSees.display);
+  assert.equal(compareFingerprints(aliceSees.scannable, bobSees.scannable), true);
+  assert.equal(compareFingerprints(bobSees.scannable, aliceSees.scannable), true);
+
+  const wrong = carol.fingerprint(enc.encode("carol"), enc.encode("alice"), alice.identityKey);
+  assert.notEqual(wrong.display, aliceSees.display);
+  assert.equal(compareFingerprints(aliceSees.scannable, wrong.scannable), false);
+});
+
+test("with no one-time keys left the last-resort Kyber key is used, and survives", () => {
+  const alice = CryptoStore.create("alice", 1);
+  const carol = CryptoStore.create("carol", 1);
+  const bob = CryptoStore.create("bob", 1);
+  const bundle = publish(bob, { oneTime: false });
+  assert.equal(bob.preKeyCount(), 0);
+  assert.equal(bob.kyberPreKeyCount(), 0);
+
+  // Two different senders may use the same last-resort bundle.
+  startSession(alice, bundle);
+  startSession(carol, bundle);
+  const fromAlice = send(alice, bob, "from alice");
+  assert.equal(receive(bob, alice, fromAlice), "from alice");
+  assert.equal(receive(bob, carol, send(carol, bob, "from carol")), "from carol");
+  assert.equal(receive(alice, bob, send(bob, alice, "to alice")), "to alice");
+  assert.equal(receive(carol, bob, send(bob, carol, "to carol")), "to carol");
+});
+
+test("a changed identity key is refused until it is trusted", () => {
+  const alice = CryptoStore.create("alice", 1);
+  const bob = CryptoStore.create("bob", 1);
+  startSession(alice, publish(bob));
+  assert.equal(receive(bob, alice, send(alice, bob, "hi")), "hi");
+
+  // Bob loses his browser storage and registers again.
+  const bobAgain = CryptoStore.create("bob", 1);
+  const bundle = publish(bobAgain);
+  assert.equal(code(() => startSession(alice, bundle)), "untrusted_identity");
+  assert.equal(alice.trustIdentity("bob", 1, bobAgain.identityKey), true);
+  startSession(alice, bundle);
+  const message = send(alice, bobAgain, "hello again");
+  assert.equal(message.type, PREKEY);
+  assert.equal(receive(bobAgain, alice, message), "hello again");
+});
+
+test("sender keys: one ciphertext, read by every member", () => {
+  const group = "5f8d3c1e-3c0b-4c57-9c56-0d1f3f4a9b11";
+  const alice = CryptoStore.create("alice", 1);
+  let bob = CryptoStore.create("bob", 1);
+  const carol = CryptoStore.create("carol", 1);
+
+  // In the product the distribution message travels over each 1:1 session.
+  const distribution = alice.createSenderKeyDistributionMessage(group);
+  bob.processSenderKeyDistributionMessage("alice", 1, distribution);
+  carol.processSenderKeyDistributionMessage("alice", 1, distribution);
+
+  const one = alice.groupEncrypt(group, enc.encode("to the group"));
+  assert.equal(dec.decode(bob.groupDecrypt("alice", 1, one)), "to the group");
+  assert.equal(dec.decode(carol.groupDecrypt("alice", 1, one)), "to the group");
+
+  // Sender-key state survives export and import as well.
+  bob = CryptoStore.importState(bob.exportState());
+  const two = alice.groupEncrypt(group, enc.encode("again"));
+  assert.equal(dec.decode(bob.groupDecrypt("alice", 1, two)), "again");
+
+  // A member who never got the key cannot read it.
+  const dave = CryptoStore.create("dave", 1);
+  assert.equal(code(() => dave.groupDecrypt("alice", 1, two)), "no_sender_key");
+});
+
+test("arguments are checked", () => {
+  assert.equal(code(() => CryptoStore.create("", 1)), "invalid_argument");
+  assert.equal(code(() => CryptoStore.create("alice", 0)), "invalid_argument");
+  assert.equal(code(() => CryptoStore.create("alice", 128)), "invalid_argument");
+  const alice = CryptoStore.create("alice", 1);
+  assert.equal(code(() => alice.encrypt("nobody", 1, enc.encode("x"), now())), "session_not_found");
+  assert.equal(code(() => alice.decrypt("bob", 1, 7, new Uint8Array(4))), "invalid_argument");
+});

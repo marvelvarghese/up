@@ -1,0 +1,28 @@
+{
+  "name": "@saas/crypto",
+  "version": "0.0.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "description": "The Up crypto core: Signal's libsignal-protocol as WebAssembly, run in a Web Worker",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./worker": "./src/worker.ts",
+    "./pkg/*": "./pkg/*"
+  },
+  "scripts": {
+    "build": "tsc --noEmit",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src",
+    "test": "node --test test/roundtrip.test.mjs",
+    "build:wasm": "bash scripts/build-in-docker.sh",
+    "verify:wasm": "node scripts/verify-pkg.mjs",
+    "test:browser": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "@saas/eslint-config": "workspace:*",
+    "@saas/tsconfig": "workspace:*",
+    "typescript": "^5.8.3"
+  }
+}

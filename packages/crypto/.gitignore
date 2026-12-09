@@ -1,0 +1,6 @@
+# Cargo's build directory, when someone builds outside the Docker image.
+rust/target/
+
+# Playwright's traces and reports.
+test-results/
+playwright-report/
