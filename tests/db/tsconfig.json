@@ -21,7 +21,8 @@
       "@saas/db/config": ["../../packages/db/src/config/index.ts"],
       "@saas/db/webhooks": ["../../packages/db/src/webhooks/index.ts"],
       "@saas/db/metering": ["../../packages/db/src/metering/index.ts"],
-      "@saas/db/billing": ["../../packages/db/src/billing/index.ts"]
+      "@saas/db/billing": ["../../packages/db/src/billing/index.ts"],
+      "@saas/db/messaging": ["../../packages/db/src/messaging/index.ts"]
     }
   },
   "include": ["src/**/*.ts"],

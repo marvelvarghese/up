@@ -674,6 +674,36 @@ describe("authorize", () => {
   });
 });
 
+// Up messenger (UP2): every member of a workspace may use messaging, whatever
+// their role, and nobody outside the workspace may.
+describe("organization.messaging.use", () => {
+  it.each(["owner", "admin", "builder", "viewer", "billing_admin"] as const)(
+    "is held by the %s role",
+    (role) => {
+      const result = authorize(authReq("organization.messaging.use", "org_1", [orgFact(role, "org_1")]));
+      expect(result.allow).toBe(true);
+      expect(result.reason).toBe(`org_${role}`);
+    },
+  );
+
+  it("is denied without a role in the organization", () => {
+    expect(authorize(authReq("organization.messaging.use", "org_1", [])).allow).toBe(false);
+  });
+
+  it("is denied to a member of another organization", () => {
+    const result = authorize(authReq("organization.messaging.use", "org_2", [orgFact("owner", "org_1")]));
+    expect(result.allow).toBe(false);
+    expect(result.reason).toBe("no_matching_role");
+  });
+
+  it("is not granted by a project role alone", () => {
+    const result = authorize(
+      authReq("organization.messaging.use", "org_1", [projectFact("project_admin", "org_1", "prj_1")]),
+    );
+    expect(result.allow).toBe(false);
+  });
+});
+
 describe("listEffectivePermissions", () => {
   it("returns all permissions for owner", () => {
     const input: EffectivePermissionsRequest = {
@@ -686,7 +716,7 @@ describe("listEffectivePermissions", () => {
     expect(result.derivedScope.orgId).toBe("org_1");
 
     const allowed = result.permissions.filter((p) => p.allow);
-    expect(allowed.length).toBe(31);
+    expect(allowed.length).toBe(32);
   });
 
   it("returns limited permissions for viewer", () => {
@@ -700,6 +730,7 @@ describe("listEffectivePermissions", () => {
     expect(allowed.map((p) => p.action).sort()).toEqual([
       "organization.config.read",
       "organization.integration.read",
+      "organization.messaging.use",
       "organization.metering.read",
       "organization.read",
       "organization.webhook.read",
@@ -719,6 +750,7 @@ describe("listEffectivePermissions", () => {
     expect(allowed.map((p) => p.action).sort()).toEqual([
       "billing.manage",
       "billing.read",
+      "organization.messaging.use",
       "organization.read",
     ]);
   });

@@ -23,6 +23,7 @@
     "./billing": "./src/billing.ts",
     "./notifications": "./src/notifications.ts",
     "./integrations": "./src/integrations.ts",
+    "./messaging": "./src/messaging.ts",
     "./idempotency": "./src/idempotency.ts"
   },
   "scripts": {
