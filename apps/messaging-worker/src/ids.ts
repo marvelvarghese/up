@@ -26,6 +26,45 @@ export function devicePublicId(uuid: string): string {
   return `dev_${uuidToHex(uuid)}`;
 }
 
+/** `cnv_<32 hex>` → the conversation's UUID, or null when it is not a conversation id. */
+export function parseConversationPublicId(publicId: string): string | null {
+  if (!publicId.startsWith("cnv_")) return null;
+  return hexToUuid(publicId.slice(4));
+}
+
+/** A conversation's UUID → its public id, `cnv_<32 hex>`. */
+export function conversationPublicId(uuid: string): string {
+  return `cnv_${uuidToHex(uuid)}`;
+}
+
+const ENVELOPE_ID_RE = /^env_[0-9a-f]{32}$/;
+
+/** `env_<32 hex>`: the only spelling of an envelope id (lowercase, so ids sort as text). */
+export function isEnvelopePublicId(value: unknown): value is string {
+  return typeof value === "string" && ENVELOPE_ID_RE.test(value);
+}
+
+/**
+ * The id of THE direct conversation between two members of a workspace:
+ * SHA-256 over the workspace and the pair in a fixed order, cut to a UUID.
+ * Opening a direct conversation inserts this id, so the same pair can never
+ * hold two (the second insert meets the first one's primary key), whichever
+ * of them asks and however many times at once.
+ *
+ * The id is not a secret and grants nothing: every route checks membership.
+ */
+export async function directConversationId(orgId: string, userA: string, userB: string): Promise<string> {
+  const [first, second] = userA < userB ? [userA, userB] : [userB, userA];
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(`up:direct:v1\n${orgId}\n${first}\n${second}`),
+  );
+  const bytes = new Uint8Array(digest).slice(0, 16);
+  let hex = "";
+  for (const byte of bytes) hex += byte.toString(16).padStart(2, "0");
+  return hexToUuid(hex)!;
+}
+
 const SUBJECT_ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
 
 /**

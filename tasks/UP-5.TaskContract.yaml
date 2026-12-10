@@ -1,0 +1,49 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: UP-5
+  title: "UP3 server half: conversations, the Mailbox Durable Object, send, socket and acks"
+spec:
+  goal: The server relays ciphertext envelopes between members' devices through one Mailbox Durable Object per device, live over a WebSocket and stored until acknowledged.
+  affects:
+    - apps/messaging-worker/**
+    - apps/api-edge/**
+    - apps/policy-worker/**
+    - apps/membership-worker/**
+    - packages/contracts/**
+    - packages/db/**
+    - packages/sdk/**
+    - packages/policy-engine/**
+    - packages/testing/**
+    - infra/**
+    - tests/**
+    - tooling/**
+    - intent.yaml
+    - package.json
+    - pnpm-lock.yaml
+    - pnpm-workspace.yaml
+    - turbo.json
+    - specs/epics/up-messenger/**
+    - tasks/**
+    - AGENTS.md
+    - README.md
+    - default/up/api-edge
+    - default/up/api-edge-tests
+    - default/up/contracts
+    - default/up/contracts-tests
+    - default/up/db
+    - default/up/db-migrate
+    - default/up/db-tests
+    - default/up/messaging-worker
+    - default/up/messaging-worker-tests
+    - default/up/policy-engine
+    - default/up/policy-engine-tests
+    - default/up/policy-worker
+    - default/up/sdk
+  doneWhen:
+    - the conversations migration is applied on stage and prod
+    - an envelope sent to an offline device is stored in its Mailbox and delivered once when its socket opens
+    - an envelope sent to a device with an open socket arrives without polling, and an ack deletes it
+    - a send with a stale device list answers 409 device_list_mismatch with the current list
+    - a test reads every messaging table and the Mailbox storage after a conversation and finds only ciphertext
+  gates: []

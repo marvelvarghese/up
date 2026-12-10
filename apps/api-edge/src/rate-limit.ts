@@ -59,7 +59,9 @@ export type RouteFamily =
   | "notifications"
   | "integrations"
   | "messaging"
-  | "prekey_bundles";
+  | "prekey_bundles"
+  | "messaging_send"
+  | "messaging_socket";
 
 interface BucketLimits {
   /** Bucket capacity (max tokens). */
@@ -137,6 +139,36 @@ const LIMITS: Record<RouteFamily, FamilyConfig> = {
     identity: { limit: 60, windowSec: 60 },
     org: { limit: 1200, windowSec: 60 },
   },
+  // Sends (up-messenger UP3). A member in a busy group sends far more often
+  // than they type: every message they receive is answered with a delivery
+  // receipt, which is itself a send, and typing indicators are sends too.
+  messaging_send: {
+    identity: { limit: 300, windowSec: 60 },
+    org: { limit: 6000, windowSec: 60 },
+  },
+  // The device socket's upgrade. It carries no bearer token (its credential
+  // is a single-use ticket), so its identity bucket is the caller's IP, and a
+  // whole office reconnects from one address after a network blip. Each
+  // connection has already paid for a ticket under `messaging`.
+  messaging_socket: {
+    identity: { limit: 300, windowSec: 60 },
+    org: { limit: 3000, windowSec: 60 },
+  },
+};
+
+// Per-ACCOUNT caps, for the routes where the cap has to follow the person and
+// not the session. The identity bucket above is keyed on the bearer token and
+// is consumed before the token is resolved, so a member with several sessions
+// (several browsers) holds several of those buckets. These are consumed after
+// authentication, keyed on the account, on the durable limiter.
+//
+//   - prekey_bundles: every fetch spends one-time keys of the member it asks
+//     about. Sixty a minute per account, however many sessions it has.
+//   - messaging_send: bounds what one account can put into other people's
+//     mailboxes across all of its sessions.
+const ACCOUNT_LIMITS: Partial<Record<RouteFamily, BucketLimits>> = {
+  prekey_bundles: { limit: 60, windowSec: 60 },
+  messaging_send: { limit: 600, windowSec: 60 },
 };
 
 const KV_PREFIX = "rl:v1";
@@ -358,6 +390,67 @@ export async function enforceRateLimit(
   }
 
   return { kind: "allowed", headers };
+}
+
+/** True when `routeFamily` has a per-account cap (see `ACCOUNT_LIMITS`). */
+export function hasAccountRateLimit(routeFamily: RouteFamily): boolean {
+  return ACCOUNT_LIMITS[routeFamily] !== undefined;
+}
+
+/**
+ * The per-account gate, for a facade to call once it knows who is asking.
+ * `null` means "carry on"; otherwise the complete 429 to return.
+ *
+ * Always durable (Durable Object, else KV), whatever the method: the families
+ * that have an account cap are the ones where the cap must hold across
+ * isolates. Fails open like the rest of the limiter.
+ */
+export async function enforceAccountRateLimit(
+  env: Env,
+  requestId: string,
+  routeFamily: RouteFamily,
+  subjectId: string,
+): Promise<Response | null> {
+  const limits = ACCOUNT_LIMITS[routeFamily];
+  if (!limits) return null;
+  const key = `${KV_PREFIX}:account:${routeFamily}:${subjectId}`;
+
+  let decision: BucketDecision;
+  try {
+    if (env.RATE_LIMITER_DO) {
+      decision = await consumeViaDurableObject(env.RATE_LIMITER_DO, key, limits, "identity");
+    } else if (env.IDEMPOTENCY_KV) {
+      decision = await consumeToken(env.IDEMPOTENCY_KV, key, limits, "identity");
+    } else {
+      return null;
+    }
+  } catch (err) {
+    logLimiterFailure(env.RATE_LIMITER_DO ? "durable_object" : "kv", err, requestId);
+    return null;
+  }
+  if (decision.allowed) return null;
+
+  const retry = Math.max(1, decision.retryAfterSec);
+  return new Response(
+    JSON.stringify({
+      error: {
+        code: "rate_limited",
+        message: `Rate limit exceeded for account scope. Retry after ${retry} seconds.`,
+        details: { scope: "account", retryAfterSeconds: retry },
+        requestId,
+      },
+    }),
+    {
+      status: 429,
+      headers: {
+        "content-type": "application/json",
+        "Retry-After": String(retry),
+        "X-RateLimit-Limit-account": String(decision.limit),
+        "X-RateLimit-Remaining-account": "0",
+        "X-RateLimit-Reset-account": String(decision.resetEpoch),
+      },
+    },
+  );
 }
 
 /**

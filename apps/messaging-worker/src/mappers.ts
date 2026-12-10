@@ -1,10 +1,30 @@
-import type { Device, DeviceBundle, PreKeyCounts as StoredCounts } from "@saas/db/messaging";
-import type { PreKeyBundle, PreKeyCounts, PublicDevice } from "@saas/contracts/messaging";
-import { devicePublicId } from "./ids.js";
+import type {
+  ConversationWithMembers,
+  Device,
+  DeviceBundle,
+  PreKeyCounts as StoredCounts,
+} from "@saas/db/messaging";
+import type { PreKeyBundle, PreKeyCounts, PublicConversation, PublicDevice } from "@saas/contracts/messaging";
+import { conversationPublicId, devicePublicId } from "./ids.js";
+
+export function toPublicConversation(value: ConversationWithMembers): PublicConversation {
+  return {
+    id: conversationPublicId(value.conversation.id),
+    kind: value.conversation.kind,
+    createdBy: value.conversation.createdBy,
+    createdAt: value.conversation.createdAt.toISOString(),
+    members: value.members.map((member) => ({
+      userId: member.userId,
+      role: member.role,
+      joinedAt: member.joinedAt.toISOString(),
+    })),
+  };
+}
 
 export function toPublicDevice(device: Device): PublicDevice {
   return {
     id: devicePublicId(device.id),
+    deviceNumber: device.deviceNumber,
     name: device.name,
     registrationId: device.registrationId,
     identityKey: device.identityKey,
@@ -29,6 +49,7 @@ export function toPublicBundle(bundle: DeviceBundle): PreKeyBundle | null {
   if (!bundle.signedPreKey || !kyber) return null;
   return {
     deviceId: devicePublicId(bundle.device.id),
+    deviceNumber: bundle.device.deviceNumber,
     registrationId: bundle.device.registrationId,
     identityKey: bundle.device.identityKey,
     signedPreKey: {

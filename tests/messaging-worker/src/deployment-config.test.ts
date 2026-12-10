@@ -42,8 +42,23 @@ function renderFromFixture(appDir: string): Record<string, unknown> {
 
 type Service = { binding: string; service: string };
 type D1 = { binding: string; database_name?: string; database_id: string };
-type EnvBlock = { vars?: Record<string, string>; services?: Service[]; d1_databases?: D1[]; workers_dev?: boolean };
-type Wrangler = { name: string; vars?: Record<string, string>; env: Record<string, EnvBlock> };
+type DurableObjects = { bindings: Array<{ name: string; class_name: string; script_name?: string }> };
+type Migration = { tag: string; new_sqlite_classes?: string[]; new_classes?: string[] };
+type EnvBlock = {
+  vars?: Record<string, string>;
+  services?: Service[];
+  d1_databases?: D1[];
+  workers_dev?: boolean;
+  durable_objects?: DurableObjects;
+  migrations?: Migration[];
+};
+type Wrangler = {
+  name: string;
+  vars?: Record<string, string>;
+  durable_objects?: DurableObjects;
+  migrations?: Migration[];
+  env: Record<string, EnvBlock>;
+};
 
 const D1_ID_RE = /^[0-9a-f]{32}$|^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -104,6 +119,70 @@ describe("messaging-worker deployment config", () => {
 
   it("keeps its rendered wrangler.jsonc out of git", () => {
     expect(read(".gitignore")).toContain("apps/messaging-worker/wrangler.jsonc");
+  });
+  // ── The Mailbox Durable Object (UP3) ──────────────────────
+
+  describe("the Mailbox Durable Object", () => {
+    const blocks: Array<[string, { durable_objects?: DurableObjects; migrations?: Migration[] }]> = [
+      ["top level", template],
+      ["dev", template.env.dev!],
+      ["stage", template.env.stage!],
+      ["prod", template.env.prod!],
+    ];
+
+    it.each(blocks)("is bound as MAILBOX in %s, to the class in this Worker's own script", (_name, block) => {
+      // wrangler inherits neither key into an environment: each must say it.
+      expect(block.durable_objects).toEqual({ bindings: [{ name: "MAILBOX", class_name: "Mailbox" }] });
+    });
+
+    it.each(blocks)("is a SQLite-backed class in %s, the only kind the Workers Free plan allows", (_name, block) => {
+      expect(block.migrations).toEqual([{ tag: "v1", new_sqlite_classes: ["Mailbox"] }]);
+      // `new_classes` would create a key-value-backed class, which the free plan refuses.
+      expect(JSON.stringify(block.migrations)).not.toContain("new_classes");
+    });
+
+    it("exports the class from the Worker's entry module, where the runtime looks for it", () => {
+      expect(read("apps/messaging-worker/src/index.ts")).toMatch(/export \{ Mailbox \} from "\.\/mailbox\.js";/);
+    });
+
+    it("survives rendering: the deployable config carries the binding and the migration", () => {
+      for (const env of ["stage", "prod"]) {
+        expect(rendered.env[env]!.durable_objects!.bindings).toEqual([{ name: "MAILBOX", class_name: "Mailbox" }]);
+        expect(rendered.env[env]!.migrations).toEqual([{ tag: "v1", new_sqlite_classes: ["Mailbox"] }]);
+      }
+    });
+
+    it("needs no placeholder: it is not a service binding, so the fleet's stub step has nothing to create for it", () => {
+      for (const env of ["stage", "prod"]) {
+        const result = spawnSync(
+          process.execPath,
+          [path.join(REPO_ROOT, "tooling/deploy/fleet-stubs.mjs"), "--root", REPO_ROOT, "--env", env, "--list"],
+          { encoding: "utf-8" },
+        );
+        expect(result.status).toBe(0);
+        expect(result.stdout).not.toMatch(/mailbox/i);
+        // And this change adds no service binding to the Worker: the two it had are the two it has.
+        expect(template.env[env]!.services!.map((s) => s.binding)).toEqual(["MEMBERSHIP_WORKER", "POLICY_WORKER"]);
+      }
+    });
+
+    it("never logs from the Mailbox, and never logs an envelope anywhere in the Worker", () => {
+      expect(read("apps/messaging-worker/src/mailbox.ts")).not.toMatch(/console\.\w+\(/);
+      const dir = path.join(REPO_ROOT, "apps/messaging-worker/src");
+      const files = [
+        ...fs.readdirSync(dir).map((f) => path.join(dir, f)),
+        ...fs.readdirSync(path.join(dir, "handlers")).map((f) => path.join(dir, "handlers", f)),
+      ].filter((f) => f.endsWith(".ts"));
+      for (const file of files) {
+        const source = fs.readFileSync(file, "utf-8");
+        for (const call of source.match(/console\.\w+\([^;]*;/g) ?? []) {
+          expect([path.basename(file), /ciphertext|envelope|body|publicKey|identityKey|ticket\b/.test(call)]).toEqual([
+            path.basename(file),
+            false,
+          ]);
+        }
+      }
+    });
   });
 });
 

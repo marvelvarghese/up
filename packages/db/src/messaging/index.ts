@@ -15,7 +15,24 @@ export type {
   RevokeDeviceOutput,
   ConsumedBundles,
   MessagingRepository,
+  ConversationKind,
+  ConversationRole,
+  Conversation,
+  ConversationMember,
+  ConversationWithMembers,
+  ConversationRepositoryError,
+  ConversationResult,
+  CreateConversationInput,
+  CreateConversationOutput,
+  ConversationPageParams,
+  ConversationPage,
+  UpdateConversationMembersInput,
+  UpdateConversationMembersOutput,
+  ConversationDevice,
+  SendContext,
+  ConversationRepository,
 } from "./types.js";
 
 export { createMessagingRepository, CONSUME_ONE_TIME_PREKEYS_SQL } from "./repository.js";
+export { createConversationRepository } from "./conversations.js";
 export type { SqlExecutor, SqlExecutorResult, SqlRow } from "../d1/executor.js";

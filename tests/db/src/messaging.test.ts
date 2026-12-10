@@ -113,9 +113,21 @@ describe("messaging migration", () => {
     expect(entry.context).toBe("messaging");
   });
 
-  it("is the manifest's tail, with a checksum that matches the file", () => {
-    expect(manifest.migrations[manifest.migrations.length - 1]!.id).toBe(MIGRATION_ID);
-    expect(entry.checksum).toBe(createHash("sha256").update(readFileSync(resolve(MIGRATIONS_ROOT, entry.path))).digest("hex"));
+  it("is in the manifest with a checksum that matches the file, followed only by later messaging migrations", () => {
+    const ids = manifest.migrations.map((m) => m.id);
+    expect(ids.slice(ids.indexOf(MIGRATION_ID))).toEqual([
+      MIGRATION_ID,
+      "201_messaging_conversations",
+      "202_messaging_device_numbers",
+    ]);
+    for (const id of ids.slice(ids.indexOf(MIGRATION_ID))) {
+      const m = manifest.migrations.find((x) => x.id === id)!;
+      expect(m.context).toBe("messaging");
+      expect([id, m.checksum]).toEqual([
+        id,
+        createHash("sha256").update(readFileSync(resolve(MIGRATIONS_ROOT, m.path))).digest("hex"),
+      ]);
+    }
   });
 
   it("namespaces its tables to the messaging context and is idempotent", () => {
@@ -134,6 +146,7 @@ describe("messaging migration", () => {
     );
     expect(columns.sort()).toEqual([
       "messaging_devices.created_at",
+      "messaging_devices.device_number",
       "messaging_devices.id",
       "messaging_devices.identity_key",
       "messaging_devices.last_seen_at",
@@ -177,9 +190,9 @@ describe("messaging migration", () => {
       const insert = (registrationId: number, name: string) =>
         db
           .prepare(
-            "INSERT INTO messaging_devices (id, org_id, user_id, registration_id, identity_key, name) VALUES (?, 'o1', 'u1', ?, 'ik', ?)",
+            "INSERT INTO messaging_devices (id, org_id, user_id, registration_id, identity_key, name, device_number) VALUES (?, 'o1', 'u1', ?, 'ik', ?, ?)",
           )
-          .run(`d-${registrationId}-${name.length}`, registrationId, name);
+          .run(`d-${registrationId}-${name.length}`, registrationId, name, 100 + name.length);
       expect(() => insert(0, "x")).toThrow(/CHECK constraint failed/);
       expect(() => insert(16381, "x")).toThrow(/CHECK constraint failed/);
       expect(() => insert(5, "")).toThrow(/CHECK constraint failed/);
@@ -535,5 +548,68 @@ describe("messaging repository against a real SQLite engine", () => {
     expect(kyber).toHaveLength(20);
     expect(new Set(kyber).size).toBe(20);
     expect(lastResort).toBe(30);
+  });
+});
+
+describe("messaging migration 201: conversations", () => {
+  let db: DatabaseSync;
+
+  beforeEach(() => {
+    db = migratedDatabase();
+  });
+
+  afterEach(() => db.close());
+
+  const columns = (table: string) =>
+    (db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map((c) => c.name);
+
+  it("has exactly the columns the design gives a conversation: no title, no message, no counter", () => {
+    expect(columns("messaging_conversations")).toEqual(["id", "org_id", "kind", "created_by", "created_at"]);
+    expect(columns("messaging_conversation_members")).toEqual([
+      "conversation_id",
+      "user_id",
+      "role",
+      "joined_at",
+      "left_at",
+    ]);
+  });
+
+  it("creates no table that could hold an envelope: those live in the Mailbox Durable Objects", () => {
+    const tables = (
+      db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'messaging_%' ORDER BY name").all() as Array<{
+        name: string;
+      }>
+    ).map((t) => t.name);
+    expect(tables).toEqual([
+      "messaging_conversation_members",
+      "messaging_conversations",
+      "messaging_devices",
+      "messaging_prekeys",
+    ]);
+  });
+
+  it("refuses an unknown kind or role, and a member listed twice", () => {
+    const conversation = (id: string, kind: string) =>
+      db.prepare("INSERT INTO messaging_conversations (id, org_id, kind, created_by) VALUES (?, 'o1', ?, 'u1')").run(id, kind);
+    const member = (user: string, role: string) =>
+      db.prepare("INSERT INTO messaging_conversation_members (conversation_id, user_id, role) VALUES ('c1', ?, ?)").run(user, role);
+
+    expect(() => conversation("c0", "channel")).toThrow(/CHECK constraint failed/);
+    expect(() => conversation("c1", "group")).not.toThrow();
+    expect(() => conversation("c1", "direct")).toThrow(/UNIQUE constraint failed|PRIMARY KEY/);
+    expect(() => member("u1", "owner")).toThrow(/CHECK constraint failed/);
+    expect(() => member("u1", "admin")).not.toThrow();
+    expect(() => member("u1", "member")).toThrow(/UNIQUE constraint failed|PRIMARY KEY/);
+  });
+
+  it("removes a conversation's members with it, and refuses a member of no conversation", () => {
+    db.exec("PRAGMA foreign_keys = ON");
+    db.exec("INSERT INTO messaging_conversations (id, org_id, kind, created_by) VALUES ('c1', 'o1', 'group', 'u1')");
+    db.exec("INSERT INTO messaging_conversation_members (conversation_id, user_id, role) VALUES ('c1', 'u1', 'admin')");
+    expect(() =>
+      db.exec("INSERT INTO messaging_conversation_members (conversation_id, user_id, role) VALUES ('nope', 'u1', 'admin')"),
+    ).toThrow(/FOREIGN KEY/);
+    db.exec("DELETE FROM messaging_conversations WHERE id = 'c1'");
+    expect((db.prepare("SELECT COUNT(*) AS n FROM messaging_conversation_members").get() as { n: number }).n).toBe(0);
   });
 });

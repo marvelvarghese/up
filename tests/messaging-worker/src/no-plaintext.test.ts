@@ -1,0 +1,373 @@
+import { randomBytes } from "node:crypto";
+import type { RegisterDeviceRequest, SendMessageResponse } from "@saas/contracts/messaging";
+import {
+  ALICE,
+  BOB,
+  ORG_A,
+  ORG_A_PUBLIC,
+  connect,
+  createGroup,
+  createHarness,
+  json,
+  openDirect,
+  registration,
+  type Harness,
+  type RegisteredDevice,
+} from "./helpers";
+import type { FakeSocket } from "./mailbox-runtime";
+
+// The promise this product makes, checked against storage itself.
+//
+// After a whole exchange (devices, a direct conversation, a group, messages
+// both ways, a typing indicator, membership changes, acks), this test reads
+// EVERY row of EVERY table in the database and EVERY row of EVERY table in
+// every Mailbox, and accounts for every cell:
+//
+//   - the only message content anywhere is the exact ciphertext bytes that
+//     were sent, in the `ciphertext` column of a recipient's Mailbox, and
+//     only until that device acks them;
+//   - every other cell in the messaging tables and the Mailboxes is an id, a
+//     kind, a role, a type, a number or a timestamp, or one of the public
+//     keys and device names that registration uploaded;
+//   - nothing the test sent as a message appears anywhere else in the
+//     database: not in the audit trail, not in any other table.
+//
+// The server never sees plaintext, so what stands in for it here is the
+// ciphertext: random bytes around a marker no other value contains. If those
+// bytes show up anywhere they should not be, in any encoding, this fails.
+
+const DAVE = `usr_${"da7e".padStart(32, "0")}`;
+const MARKER = "PLAINTEXT-WOULD-BE-HERE";
+
+interface Sent {
+  bytes: Buffer;
+  type: number;
+  to: string;
+  ephemeral: boolean;
+  id: string | null;
+}
+
+const TIMESTAMP_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** A cell, in every form a careless write could have stored message bytes in. */
+function forms(value: unknown): string[] {
+  if (value instanceof Uint8Array) {
+    const buffer = Buffer.from(value);
+    return [buffer.toString("latin1"), buffer.toString("base64"), buffer.toString("hex")];
+  }
+  return [String(value)];
+}
+
+describe("what the server holds after a conversation", () => {
+  let h: Harness;
+  const registrations = new Map<string, RegisterDeviceRequest>();
+  const sent: Sent[] = [];
+  let devices: { alicePhone: RegisteredDevice; aliceLaptop: RegisteredDevice; bobPhone: RegisteredDevice; davePhone: RegisteredDevice };
+  let direct: string;
+  let group: string;
+
+  async function register(user: string, key: string, identity: number): Promise<RegisteredDevice> {
+    const request = registration({ identity, name: `${key} browser`, oneTime: 3, kyberOneTime: 3 });
+    const res = await h.call("POST", `/v1/organizations/${ORG_A_PUBLIC}/devices`, user, request);
+    expect(res.status).toBe(201);
+    const id = (await json<{ data: { device: { id: string } } }>(res)).data.device.id;
+    const hex = id.slice(4);
+    const uuid = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+    registrations.set(uuid, request);
+    return { id, uuid };
+  }
+
+  /** Send one message: a distinct ciphertext for every recipient device. */
+  async function post(sender: string, conversation: string, from: RegisteredDevice, to: RegisteredDevice[], ephemeral = false) {
+    const envelopes = to.map((device, i) => {
+      const bytes = Buffer.concat([randomBytes(40), Buffer.from(MARKER), randomBytes(40 + i)]);
+      const entry: Sent = { bytes, type: 1 + (sent.length % 4), to: device.uuid, ephemeral, id: null };
+      sent.push(entry);
+      return { entry, body: { deviceId: device.id, type: entry.type, ciphertext: bytes.toString("base64") } };
+    });
+    const res = await h.call("POST", `/v1/organizations/${ORG_A_PUBLIC}/conversations/${conversation}/messages`, sender, {
+      senderDeviceId: from.id,
+      envelopes: envelopes.map((e) => e.body),
+      ...(ephemeral ? { ephemeral: true } : {}),
+    });
+    expect(res.status).toBe(201);
+    const { data } = await json<{ data: SendMessageResponse }>(res);
+    for (const stored of data.envelopes) {
+      envelopes.find((e) => e.body.deviceId === stored.deviceId)!.entry.id = stored.id;
+    }
+  }
+
+  beforeAll(async () => {
+    h = createHarness();
+    h.directory.add(ORG_A, DAVE);
+    devices = {
+      alicePhone: await register(ALICE, "alicePhone", 1),
+      aliceLaptop: await register(ALICE, "aliceLaptop", 1),
+      bobPhone: await register(BOB, "bobPhone", 2),
+      davePhone: await register(DAVE, "davePhone", 4),
+    };
+    const { alicePhone, aliceLaptop, bobPhone, davePhone } = devices;
+
+    // Bob fetches Alice's bundles (as a client starting a session would).
+    await h.call("GET", `/v1/organizations/${ORG_A_PUBLIC}/members/${ALICE}/prekey-bundles`, BOB);
+
+    direct = await openDirect(h, ALICE, BOB);
+    group = await createGroup(h, ALICE, [BOB, DAVE]);
+
+    // Bob is online; everyone else is not.
+    const bobSocket: FakeSocket = await connect(h, BOB, bobPhone);
+
+    await post(ALICE, direct, alicePhone, [bobPhone, aliceLaptop]);
+    await post(BOB, direct, bobPhone, [alicePhone, aliceLaptop]);
+    await post(ALICE, direct, aliceLaptop, [bobPhone, alicePhone]);
+    await post(ALICE, group, alicePhone, [aliceLaptop, bobPhone, davePhone]);
+    await post(DAVE, group, davePhone, [alicePhone, aliceLaptop, bobPhone]);
+    // A typing indicator.
+    await post(ALICE, direct, alicePhone, [bobPhone, aliceLaptop], true);
+
+    // Membership changes, which are audited.
+    await h.call("PUT", `/v1/organizations/${ORG_A_PUBLIC}/conversations/${group}/members`, ALICE, { remove: [DAVE] });
+    await post(ALICE, group, alicePhone, [aliceLaptop, bobPhone]);
+
+    // Bob acks the first thing he received, over the socket; Alice's phone
+    // acks one over HTTP. The rest stay pending.
+    const firstForBob = sent.find((s) => s.to === bobPhone.uuid && s.id)!;
+    bobSocket.send(JSON.stringify({ v: 1, type: "ack", ids: [firstForBob.id] }));
+    firstForBob.id = "acked";
+    const firstForAlice = sent.find((s) => s.to === alicePhone.uuid && s.id)!;
+    const ack = await h.call("POST", `/v1/organizations/${ORG_A_PUBLIC}/devices/${alicePhone.id}/acks`, ALICE, { ids: [firstForAlice.id] });
+    expect(ack.status).toBe(200);
+    firstForAlice.id = "acked";
+  });
+
+  afterAll(() => {
+    h.close();
+  });
+
+  it("the exchange happened: messages were stored, pushed and acked", () => {
+    expect(sent.filter((s) => !s.ephemeral && s.id && s.id !== "acked").length).toBeGreaterThan(8);
+    expect(sent.filter((s) => s.id === "acked")).toHaveLength(2);
+    expect(sent.filter((s) => s.ephemeral)).toHaveLength(2);
+    expect(h.mailboxes.all().size).toBe(4);
+  });
+
+  /** Every (table, column) in the database whose value contains bytes that were sent as a message. */
+  function leaks(): { found: string[]; cells: number; tables: number } {
+    const tables = (
+      h.database.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all() as Array<{ name: string }>
+    ).map((t) => t.name);
+    // The marker's own base64 depends on its alignment; the whole-ciphertext forms cover that.
+    const needles = [
+      MARKER,
+      Buffer.from(MARKER).toString("hex"),
+      ...sent.flatMap((s) => [s.bytes.toString("base64"), s.bytes.toString("hex")]),
+    ];
+    const found: string[] = [];
+    let cells = 0;
+    for (const table of tables) {
+      for (const row of h.database.db.prepare(`SELECT * FROM "${table}"`).all() as Array<Record<string, unknown>>) {
+        for (const [column, value] of Object.entries(row)) {
+          if (value === null) continue;
+          cells += 1;
+          if (forms(value).some((form) => needles.some((needle) => form.includes(needle)))) found.push(`${table}.${column}`);
+        }
+      }
+    }
+    return { found, cells, tables: tables.length };
+  }
+
+  it("no table in the database holds any message bytes, in any encoding", () => {
+    const result = leaks();
+    expect(result.tables).toBeGreaterThan(20);
+    expect(result.cells).toBeGreaterThan(100);
+    expect(result.found).toEqual([]);
+  });
+
+  it("(the scan above would notice: a ciphertext written anywhere in the database is found)", () => {
+    h.database.db.exec("CREATE TABLE scratch_leak (id INTEGER PRIMARY KEY, as_text TEXT, as_blob BLOB, as_hex TEXT)");
+    const insert = h.database.db.prepare("INSERT INTO scratch_leak (as_text, as_blob, as_hex) VALUES (?, ?, ?)");
+    try {
+      insert.run(sent[0]!.bytes.toString("base64"), null, null);
+      insert.run(null, sent[1]!.bytes, null);
+      insert.run(null, null, `prefix ${sent[2]!.bytes.toString("hex")} suffix`);
+      expect(leaks().found).toEqual(["scratch_leak.as_text", "scratch_leak.as_blob", "scratch_leak.as_hex"]);
+    } finally {
+      h.database.db.exec("DROP TABLE scratch_leak");
+    }
+    expect(leaks().found).toEqual([]);
+  });
+
+  it("the audit trail records the conversations and never a message", () => {
+    const types = (
+      h.database.db.prepare("SELECT DISTINCT type FROM events_event_log ORDER BY type").all() as Array<{ type: string }>
+    ).map((r) => r.type);
+    expect(types).toEqual(["conversation.created", "conversation.member_removed", "device.registered"]);
+    // 7 stored sends and one ephemeral happened. None left a row.
+    expect(h.database.count("events_event_log")).toBe(4 + 2 + 1);
+  });
+
+  it("every cell of the messaging tables is an id, a kind, a number, a timestamp, or something registration uploaded", () => {
+    const messagingTables = (
+      h.database.db
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'messaging_%' ORDER BY name")
+        .all() as Array<{ name: string }>
+    ).map((t) => t.name);
+    // If a table is added to the messaging context, this test must learn what may be in it.
+    expect(messagingTables).toEqual([
+      "messaging_conversation_members",
+      "messaging_conversations",
+      "messaging_devices",
+      "messaging_prekeys",
+    ]);
+
+    const users = new Set([ALICE, BOB, DAVE]);
+    const uploadedKeys = new Set<string>();
+    const uploadedNames = new Set<string>();
+    for (const request of registrations.values()) {
+      uploadedNames.add(request.name);
+      uploadedKeys.add(request.identityKey);
+      for (const key of [request.signedPreKey, request.kyberLastResortPreKey, ...request.kyberOneTimePreKeys]) {
+        uploadedKeys.add(key.publicKey);
+        uploadedKeys.add(key.signature);
+      }
+      for (const key of request.oneTimePreKeys) uploadedKeys.add(key.publicKey);
+    }
+
+    const isTimestamp = (v: unknown) => typeof v === "string" && TIMESTAMP_RE.test(v);
+    const isUuid = (v: unknown) => typeof v === "string" && UUID_RE.test(v);
+    const isUser = (v: unknown) => typeof v === "string" && users.has(v);
+    const isInt = (v: unknown) => typeof v === "number" && Number.isInteger(v);
+    const oneOf = (...values: string[]) => (v: unknown) => typeof v === "string" && values.includes(v);
+    const nullable = (check: (v: unknown) => boolean) => (v: unknown) => v === null || check(v);
+
+    const allowed: Record<string, Record<string, (v: unknown) => boolean>> = {
+      messaging_conversations: {
+        id: isUuid,
+        org_id: (v) => v === ORG_A,
+        kind: oneOf("direct", "group"),
+        created_by: isUser,
+        created_at: isTimestamp,
+      },
+      messaging_conversation_members: {
+        conversation_id: isUuid,
+        user_id: isUser,
+        role: oneOf("admin", "member"),
+        joined_at: isTimestamp,
+        left_at: nullable(isTimestamp),
+      },
+      messaging_devices: {
+        id: isUuid,
+        org_id: (v) => v === ORG_A,
+        user_id: isUser,
+        registration_id: isInt,
+        identity_key: (v) => uploadedKeys.has(v as string),
+        name: (v) => uploadedNames.has(v as string),
+        last_seen_at: isTimestamp,
+        revoked_at: nullable(isTimestamp),
+        created_at: isTimestamp,
+        device_number: isInt,
+      },
+      messaging_prekeys: {
+        device_id: isUuid,
+        kind: oneOf("signed", "kyber_last_resort", "one_time", "kyber_one_time"),
+        key_id: isInt,
+        public_key: (v) => uploadedKeys.has(v as string),
+        signature: nullable((v) => uploadedKeys.has(v as string)),
+        consumed_at: nullable(isTimestamp),
+        created_at: isTimestamp,
+      },
+    };
+
+    for (const table of messagingTables) {
+      const rows = h.database.db.prepare(`SELECT * FROM ${table}`).all() as Array<Record<string, unknown>>;
+      expect(rows.length).toBeGreaterThan(0);
+      for (const row of rows) {
+        // No column this test does not know about.
+        expect(Object.keys(row).sort()).toEqual(Object.keys(allowed[table]!).sort());
+        for (const [column, value] of Object.entries(row)) {
+          expect([table, column, value, allowed[table]![column]!(value)]).toEqual([table, column, value, true]);
+        }
+      }
+    }
+  });
+
+  it("each Mailbox holds exactly the un-acked ciphertexts sent to its device, byte for byte, and nothing else", () => {
+    const users = new Set([ALICE, BOB, DAVE]);
+    const deviceIds = new Set(Object.values(devices).map((d) => d.id));
+    const conversations = new Set([direct, group]);
+
+    for (const device of Object.values(devices)) {
+      const dump = h.mailbox(device).dump();
+      expect(Object.keys(dump).sort()).toEqual(["envelopes", "mailbox_state", "tickets"]);
+
+      const expected = sent.filter((s) => s.to === device.uuid && !s.ephemeral && s.id !== "acked");
+      const rows = dump.envelopes!;
+      expect(rows).toHaveLength(expected.length);
+
+      for (const row of rows) {
+        expect(Object.keys(row).sort()).toEqual([
+          "ciphertext",
+          "conversation_id",
+          "id",
+          "received_at",
+          "sender_device_id",
+          "sender_device_number",
+          "sender_user_id",
+          "type",
+        ]);
+        const match = expected.find((s) => s.id === `env_${String(row.id)}`)!;
+        expect(match).toBeDefined();
+        // THE message content: exactly the bytes that were sent. Not one more, not one changed.
+        expect(Buffer.from(row.ciphertext as Uint8Array).equals(match.bytes)).toBe(true);
+        expect(row.type).toBe(match.type);
+        // Everything else is an id, a number or a timestamp.
+        expect(String(row.id)).toMatch(/^[0-9a-f]{32}$/);
+        expect(conversations.has(row.conversation_id as string)).toBe(true);
+        expect(users.has(row.sender_user_id as string)).toBe(true);
+        expect(deviceIds.has(row.sender_device_id as string)).toBe(true);
+        expect([1, 2]).toContain(row.sender_device_number);
+        expect(Number.isInteger(row.received_at)).toBe(true);
+        expect(Math.abs(Date.now() - (row.received_at as number))).toBeLessThan(60_000);
+      }
+
+      // Ephemeral envelopes and acked ones are not there in any column of any table.
+      const gone = sent.filter((s) => s.to === device.uuid && (s.ephemeral || s.id === "acked"));
+      const everything = JSON.stringify(
+        Object.values(dump).flatMap((table) => table.map((row) => Object.values(row).flatMap(forms))),
+      );
+      for (const entry of gone) {
+        expect(everything).not.toContain(entry.bytes.toString("base64"));
+        expect(everything).not.toContain(entry.bytes.toString("hex"));
+      }
+
+      for (const row of dump.tickets!) {
+        expect(Object.keys(row).sort()).toEqual(["expires_at", "hash", "org_id", "user_id"]);
+        expect(String(row.hash)).toMatch(/^[0-9a-f]{64}$/);
+      }
+      for (const row of dump.mailbox_state!) {
+        expect(["last_envelope_id", "revoked_at"]).toContain(row.key);
+        expect(String(row.value)).toMatch(/^[0-9a-f]{32}$|^\d+$/);
+      }
+    }
+  });
+
+  it("once everything is acked, no message bytes remain anywhere at all", async () => {
+    for (const device of Object.values(devices)) {
+      const owner = device === devices.bobPhone ? BOB : device === devices.davePhone ? DAVE : ALICE;
+      const ids = h.mailbox(device).dump().envelopes!.map((row) => `env_${String(row.id)}`);
+      if (ids.length === 0) continue;
+      // Dave was removed from the group, not from the workspace: his device still acks.
+      const res = await h.call("POST", `/v1/organizations/${ORG_A_PUBLIC}/devices/${device.id}/acks`, owner, { ids });
+      expect(res.status).toBe(200);
+    }
+    for (const device of Object.values(devices)) {
+      const dump = h.mailbox(device).dump();
+      expect(dump.envelopes).toEqual([]);
+      const everything = Object.values(dump)
+        .flatMap((table) => table.flatMap((row) => Object.values(row).flatMap(forms)))
+        .join("\n");
+      expect(everything).not.toContain(MARKER);
+    }
+  });
+});

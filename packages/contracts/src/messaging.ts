@@ -1,11 +1,12 @@
 /**
- * Messaging contract types: devices, prekeys and prekey bundles (up-messenger
- * UP2). Served by `apps/messaging-worker` through the api-edge
- * `messaging-facade`.
+ * Messaging contract types (up-messenger UP2 and UP3): devices, prekeys and
+ * prekey bundles; conversations; sending; the device socket and its frames.
+ * Served by `apps/messaging-worker` through the api-edge `messaging-facade`.
  *
- * The server is a key directory. Every key below is a PUBLIC key, or a
- * signature over one, generated in the browser by libsignal; the server does
- * not link libsignal and treats each value as opaque bytes of a known length.
+ * The server is a key directory and a mailbox. Every key below is a PUBLIC
+ * key, or a signature over one, generated in the browser by libsignal; every
+ * message is ciphertext the browser produced. The server does not link
+ * libsignal and treats each value as opaque bytes of a bounded length.
  *
  * Binary values are standard, padded base64 (RFC 4648 §4) on the wire.
  */
@@ -34,8 +35,39 @@ export const MESSAGING_LIMITS = {
   maxDeviceNameLength: 64,
   /** Active devices one member may hold in one workspace. */
   maxActiveDevicesPerMember: 10,
+  /** Device numbers are libsignal device ids. One is never reused, so a member can register 127 devices per workspace, ever. */
+  minDeviceNumber: 1,
+  maxDeviceNumber: 127,
   /** The client uploads more one-time keys when a count falls below this. */
   lowOneTimePreKeyThreshold: 20,
+  /** A consumed one-time key's row is dropped this long after it was handed out. */
+  consumedPreKeyRetentionDays: 7,
+
+  /** Members of a conversation, the creator included. A direct one has exactly two. */
+  minConversationMembers: 2,
+  maxConversationMembers: 100,
+  /** Conversations per page of `GET /conversations`. */
+  defaultConversationPageSize: 50,
+  maxConversationPageSize: 100,
+
+  /** One envelope's ciphertext, decoded: 64 KiB. Larger payloads are attachments (UP5). */
+  maxCiphertextBytes: 65_536,
+  /** `type` is one byte, opaque to the server. */
+  maxEnvelopeType: 255,
+  /** Envelopes in one send: one per recipient device. */
+  maxEnvelopesPerSend: 1_000,
+  /** The whole send request body, as JSON: 4 MiB. */
+  maxSendBodyBytes: 4_194_304,
+  /** Envelope ids in one ack, over HTTP or as a socket frame. */
+  maxAckIds: 1_000,
+  /** An envelope nobody acknowledged is dropped after this many days. */
+  envelopeRetentionDays: 30,
+  /** Stored envelopes per mailbox; past it the oldest are dropped first. */
+  maxPendingEnvelopesPerMailbox: 10_000,
+  /** A socket ticket is good for one connection within this many seconds. */
+  socketTicketTtlSeconds: 30,
+  /** A frame a client sends down the socket, in UTF-16 code units. */
+  maxClientFrameLength: 65_536,
 } as const;
 
 /** Error codes this surface adds to the shared set (`@saas/contracts/errors`). */
@@ -44,8 +76,20 @@ export const MESSAGING_ERROR_CODES = {
   IDENTITY_KEY_MISMATCH: "identity_key_mismatch",
   /** 409: the member already has `maxActiveDevicesPerMember` active devices. */
   DEVICE_LIMIT_REACHED: "device_limit_reached",
+  /** 409: the member has used all 127 device numbers in this workspace; none is ever reused. */
+  DEVICE_NUMBERS_EXHAUSTED: "device_numbers_exhausted",
   /** 409: an uploaded one-time key reuses a key id; nothing was stored. */
   PREKEY_ID_CONFLICT: "prekey_id_conflict",
+  /** 409: the envelopes do not cover exactly the conversation's devices; nothing was stored. */
+  DEVICE_LIST_MISMATCH: "device_list_mismatch",
+  /** 403: `senderDeviceId` is not an active device of the caller. */
+  SENDER_DEVICE_INVALID: "sender_device_invalid",
+  /** 409: a direct conversation's two members never change. */
+  DIRECT_CONVERSATION_IMMUTABLE: "direct_conversation_immutable",
+  /** 409: the change would take the conversation past `maxConversationMembers`. */
+  CONVERSATION_FULL: "conversation_full",
+  /** 502: some recipient mailboxes did not take their envelope; see `details`. */
+  DELIVERY_INCOMPLETE: "delivery_incomplete",
 } as const;
 
 export type MessagingErrorCode = (typeof MESSAGING_ERROR_CODES)[keyof typeof MESSAGING_ERROR_CODES];
@@ -90,8 +134,15 @@ export interface PreKeyCounts {
 // ---------------------------------------------------------------------------
 
 export interface PublicDevice {
-  /** `dev_<32 hex>`. */
+  /** `dev_<32 hex>`. The server's id for the device: routes and mailboxes use it. */
   id: string;
+  /**
+   * 1..127: the device's number among its member's devices in this workspace,
+   * allocated by the server at registration. It is the libsignal device id:
+   * a client addresses this device as (member's subject id, deviceNumber).
+   * Never reused, even after the device is revoked.
+   */
+  deviceNumber: number;
   name: string;
   registrationId: number;
   /** base64, 33 bytes. One per member: all their active devices share it. */
@@ -171,6 +222,14 @@ export interface PreKeyCountResponse {
 // Bundles
 // ---------------------------------------------------------------------------
 
+/** A device by both of its names: the server's id and the libsignal device number. */
+export interface DeviceRef {
+  /** `dev_<32 hex>`. */
+  deviceId: string;
+  /** 1..127. */
+  deviceNumber: number;
+}
+
 /** The Kyber key of a bundle, and whether it was the reusable last resort. */
 export interface BundleKyberPreKey extends KyberPreKey {
   /** True when the device had no one-time Kyber key left. */
@@ -181,6 +240,8 @@ export interface BundleKyberPreKey extends KyberPreKey {
 export interface PreKeyBundle {
   /** `dev_<32 hex>`. */
   deviceId: string;
+  /** 1..127: the libsignal device id (see `PublicDevice.deviceNumber`). */
+  deviceNumber: number;
   registrationId: number;
   identityKey: string;
   signedPreKey: SignedPreKey;
@@ -189,12 +250,279 @@ export interface PreKeyBundle {
   kyberPreKey: BundleKyberPreKey;
 }
 
-/** GET /v1/organizations/{org}/members/{user}/prekey-bundles */
+/**
+ * GET /v1/organizations/{org}/members/{user}/prekey-bundles
+ *
+ * `?excludeDevice=dev_…` leaves one device out of the answer and spends none
+ * of its keys. It is accepted only when `{user}` is the caller and the device
+ * is one of their own active devices: a member reaching their OTHER devices
+ * names the device that is asking. Anything else answers 422 or 404 and
+ * spends nothing.
+ */
 export interface PreKeyBundlesResponse {
   /** The member's subject id (`usr_…`), as given in the path. */
   userId: string;
   /** Every active device of the member: the set a sender must encrypt to. */
   deviceIds: string[];
+  /** The same set, each with its device number. */
+  devices: DeviceRef[];
   /** One bundle per device in `deviceIds`. Each fetch consumes the one-time keys it returns. */
   bundles: PreKeyBundle[];
 }
+
+// ---------------------------------------------------------------------------
+// Conversations (UP3)
+// ---------------------------------------------------------------------------
+
+export type ConversationKind = "direct" | "group";
+export type ConversationRole = "admin" | "member";
+
+export interface ConversationMember {
+  /** The member's subject id (`usr_…`). */
+  userId: string;
+  /** Always `member` in a direct conversation. */
+  role: ConversationRole;
+  joinedAt: string;
+}
+
+/**
+ * A conversation. It has no title: a group's name is encrypted client state,
+ * carried in messages, and the server never learns it.
+ */
+export interface PublicConversation {
+  /** `cnv_<32 hex>`. */
+  id: string;
+  kind: ConversationKind;
+  /** The subject id of the member who opened it. */
+  createdBy: string;
+  createdAt: string;
+  /** Current members only; someone who left or was removed is not listed. */
+  members: ConversationMember[];
+}
+
+/**
+ * POST /v1/organizations/{org}/conversations
+ *
+ * `direct` is idempotent: the same two members always get the same
+ * conversation back (200 when it existed, 201 when this call opened it).
+ * `group` makes the caller its admin; the caller plus `userIds` must come to
+ * 2..100 distinct members. Everyone named must be an active member of the
+ * workspace: otherwise a direct request answers 404 and a group request 422,
+ * and neither says which id was the problem.
+ */
+export type CreateConversationRequest =
+  | { kind: "direct"; userId: string }
+  | { kind: "group"; userIds: string[] };
+
+export interface ConversationResponse {
+  conversation: PublicConversation;
+}
+
+/** GET /v1/organizations/{org}/conversations?limit=&cursor= : newest first. */
+export interface ListConversationsResponse {
+  conversations: PublicConversation[];
+}
+
+/**
+ * PUT /v1/organizations/{org}/conversations/{cnv}/members
+ *
+ * A group admin adds and removes members. Any member may put their own id in
+ * `remove` to leave. When the last admin leaves, the longest-standing
+ * remaining member becomes admin. A direct conversation answers
+ * `409 direct_conversation_immutable`.
+ */
+export interface UpdateConversationMembersRequest {
+  add?: string[];
+  remove?: string[];
+}
+
+// ---------------------------------------------------------------------------
+// Sending (UP3)
+// ---------------------------------------------------------------------------
+
+/** One recipient device's copy of a message. */
+export interface OutgoingEnvelope {
+  /** `dev_<32 hex>`. */
+  deviceId: string;
+  /** 0..255. The client's own tag (prekey message, message, …): the server stores it and nothing more. */
+  type: number;
+  /** Canonical padded base64, at most 64 KiB decoded, not empty. */
+  ciphertext: string;
+}
+
+/**
+ * POST /v1/organizations/{org}/conversations/{cnv}/messages
+ *
+ * ALL OR NOTHING AGAINST THE DEVICE LIST. `envelopes` must name exactly every
+ * active device of every current member of the conversation, the sender's own
+ * other devices included and `senderDeviceId` left out. Anything else answers
+ * `409 device_list_mismatch` (see `DeviceListMismatchDetails`) and stores
+ * nothing. A conversation member who is no longer a member of the workspace
+ * has no devices as far as this rule goes.
+ */
+export interface SendMessageRequest {
+  /** One of the caller's own active devices: `dev_<32 hex>`. */
+  senderDeviceId: string;
+  envelopes: OutgoingEnvelope[];
+  /**
+   * Push to the devices that have a socket open right now and store nothing
+   * (typing indicators). An ephemeral envelope has no id and is never acked.
+   */
+  ephemeral?: boolean;
+}
+
+export interface SentEnvelope {
+  deviceId: string;
+  /** `env_<32 hex>`: ordered within that device's mailbox. */
+  id: string;
+}
+
+export interface SendMessageResponse {
+  /** The server's timestamp for this send; each stored envelope carries it as `receivedAt`. */
+  sentAt: string;
+  /** One per stored envelope. Empty for an ephemeral send. */
+  envelopes: SentEnvelope[];
+  /**
+   * Devices that were revoked between the device-list check and delivery.
+   * Their envelope was dropped, which is what revoking a device means.
+   */
+  dropped: string[];
+}
+
+export interface DeviceListEntry {
+  userId: string;
+  deviceId: string;
+  /** 1..127: with `userId`, the device's libsignal address. */
+  deviceNumber: number;
+}
+
+/** `error.details` of `409 device_list_mismatch`. */
+export interface DeviceListMismatchDetails {
+  /** The set to encrypt to: every active device of every current member, minus the sending device. */
+  devices: DeviceListEntry[];
+  /** In `devices` but not in the request. */
+  missing: string[];
+  /** In the request but not in `devices`: revoked, someone else's, or the sending device itself. */
+  extra: string[];
+}
+
+/** `error.details` of `502 delivery_incomplete`. A retry re-sends to every device. */
+export interface DeliveryIncompleteDetails {
+  delivered: SentEnvelope[];
+  failed: string[];
+}
+
+// ---------------------------------------------------------------------------
+// The device socket (UP3)
+// ---------------------------------------------------------------------------
+
+/**
+ * POST /v1/organizations/{org}/devices/{dev}/socket-tickets
+ *
+ * A browser cannot put an `Authorization` header on a WebSocket, and the
+ * session is a bearer token, not a cookie. So the device's owner asks for a
+ * ticket over an authenticated request and presents it once, within
+ * `socketTicketTtlSeconds`, as a WebSocket subprotocol:
+ *
+ *   new WebSocket(url, [MAILBOX_SUBPROTOCOL, MAILBOX_TICKET_SUBPROTOCOL_PREFIX + ticket])
+ *
+ * The ticket is bound to the account, the workspace and the device. It never
+ * appears in a URL, and the server keeps only its SHA-256.
+ */
+export interface SocketTicketResponse {
+  /** 43 base64url characters. Single use. */
+  ticket: string;
+  expiresAt: string;
+}
+
+/** The subprotocol the server selects. A client must offer it. */
+export const MAILBOX_SUBPROTOCOL = "up.v1";
+/** The subprotocol that carries the ticket: this prefix, then the ticket. Never echoed back. */
+export const MAILBOX_TICKET_SUBPROTOCOL_PREFIX = "up.ticket.";
+
+/** The version every frame carries as `v`. */
+export const MAILBOX_FRAME_VERSION = 1;
+
+/** Why the server closed the socket. */
+export const MAILBOX_CLOSE_CODES = {
+  /** The same device opened a newer connection: one live socket per device. */
+  REPLACED: 4001,
+  /** The device was revoked; its mailbox is empty and stays closed. */
+  REVOKED: 4002,
+} as const;
+
+/** POST /v1/organizations/{org}/devices/{dev}/acks */
+export interface AckEnvelopesRequest {
+  /** `env_<32 hex>` ids, at most `maxAckIds`. Unknown ids are ignored. */
+  ids: string[];
+}
+
+export interface AckEnvelopesResponse {
+  /** How many stored envelopes the ack deleted. */
+  acked: number;
+}
+
+/** An envelope as a recipient device receives it. */
+export interface ReceivedEnvelope {
+  /** `env_<32 hex>`. Strictly increasing within one device's mailbox, in the order envelopes arrived. */
+  id: string;
+  /** `cnv_<32 hex>`. */
+  conversationId: string;
+  senderUserId: string;
+  senderDeviceId: string;
+  /** 1..127: with `senderUserId`, the sending device's libsignal address. */
+  senderDeviceNumber: number;
+  type: number;
+  /** Base64: exactly the bytes the sender supplied. */
+  ciphertext: string;
+  receivedAt: string;
+}
+
+/** An ephemeral envelope: no id, never stored, never acked. */
+export type EphemeralEnvelope = Omit<ReceivedEnvelope, "id" | "receivedAt"> & { sentAt: string };
+
+/**
+ * FRAMES, version 1. Every frame is one JSON text message with `v: 1` and a
+ * `type`. Binary messages are not part of the protocol.
+ *
+ * Server to client:
+ *   hello      first frame of every connection: the device, and how many
+ *              stored envelopes follow before anything new.
+ *   envelope   a stored envelope. On connect the server sends every stored
+ *              envelope, oldest first; after that, each as it arrives. It is
+ *              sent again on every connection until it is acked, so a client
+ *              drops ids it has already processed.
+ *   ephemeral  an envelope that was never stored. Do not ack it.
+ *   pong       the answer to `ping`.
+ *   error      the last client frame was refused; the socket stays open.
+ *
+ * Client to server:
+ *   ack        delete these envelopes from the mailbox. Same effect as the
+ *              HTTP ack route. No reply.
+ *   ping       keepalive. Send exactly `MAILBOX_PING_FRAME` and the runtime
+ *              answers `MAILBOX_PONG_FRAME` without waking the mailbox.
+ *
+ * A CLIENT SENDS A PING AS SOON AS IT HAS `hello`, and then every 30 seconds
+ * or so. The first one is not only a keepalive. Under workerd (observed
+ * locally with 1.20261006; not checked on Cloudflare's network), when the
+ * SERVER closes a socket on which the client has never sent a frame, the
+ * client receives the Close frame and answers it, but the transport is not
+ * torn down, so the browser's `close` event waits for its own timeout. Once
+ * the client has sent any frame, a server close (`MAILBOX_CLOSE_CODES`)
+ * completes at once.
+ *
+ * A device never sends an envelope down the socket: sending is the HTTP
+ * route, which is where the device-list rule is enforced.
+ */
+export type MailboxServerFrame =
+  | { v: 1; type: "hello"; deviceId: string; pending: number }
+  | { v: 1; type: "envelope"; envelope: ReceivedEnvelope }
+  | { v: 1; type: "ephemeral"; envelope: EphemeralEnvelope }
+  | { v: 1; type: "pong" }
+  | { v: 1; type: "error"; code: "invalid_frame" | "unsupported_version" | "frame_too_large"; message: string };
+
+export type MailboxClientFrame = { v: 1; type: "ack"; ids: string[] } | { v: 1; type: "ping" };
+
+/** The exact text of a ping the runtime answers on its own. */
+export const MAILBOX_PING_FRAME = '{"v":1,"type":"ping"}';
+export const MAILBOX_PONG_FRAME = '{"v":1,"type":"pong"}';
