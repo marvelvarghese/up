@@ -101,6 +101,69 @@ describe("POST /conversations/{cnv}/messages", () => {
     expect(tables.map((t) => t.name).filter((n) => /envelope|message(?!_)/.test(n) && n.startsWith("messaging_"))).toEqual([]);
   });
 
+  // ── UP-11: repeats and latency ─────────────────────────────
+
+  it("a send repeated under the same Idempotency-Key reaches each device once and answers the same ids", async () => {
+    const envelopes = [
+      { to: bobPhone, text: "once", type: 3 },
+      { to: aliceLaptop, text: "once too", type: 2 },
+    ];
+    const first = await send(h, ALICE, direct, alicePhone, envelopes, { idempotencyKey: "key-repeat-1" });
+    expect(first.status).toBe(201);
+    const again = await send(h, ALICE, direct, alicePhone, envelopes, { idempotencyKey: "key-repeat-1" });
+    expect(again.status).toBe(201);
+    const ids = async (res: Response) =>
+      (await json<Envelope<SendMessageResponse>>(res)).data.envelopes.map((e) => `${e.deviceId}=${e.id}`).sort();
+    expect(await ids(again)).toEqual(await ids(first));
+    expect(h.mailbox(bobPhone).count("envelopes")).toBe(1);
+    expect(h.mailbox(aliceLaptop).count("envelopes")).toBe(1);
+
+    // A new key is a new send; no key at all is never deduplicated.
+    expect((await send(h, ALICE, direct, alicePhone, envelopes, { idempotencyKey: "key-repeat-2" })).status).toBe(201);
+    expect((await send(h, ALICE, direct, alicePhone, envelopes)).status).toBe(201);
+    expect((await send(h, ALICE, direct, alicePhone, envelopes)).status).toBe(201);
+    expect(h.mailbox(bobPhone).count("envelopes")).toBe(4);
+  });
+
+  it("scopes a send's key to the sending device: another device's send under the same key is delivered", async () => {
+    await send(h, ALICE, direct, alicePhone, [{ to: bobPhone, text: "from phone" }, { to: aliceLaptop, text: "x" }], {
+      idempotencyKey: "shared-key",
+    });
+    const res = await send(h, ALICE, direct, aliceLaptop, [{ to: bobPhone, text: "from laptop" }, { to: alicePhone, text: "y" }], {
+      idempotencyKey: "shared-key",
+    });
+    expect(res.status).toBe(201);
+    expect(h.mailbox(bobPhone).count("envelopes")).toBe(2);
+  });
+
+  it("a key whose send was refused with 409 still delivers when the corrected send reuses it", async () => {
+    const short = await send(h, ALICE, direct, alicePhone, [{ to: bobPhone, text: "no laptop" }], { idempotencyKey: "k-409" });
+    expect(short.status).toBe(409);
+    const full = await send(h, ALICE, direct, alicePhone, [{ to: bobPhone, text: "ok" }, { to: aliceLaptop, text: "ok" }], {
+      idempotencyKey: "k-409",
+    });
+    expect(full.status).toBe(201);
+    expect(h.mailbox(bobPhone).count("envelopes")).toBe(1);
+  });
+
+  it("reports its phases in Server-Timing, and answers an outsider 404 even though the reads ran beside the check", async () => {
+    const res = await send(h, ALICE, direct, alicePhone, [{ to: bobPhone, text: "t" }, { to: aliceLaptop, text: "t" }]);
+    const timing = res.headers.get("server-timing") ?? "";
+    for (const phase of ["msg_authz", "msg_load", "msg_members", "msg_deliver"]) expect(timing).toContain(phase);
+
+    const outsider = await send(h, CAROL, direct, alicePhone, [{ to: bobPhone, text: "no" }]);
+    expect(outsider.status).toBe(404);
+    expect(h.mailbox(bobPhone).count("envelopes")).toBe(1);
+  });
+
+  it("an empty ephemeral send stores nothing and answers the device list (how a client learns it before its first message)", async () => {
+    const res = await send(h, ALICE, direct, alicePhone, [], { ephemeral: true, idempotencyKey: "prime-1" });
+    expect(res.status).toBe(409);
+    const body = await json<ErrorBody<DeviceListMismatchDetails>>(res);
+    expect(body.error.details.devices.map((d) => d.deviceId).sort()).toEqual([aliceLaptop.id, bobPhone.id].sort());
+    expect(storedEverywhere(h)).toBe(0);
+  });
+
   it("writes no audit event for a send", async () => {
     const events = h.database.count("events_event_log");
     const audit = h.database.count("events_audit_entries");

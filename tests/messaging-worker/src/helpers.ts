@@ -234,7 +234,14 @@ export interface Harness {
   /** The Mailbox of a device in workspace A (or the workspace given). */
   mailbox(device: RegisteredDevice | string, orgId?: string): FakeObject;
   /** Call the Worker as `subjectId`, the way api-edge forwards a request. */
-  call(method: string, path: string, subjectId: string | null, body?: unknown, subjectType?: string): Promise<Response>;
+  call(
+    method: string,
+    path: string,
+    subjectId: string | null,
+    body?: unknown,
+    subjectType?: string,
+    extraHeaders?: Record<string, string>,
+  ): Promise<Response>;
   close(): void;
 }
 
@@ -263,8 +270,8 @@ export function createHarness(options: TestDatabaseOptions = {}): Harness {
     mailbox(device, orgId = ORG_A) {
       return mailboxes.object(`${orgId}/${typeof device === "string" ? device : device.uuid}`);
     },
-    call(method, path, subjectId, body, subjectType = "user") {
-      return callWorker(env, method, path, subjectId, body, subjectType);
+    call(method, path, subjectId, body, subjectType = "user", extraHeaders) {
+      return callWorker(env, method, path, subjectId, body, subjectType, extraHeaders);
     },
     close() {
       database.close();
@@ -280,8 +287,9 @@ export function callWorker(
   subjectId: string | null,
   body?: unknown,
   subjectType = "user",
+  extraHeaders: Record<string, string> = {},
 ): Promise<Response> {
-  const headers: Record<string, string> = { "x-request-id": "req_test" };
+  const headers: Record<string, string> = { "x-request-id": "req_test", ...extraHeaders };
   if (subjectId) {
     headers["x-actor-subject-id"] = subjectId;
     headers["x-actor-subject-type"] = subjectType;
@@ -424,7 +432,7 @@ export function send(
   conversationId: string,
   from: RegisteredDevice,
   envelopes: OutgoingTestEnvelope[],
-  options: { ephemeral?: boolean; org?: string } = {},
+  options: { ephemeral?: boolean; org?: string; idempotencyKey?: string } = {},
 ): Promise<Response> {
   return harness.call(
     "POST",
@@ -435,6 +443,8 @@ export function send(
       envelopes: envelopes.map((e) => ({ deviceId: e.to.id, type: e.type ?? 1, ciphertext: ciphertext(e.text) })),
       ...(options.ephemeral !== undefined ? { ephemeral: options.ephemeral } : {}),
     },
+    "user",
+    options.idempotencyKey ? { "idempotency-key": options.idempotencyKey } : {},
   );
 }
 

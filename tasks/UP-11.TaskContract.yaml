@@ -1,0 +1,29 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: UP-11
+  title: "UP3 follow-up: messages arrive in under a second on stage and prod"
+spec:
+  goal: A message sent to a member with an open tab is shown to them in under a second on stage and prod.
+  affects:
+    - apps/messaging-worker/**
+    - apps/api-edge/**
+    - apps/web-console-next/src/lib/up/**
+    - apps/web-console-next/src/up/**
+    - packages/contracts/**
+    - packages/sdk/**
+    - tests/**
+    - specs/epics/up-messenger/**
+    - tasks/**
+    - default/up/messaging-worker
+    - default/up/messaging-worker-tests
+    - default/up/api-edge
+    - default/up/api-edge-tests
+    - default/up/web-console-next
+    - default/up/web-console-next-tests
+    - default/up/contracts
+    - default/up/sdk
+  doneWhen:
+    - the cause of the 4-second delivery time measured on stage is found and written down
+    - a live measurement on stage shows a message reaching an open tab in under a second
+  gates: []
