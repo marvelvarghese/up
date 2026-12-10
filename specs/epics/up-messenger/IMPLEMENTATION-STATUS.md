@@ -10,7 +10,7 @@ the code departed from `design.md`.
 | UP2 — devices and keys | Built: the server half (UP-3) and the client half (UP-4: the messenger shell and first run). Two "done when" lines can only be checked on stage, after the merge deploys | UP-3 #5, UP-4 |
 | UP2 — people (UP-6) | Built: a directory every member can read, invitations a signed-in person can see and accept without a token, leaving, plan limits that fit a messenger, and identity-worker taken off the public internet. Not live until merged: the merge applies migrations 210 and 220 and deploys six Workers | UP-6 |
 | UP3 — one-to-one messages | Built: the server half (UP-5) and the client half (UP-7: the chat, encrypt and send with the device-list retry, live receive, ticks, safety numbers; the lab page removed). Every "done when" line that can be true before a deploy is true; the two about prod need a live environment | UP-5, UP-7 |
-| UP4 — groups and a second device | | |
+| UP4 — groups and a second device | Groups built (UP-13): sender-key group chats of up to 100 members, encrypted group names and photos, sender-key rotation on member removal, admin add/remove/rename/photo, leave group, Groups chip, sender names and avatars in group bubbles. Device linking (UP-14) next | UP-13 |
 | UP5 — attachments and push | | |
 | UP6 — the chat feels finished | | |
 | UP7 — the sign-in screen (UP-8) | Built: the login page is a WhatsApp-style welcome, email, six-box code and "Profile info" flow; onboarding and `/join` restyled to match; the "Bearer token" tab removed. Not live until merged | UP-8 |
@@ -1571,4 +1571,27 @@ UP3 (client half, UP-7):
   state, not presence.
 - **`/lab/crypto` and its browser job are removed**, and its checks moved to
   the chat's browser test (above).
+
+## UP4 — groups: sender keys, group chats, admins (UP-13)
+
+**What shipped**
+
+- **Sender-key group messaging** (`apps/web-console-next/src/lib/up/messenger.ts`, `wire.ts`, `message-store.ts`):
+  - Uses libsignal's `createSenderKeyDistributionMessage`, `processSenderKeyDistributionMessage`, `groupEncrypt`, and `groupDecrypt` from `@saas/crypto` (no WASM rebuild required).
+  - Steady-state group sends run `groupEncrypt` once and send one `SenderKeyMessage` (`type: 7`) with identical ciphertext to every recipient device.
+  - When a device does not yet hold this device's current sender key (initial send, new member added, or after rotation), that device receives a 1:1 pairwise `sender-key` envelope carrying both the `SenderKeyDistributionMessage` and the `SenderKeyMessage` ciphertext in a single request and single envelope per recipient device.
+  - **Rotation on removal**: removing a member, receiving a `members_removed` event, syncing a shrunken member list, or seeing a previously distributed device disappear from the target list rotates to a fresh distribution UUID and clears the distributed set, so removed members cannot decrypt any subsequent group message (`no_sender_key`).
+- **Encrypted group state** (`group-state` wire payload): group name (1..80 chars), optional WebP/JPEG photo (capped at 24 KiB decoded to stay comfortably under the 64 KiB envelope limit), monotonic revision, and event notices (`created`, `renamed`, `photo_changed`, `photo_removed`, `members_added`, `members_removed`, `member_left`). The server never sees group names or photos.
+- **UI** (`new-group-dialog.tsx`, `group-info.tsx`, `chat-list.tsx`, `conversation.tsx`, `contact-info.tsx`, `avatar.tsx`):
+  - "New group" flow in New chat, overflow menu, and the Groups chip empty state (pick members, set name and optional cropped photo).
+  - Groups chip lists group chats; group rows show group avatar, encrypted name, and `"Sender: preview"` for incoming texts.
+  - Group bubbles show the sender's name (coloured by `hueFor(userId)`) on the first bubble of a run and their avatar beside the last bubble of a run.
+  - Group info third pane: encrypted photo/name editing for admins, member list with Admin badges, add/remove members for admins, and Leave group for any member.
+- **Prekey bundle rate limit** (`apps/api-edge/src/rate-limit.ts`): raised `prekey_bundles` identity and per-account limits from 60 to 120 fetches/min so the first send to a 100-member group fits within one minute.
+
+**Verified**
+
+- Unit: `tests/web-console-next/src/up/groups.test.ts` (5 tests, 459/459 total in `tests/web-console-next`), `tests/api-edge/src/messaging-facade.test.ts` and `fleet-exposure.test.ts` (112/112).
+- End-to-end: `tests/web-console-next/e2e/groups.spec.ts` — three browser contexts (Asha, Ben, Chiara) running real libsignal WASM: group creation, Groups chip, one shared `type: 7` ciphertext per recipient, sender names and avatars, admin rename and member removal, post-removal message excluded from removed member, and no group name/plaintext on the server (30/30 e2e tests pass).
+- Live stage/prod verification pending merge and deploy.
 

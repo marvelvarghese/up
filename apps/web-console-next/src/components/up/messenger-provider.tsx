@@ -74,6 +74,7 @@ export function MessengerProvider({ children }: { children: React.ReactNode }) {
           createConversation: (body) => messaging().createConversation(orgId, body),
           getConversation: (id) => messaging().getConversation(orgId, id),
           listConversations: (cursor) => messaging().listConversations(orgId, cursor ? { cursor } : {}),
+          updateConversationMembers: (id, body) => messaging().updateConversationMembers(orgId, id, body),
           fetchPreKeyBundles: (userId, exclude) =>
             messaging().fetchPreKeyBundles(orgId, userId, exclude ? { excludeDevice: exclude } : {}),
           sendMessage: (conversationId, body, idempotencyKey) =>

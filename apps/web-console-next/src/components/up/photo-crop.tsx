@@ -30,10 +30,18 @@ export function PhotoCropDialog({
   file,
   onCancel,
   onDone,
+  maxBytes = PROFILE_PHOTO_MAX_BYTES,
+  sizes = PROFILE_PHOTO_SIZES,
+  title = "Crop your photo",
+  description = "Drag to move it, zoom to fit. Everyone in your workspaces will see it.",
 }: {
   file: File | null;
   onCancel: () => void;
   onDone: (photo: Encoded) => void | Promise<void>;
+  maxBytes?: number;
+  sizes?: readonly number[];
+  title?: string;
+  description?: string;
 }) {
   const [image, setImage] = React.useState<HTMLImageElement | null>(null);
   const [error, setError] = React.useState<string | null>(null);
@@ -73,9 +81,11 @@ export function PhotoCropDialog({
     setError(null);
     try {
       const { sx, sy, size } = cropSource(image.naturalWidth, image.naturalHeight, VIEWPORT, crop);
+      const minSize = sizes[sizes.length - 1] ?? 128;
+      const filteredSizes = sizes.filter((s) => s <= Math.max(minSize, Math.round(size)));
       const encoded = await encodeToFit(canvasEncoder(image, { sx, sy, width: size, height: size }), {
-        maxBytes: PROFILE_PHOTO_MAX_BYTES,
-        sizes: PROFILE_PHOTO_SIZES.filter((s) => s <= Math.max(128, Math.round(size))),
+        maxBytes,
+        sizes: filteredSizes.length > 0 ? filteredSizes : [minSize],
       });
       await onDone(encoded);
     } catch (cause) {
@@ -89,8 +99,8 @@ export function PhotoCropDialog({
     <Dialog open={file !== null} onOpenChange={(open) => !open && !busy && onCancel()}>
       <DialogContent className="max-w-sm" data-testid="photo-crop">
         <DialogHeader>
-          <DialogTitle>Crop your photo</DialogTitle>
-          <DialogDescription>Drag to move it, zoom to fit. Everyone in your workspaces will see it.</DialogDescription>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
         <div
           className="relative mx-auto touch-none select-none overflow-hidden rounded-lg bg-black"

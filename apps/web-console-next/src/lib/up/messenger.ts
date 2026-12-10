@@ -69,6 +69,7 @@ import type {
   ReceivedEnvelope,
   SendMessageRequest,
   SendMessageResponse,
+  UpdateConversationMembersRequest,
 } from "@saas/contracts/messaging";
 import { fromBase64, toBase64 } from "./base64";
 import {
@@ -79,18 +80,25 @@ import {
   type MessageStatus,
   type MessageStore,
   type OutboxRecord,
+  type PreparedSend,
   type StatusRecord,
   type StoreChanges,
   type StoredMessage,
 } from "./message-store";
 import {
+  MAX_GROUP_NAME_LENGTH,
   MAX_RECEIPT_IDS,
   MAX_TEXT_LENGTH,
+  SENDER_KEY_MESSAGE_TYPE,
   WireError,
   decodePayload,
   encodePayload,
   newMessageId,
+  type GroupEvent,
+  type GroupPhoto,
+  type GroupStatePayload,
   type ReceiptPayload,
+  type SenderKeyPayload,
   type StatusKeyPayload,
   type StatusViewPayload,
   type TextPayload,
@@ -127,6 +135,10 @@ export interface MessengerCrypto {
     remoteId: Uint8Array,
     remoteIdentityKey: Uint8Array,
   ): Promise<{ display: string; scannable: Uint8Array }>;
+  createSenderKeyDistributionMessage(distributionId: string): Promise<Uint8Array>;
+  processSenderKeyDistributionMessage(sender: Address, message: Uint8Array): Promise<void>;
+  groupEncrypt(distributionId: string, plaintext: Uint8Array): Promise<Uint8Array>;
+  groupDecrypt(sender: Address, ciphertext: Uint8Array): Promise<Uint8Array>;
 }
 
 /** The messaging API, bound to the workspace. */
@@ -134,6 +146,7 @@ export interface MessengerApi {
   createConversation(body: CreateConversationRequest): Promise<ConversationResponse>;
   getConversation(conversationId: string): Promise<ConversationResponse>;
   listConversations(cursor: string | null): Promise<ListConversationsResponse & { cursor: string | null }>;
+  updateConversationMembers?(conversationId: string, body: UpdateConversationMembersRequest): Promise<ConversationResponse>;
   fetchPreKeyBundles(userId: string, excludeDevice?: string): Promise<PreKeyBundlesResponse>;
   sendMessage(conversationId: string, body: SendMessageRequest, idempotencyKey: string): Promise<SendMessageResponse>;
 }
@@ -251,12 +264,30 @@ export function preKeyMessageIdentity(body: Uint8Array): Uint8Array | null {
 export function conversationFromServer(conversation: PublicConversation, selfId: string, existing: ConversationRecord | null): ConversationRecord {
   const memberIds = conversation.members.map((member) => member.userId);
   const peer = conversation.kind === "direct" ? (memberIds.find((id) => id !== selfId) ?? null) : null;
+  const memberRoles: Record<string, "admin" | "member"> = {};
+  for (const member of conversation.members) memberRoles[member.userId] = member.role;
+  const currentSet = new Set(memberIds);
+  const memberRemoved =
+    conversation.kind === "group" &&
+    existing !== null &&
+    existing.memberIds.some((id) => !currentSet.has(id));
   return {
     id: conversation.id,
     kind: conversation.kind,
     peerUserId: peer,
     memberIds,
-    devices: existing?.devices ?? null,
+    ...(conversation.kind === "group" ? { memberRoles } : {}),
+    ...(existing?.groupName !== undefined ? { groupName: existing.groupName } : {}),
+    ...(existing?.groupPhoto !== undefined ? { groupPhoto: existing.groupPhoto } : {}),
+    ...(existing?.groupStateRevision !== undefined ? { groupStateRevision: existing.groupStateRevision } : {}),
+    ...(memberRemoved
+      ? { senderKeyId: null, senderKeyDistributedTo: [], devices: null }
+      : {
+          ...(existing?.senderKeyId !== undefined ? { senderKeyId: existing.senderKeyId } : {}),
+          ...(existing?.senderKeyDistributedTo !== undefined ? { senderKeyDistributedTo: existing.senderKeyDistributedTo } : {}),
+          devices: existing?.devices ?? null,
+        }),
+    left: false,
     last: existing?.last ?? null,
     lastActivityAt: existing?.lastActivityAt ?? conversation.createdAt,
     unread: existing?.unread ?? 0,
@@ -369,19 +400,318 @@ export class Messenger {
   async syncConversations(): Promise<void> {
     let cursor: string | null = null;
     const changed: ConversationRecord[] = [];
+    const seen = new Set<string>();
+    let complete = false;
     for (let page = 0; page < 20; page++) {
       const response = await this.deps.api.listConversations(cursor);
       for (const conversation of response.conversations) {
+        seen.add(conversation.id);
         const existing = this.deps.store.conversation(conversation.id);
         const next = conversationFromServer(conversation, this.deps.userId, existing);
-        if (!existing || existing.memberIds.join() !== next.memberIds.join()) changed.push(next);
+        const rolesChanged =
+          conversation.kind === "group" &&
+          JSON.stringify(existing?.memberRoles ?? {}) !== JSON.stringify(next.memberRoles ?? {});
+        if (!existing || existing.memberIds.join() !== next.memberIds.join() || rolesChanged || existing.left) {
+          changed.push(next);
+        }
       }
       cursor = response.cursor;
-      if (!cursor) break;
+      if (!cursor) {
+        complete = true;
+        break;
+      }
+    }
+    if (complete) {
+      for (const existing of this.deps.store.conversations()) {
+        if (existing.kind === "group" && !existing.left && !seen.has(existing.id)) {
+          changed.push({ ...existing, left: true, senderKeyId: null, senderKeyDistributedTo: [] });
+        }
+      }
     }
     if (changed.length === 0) return;
     await this.serial(() => this.deps.store.commit({ conversations: changed }));
     this.emit({ type: "conversations" });
+  }
+
+  /** Whether this member is an admin of a group conversation. */
+  isGroupAdmin(conversation: ConversationRecord | null): boolean {
+    return conversation?.kind === "group" && conversation.memberRoles?.[this.deps.userId] === "admin";
+  }
+
+  /** Create a new group conversation and send its encrypted name and photo to the members. */
+  async createGroup(options: { name: string; memberIds: string[]; photo?: GroupPhoto | null }): Promise<ConversationRecord> {
+    const name = options.name.trim();
+    if (!name || name.length > MAX_GROUP_NAME_LENGTH) {
+      throw new Error(`Group name must be 1 to ${MAX_GROUP_NAME_LENGTH} characters.`);
+    }
+    const others = [...new Set(options.memberIds.filter((id) => id && id !== this.deps.userId))];
+    if (others.length === 0) throw new Error("Choose at least one other person for the group.");
+    const { conversation } = await this.deps.api.createConversation({ kind: "group", userIds: others });
+    const photo = options.photo ?? null;
+    const { record, notice } = await this.serial(async () => {
+      const base = conversationFromServer(conversation, this.deps.userId, this.deps.store.conversation(conversation.id));
+      const now = this.iso();
+      const id = (this.deps.newId ?? newMessageId)();
+      const event: GroupEvent = { type: "created" };
+      const notice: StoredMessage = {
+        id,
+        conversationId: base.id,
+        sortAt: now,
+        kind: "group_event",
+        senderUserId: this.deps.userId,
+        mine: true,
+        body: this.formatGroupEvent(this.deps.userId, event, name),
+        sentAt: now,
+      };
+      const record = this.withLast(
+        { ...base, groupName: name, groupPhoto: photo, groupStateRevision: 1 },
+        notice,
+        0,
+      );
+      const payload: GroupStatePayload = {
+        v: 1,
+        kind: "group-state",
+        id,
+        conversationId: base.id,
+        sentAt: now,
+        revision: 1,
+        name,
+        photo,
+        event,
+      };
+      await this.deps.store.commit({
+        messages: [notice],
+        conversations: [record],
+        outbox: [{ id, conversationId: base.id, createdAt: now, payload, attempt: null, tries: 0 }],
+      });
+      return { record, notice };
+    });
+    this.emit({ type: "messages", conversationId: record.id, messages: [notice] });
+    this.emit({ type: "conversations" });
+    this.pump();
+    return record;
+  }
+
+  /** Rename a group or change/remove its encrypted photo (admins only). */
+  async updateGroupInfo(conversationId: string, patch: { name?: string; photo?: GroupPhoto | null }): Promise<void> {
+    const notice = await this.serial(async () => {
+      const conversation = this.deps.store.conversation(conversationId);
+      if (!conversation || conversation.kind !== "group") throw new Error("That group is not open in this browser.");
+      if (!this.isGroupAdmin(conversation)) throw new Error("Only group admins can edit group info.");
+      const nextName = patch.name !== undefined ? patch.name.trim() : (conversation.groupName ?? "Group");
+      if (!nextName || nextName.length > MAX_GROUP_NAME_LENGTH) {
+        throw new Error(`Group name must be 1 to ${MAX_GROUP_NAME_LENGTH} characters.`);
+      }
+      const nextPhoto = patch.photo !== undefined ? patch.photo : (conversation.groupPhoto ?? null);
+      const nextRev = (conversation.groupStateRevision ?? 0) + 1;
+      const event: GroupEvent =
+        patch.name !== undefined && nextName !== conversation.groupName
+          ? { type: "renamed", name: nextName }
+          : patch.photo === null
+            ? { type: "photo_removed" }
+            : { type: "photo_changed" };
+      const now = this.iso();
+      const id = (this.deps.newId ?? newMessageId)();
+      const notice: StoredMessage = {
+        id,
+        conversationId,
+        sortAt: now,
+        kind: "group_event",
+        senderUserId: this.deps.userId,
+        mine: true,
+        body: this.formatGroupEvent(this.deps.userId, event, nextName),
+        sentAt: now,
+      };
+      const updated = this.withLast(
+        { ...conversation, groupName: nextName, groupPhoto: nextPhoto, groupStateRevision: nextRev },
+        notice,
+        0,
+      );
+      const payload: GroupStatePayload = {
+        v: 1,
+        kind: "group-state",
+        id,
+        conversationId,
+        sentAt: now,
+        revision: nextRev,
+        name: nextName,
+        photo: nextPhoto,
+        event,
+      };
+      await this.deps.store.commit({
+        messages: [notice],
+        conversations: [updated],
+        outbox: [{ id, conversationId, createdAt: now, payload, attempt: null, tries: 0 }],
+      });
+      return notice;
+    });
+    this.emit({ type: "messages", conversationId, messages: [notice] });
+    this.emit({ type: "conversations" });
+    this.pump();
+  }
+
+  /** Add members to a group (admins only) and send them the encrypted group state. */
+  async addGroupMembers(conversationId: string, userIds: string[]): Promise<void> {
+    if (!this.deps.api.updateConversationMembers) throw new Error("Updating group members is not supported.");
+    const toAdd = [...new Set(userIds.filter(Boolean))];
+    if (toAdd.length === 0) return;
+    const { conversation: serverConv } = await this.deps.api.updateConversationMembers(conversationId, { add: toAdd });
+    const notice = await this.serial(async () => {
+      const existing = this.deps.store.conversation(conversationId);
+      const merged = conversationFromServer(serverConv, this.deps.userId, existing);
+      const nextRev = (merged.groupStateRevision ?? 0) + 1;
+      const name = merged.groupName ?? "Group";
+      const photo = merged.groupPhoto ?? null;
+      const event: GroupEvent = { type: "members_added", userIds: toAdd };
+      const now = this.iso();
+      const id = (this.deps.newId ?? newMessageId)();
+      const notice: StoredMessage = {
+        id,
+        conversationId,
+        sortAt: now,
+        kind: "group_event",
+        senderUserId: this.deps.userId,
+        mine: true,
+        body: this.formatGroupEvent(this.deps.userId, event, name),
+        sentAt: now,
+      };
+      const updated = this.withLast(
+        { ...merged, devices: null, groupStateRevision: nextRev },
+        notice,
+        0,
+      );
+      const payload: GroupStatePayload = {
+        v: 1,
+        kind: "group-state",
+        id,
+        conversationId,
+        sentAt: now,
+        revision: nextRev,
+        name,
+        photo,
+        event,
+      };
+      await this.deps.store.commit({
+        messages: [notice],
+        conversations: [updated],
+        outbox: [{ id, conversationId, createdAt: now, payload, attempt: null, tries: 0 }],
+      });
+      return notice;
+    });
+    this.emit({ type: "messages", conversationId, messages: [notice] });
+    this.emit({ type: "conversations" });
+    this.pump();
+  }
+
+  /** Remove a member from a group (admins only) and immediately rotate this device's sender key. */
+  async removeGroupMember(conversationId: string, userId: string): Promise<void> {
+    if (!this.deps.api.updateConversationMembers) throw new Error("Updating group members is not supported.");
+    const { conversation: serverConv } = await this.deps.api.updateConversationMembers(conversationId, { remove: [userId] });
+    const notice = await this.serial(async () => {
+      const existing = this.deps.store.conversation(conversationId);
+      const merged = conversationFromServer(serverConv, this.deps.userId, existing);
+      const nextRev = (merged.groupStateRevision ?? 0) + 1;
+      const name = merged.groupName ?? "Group";
+      const photo = merged.groupPhoto ?? null;
+      const event: GroupEvent = { type: "members_removed", userIds: [userId] };
+      const now = this.iso();
+      const id = (this.deps.newId ?? newMessageId)();
+      const notice: StoredMessage = {
+        id,
+        conversationId,
+        sortAt: now,
+        kind: "group_event",
+        senderUserId: this.deps.userId,
+        mine: true,
+        body: this.formatGroupEvent(this.deps.userId, event, name),
+        sentAt: now,
+      };
+      // Rotate sender key: clear senderKeyId, senderKeyDistributedTo, and devices.
+      const updated = this.withLast(
+        { ...merged, senderKeyId: null, senderKeyDistributedTo: [], devices: null, groupStateRevision: nextRev },
+        notice,
+        0,
+      );
+      const payload: GroupStatePayload = {
+        v: 1,
+        kind: "group-state",
+        id,
+        conversationId,
+        sentAt: now,
+        revision: nextRev,
+        name,
+        photo,
+        event,
+      };
+      await this.deps.store.commit({
+        messages: [notice],
+        conversations: [updated],
+        outbox: [{ id, conversationId, createdAt: now, payload, attempt: null, tries: 0 }],
+      });
+      return notice;
+    });
+    this.emit({ type: "messages", conversationId, messages: [notice] });
+    this.emit({ type: "conversations" });
+    this.pump();
+  }
+
+  /** Leave a group conversation. */
+  async leaveGroup(conversationId: string): Promise<void> {
+    if (!this.deps.api.updateConversationMembers) throw new Error("Leaving a group is not supported.");
+    await this.deps.api.updateConversationMembers(conversationId, { remove: [this.deps.userId] });
+    const notice = await this.serial(async () => {
+      const existing = this.deps.store.conversation(conversationId);
+      if (!existing) return null;
+      const now = this.iso();
+      const id = (this.deps.newId ?? newMessageId)();
+      const notice: StoredMessage = {
+        id,
+        conversationId,
+        sortAt: now,
+        kind: "group_event",
+        senderUserId: this.deps.userId,
+        mine: true,
+        body: "You left the group",
+        sentAt: now,
+      };
+      const updated = this.withLast(
+        {
+          ...existing,
+          left: true,
+          memberIds: existing.memberIds.filter((id) => id !== this.deps.userId),
+          senderKeyId: null,
+          senderKeyDistributedTo: [],
+          devices: null,
+        },
+        notice,
+        0,
+      );
+      await this.deps.store.commit({ messages: [notice], conversations: [updated] });
+      return notice;
+    });
+    if (notice) this.emit({ type: "messages", conversationId, messages: [notice] });
+    this.emit({ type: "conversations" });
+  }
+
+  private formatGroupEvent(actorId: string, event: GroupEvent, groupName: string): string {
+    const actor = actorId === this.deps.userId ? "You" : this.name(actorId);
+    const list = (ids: string[]) => ids.map((id) => (id === this.deps.userId ? "you" : this.name(id))).join(", ");
+    switch (event.type) {
+      case "created":
+        return `${actor} created the group “${groupName}”`;
+      case "renamed":
+        return `${actor} changed the group name to “${event.name}”`;
+      case "photo_changed":
+        return `${actor} changed the group photo`;
+      case "photo_removed":
+        return `${actor} removed the group photo`;
+      case "members_added":
+        return `${actor} added ${list(event.userIds)}`;
+      case "members_removed":
+        return `${actor} removed ${list(event.userIds)}`;
+      case "member_left":
+        return `${actor} left the group`;
+    }
   }
 
   /** Open (or create: the server's call is idempotent) the direct conversation with someone. */
@@ -617,6 +947,7 @@ export class Messenger {
       kind: message.kind,
       preview: previewOf(message, (id) => this.name(id)),
       mine: message.mine,
+      senderUserId: message.senderUserId,
       ...(message.status ? { status: message.status } : {}),
       at: message.sentAt,
     };
@@ -738,8 +1069,12 @@ export class Messenger {
       if (!attempt) {
         try {
           const payload = entry.payload;
-          const body = await this.exclusive(() => this.prepare(conversation, payload));
-          attempt = { idempotencyKey: (this.deps.newIdempotencyKey ?? randomUuid)(), body };
+          const prepared = await this.exclusive(() => this.prepare(conversation, payload));
+          attempt = {
+            idempotencyKey: (this.deps.newIdempotencyKey ?? randomUuid)(),
+            body: prepared.body,
+            ...(prepared.senderKey ? { senderKey: prepared.senderKey } : {}),
+          };
         } catch (error) {
           if (error instanceof Blocked) {
             if (entry.payload.kind === "text") await this.setStatus(entry, "blocked");
@@ -777,13 +1112,7 @@ export class Messenger {
         return "done";
       }
 
-      if (response.dropped.length > 0 && conversation.devices) {
-        const dropped = new Set(response.dropped);
-        await this.setDevices(
-          conversation.id,
-          conversation.devices.filter((device) => !dropped.has(device.deviceId)),
-        );
-      }
+      await this.recordSendSuccess(conversation.id, response.dropped, attempt.senderKey);
       await this.finish(merged, entry, "sent");
       return "done";
     }
@@ -829,8 +1158,41 @@ export class Messenger {
     if (entry.payload.kind === "text") await this.setStatus(entry, status);
   }
 
-  /** Encrypt one copy of the payload for each device in the conversation's list. */
-  private async prepare(conversation: ConversationRecord, payload: WirePayload): Promise<SendMessageRequest> {
+  private async recordSendSuccess(
+    conversationId: string,
+    droppedIds: string[],
+    senderKey?: PreparedSend["senderKey"],
+  ): Promise<void> {
+    if (droppedIds.length === 0 && !senderKey) return;
+    await this.serial(async () => {
+      const conversation = this.deps.store.conversation(conversationId);
+      if (!conversation) return;
+      const dropped = new Set(droppedIds);
+      let next = conversation;
+      if (dropped.size > 0 && next.devices) {
+        next = { ...next, devices: next.devices.filter((device) => !dropped.has(device.deviceId)) };
+      }
+      if (senderKey) {
+        next = {
+          ...next,
+          senderKeyId: senderKey.id,
+          senderKeyDistributedTo: senderKey.distributedTo.filter((id) => !dropped.has(id)),
+        };
+      }
+      if (next !== conversation) {
+        await this.deps.store.commit({ conversations: [next] });
+      }
+    });
+  }
+
+  /** Encrypt the payload for each device in the conversation's list (pairwise for 1:1, sender key for groups). */
+  private async prepare(
+    conversation: ConversationRecord,
+    payload: WirePayload,
+  ): Promise<{ body: SendMessageRequest; senderKey?: PreparedSend["senderKey"] }> {
+    if (conversation.kind === "group") {
+      return this.prepareGroup(conversation, payload);
+    }
     const targets = await this.startSessions(conversation);
     const plaintext = encodePayload(payload);
     const envelopes: OutgoingEnvelope[] = [];
@@ -839,13 +1201,91 @@ export class Messenger {
       const message = await this.deps.crypto.encrypt(address(device), plaintext);
       envelopes.push({ deviceId: device.deviceId, type: message.messageType, ciphertext: toBase64(message.body) });
     }
-    return { senderDeviceId: this.deps.deviceId, envelopes };
+    return { body: { senderDeviceId: this.deps.deviceId, envelopes } };
+  }
+
+  /**
+   * Encrypt a group payload with libsignal's sender keys (UP4):
+   * - If any device that previously held our sender key is no longer in the
+   *   target list (a member was removed or a device was revoked), rotate to a
+   *   brand-new distribution UUID so the removed device cannot decrypt anything
+   *   sent from this point on.
+   * - Encrypt the payload ONCE with `groupEncrypt`.
+   * - Devices that already hold our current sender key receive that single
+   *   `SenderKeyMessage` (type 7).
+   * - Devices that do not yet hold it receive a 1:1 pairwise `sender-key`
+   *   envelope carrying both the `SenderKeyDistributionMessage` and that same
+   *   group ciphertext, so every send is still one request and one envelope per
+   *   recipient device.
+   */
+  private async prepareGroup(
+    conversation: ConversationRecord,
+    payload: WirePayload,
+  ): Promise<{ body: SendMessageRequest; senderKey?: PreparedSend["senderKey"] }> {
+    const targets = (conversation.devices ?? []).filter((device) => device.deviceId !== this.deps.deviceId);
+    if (targets.length === 0) {
+      return { body: { senderDeviceId: this.deps.deviceId, envelopes: [] } };
+    }
+
+    const targetIds = new Set(targets.map((device) => device.deviceId));
+    const previouslyDistributed = conversation.senderKeyDistributedTo ?? [];
+    const needsRotate =
+      !conversation.senderKeyId || previouslyDistributed.some((deviceId) => !targetIds.has(deviceId));
+    const senderKeyId = needsRotate ? (this.deps.newIdempotencyKey ?? randomUuid)() : conversation.senderKeyId!;
+    const distributedSet = needsRotate ? new Set<string>() : new Set(previouslyDistributed);
+
+    const undistributed = targets.filter((device) => !distributedSet.has(device.deviceId));
+    if (undistributed.length > 0) {
+      await this.startSessionsFor(undistributed);
+    }
+
+    const distributionBytes =
+      undistributed.length > 0 ? await this.deps.crypto.createSenderKeyDistributionMessage(senderKeyId) : null;
+    const distributionB64 = distributionBytes ? toBase64(distributionBytes) : null;
+
+    const groupCiphertext = await this.deps.crypto.groupEncrypt(senderKeyId, encodePayload(payload));
+    const groupCiphertextB64 = toBase64(groupCiphertext);
+
+    const envelopes: OutgoingEnvelope[] = [];
+    const newlyDistributed: string[] = [];
+    for (const device of targets) {
+      if (distributedSet.has(device.deviceId)) {
+        envelopes.push({
+          deviceId: device.deviceId,
+          type: SENDER_KEY_MESSAGE_TYPE,
+          ciphertext: groupCiphertextB64,
+        });
+      } else {
+        if (!(await this.deps.crypto.hasSession(address(device)))) continue;
+        const skPayload: SenderKeyPayload = {
+          v: 1,
+          kind: "sender-key",
+          id: (this.deps.newId ?? newMessageId)(),
+          conversationId: conversation.id,
+          sentAt: this.iso(),
+          distribution: distributionB64!,
+          ciphertext: groupCiphertextB64,
+        };
+        const message = await this.deps.crypto.encrypt(address(device), encodePayload(skPayload));
+        envelopes.push({ deviceId: device.deviceId, type: message.messageType, ciphertext: toBase64(message.body) });
+        newlyDistributed.push(device.deviceId);
+      }
+    }
+
+    return {
+      body: { senderDeviceId: this.deps.deviceId, envelopes },
+      senderKey: { id: senderKeyId, distributedTo: [...distributedSet, ...newlyDistributed] },
+    };
   }
 
   /** Start a session with every device in the list that has none. Returns the devices to encrypt for. */
   private async startSessions(conversation: ConversationRecord): Promise<DeviceListEntry[]> {
     const targets = (conversation.devices ?? []).filter((device) => device.deviceId !== this.deps.deviceId);
+    await this.startSessionsFor(targets);
+    return targets;
+  }
 
+  private async startSessionsFor(targets: readonly DeviceListEntry[]): Promise<void> {
     const needed = new Map<string, DeviceListEntry[]>();
     for (const device of targets) {
       if (await this.deps.crypto.hasSession(address(device))) continue;
@@ -872,7 +1312,6 @@ export class Messenger {
         await this.startSession(userId, bundle);
       }
     }
-    return targets;
   }
 
   private async startSession(userId: string, bundle: PreKeyBundle): Promise<void> {
@@ -1026,7 +1465,11 @@ export class Messenger {
 
     let plaintext: Uint8Array | null = null;
     try {
-      plaintext = await this.deps.crypto.decrypt(sender, ciphertext);
+      if (envelope.type === SENDER_KEY_MESSAGE_TYPE) {
+        plaintext = await this.deps.crypto.groupDecrypt(sender, ciphertext.body);
+      } else {
+        plaintext = await this.deps.crypto.decrypt(sender, ciphertext);
+      }
     } catch (error) {
       const code = codeOf(error);
       if (code === "duplicate_message") {
@@ -1078,10 +1521,19 @@ export class Messenger {
     try {
       payload = decodePayload(plaintext);
       if (payload.conversationId !== envelope.conversationId) throw new WireError("conversation mismatch");
+      if (payload.kind === "sender-key") {
+        await this.deps.crypto.processSenderKeyDistributionMessage(sender, fromBase64(payload.distribution));
+        if (payload.ciphertext) {
+          const inner = await this.deps.crypto.groupDecrypt(sender, fromBase64(payload.ciphertext));
+          payload = decodePayload(inner);
+          if (payload.conversationId !== envelope.conversationId) throw new WireError("conversation mismatch");
+        }
+      }
     } catch {
       return this.storeUndecryptable(envelope, current, changes);
     }
 
+    let shouldSyncGroup = false;
     const emitted: StoredMessage[] = [...changes.messages!];
     if (payload.kind === "text") {
       const existing = await store.message(payload.id);
@@ -1152,8 +1604,48 @@ export class Messenger {
       } else if (known && !fromSelf && known.authorUserId === this.deps.userId && !known.viewers.some((v) => v.userId === envelope.senderUserId)) {
         changes.statuses = [{ ...known, viewers: [...known.viewers, { userId: envelope.senderUserId, at: envelope.receivedAt }] }];
       }
+    } else if (payload.kind === "group-state" && current.kind === "group") {
+      const rev = current.groupStateRevision ?? 0;
+      const senderIsAdmin =
+        !current.memberRoles ||
+        Object.keys(current.memberRoles).length === 0 ||
+        current.memberRoles[envelope.senderUserId] === "admin";
+      if (senderIsAdmin && (payload.revision >= rev || !current.groupName)) {
+        current = {
+          ...current,
+          groupName: payload.name,
+          groupPhoto: payload.photo,
+          groupStateRevision: payload.revision,
+        };
+      }
+      if (payload.event) {
+        if (payload.event.type === "members_removed") {
+          // Rotate our own sender key on next send so removed members cannot decrypt future messages.
+          current = { ...current, senderKeyId: null, senderKeyDistributedTo: [], devices: null };
+          shouldSyncGroup = true;
+        } else if (payload.event.type === "members_added" || payload.event.type === "member_left") {
+          current = { ...current, devices: null };
+          shouldSyncGroup = true;
+        }
+        const existingNotice = await store.message(payload.id);
+        if (!existingNotice) {
+          const notice: StoredMessage = {
+            id: payload.id,
+            conversationId: current.id,
+            sortAt: envelope.receivedAt,
+            kind: "group_event",
+            senderUserId: envelope.senderUserId,
+            mine: fromSelf,
+            body: this.formatGroupEvent(envelope.senderUserId, payload.event, payload.name),
+            sentAt: fromSelf ? payload.sentAt : envelope.receivedAt,
+          };
+          current = this.withLast(current, notice, 0);
+          changes.messages!.push(notice);
+          emitted.push(notice);
+        }
+      }
     }
-    // Other kinds (a newer client's): acked and ignored.
+    // Other kinds (a newer client's, or bare sender-key): acked and ignored.
 
     changes.conversations!.unshift(current);
     await store.commit(changes);
@@ -1162,6 +1654,7 @@ export class Messenger {
     this.emit({ type: "conversations" });
     if (changes.statuses) this.emit({ type: "status" });
     if (changes.outbox) this.pump();
+    if (shouldSyncGroup) void this.syncConversations().catch(() => undefined);
   }
 
   private async storeUndecryptable(
@@ -1206,9 +1699,9 @@ function address(device: DeviceListEntry): Address {
 type Lane = "text" | "receipt";
 const LANES: readonly Lane[] = ["text", "receipt"];
 
-/** Texts have their own lane; receipts and Status keys and views (UP7), which are not chat, share the other. */
+/** Texts and group-state updates have their own lane; receipts and Status keys and views (UP7), which are not chat, share the other. */
 function laneOf(entry: OutboxRecord): Lane {
-  return entry.payload.kind === "text" ? "text" : "receipt";
+  return entry.payload.kind === "text" || entry.payload.kind === "group-state" ? "text" : "receipt";
 }
 
 function randomUuid(): string {

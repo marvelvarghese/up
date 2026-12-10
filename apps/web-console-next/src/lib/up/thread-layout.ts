@@ -53,6 +53,7 @@ const RUN_GAP_MS = 5 * 60 * 1000;
 
 function sameRun(a: StoredMessage, b: StoredMessage): boolean {
   if (a.kind === "identity_changed" || b.kind === "identity_changed") return false;
+  if (a.kind === "group_event" || b.kind === "group_event") return false;
   if (a.mine !== b.mine || a.senderUserId !== b.senderUserId) return false;
   return Math.abs(Date.parse(b.sortAt) - Date.parse(a.sortAt)) <= RUN_GAP_MS;
 }
@@ -93,7 +94,7 @@ export function visibleConversations(
 ): ConversationRecord[] {
   const needle = options.query.trim().toLowerCase();
   return conversations
-    .filter((conversation) => conversation.last !== null || conversation.id === options.activeId)
+    .filter((conversation) => conversation.last !== null || conversation.kind === "group" || conversation.id === options.activeId)
     .filter((conversation) => {
       if (options.filter === "unread") return conversation.unread > 0;
       if (options.filter === "groups") return conversation.kind === "group";

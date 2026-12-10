@@ -52,7 +52,12 @@ export class FakeCrypto implements MessengerCrypto {
   readonly info: { identityKey: Uint8Array };
   readonly sessions = new Map<string, Session>();
   readonly trusted = new Map<string, Uint8Array>();
+  /** Own sender keys by distributionId: iteration counter. */
+  readonly ownSenderKeys = new Map<string, number>();
+  /** Received sender keys by `${sender.name}.${sender.deviceId}:${distributionId}`: seen iterations. */
+  readonly peerSenderKeys = new Map<string, Set<number>>();
   decryptCalls = 0;
+  groupEncryptCalls = 0;
   /** Make the next decrypts throw this code. */
   failDecrypt: string[] = [];
 
@@ -128,6 +133,48 @@ export class FakeCrypto implements MessengerCrypto {
     const display = Array.from(digest.subarray(0, 60), (byte) => String(byte % 10)).join("");
     return { display, scannable: new Uint8Array(digest.subarray(0, 40)) };
   }
+
+  async createSenderKeyDistributionMessage(distributionId: string): Promise<Uint8Array> {
+    const iter = this.ownSenderKeys.get(distributionId) ?? 0;
+    this.ownSenderKeys.set(distributionId, iter);
+    return new TextEncoder().encode(JSON.stringify({ distributionId, iter }));
+  }
+
+  async processSenderKeyDistributionMessage(sender: Address, message: Uint8Array): Promise<void> {
+    let parsed: { distributionId: string; iter: number };
+    try {
+      parsed = JSON.parse(new TextDecoder().decode(message)) as typeof parsed;
+    } catch {
+      throw new CryptoFailure("invalid_message");
+    }
+    const skKey = `${key(sender)}:${parsed.distributionId}`;
+    if (!this.peerSenderKeys.has(skKey)) this.peerSenderKeys.set(skKey, new Set());
+  }
+
+  async groupEncrypt(distributionId: string, plaintext: Uint8Array): Promise<Uint8Array> {
+    this.groupEncryptCalls++;
+    const iter = (this.ownSenderKeys.get(distributionId) ?? 0) + 1;
+    this.ownSenderKeys.set(distributionId, iter);
+    return new TextEncoder().encode(JSON.stringify({ distributionId, iter, pt: toBase64(plaintext) }));
+  }
+
+  async groupDecrypt(sender: Address, ciphertext: Uint8Array): Promise<Uint8Array> {
+    this.decryptCalls++;
+    const forced = this.failDecrypt.shift();
+    if (forced) throw new CryptoFailure(forced);
+    let parsed: { distributionId: string; iter: number; pt: string };
+    try {
+      parsed = JSON.parse(new TextDecoder().decode(ciphertext)) as typeof parsed;
+    } catch {
+      throw new CryptoFailure("invalid_message");
+    }
+    const skKey = `${key(sender)}:${parsed.distributionId}`;
+    const seen = this.peerSenderKeys.get(skKey);
+    if (!seen) throw new CryptoFailure("no_sender_key");
+    if (seen.has(parsed.iter)) throw new CryptoFailure("duplicate_message");
+    seen.add(parsed.iter);
+    return fromBase64(parsed.pt);
+  }
 }
 
 /** The messaging API over the fake server, throwing the SDK's way. */
@@ -148,6 +195,7 @@ export function apiFor(server: FakeUpServer, userId: string): MessengerApi & { c
     createConversation: async (body) => route("POST", "/conversations", body) as never,
     getConversation: async (id) => route("GET", `/conversations/${id}`) as never,
     listConversations: async () => ({ ...(route("GET", "/conversations") as { conversations: never[] }), cursor: null }),
+    updateConversationMembers: async (id, body) => route("PUT", `/conversations/${id}/members`, body) as never,
     fetchPreKeyBundles: async (target, exclude) =>
       route("GET", `/members/${target}/prekey-bundles`, undefined, new URLSearchParams(exclude ? { excludeDevice: exclude } : {})) as never,
     sendMessage: async (conversationId, body, idempotencyKey) =>

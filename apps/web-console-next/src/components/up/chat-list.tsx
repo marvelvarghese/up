@@ -19,9 +19,10 @@ import type { ConversationRecord } from "@/lib/up/message-store";
 import { CHAT_FILTERS, personIsNamed, personName, roleLabel, visiblePeople, type ChatFilter, type Person } from "@/lib/up/people";
 import { listTime, unreadLabel, visibleConversations } from "@/lib/up/thread-layout";
 import { chatPath, settingsPath } from "@/lib/up/routes";
-import { PersonAvatar } from "./avatar";
+import { GroupAvatar, PersonAvatar } from "./avatar";
 import { InviteDialog } from "./invite-dialog";
 import { useConversations, useMessenger } from "./messenger-provider";
+import { NewGroupDialog } from "./new-group-dialog";
 import { Ticks } from "./ticks";
 import { NewChatDialog } from "./new-chat-dialog";
 import { WorkspacesDialog } from "./workspaces-dialog";
@@ -47,6 +48,7 @@ export function ChatListPane({ activeChatId }: { activeChatId: string | null }) 
   const [filter, setFilter] = React.useState<ChatFilter>("all");
   const [inviteOpen, setInviteOpen] = React.useState(false);
   const [newChatOpen, setNewChatOpen] = React.useState(false);
+  const [newGroupOpen, setNewGroupOpen] = React.useState(false);
   const [workspacesOpen, setWorkspacesOpen] = React.useState(false);
   const [now, setNow] = React.useState(() => new Date());
   React.useEffect(() => {
@@ -68,7 +70,11 @@ export function ChatListPane({ activeChatId }: { activeChatId: string | null }) 
       },
     [byId],
   );
-  const nameOf = React.useCallback((conversation: ConversationRecord) => personName(personFor(conversation.peerUserId)), [personFor]);
+  const nameOf = React.useCallback(
+    (conversation: ConversationRecord) =>
+      conversation.kind === "group" ? (conversation.groupName || "Group") : personName(personFor(conversation.peerUserId)),
+    [personFor],
+  );
 
   // The open chat's conversation, so it stays listed while it is still empty.
   const activeConversation =
@@ -111,6 +117,9 @@ export function ChatListPane({ activeChatId }: { activeChatId: string | null }) 
             </IconButton>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="min-w-[200px]">
+            <DropdownMenuItem data-testid="menu-new-group" onSelect={() => setNewGroupOpen(true)}>
+              <Users className="h-4 w-4 opacity-70" /> New group
+            </DropdownMenuItem>
             <DropdownMenuItem data-testid="menu-invite" onSelect={() => setInviteOpen(true)}>
               <UserPlus className="h-4 w-4 opacity-70" /> Invite people
             </DropdownMenuItem>
@@ -217,7 +226,12 @@ export function ChatListPane({ activeChatId }: { activeChatId: string | null }) 
             </ListNote>
           ) : filter === "groups" ? (
             <ListNote testid="list-empty" title="No groups yet">
-              <p>Group chats come in a later milestone.</p>
+              <p>Start a group chat with people in {org.name}.</p>
+              {others.length > 0 && (
+                <Button size="sm" className="mt-3" data-testid="start-group" onClick={() => setNewGroupOpen(true)}>
+                  <Users /> New group
+                </Button>
+              )}
             </ListNote>
           ) : others.length === 0 ? (
             <ListNote testid="list-empty" title="Nobody else is here yet">
@@ -237,14 +251,19 @@ export function ChatListPane({ activeChatId }: { activeChatId: string | null }) 
         ) : (
           <ul className="px-1.5 pb-20 wide:pb-2">
             {rows.map((conversation) => {
-              const person = personFor(conversation.peerUserId);
+              const person = conversation.kind === "direct" ? personFor(conversation.peerUserId) : null;
+              const senderName =
+                conversation.kind === "group" && conversation.last?.kind === "text" && !conversation.last.mine && conversation.last.senderUserId
+                  ? personName(personFor(conversation.last.senderUserId))
+                  : null;
               return (
                 <li key={conversation.id}>
                   <ConversationRow
                     conversation={conversation}
                     person={person}
+                    senderName={senderName}
                     now={now}
-                    href={chatPath(org.slug, conversation.peerUserId ?? conversation.id)}
+                    href={chatPath(org.slug, conversation.kind === "direct" ? (conversation.peerUserId ?? conversation.id) : conversation.id)}
                     active={conversation.id === activeConversation?.id}
                   />
                 </li>
@@ -280,11 +299,16 @@ export function ChatListPane({ activeChatId }: { activeChatId: string | null }) 
         open={newChatOpen}
         onOpenChange={setNewChatOpen}
         people={others}
+        onNewGroup={() => {
+          setNewChatOpen(false);
+          setNewGroupOpen(true);
+        }}
         onInvite={() => {
           setNewChatOpen(false);
           setInviteOpen(true);
         }}
       />
+      <NewGroupDialog open={newGroupOpen} onOpenChange={setNewGroupOpen} people={others} />
       <WorkspacesDialog open={workspacesOpen} onOpenChange={setWorkspacesOpen} />
     </>
   );
@@ -294,35 +318,45 @@ export function ChatListPane({ activeChatId }: { activeChatId: string | null }) 
 export function ConversationRow({
   conversation,
   person,
+  senderName,
   href,
   active,
   now,
 }: {
   conversation: ConversationRecord;
-  person: Person;
+  person: Person | null;
+  senderName?: string | null;
   href: string;
   active: boolean;
   now: Date;
 }) {
   const last = conversation.last;
   const unread = conversation.unread > 0;
+  const isGroup = conversation.kind === "group";
+  const title = isGroup ? (conversation.groupName || "Group") : person ? personName(person) : "Chat";
+  const preview = last ? (senderName ? `${senderName}: ${last.preview}` : last.preview) : "";
   return (
     <Link
       href={href}
       data-testid="chat-row"
       data-conversation-id={conversation.id}
-      data-user-id={person.userId}
+      data-kind={conversation.kind}
+      data-user-id={person?.userId}
       aria-current={active ? "page" : undefined}
       className={cn(
         "flex items-center gap-3 rounded-lg px-2.5 py-2 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
         active ? "bg-up-accent-soft" : "hover:bg-up-row",
       )}
     >
-      <PersonAvatar person={person} size="lg" />
+      {isGroup ? (
+        <GroupAvatar conversationId={conversation.id} photo={conversation.groupPhoto} size="lg" />
+      ) : person ? (
+        <PersonAvatar person={person} size="lg" />
+      ) : null}
       <span className="min-w-0 flex-1">
         <span className="flex items-baseline gap-2">
           <span className={cn("min-w-0 flex-1 truncate text-[15px] leading-5", unread ? "font-semibold" : "font-medium")} data-testid="chat-row-name">
-            {personName(person)}
+            {title}
           </span>
           {last && (
             <span className={cn("shrink-0 text-[11px] leading-4", unread ? "font-medium text-up-accent" : "text-muted-foreground")} data-testid="chat-row-time">
@@ -334,7 +368,7 @@ export function ConversationRow({
           <span className="flex min-w-0 flex-1 items-center gap-1 text-[13px] leading-5 text-muted-foreground">
             {last?.mine && last.status && <Ticks status={last.status} className="shrink-0" />}
             <span className={cn("truncate", last?.kind !== "text" && "italic", unread && "font-medium text-foreground")} data-testid="chat-row-preview">
-              {last ? last.preview : ""}
+              {preview}
             </span>
           </span>
           {unread && (

@@ -1,9 +1,10 @@
 import * as React from "react";
-import { X } from "lucide-react";
+import { Users, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import type { PhotoRef } from "@/lib/up/api";
 import { hueFor, personInitials } from "@/lib/up/people";
 import { ringSegments } from "@/lib/up/status";
+import type { GroupPhoto } from "@/lib/up/wire";
 import { usePhotoUrl } from "./photos";
 
 const SIZES = {
@@ -52,6 +53,41 @@ export function PersonAvatar({
         <img src={url} alt="" draggable={false} className="absolute inset-0 h-full w-full object-cover" />
       ) : (
         personInitials(person)
+      )}
+    </span>
+  );
+}
+
+/** A round group avatar: the encrypted group photo when set, else a group mark on a colour derived from the conversation id. */
+export function GroupAvatar({
+  conversationId,
+  photo,
+  size = "md",
+  className,
+}: {
+  conversationId: string;
+  photo?: GroupPhoto | null | undefined;
+  size?: keyof typeof SIZES;
+  className?: string;
+}) {
+  const hue = hueFor(conversationId);
+  const src = photo ? `data:${photo.contentType};base64,${photo.data}` : null;
+  return (
+    <span
+      aria-hidden
+      data-testid="group-avatar"
+      data-photo={src ? "true" : undefined}
+      className={cn(
+        "relative inline-grid shrink-0 select-none place-items-center overflow-hidden rounded-full font-semibold text-white",
+        SIZES[size],
+        className,
+      )}
+      style={{ backgroundColor: `hsl(${hue} 42% 46%)` }}
+    >
+      {src ? (
+        <img src={src} alt="" draggable={false} className="absolute inset-0 h-full w-full object-cover" />
+      ) : (
+        <Users className="h-[52%] w-[52%]" aria-hidden />
       )}
     </span>
   );
