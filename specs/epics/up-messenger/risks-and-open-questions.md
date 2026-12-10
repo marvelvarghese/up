@@ -121,3 +121,31 @@ Signal's repositories carry a US export notice for cryptographic software; a
 public open-source repository is the usual basis for the exemption. This is
 not legal advice. "Uses the Signal Protocol" as a factual description is
 common practice, but the product must not imply Signal's endorsement.
+
+## UP-M — the baseline's identity worker was public (RESOLVED)
+
+Found while building UP2. Every bounded-context Worker of the baseline sets
+`"workers_dev": false` for stage and prod; `apps/identity-worker` did not, and
+answered on `up-identity-worker-{stage,prod}.cookpool.workers.dev`. Its
+API-key routes take the acting user from the `x-actor-subject-id` header,
+which is sound only when the caller is the edge. So anyone who knew a member's
+user id and a workspace id could have listed, created or revoked that
+workspace's API keys as that member, without a session. A messenger shows
+every member every other member's user id, so the precondition was about to
+become ordinary.
+
+Resolved by UP-6:
+
+- the template sets `workers_dev: false` and `preview_urls: false` in both
+  environments; nothing depended on the address (the edge uses a service
+  binding, OAuth callbacks are built on the edge's origin);
+- identity-worker and membership-worker refuse any request that arrives on a
+  `workers.dev` hostname, so the hole stays shut if the flag is flipped back;
+- `tests/api-edge/src/fleet-exposure.test.ts` fails a pull request that makes
+  any Worker other than `api-edge` and `web-console-next` public.
+
+Not known: whether the address was ever used this way. The Worker's logs were
+not examined in this task. The fix is live only once the merge has deployed;
+the check is that both addresses answer 404. Left open: the other ten private
+Workers rely on `workers_dev: false` alone (IMPLEMENTATION-STATUS.md has the
+table).
