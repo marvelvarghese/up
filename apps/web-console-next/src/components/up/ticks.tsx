@@ -1,0 +1,41 @@
+import * as React from "react";
+import { AlertCircle, Check, CheckCheck, Clock3, ShieldAlert } from "lucide-react";
+import { cn } from "@/lib/cn";
+import type { MessageStatus } from "@/lib/up/message-store";
+
+const LABEL: Record<MessageStatus, string> = {
+  pending: "Sending",
+  sent: "Sent",
+  delivered: "Delivered",
+  read: "Read",
+  failed: "Not sent",
+  blocked: "Waiting: security code changed",
+};
+
+/**
+ * The state of an own message (design §3.3): a clock while it waits, one tick
+ * when the server took it, two when a recipient's device has it, two in the
+ * accent colour once read (UP6).
+ */
+export function Ticks({ status, className }: { status: MessageStatus; className?: string }) {
+  const props = {
+    className: cn("h-4 w-4", status === "read" && "text-up-accent", (status === "failed" || status === "blocked") && "text-destructive", className),
+    "aria-label": LABEL[status],
+    "data-testid": "ticks",
+    "data-status": status,
+    role: "img",
+  } as const;
+  switch (status) {
+    case "pending":
+      return <Clock3 {...props} className={cn(props.className, "h-3.5 w-3.5")} />;
+    case "sent":
+      return <Check {...props} />;
+    case "delivered":
+    case "read":
+      return <CheckCheck {...props} />;
+    case "failed":
+      return <AlertCircle {...props} className={cn(props.className, "h-3.5 w-3.5")} />;
+    case "blocked":
+      return <ShieldAlert {...props} className={cn(props.className, "h-3.5 w-3.5")} />;
+  }
+}

@@ -12,9 +12,11 @@ import { useSession } from "@/lib/session";
 import { useRequireAuth } from "@/lib/use-async";
 import { paneVisibility, shellView, workspacePath } from "@/lib/up/routes";
 import { ChatListPane } from "./chat-list";
+import { ChatPanel } from "./contact-info";
 import { ConversationPane, EmptyDetail, Splash } from "./conversation";
 import { DeviceGate } from "./device-gate";
 import { DeviceProvider } from "./device-provider";
+import { MessengerProvider } from "./messenger-provider";
 import { SettingsDetail, SettingsMenuPane } from "./settings";
 import { UpMark } from "./up-mark";
 import { WorkspaceProvider } from "./workspace-context";
@@ -96,7 +98,9 @@ export function WorkspaceShell({ orgSlug }: { orgSlug: string }) {
       {/* Keyed: another workspace or member is another device and another store. */}
       <DeviceProvider key={`${org.id}:${profile.data.id}`} orgId={org.id} userId={profile.data.id}>
         <DeviceGate>
-          <Panes orgSlug={org.slug} />
+          <MessengerProvider>
+            <Panes orgSlug={org.slug} />
+          </MessengerProvider>
         </DeviceGate>
       </DeviceProvider>
     </WorkspaceProvider>
@@ -109,7 +113,7 @@ function Panes({ orgSlug }: { orgSlug: string }) {
   const activeSection = view.detail.kind === "settings" && view.phonePane === "detail" ? view.detail.section : null;
 
   return (
-    <div className="flex h-dvh overflow-hidden bg-up-thread text-foreground" data-testid="messenger-shell">
+    <div className="relative flex h-dvh overflow-hidden bg-up-thread text-foreground" data-testid="messenger-shell">
       <aside
         data-testid="list-pane"
         className={cn(
@@ -123,15 +127,24 @@ function Panes({ orgSlug }: { orgSlug: string }) {
           <SettingsMenuPane active={activeSection ?? (view.detail.kind === "settings" ? view.detail.section : null)} />
         )}
       </aside>
-      <main data-testid="detail-pane" className={cn(paneVisibility("detail", view.phonePane), "min-w-0 flex-1 flex-col")}>
+      <main data-testid="detail-pane" className={cn(paneVisibility("detail", view.phonePane), "relative min-w-0 flex-1 flex-col")}>
         {view.detail.kind === "chat" ? (
-          <ConversationPane chatId={view.detail.chatId} backHref={view.backHref} />
+          <ConversationPane key={view.detail.chatId} chatId={view.detail.chatId} backHref={workspacePath(orgSlug)} />
         ) : view.detail.kind === "settings" ? (
           <SettingsDetail section={view.detail.section} backHref={view.backHref} />
         ) : (
           <EmptyDetail />
         )}
       </main>
+      {view.detail.kind === "chat" && view.panel && (
+        // The third pane: beside the chat from 1100 px, over its right side below that, the whole screen on a phone.
+        <aside
+          data-testid="panel-pane"
+          className="fixed inset-0 z-30 flex flex-col bg-up-pane wide:absolute wide:border-l wide:inset-y-0 wide:left-auto wide:right-0 wide:w-[min(400px,60%)] wide:shadow-2xl min-[1100px]:static min-[1100px]:z-auto min-[1100px]:w-[30%] min-[1100px]:min-w-[320px] min-[1100px]:max-w-[420px] min-[1100px]:shadow-none"
+        >
+          <ChatPanel chatId={view.detail.chatId} panel={view.panel} backHref={view.backHref} />
+        </aside>
+      )}
     </div>
   );
 }

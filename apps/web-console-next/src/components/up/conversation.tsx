@@ -2,11 +2,17 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowLeft, Hourglass, LockKeyhole, SendHorizontal, Smile } from "lucide-react";
+import { ArrowDown, ArrowLeft, ChevronDown, Copy, LockKeyhole, RotateCw, SendHorizontal, ShieldAlert, Smile, Trash2 } from "lucide-react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/cn";
+import type { ConversationRecord, StoredMessage } from "@/lib/up/message-store";
 import { personName, type Person } from "@/lib/up/people";
+import { chatPanelPath } from "@/lib/up/routes";
+import { bubbleTime, layoutThread, type ThreadItem } from "@/lib/up/thread-layout";
 import { PersonAvatar } from "./avatar";
+import { useContact, useConversations, useMessenger, useThread } from "./messenger-provider";
+import { Ticks } from "./ticks";
 import { UpMark } from "./up-mark";
 import { usePeople, useWorkspace } from "./workspace-context";
 
@@ -30,14 +36,17 @@ export function EmptyDetail() {
 }
 
 /** The header every detail pane shares: a back arrow on phones, then its content. */
-export function DetailHeader({ backHref, children }: { backHref: string; children: React.ReactNode }) {
+export function DetailHeader({ backHref, children, alwaysBack = false }: { backHref: string; children: React.ReactNode; alwaysBack?: boolean }) {
   return (
     <header className="flex h-14 shrink-0 items-center gap-2 border-b bg-up-pane px-2 wide:px-4">
       <Link
         href={backHref}
         aria-label="Back"
         data-testid="back"
-        className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-muted-foreground outline-none hover:bg-up-row hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring wide:hidden"
+        className={cn(
+          "grid h-9 w-9 shrink-0 place-items-center rounded-full text-muted-foreground outline-none hover:bg-up-row hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
+          !alwaysBack && "wide:hidden",
+        )}
       >
         <ArrowLeft className="h-5 w-5" />
       </Link>
@@ -46,17 +55,64 @@ export function DetailHeader({ backHref, children }: { backHref: string; childre
   );
 }
 
+/** Who a chat address names: a person (direct chat, `usr_…`) or a conversation (`cnv_…`). */
+export function useChatTarget(chatId: string): {
+  loading: boolean;
+  person: Person | null;
+  conversation: ConversationRecord | null;
+} {
+  const { org } = useWorkspace();
+  const people = usePeople(org.id);
+  const conversations = useConversations();
+  const conversation =
+    conversations?.find((candidate) =>
+      chatId.startsWith("cnv_") ? candidate.id === chatId : candidate.kind === "direct" && candidate.peerUserId === chatId,
+    ) ?? null;
+  const userId = chatId.startsWith("cnv_") ? (conversation?.peerUserId ?? null) : chatId;
+  const person = (userId ? people.data?.people.find((candidate) => candidate.userId === userId) : undefined) ?? null;
+  return { loading: people.loading, person, conversation };
+}
+
 /**
- * A conversation (design §3.3), as far as UP2 goes: the header, the thread
- * area and the composer row are the real components UP3 fills in. There are
- * no messages yet and none are invented: the thread says so.
+ * A conversation (design §3.3): the header, the encryption notice, the
+ * messages with date chips, bubbles and ticks, and the composer.
  */
 export function ConversationPane({ chatId, backHref }: { chatId: string; backHref: string }) {
   const { org } = useWorkspace();
-  const people = usePeople(org.id);
-  const person = people.data?.people.find((candidate) => candidate.userId === chatId) ?? null;
+  const { messenger, connection } = useMessenger();
+  const { loading, person, conversation } = useChatTarget(chatId);
+  const [openError, setOpenError] = React.useState<string | null>(null);
+  const contact = useContact(person?.userId ?? null);
 
-  if (people.loading) {
+  // Opening a chat with someone opens (or creates) the direct conversation; the server's call is idempotent.
+  const peerId = person?.userId ?? null;
+  const known = conversation !== null;
+  React.useEffect(() => {
+    if (!messenger || !peerId || known) return;
+    let cancelled = false;
+    setOpenError(null);
+    messenger.openDirect(peerId).catch((error: unknown) => {
+      if (!cancelled) setOpenError(error instanceof Error ? error.message : "The chat could not be opened.");
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [messenger, peerId, known]);
+
+  // What is open and visible arrives read.
+  const conversationId = conversation?.id ?? null;
+  React.useEffect(() => {
+    if (!messenger || !conversationId) return;
+    const update = () => messenger.setViewing(document.visibilityState === "visible" ? conversationId : null);
+    update();
+    document.addEventListener("visibilitychange", update);
+    return () => {
+      document.removeEventListener("visibilitychange", update);
+      messenger.setViewing(null);
+    };
+  }, [messenger, conversationId]);
+
+  if (loading) {
     return (
       <>
         <DetailHeader backHref={backHref}>
@@ -83,66 +139,144 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
     );
   }
 
+  const infoHref = chatPanelPath(org.slug, chatId, "info");
+  const safetyHref = chatPanelPath(org.slug, chatId, "safety");
+  const waiting = contact?.change?.wasVerified ?? false;
+
   return (
     <>
-      <ConversationHeader person={person} backHref={backHref} />
-      <Thread>
-        <ThreadNotice testid="encryption-notice" icon={<LockKeyhole className="h-3.5 w-3.5" aria-hidden />}>
-          Messages are end-to-end encrypted. Only people in this chat can read them.
-        </ThreadNotice>
-        <div className="mx-auto mt-6 max-w-sm rounded-2xl border bg-up-pane p-5 text-center" data-testid="messaging-placeholder">
-          <span className="mx-auto mb-3 grid h-10 w-10 place-items-center rounded-full bg-up-accent-soft text-up-accent">
-            <Hourglass className="h-5 w-5" aria-hidden />
+      <ConversationHeader person={person} backHref={backHref} infoHref={infoHref} connection={connection} />
+      {waiting && (
+        <div className="flex shrink-0 items-center gap-2 border-b bg-destructive/10 px-4 py-2 text-xs" role="alert" data-testid="verified-changed-banner">
+          <ShieldAlert className="h-4 w-4 shrink-0 text-destructive" aria-hidden />
+          <span className="flex-1">
+            You had verified {personName(person)}, and their security code has changed. Messages to them wait until you review it.
           </span>
-          <h3 className="text-sm font-semibold">Messaging arrives with the next milestone</h3>
-          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-            This browser is registered as your device and its keys are ready. Sending and receiving messages with{" "}
-            {personName(person)} is the next thing to be built, so there is nothing to show here yet.
-          </p>
+          <Link href={infoHref} className="font-medium text-up-accent hover:underline">
+            Review
+          </Link>
         </div>
-      </Thread>
-      <Composer disabledReason="Messages can't be sent yet" />
+      )}
+      {conversation ? (
+        <ThreadView conversation={conversation} person={person} safetyHref={safetyHref} />
+      ) : (
+        <Thread>
+          <EncryptionNotice href={safetyHref} />
+          {openError && (
+            <p className="mt-6 text-center text-xs text-destructive" data-testid="chat-open-error">
+              {openError}
+            </p>
+          )}
+        </Thread>
+      )}
+      <Composer
+        {...(messenger && conversation
+          ? { onSend: (text: string) => void messenger.sendText(conversation.id, text).catch(() => undefined) }
+          : { disabledReason: openError ? "This chat could not be opened" : "Opening the chat…" })}
+      />
     </>
   );
 }
 
-export function ConversationHeader({ person, backHref }: { person: Person; backHref: string }) {
-  return (
-    <DetailHeader backHref={backHref}>
+export function ConversationHeader({
+  person,
+  backHref,
+  infoHref,
+  connection,
+}: {
+  person: Person;
+  backHref: string;
+  infoHref?: string;
+  connection?: string;
+}) {
+  const status =
+    connection === "connecting" || connection === "offline"
+      ? "Connecting…"
+      : connection === "replaced"
+        ? "Open in another window"
+        : null;
+  const body = (
+    <>
       <PersonAvatar person={person} size="sm" className="h-9 w-9" />
       <div className="min-w-0 flex-1">
         <h2 className="truncate text-sm font-semibold leading-5" data-testid="conversation-name">
           {personName(person)}
         </h2>
-        {/* The second line stays empty for a direct chat until typing indicators exist (UP6). */}
+        {/* No presence (design §3.5): the second line only says when this browser is not connected. */}
+        {status && (
+          <p className="truncate text-xs leading-4 text-muted-foreground" data-testid="connection-status">
+            {status}
+          </p>
+        )}
       </div>
+    </>
+  );
+  return (
+    <DetailHeader backHref={backHref}>
+      {infoHref ? (
+        <Link
+          href={infoHref}
+          data-testid="conversation-header"
+          className="flex min-w-0 flex-1 items-center gap-2 rounded-lg py-1 pr-2 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          {body}
+        </Link>
+      ) : (
+        body
+      )}
     </DetailHeader>
   );
 }
 
-/** The scrollable thread. UP3 renders date chips and bubbles as its children. */
-export function Thread({ children }: { children: React.ReactNode }) {
+function EncryptionNotice({ href }: { href: string }) {
   return (
-    <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto bg-up-thread px-3 py-4 wide:px-6" data-testid="thread">
-      {children}
+    <div className="flex justify-center">
+      <Link
+        href={href}
+        className="inline-flex max-w-md items-center gap-1.5 rounded-lg bg-up-accent-soft px-3 py-1.5 text-center text-[11px] leading-4 text-up-bubble-own-foreground outline-none hover:brightness-[0.98] focus-visible:ring-2 focus-visible:ring-ring dark:text-foreground"
+        data-testid="encryption-notice"
+      >
+        <LockKeyhole className="h-3.5 w-3.5 shrink-0" aria-hidden />
+        Messages are end-to-end encrypted. Only people in this chat can read them.
+      </Link>
     </div>
   );
 }
 
-/** A small centred notice inside a thread: the encryption line, later the date chips. */
+/** The scrollable thread. */
+export const Thread = React.forwardRef<HTMLDivElement, { children: React.ReactNode; onScroll?: () => void }>(
+  ({ children, onScroll }, ref) => (
+    <div
+      ref={ref}
+      onScroll={onScroll}
+      className="scrollbar-thin min-h-0 flex-1 overflow-y-auto bg-up-thread px-3 py-4 wide:px-[6%]"
+      data-testid="thread"
+    >
+      {children}
+    </div>
+  ),
+);
+Thread.displayName = "Thread";
+
+/** A small centred notice inside a thread: a date chip, a security-code change. */
 export function ThreadNotice({
   children,
   icon,
   testid,
+  tone = "neutral",
 }: {
   children: React.ReactNode;
   icon?: React.ReactNode;
   testid?: string;
+  tone?: "neutral" | "accent";
 }) {
   return (
-    <div className="flex justify-center">
+    <div className="flex justify-center py-1.5">
       <p
-        className="inline-flex max-w-md items-center gap-1.5 rounded-lg bg-up-accent-soft px-3 py-1.5 text-center text-[11px] leading-4 text-up-bubble-own-foreground"
+        className={cn(
+          "inline-flex max-w-md items-center gap-1.5 rounded-lg px-3 py-1 text-center text-[11px] font-medium leading-4 shadow-sm",
+          tone === "accent" ? "bg-up-accent-soft text-up-bubble-own-foreground dark:text-foreground" : "bg-up-pane text-muted-foreground",
+        )}
         data-testid={testid}
       >
         {icon}
@@ -152,10 +286,273 @@ export function ThreadNotice({
   );
 }
 
+const NEAR_BOTTOM_PX = 120;
+
+function ThreadView({ conversation, person, safetyHref }: { conversation: ConversationRecord; person: Person; safetyHref: string }) {
+  const { messenger } = useMessenger();
+  const thread = useThread(conversation.id);
+  const ref = React.useRef<HTMLDivElement>(null);
+  const atBottom = React.useRef(true);
+  const [unseen, setUnseen] = React.useState(0);
+  const lastId = React.useRef<string | null>(null);
+  const restore = React.useRef<number | null>(null);
+  const [now, setNow] = React.useState(() => new Date());
+  React.useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const items = React.useMemo(() => layoutThread(thread.messages, now), [thread.messages, now]);
+
+  // New messages: follow them if the member is at the bottom (or sent one), else count them in the pill.
+  React.useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    if (restore.current !== null) {
+      // An older page was put above: keep what the member was looking at where it was.
+      element.scrollTop = element.scrollHeight - restore.current;
+      restore.current = null;
+      return;
+    }
+    const last = thread.messages[thread.messages.length - 1];
+    const previous = lastId.current;
+    lastId.current = last?.id ?? null;
+    if (!last || last.id === previous) return;
+    if (previous === null || atBottom.current || last.mine) {
+      element.scrollTop = element.scrollHeight;
+      atBottom.current = true;
+      setUnseen(0);
+    } else {
+      setUnseen((count) => count + 1);
+    }
+  }, [thread.messages]);
+
+  const onScroll = () => {
+    const element = ref.current;
+    if (!element) return;
+    atBottom.current = element.scrollHeight - element.scrollTop - element.clientHeight < NEAR_BOTTOM_PX;
+    if (atBottom.current) setUnseen(0);
+    if (element.scrollTop < 200 && thread.hasMore && restore.current === null) {
+      restore.current = element.scrollHeight - element.scrollTop;
+      void thread.loadOlder();
+    }
+  };
+
+  const toBottom = () => {
+    const element = ref.current;
+    if (!element) return;
+    element.scrollTo({ top: element.scrollHeight, behavior: "smooth" });
+    setUnseen(0);
+  };
+
+  return (
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      <Thread ref={ref} onScroll={onScroll}>
+        {!thread.hasMore && !thread.loading && (
+          <div className="pb-2">
+            <EncryptionNotice href={safetyHref} />
+          </div>
+        )}
+        <ol className="flex flex-col" data-testid="messages" aria-label={`Messages with ${personName(person)}`}>
+          {items.map((item) => (
+            <ThreadRow key={item.key} item={item} person={person} conversationId={conversation.id} onRetry={(id) => void messenger?.retry(id)} />
+          ))}
+        </ol>
+      </Thread>
+      {unseen > 0 && (
+        <button
+          type="button"
+          onClick={toBottom}
+          data-testid="new-messages-pill"
+          className="absolute bottom-3 left-1/2 inline-flex -translate-x-1/2 items-center gap-1 rounded-full bg-up-accent px-3 py-1.5 text-xs font-medium text-up-accent-foreground shadow-lg outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <ArrowDown className="h-3.5 w-3.5" aria-hidden />
+          {unseen === 1 ? "1 new message" : `${unseen} new messages`}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function ThreadRow({
+  item,
+  person,
+  conversationId,
+  onRetry,
+}: {
+  item: ThreadItem;
+  person: Person;
+  conversationId: string;
+  onRetry: (id: string) => void;
+}) {
+  if (item.type === "date") {
+    return (
+      <li className="sticky top-0 z-10" data-testid="date-chip">
+        <ThreadNotice>{item.label}</ThreadNotice>
+      </li>
+    );
+  }
+  const { message } = item;
+  if (message.kind === "identity_changed") {
+    return (
+      <li data-testid="identity-notice">
+        <ThreadNotice tone="accent" icon={<ShieldAlert className="h-3.5 w-3.5 shrink-0" aria-hidden />}>
+          {personName(person)}&apos;s security code changed
+        </ThreadNotice>
+      </li>
+    );
+  }
+  return (
+    <li className={cn("flex", message.mine ? "justify-end pr-2" : "justify-start pl-2", item.firstOfRun ? "mt-2" : "mt-0.5")}>
+      <Bubble message={message} tail={item.firstOfRun} conversationId={conversationId} onRetry={onRetry} />
+    </li>
+  );
+}
+
+function Bubble({
+  message,
+  tail,
+  conversationId,
+  onRetry,
+}: {
+  message: StoredMessage;
+  tail: boolean;
+  conversationId: string;
+  onRetry: (id: string) => void;
+}) {
+  const { messenger } = useMessenger();
+  const [menuOpen, setMenuOpen] = React.useState(false);
+  const press = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const undecryptable = message.kind === "undecryptable";
+  const time = bubbleTime(message.sentAt);
+
+  const startPress = (event: React.PointerEvent) => {
+    if (event.pointerType !== "touch") return;
+    press.current = setTimeout(() => setMenuOpen(true), 500);
+  };
+  const endPress = () => {
+    if (press.current) clearTimeout(press.current);
+    press.current = null;
+  };
+
+  return (
+    <div
+      className={cn(
+        "group relative max-w-[min(80%,34rem)] rounded-lg px-2.5 pb-1.5 pt-1.5 text-[14.5px] leading-[1.35] shadow-[0_1px_0.5px_rgba(0,0,0,0.08)]",
+        message.mine ? "bg-up-bubble-own text-up-bubble-own-foreground" : "bg-up-bubble-other text-foreground",
+        tail && (message.mine ? "rounded-tr-none" : "rounded-tl-none"),
+      )}
+      data-testid="bubble"
+      data-mine={message.mine ? "true" : "false"}
+      data-message-id={message.id}
+      data-kind={message.kind}
+      onPointerDown={startPress}
+      onPointerUp={endPress}
+      onPointerLeave={endPress}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        setMenuOpen(true);
+      }}
+    >
+      {tail && <Tail mine={message.mine} />}
+      {undecryptable ? (
+        <p className="italic text-muted-foreground" data-testid="bubble-text">
+          <LockKeyhole className="mr-1 inline h-3.5 w-3.5 align-[-2px]" aria-hidden />
+          Couldn&apos;t decrypt this message
+          <MetaSpacer time={time} mine={false} />
+        </p>
+      ) : (
+        <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]" data-testid="bubble-text">
+          {message.body}
+          <MetaSpacer time={time} mine={message.mine} />
+        </p>
+      )}
+      <span className="absolute bottom-1 right-2 flex items-center gap-0.5 text-[11px] leading-none text-muted-foreground">
+        <time dateTime={message.sentAt} data-testid="bubble-time">
+          {time}
+        </time>
+        {message.mine &&
+          message.status &&
+          (message.status === "failed" ? (
+            <button type="button" onClick={() => onRetry(message.id)} aria-label="Not sent. Try again" data-testid="retry" className="text-destructive">
+              <Ticks status="failed" />
+            </button>
+          ) : (
+            <Ticks status={message.status} />
+          ))}
+      </span>
+
+      <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            aria-label="Message menu"
+            data-testid="bubble-menu"
+            className={cn(
+              "absolute right-1 top-1 grid h-5 w-5 place-items-center rounded-full text-muted-foreground opacity-0 outline-none transition-opacity focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100 data-[state=open]:opacity-100",
+              message.mine ? "bg-up-bubble-own" : "bg-up-bubble-other",
+            )}
+          >
+            <ChevronDown className="h-4 w-4" />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align={message.mine ? "end" : "start"} className="min-w-[160px]">
+          {!undecryptable && (
+            <DropdownMenuItem data-testid="menu-copy" onSelect={() => void navigator.clipboard?.writeText(message.body ?? "").catch(() => undefined)}>
+              <Copy className="h-4 w-4 opacity-70" /> Copy
+            </DropdownMenuItem>
+          )}
+          {message.mine && message.status === "failed" && (
+            <DropdownMenuItem onSelect={() => onRetry(message.id)}>
+              <RotateCw className="h-4 w-4 opacity-70" /> Try again
+            </DropdownMenuItem>
+          )}
+          <DropdownMenuItem data-testid="menu-delete" onSelect={() => void messenger?.deleteForMe(conversationId, message.id)}>
+            <Trash2 className="h-4 w-4 opacity-70" /> Delete for me
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
+  );
+}
+
 /**
- * The composer row: emoji, a text field that grows to five lines, and a round
- * send button that appears when there is text. `onSend` is what UP3 supplies;
- * without it the row is visibly switched off.
+ * Room on the last line for the time and ticks, which sit absolutely at the
+ * bottom right: an invisible copy of them, so the room is exactly their width
+ * in any locale's time format.
+ */
+function MetaSpacer({ time, mine }: { time: string; mine: boolean }) {
+  return (
+    <span aria-hidden className="invisible ml-2 inline-flex items-center gap-0.5 align-bottom text-[11px] leading-none">
+      {time}
+      {mine && <span className="inline-block h-4 w-4" />}
+    </span>
+  );
+}
+
+/** The small tail on the first bubble of a run, at its top outer corner. */
+function Tail({ mine }: { mine: boolean }) {
+  return (
+    <svg
+      aria-hidden
+      viewBox="0 0 8 13"
+      className={cn("absolute top-0 h-[13px] w-2", mine ? "-right-2 text-up-bubble-own" : "-left-2 -scale-x-100 text-up-bubble-other")}
+    >
+      <path d="M0 0h8L1.5 9.5C1 10.3 0 10 0 9V0z" fill="currentColor" />
+    </svg>
+  );
+}
+
+const EMOJI = [
+  "😀", "😂", "🥲", "😊", "😍", "😘", "😎", "🤔", "😅", "😢", "😭", "😡",
+  "👍", "👎", "👏", "🙏", "💪", "👋", "🤝", "🙌", "❤️", "🔥", "🎉", "✅",
+  "😴", "🤯", "🥳", "😬", "🙈", "👀", "💯", "✨", "☕", "🍕", "⚽", "🚗",
+];
+
+/**
+ * The composer row (design §3.3): emoji, a text field that grows to five
+ * lines, and a round send button that appears when there is text. Enter sends
+ * on wide screens; Shift+Enter is a new line. Attach arrives with UP5.
  */
 export function Composer({
   onSend,
@@ -165,33 +562,99 @@ export function Composer({
   disabledReason?: string;
 }) {
   const [text, setText] = React.useState("");
+  const [picker, setPicker] = React.useState(false);
+  const pickerRef = React.useRef<HTMLDivElement>(null);
+  const emojiButton = React.useRef<HTMLButtonElement>(null);
+  const caret = React.useRef<number | null>(null);
   const disabled = !onSend;
+
+  // The picker closes on a press anywhere else (and on send), without a backdrop that eats the press.
+  React.useEffect(() => {
+    if (!picker) return;
+    const onDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (target && (pickerRef.current?.contains(target) || emojiButton.current?.contains(target))) return;
+      setPicker(false);
+    };
+    document.addEventListener("pointerdown", onDown);
+    return () => document.removeEventListener("pointerdown", onDown);
+  }, [picker]);
   const ref = React.useRef<HTMLTextAreaElement>(null);
+  const hasText = text.trim() !== "";
 
   const send = () => {
     const value = text.trim();
     if (!value || !onSend) return;
     onSend(value);
     setText("");
+    setPicker(false);
+    ref.current?.focus();
   };
+
+  const insert = (emoji: string) => {
+    const field = ref.current;
+    if (!field) return setText((value) => value + emoji);
+    const start = field.selectionStart ?? text.length;
+    const end = field.selectionEnd ?? text.length;
+    caret.current = start + emoji.length;
+    setText(text.slice(0, start) + emoji + text.slice(end));
+  };
+
+  // Put the caret after an inserted emoji in the same commit as the text, before any next keystroke.
+  React.useLayoutEffect(() => {
+    const field = ref.current;
+    if (caret.current === null || !field) return;
+    field.focus();
+    field.setSelectionRange(caret.current, caret.current);
+    caret.current = null;
+  }, [text]);
 
   React.useEffect(() => {
     const field = ref.current;
     if (!field) return;
     field.style.height = "auto";
-    field.style.height = `${Math.min(field.scrollHeight, 5 * 20 + 16)}px`;
+    field.style.height = `${Math.min(field.scrollHeight, 5 * 20 + 20)}px`;
   }, [text]);
 
   return (
     <footer
-      className="flex shrink-0 items-end gap-2 border-t bg-up-pane px-2 py-2 pb-[calc(env(safe-area-inset-bottom)+0.5rem)] wide:px-4"
+      className="relative flex shrink-0 items-end gap-2 border-t bg-up-pane px-2 py-2 pb-[calc(env(safe-area-inset-bottom)+0.5rem)] wide:px-4"
       data-testid="composer"
     >
+      {picker && (
+        <>
+          <div
+            ref={pickerRef}
+            className="absolute bottom-full left-2 z-20 mb-2 grid w-[18rem] grid-cols-8 gap-0.5 rounded-xl border bg-popover p-2 shadow-xl"
+            role="dialog"
+            aria-label="Emoji"
+            data-testid="emoji-picker"
+            onKeyDown={(event) => {
+              if (event.key === "Escape") setPicker(false);
+            }}
+          >
+            {EMOJI.map((emoji) => (
+              <button
+                key={emoji}
+                type="button"
+                className="grid h-8 w-8 place-items-center rounded-md text-xl outline-none hover:bg-up-row focus-visible:ring-2 focus-visible:ring-ring"
+                onClick={() => insert(emoji)}
+              >
+                {emoji}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
       <button
+        ref={emojiButton}
         type="button"
         aria-label="Emoji"
-        disabled
-        className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-muted-foreground disabled:opacity-50"
+        aria-expanded={picker}
+        disabled={disabled}
+        data-testid="emoji-button"
+        onClick={() => setPicker((open) => !open)}
+        className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-muted-foreground outline-none hover:bg-up-row hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
       >
         <Smile className="h-5 w-5" />
       </button>
@@ -203,7 +666,7 @@ export function Composer({
         onChange={(event) => setText(event.target.value)}
         onKeyDown={(event) => {
           // Enter sends on wide screens; a phone's Enter makes a new line.
-          if (event.key === "Enter" && !event.shiftKey && window.matchMedia("(min-width: 641px)").matches) {
+          if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && window.matchMedia("(min-width: 641px)").matches) {
             event.preventDefault();
             send();
           }
@@ -211,21 +674,19 @@ export function Composer({
         placeholder={disabled ? (disabledReason ?? "Message") : "Message"}
         aria-label="Message"
         data-testid="composer-input"
-        className="max-h-[116px] min-h-10 flex-1 resize-none rounded-2xl border border-transparent bg-up-row px-3.5 py-2.5 text-sm leading-5 outline-none placeholder:text-muted-foreground focus-visible:border-up-accent disabled:cursor-not-allowed disabled:opacity-70"
+        className="max-h-[120px] min-h-10 flex-1 resize-none rounded-[1.25rem] border border-transparent bg-up-row px-3.5 py-2.5 text-[14.5px] leading-5 outline-none placeholder:text-muted-foreground focus-visible:border-up-accent disabled:cursor-not-allowed disabled:opacity-70"
       />
-      <button
-        type="button"
-        aria-label="Send"
-        onClick={send}
-        disabled={disabled || text.trim() === ""}
-        data-testid="composer-send"
-        className={cn(
-          "grid h-10 w-10 shrink-0 place-items-center rounded-full bg-up-accent text-up-accent-foreground outline-none transition-opacity focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
-          text.trim() === "" && "opacity-40",
-        )}
-      >
-        <SendHorizontal className="h-5 w-5" />
-      </button>
+      {hasText && !disabled && (
+        <button
+          type="button"
+          aria-label="Send"
+          onClick={send}
+          data-testid="composer-send"
+          className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-up-accent text-up-accent-foreground outline-none transition-transform focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 active:scale-95"
+        >
+          <SendHorizontal className="h-5 w-5" />
+        </button>
+      )}
     </footer>
   );
 }
