@@ -7,6 +7,8 @@ import {
   getPlanDefinition,
   isKnownPlanCode,
   DEFAULT_PLAN_CODE,
+  MESSENGER_MEMBERS_PER_WORKSPACE,
+  MESSENGER_WORKSPACES_PER_ACCOUNT,
 } from "@billing-worker/plan-catalog";
 import type {
   BillingRepository,
@@ -58,15 +60,55 @@ describe("plan catalog", () => {
     const orgLimit = (code: string) =>
       getPlanDefinition(code)!.entitlements.find((e) => e.entitlementKey === "limit.organizations")!;
 
-    // Multi-org unlocks at Business; free/pro stay single-org.
-    expect(multiOrg("free").enabled).toBe(false);
-    expect(orgLimit("free").limitValue).toBe(1);
-    expect(multiOrg("pro").enabled).toBe(false);
-    expect(orgLimit("pro").limitValue).toBe(1);
+    // Up (UP-6): every plan allows several workspaces per account, five on the
+    // free plan. (The baseline unlocked multi-org at Business only.)
+    expect(multiOrg("free").enabled).toBe(true);
+    expect(orgLimit("free").limitValue).toBe(5);
+    expect(multiOrg("pro").enabled).toBe(true);
+    expect(orgLimit("pro").limitValue).toBe(5);
     expect(multiOrg("business").enabled).toBe(true);
     expect(orgLimit("business").limitValue).toBe(5);
     expect(multiOrg("enterprise").enabled).toBe(true);
     expect(orgLimit("enterprise").limitValue).toBeNull(); // unlimited
+  });
+
+  describe("Up's limits (up-messenger UP-6)", () => {
+    const limit = (code: string, key: string) =>
+      getPlanDefinition(code)!.entitlements.find((e) => e.entitlementKey === key)!;
+
+    it("the free plan holds a hundred people in a workspace", () => {
+      expect(MESSENGER_MEMBERS_PER_WORKSPACE).toBe(100);
+      expect(limit("free", "limit.members")).toEqual({
+        entitlementKey: "limit.members",
+        valueType: "quantity",
+        enabled: true,
+        limitValue: 100,
+      });
+    });
+
+    it("the free plan lets one account own five workspaces", () => {
+      expect(MESSENGER_WORKSPACES_PER_ACCOUNT).toBe(5);
+      expect(limit("free", "feature.multi_org").enabled).toBe(true);
+      expect(limit("free", "limit.organizations").limitValue).toBe(5);
+    });
+
+    it("no plan grants less than the free plan does", () => {
+      const free = getPlanDefinition("free")!;
+      for (const plan of PLAN_CATALOG) {
+        for (const base of free.entitlements) {
+          const theirs = plan.entitlements.find((e) => e.entitlementKey === base.entitlementKey)!;
+          expect([plan.code, base.entitlementKey, theirs !== undefined]).toEqual([plan.code, base.entitlementKey, true]);
+          if (base.enabled) expect([plan.code, base.entitlementKey, theirs.enabled]).toEqual([plan.code, base.entitlementKey, true]);
+          if (base.valueType === "quantity" && theirs.limitValue !== null) {
+            expect([plan.code, base.entitlementKey, theirs.limitValue >= base.limitValue!]).toEqual([
+              plan.code,
+              base.entitlementKey,
+              true,
+            ]);
+          }
+        }
+      }
+    });
   });
 });
 

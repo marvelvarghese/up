@@ -51,11 +51,11 @@ export const DEFAULT_PLAN_CODE = "free";
  *   - `limit.organizations` (quantity) — how many orgs the account may own.
  * Per D3 (per-org inherited limits), every other key is a per-org limit that
  * applies to each org the account owns; only `limit.organizations` is
- * account-level. Multi-org unlocks at Business.
+ * account-level. In the baseline multi-org unlocked at Business; in Up every
+ * plan has it (see MESSENGER_WORKSPACES_PER_ACCOUNT).
  *
- * These keys are materialized like any other entitlement, but **nothing reads
- * them yet** — the org-creation gate is MO2 — so adding them is behavior-neutral
- * beyond the rows that get written on plan assignment.
+ * These keys are materialized like any other entitlement and read by
+ * membership-worker's create-organization gate (MO2).
  *
  * No-regress rule: never reduce a limit on an in-use plan code (every org is on
  * `free`). `free` therefore keeps `limit.environments = 3` (its current value)
@@ -67,7 +67,31 @@ export const DEFAULT_PLAN_CODE = "free";
  * wired. `enterprise` is sold via "contact sales", so it has no self-serve price
  * (`billingInterval: "none"`, `priceAmountCents: 0`) and no provider product.
  * For quantity limits, `enabled: true` + `limitValue: null` means unlimited.
+ *
+ * Up (UP-6): `free` carries the messenger's limits (below). `pro` and
+ * `business` are the baseline's paid tiers, which Up does not sell; their
+ * member and workspace limits are raised to the same values so that no tier
+ * grants less than free does. Their other values are the baseline's.
  */
+/**
+ * Up's two product limits (up-messenger UP-6): a decision of the product lead,
+ * recorded in specs/epics/up-messenger/IMPLEMENTATION-STATUS.md, and reversible
+ * by changing these two numbers (and lowering the rows migration 220 raised).
+ *
+ * Up is a messenger for closed groups and has no paid plan, so the free plan
+ * IS the product:
+ *   - a workspace holds up to 100 people, the group cap in the design. The
+ *     count includes pending invitations, as `limit.members` always has;
+ *   - one account may own up to 5 workspaces. A second workspace needs
+ *     `feature.multi_org`, so the free plan now has it.
+ *
+ * The baseline's values were 5 and 1. The billing gates themselves are
+ * untouched: membership-worker still asks billing-worker before an invitation
+ * or a workspace is created, and an explicit per-workspace row still wins.
+ */
+export const MESSENGER_MEMBERS_PER_WORKSPACE = 100;
+export const MESSENGER_WORKSPACES_PER_ACCOUNT = 5;
+
 export const PLAN_CATALOG: PlanDefinition[] = [
   {
     id: "plan_free",
@@ -80,10 +104,10 @@ export const PLAN_CATALOG: PlanDefinition[] = [
     entitlements: [
       { entitlementKey: "limit.projects", valueType: "quantity", enabled: true, limitValue: 3 },
       { entitlementKey: "limit.environments", valueType: "quantity", enabled: true, limitValue: 3 },
-      { entitlementKey: "limit.members", valueType: "quantity", enabled: true, limitValue: 5 },
+      { entitlementKey: "limit.members", valueType: "quantity", enabled: true, limitValue: MESSENGER_MEMBERS_PER_WORKSPACE },
       { entitlementKey: "feature.custom_domains", valueType: "boolean", enabled: false, limitValue: null },
-      { entitlementKey: "feature.multi_org", valueType: "boolean", enabled: false, limitValue: null },
-      { entitlementKey: "limit.organizations", valueType: "quantity", enabled: true, limitValue: 1 },
+      { entitlementKey: "feature.multi_org", valueType: "boolean", enabled: true, limitValue: null },
+      { entitlementKey: "limit.organizations", valueType: "quantity", enabled: true, limitValue: MESSENGER_WORKSPACES_PER_ACCOUNT },
     ],
   },
   {
@@ -97,10 +121,10 @@ export const PLAN_CATALOG: PlanDefinition[] = [
     entitlements: [
       { entitlementKey: "limit.projects", valueType: "quantity", enabled: true, limitValue: 25 },
       { entitlementKey: "limit.environments", valueType: "quantity", enabled: true, limitValue: 3 },
-      { entitlementKey: "limit.members", valueType: "quantity", enabled: true, limitValue: 20 },
+      { entitlementKey: "limit.members", valueType: "quantity", enabled: true, limitValue: MESSENGER_MEMBERS_PER_WORKSPACE },
       { entitlementKey: "feature.custom_domains", valueType: "boolean", enabled: true, limitValue: null },
-      { entitlementKey: "feature.multi_org", valueType: "boolean", enabled: false, limitValue: null },
-      { entitlementKey: "limit.organizations", valueType: "quantity", enabled: true, limitValue: 1 },
+      { entitlementKey: "feature.multi_org", valueType: "boolean", enabled: true, limitValue: null },
+      { entitlementKey: "limit.organizations", valueType: "quantity", enabled: true, limitValue: MESSENGER_WORKSPACES_PER_ACCOUNT },
     ],
   },
   {
@@ -114,10 +138,10 @@ export const PLAN_CATALOG: PlanDefinition[] = [
     entitlements: [
       { entitlementKey: "limit.projects", valueType: "quantity", enabled: true, limitValue: 100 },
       { entitlementKey: "limit.environments", valueType: "quantity", enabled: true, limitValue: 5 },
-      { entitlementKey: "limit.members", valueType: "quantity", enabled: true, limitValue: 50 },
+      { entitlementKey: "limit.members", valueType: "quantity", enabled: true, limitValue: MESSENGER_MEMBERS_PER_WORKSPACE },
       { entitlementKey: "feature.custom_domains", valueType: "boolean", enabled: true, limitValue: null },
       { entitlementKey: "feature.multi_org", valueType: "boolean", enabled: true, limitValue: null },
-      { entitlementKey: "limit.organizations", valueType: "quantity", enabled: true, limitValue: 5 },
+      { entitlementKey: "limit.organizations", valueType: "quantity", enabled: true, limitValue: MESSENGER_WORKSPACES_PER_ACCOUNT },
     ],
   },
   {

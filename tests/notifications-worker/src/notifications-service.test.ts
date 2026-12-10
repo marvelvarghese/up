@@ -478,3 +478,69 @@ describe("toDeliveryStatus", () => {
     expect(status.failedAt).toBeNull();
   });
 });
+
+describe("ephemeralTemplateData — rendered once, kept nowhere (up-messenger UP-6)", () => {
+  const TOKEN = "f".repeat(64);
+  const JOIN = `https://console.up.test/join#org=org_1&token=${TOKEN}`;
+  const request = { ...baseRequest, templateData: { role: "viewer", orgName: "Hill Walkers" }, ephemeralTemplateData: { joinUrl: JOIN }, idempotencyKey: "invitation.created:inv_1" };
+
+  function capturingProvider(ok = true) {
+    const sent: ProviderSendContext[] = [];
+    const provider: NotificationProvider = {
+      name: "capture",
+      async send(ctx: ProviderSendContext): Promise<ProviderSendResult> {
+        sent.push(ctx);
+        return ok ? { ok: true, providerMessageId: "m1" } : { ok: false, providerMessageId: null, errorReason: "nope" };
+      },
+    };
+    return { provider, sent };
+  }
+
+  async function run(provider: NotificationProvider, repo = createFakeRepo(), cap = createCapturingEmitter()) {
+    const created: CreateNotificationInput[] = [];
+    const original = repo.createNotification.bind(repo);
+    repo.createNotification = async (input: CreateNotificationInput) => {
+      created.push(input);
+      return original(input);
+    };
+    const result = await enqueueNotification(
+      { repo, provider, env: fakeEnv, actorType: "user", actorId: "usr_1", requestId: "req_e", now: () => fixedNow, emit: cap.emit },
+      request,
+    );
+    return { result, created, cap, repo };
+  }
+
+  it("gives the provider the join link, merged over the stored data", async () => {
+    const { provider, sent } = capturingProvider();
+    await run(provider);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.templateData).toEqual({ role: "viewer", orgName: "Hill Walkers", joinUrl: JOIN });
+  });
+
+  it.each([true, false])("writes it to no row, no attempt, no event and no response (send ok: %s)", async (ok) => {
+    const { provider } = capturingProvider(ok);
+    const { result, created, cap, repo } = await run(provider);
+    expect(created).toHaveLength(1);
+    expect(created[0]!.templateData).toEqual({ role: "viewer", orgName: "Hill Walkers" });
+    const stored = await repo.findNotificationByIdempotencyKey(ORG_UUID, "invitation.created:inv_1");
+    const attempts = stored.ok ? await repo.listAttempts(stored.value.id) : null;
+    for (const kept of [created, stored, attempts, cap.events, result]) {
+      expect(JSON.stringify(kept)).not.toContain(TOKEN);
+      expect(JSON.stringify(kept)).not.toContain("joinUrl");
+    }
+  });
+
+  it("does not render again on a replay, so nothing ephemeral is needed twice", async () => {
+    const { provider, sent } = capturingProvider();
+    const { repo } = await run(provider);
+    await run(provider, repo);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("is validated like templateData", () => {
+    expect(validateEnqueueRequest(request).ok).toBe(true);
+    expect(validateEnqueueRequest({ ...baseRequest, ephemeralTemplateData: { a: { b: 1 } } }).errors["ephemeralTemplateData.a"]).toBeDefined();
+    expect(validateEnqueueRequest({ ...baseRequest, ephemeralTemplateData: [] }).errors.ephemeralTemplateData).toBeDefined();
+    expect(validateEnqueueRequest({ ...baseRequest, ephemeralTemplateData: null }).errors.ephemeralTemplateData).toBeDefined();
+  });
+});

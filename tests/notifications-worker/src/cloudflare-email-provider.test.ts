@@ -178,6 +178,40 @@ describe("email templates", () => {
     expect(rendered!.html).toContain("as admin");
   });
 
+  describe("invitation.created with a join link (up-messenger UP-6)", () => {
+    const TOKEN = "ab".repeat(32);
+    const joinUrl = `https://up-web-console-next-prod.cookpool.workers.dev/join#org=org_456&token=${TOKEN}`;
+    const data = { role: "viewer", expiresAt: "2026-06-19T00:00:00.000Z", orgId: "org_456", orgName: "Hill <Walkers>", joinUrl };
+
+    test("names the workspace, calls a viewer a member, and carries the link in text and html", () => {
+      const rendered = renderEmailTemplate("invitation.created", data, { brandName: "Up" })!;
+      expect(rendered.subject).toBe("You have been invited to Hill <Walkers> on Up");
+      expect(rendered.text).toContain("join Hill <Walkers> as member.");
+      expect(rendered.text).toContain(joinUrl);
+      expect(rendered.text).toContain("Or sign in with this email address");
+      // In html the link is an href with & escaped, and the name cannot inject markup.
+      expect(rendered.html).toContain(`href="${joinUrl.replace("&", "&amp;")}"`);
+      expect(rendered.html).toContain("Hill &lt;Walkers&gt;");
+      expect(rendered.html).not.toContain("<Walkers>");
+    });
+
+    test("without a link it says to sign in, which needs no token", () => {
+      const rendered = renderEmailTemplate("invitation.created", { ...data, joinUrl: null }, { brandName: "Up" })!;
+      expect(rendered.text).toContain("Sign in with this email address to view and accept the invitation.");
+      expect(rendered.text).not.toContain("/join#");
+      expect(rendered.html).not.toContain("href=");
+    });
+
+    test.each(["javascript:alert(1)", "https://evil.test/\"><script>", "//evil.test/join", "not a url"])(
+      "refuses to render %s as a link",
+      (bad) => {
+        const rendered = renderEmailTemplate("invitation.created", { ...data, joinUrl: bad })!;
+        expect(rendered.html).not.toContain("href=");
+        expect(rendered.text).not.toContain(bad);
+      },
+    );
+  });
+
   test("renders invitation.accepted with the granted role", () => {
     const rendered = renderEmailTemplate("invitation.accepted", {
       invitationId: "inv_abc",
