@@ -867,12 +867,15 @@ What a member sees now is a working chat.
   a separate graph where that host was never recorded; so the SSR pass did
   not know the environment ("target: stage") while the browser, given the
   layout's config, did ("locked to stage"). Localhost names no environment,
-  which is why no test saw it. Client components now read on the server the
+  which is why no test saw it. (With UP-8's sign-in page the same mismatch is
+  the API target picker, rendered on the server and not in the browser.)
+  Client components now read on the server the
   config `<Providers>` installed. A unit test pins it, and
   `chat.spec.ts` serves the build under `up-web-console-next-stage.localhost`
   (a name that resolves to this machine and names `stage`) and requires a
-  clean console through sign-in, first run, a chat and a reload. Reproduced
-  before the fix with the same build; not yet seen fixed on stage.
+  clean console through sign-in, first run, a chat and a reload. That test
+  fails with #418 against a build without the fix and passes with it; not
+  yet seen fixed on stage.
 
 **Tests**
 
