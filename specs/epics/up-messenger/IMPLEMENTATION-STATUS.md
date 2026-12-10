@@ -7,7 +7,7 @@ the code departed from `design.md`.
 |---|---|---|
 | UP0 — the spec | | |
 | UP1 — the crypto core | In review (UP-2). Built, tested in CI and in a browser; not yet on stage | #4 |
-| UP2 — devices and keys | Server half built (UP-3): `apps/messaging-worker`, migration 200, the six routes, solo mode off. Not done until the client first-run flow lands (a separate task that follows) and the migration has applied on stage and prod | UP-3 |
+| UP2 — devices and keys | Built: the server half (UP-3) and the client half (UP-4: the messenger shell and first run). Two "done when" lines can only be checked on stage, after the merge deploys | UP-3 #5, UP-4 |
 | UP3 — one-to-one messages | | |
 | UP4 — groups and a second device | | |
 | UP5 — attachments and push | | |
@@ -153,6 +153,167 @@ Worker; the done-when lines about stage and prod are true only after that.
 - **Consumed one-time keys keep their row** (`consumed_at`), so a key id can
   never be uploaded twice. Nothing prunes them yet.
 
+## UP2 — devices and keys: the client half (UP-4)
+
+What a signed-in member gets now is Up, not the baseline console.
+
+**What shipped**
+
+- **The messenger shell** at `/w/{workspace}` (`apps/web-console-next/src/app/(up)`,
+  `src/components/up`). Two panes from 641 px: the list, about a third wide,
+  and the detail. One pane up to 640 px: the list, then the detail with a
+  back arrow, and a round new-chat button bottom right. The list has the
+  member's avatar (opens settings), the workspace's name, new chat, an
+  overflow menu (Invite people, Workspaces, Settings, Sign out), search, and
+  the chips All / Unread / Groups. Light and dark, from an indigo accent
+  defined once (`--up-*` in `globals.css`).
+- **The list is the workspace's people**, because conversations do not exist
+  on the server yet. A row opens the conversation pane for that person: the
+  header, the thread with the encryption notice, the composer row. They are
+  the components UP3 fills in. No message is shown or invented; the thread
+  says messaging arrives with the next milestone and the composer is off.
+- **First run** (`src/lib/up/device-session.ts`): once per browser per
+  workspace it opens the crypto store, registers a device (signed prekey,
+  Kyber last-resort key, 100 EC and 100 Kyber one-time prekeys, a name like
+  "Chrome on macOS"), writes the device id inside the store, and shows a
+  notice that this browser is the only copy of the member's keys and messages
+  until a second device is linked. The same words stay in Settings → Devices.
+- **The other cases**, each a screen that says what happened and what can be
+  done: a device elsewhere with another identity (offer "Start over on this
+  browser", which sends `replaceIdentity` only after a confirmation that the
+  other devices are signed out and their messages become unreadable there);
+  a device the server no longer knows (offer to register again); a second tab
+  ("Up is open in another tab", with "Use here"); a window that cannot store
+  keys; the device limit; a failure that can be retried.
+- **Top-up** (`src/lib/up/prekeys.ts`): on start, and whenever
+  `session.maintainPreKeys()` is called, it reads `…/prekeys/count`; below 20
+  of either kind it uploads enough of both to return to 100. A signed prekey
+  older than 30 days is replaced, and the Kyber last-resort key with it.
+  UP3 calls `maintainPreKeys()` after decrypting a prekey message
+  (`useDevice().session`).
+- **Settings**, from the avatar: Profile (name, email, sign out), Devices
+  (this member's devices, this one marked, sign-out for each; signing this
+  one out also deletes its keys, after a confirmation), Workspace (people,
+  invite, pending invitations, leave), Appearance (light, dark, system),
+  About (the product, the commit the build was made from, a link to the
+  source at that commit, the licence, libsignal's version, the SHA-256 of
+  the crypto module the browser loaded).
+- **Workspaces**: an account with none starts one from a single field, or
+  joins one it was invited to; "Workspaces" in the menu switches between
+  several. An invitation link, `/join#org=…&token=…`, joins and lands in the
+  messenger.
+- **The baseline console is no longer reachable from the UI.** Its pages are
+  still in `src/app/(app)`; the sidebar, top bar, bottom tabs and command
+  palette are not mounted, and a console page opened by its address has one
+  link, back to the chats.
+- **`packages/crypto`**: the Rust crate gained `setLocalDeviceId`,
+  `sessionCount` and an `appData` field in the exported state, and `pkg/` was
+  rebuilt (below). The worker reports `storage_unavailable` when IndexedDB is
+  missing or refuses, and answers `module-info` without opening a store.
+- **`.github/workflows/messenger.yml`**: builds the app and drives it in
+  headless Chromium against a mocked API.
+
+**The crypto module after the rebuild**
+
+| What | Value |
+|---|---|
+| `up_crypto_bg.wasm`, raw | 658,372 bytes (was 656,533) |
+| `up_crypto_bg.wasm`, gzip -9 | 264,544 bytes (0.26 MB); budget 1.5 MB |
+| Built | `scripts/build-in-docker.sh` as linux/amd64 on an Apple-silicon Mac; "Crypto core" rebuilds it on a runner and compares the bytes |
+
+**How the About panel knows its commit**
+
+`next.config.mjs` inlines `NEXT_PUBLIC_BUILD_COMMIT` at build time, from, in
+order: that variable if the builder sets it; `GITHUB_SHA` (the commit a push
+to `main` deploys; `apps/web-console-next/turbo.json` lists it in the build
+task's `env`, so turbo passes it through and never reuses another commit's
+build); `git rev-parse HEAD`, only from a checkout with no local changes.
+Otherwise it is empty, About says the commit is unknown, and the source link
+is the repository. Checked locally both ways (a clean checkout shows its
+commit; a dirty one shows "unknown"). **Not checked: that the deploy lane
+hands `GITHUB_SHA` or a clean git checkout to the build.** Look at Settings →
+About on stage after the merge.
+
+**Tests**
+
+| Where | What | Count |
+|---|---|---|
+| `tests/web-console-next/src/up` (Jest, Node) | The first-run state machine in every case (fresh, registered, a device elsewhere, revoked, second tab, no IndexedDB, failures, sign-out), the top-up thresholds and rotation, the shell's URL-to-pane rules, routing, people, device names, build info, the API layer | 89 |
+| `tests/web-console-next` in all | With the baseline's console tests, four of them updated for the new home | 361 |
+| `packages/crypto/test/roundtrip.test.mjs` | Three more: the device number, the sender-key pin, the app record | 14 |
+| `tests/web-console-next/e2e` (Playwright, Chromium) | The built app against a mocked API: sign-in state → first run → the shell at 1280 px and 390 px, and each first-run case in a real browser with the real crypto module | 13 |
+
+The end-to-end test asserts one `POST …/devices` carrying 100 EC one-time
+keys of 33 bytes and 100 Kyber one-time keys of 1569 bytes with 64-byte
+signatures; that a reload registers nothing; that 12 and 40 keys left become
+an upload of 88 and 60; that 20 of each uploads nothing; that 640 px is one
+pane and 641 px two; and that the back arrow and the browser's own back agree.
+Screenshots from that run are in `design/up2-shell/`.
+
+**The "done when" list**
+
+| Line (implementation-plan.md) | State |
+|---|---|
+| the migration is applied on stage and prod | **Needs a live environment.** The merge of UP-3 applies it; not checked from this task |
+| signing in from a fresh browser profile on stage creates one `device` row and 100 one-time prekeys | **Needs a live environment.** True against the mocked API in a real browser (one registration, 100 + 100 keys of valid sizes). Check on stage after this merge deploys |
+| a concurrency test fetches bundles 50 times in parallel and no one-time key is returned twice | True (UP-3) |
+| a bundle fetch for a member of another workspace answers 404 | True (UP-3) |
+| the client tops its one-time keys back up when fewer than 20 remain | True: unit tests and the browser test |
+
+### What the baseline's API cannot do yet (a server task, UP-6, is fixing these)
+
+The shell was built against the baseline's membership API and found three
+gaps. The client is written for the routes UP-6 adds and falls back when one
+answers 404; none of the new routes existed when this was tested, so the
+fallbacks are what ran against a mock, and the new paths ran only against a
+mock of the agreed shapes.
+
+- **People.** `GET …/members` is for owners and admins only, and a row has an
+  id and no name. The shell asks `GET …/directory` first (every member, with
+  names and emails). Without it an owner or admin sees rows named "Member
+  A1B2C3" and an ordinary member sees "Couldn't load the people here".
+- **Accepting an invitation.** The baseline needs the invitation's raw token,
+  which only stage returns (to the inviter), and the email carries no link.
+  The shell shows the `/join` link when the server returns a token, lists
+  `GET /v1/invitations/mine` with Join and Decline when that exists, and
+  otherwise shows nothing. **On prod, before UP-6, an invited person has no
+  way in.**
+- **Leaving.** The shell calls `DELETE …/members/me`; without it an owner or
+  admin is removed through the members API and anyone else is told to ask an
+  owner.
+
+The calls for these routes are in the app (`src/lib/up/api.ts`), not in
+`@saas/sdk`, to keep clear of the server task's files. Fold them into the SDK
+once both have landed.
+
+### Things the next tasks should know
+
+- **The device number.** A store is created as device 1 and takes
+  `response.device.deviceNumber` (1..127) at registration if the server sends
+  one; today it does not, so every device is 1. `setLocalDeviceId` is refused
+  once a session or sender key exists.
+- **A member has one identity per workspace per browser.** The store is named
+  `{org}.{user}`, so someone in two workspaces has two identities and two
+  devices in the same browser.
+- **Whole-state writes are still there.** UP-2's note said per-record writes
+  were due with this task. They were not done: registration is five writes of
+  about half a megabyte, which is fine, and nothing else writes yet. UP3
+  writes on every message and must do it first.
+- **Old signed prekeys and last-resort keys are never pruned**, so a prekey
+  message addressed to a rotated key still decrypts. Something should drop
+  them after a grace period.
+- **Registering again after a revocation keeps the identity only while there
+  are no sessions.** With sessions the store is wiped and the browser starts
+  with a new identity, because sessions are bound to the old device number.
+  That branch is covered by a unit test with a fake store; no real session
+  exists before UP3.
+- **A chat's address carries the other person's id** (`/w/{workspace}/c/usr_…`),
+  so a hard reload tells the web server which chat is open. The API server
+  knows who talks to whom anyway (design §5); the web server did not need to.
+- **The free plan's five-member cap has no upgrade path in the UI now.** The
+  billing pages are among the console pages nothing links to. An invitation
+  over the cap shows the server's message.
+
 ## Departures from the design
 
 UP1 (UP-2):
@@ -240,3 +401,47 @@ UP2 (server half, UP-3):
   make the browser register twice. A lost entry is logged, ids only.
 - **API keys cannot use messaging** (403). The design says "a session"; the
   edge also authenticates API keys, so the Worker refuses them itself.
+
+UP2 (client half, UP-4):
+
+- **The chat list shows people, not conversations**, with no previews, times
+  or unread counts: there are no conversations until UP3. Unread and Groups
+  are empty and say why.
+- **Settings is a pane, not a page.** The settings menu takes the list pane
+  and a section takes the detail pane, so a phone gets the same list-then-
+  detail movement as chats. The design's third pane for contact and group
+  info is not built (UP3, UP4).
+- **The first-run notice is a step before the shell**, shown once, rather than
+  something inside it; its text stays in Settings → Devices while it is true.
+- **The device's server id lives inside the crypto state** (`appData`, field 9
+  of the exported state), not beside it. The design says nothing; the task
+  asked for it to be stored "with the crypto state", and inside is the only
+  place it cannot be present without the keys or missing beside them.
+- **Both kinds of one-time key go back to 100 when either falls below 20**,
+  in one upload, rather than each kind on its own.
+- **A device elsewhere is detected from the device list before any key is
+  generated**; the server's `409 identity_key_mismatch` is handled the same
+  way when it comes.
+- **A registration whose answer was lost is taken back, not repeated.** If
+  the server lists a device with this store's identity key and registration
+  id, the browser adopts it.
+- **"Use here" is built**: the tabs of one store talk over a
+  `BroadcastChannel`; the one that holds the store closes it and says "Up
+  moved to another tab".
+- **Two sign-outs.** "Sign out" ends the session and leaves the keys in the
+  browser. Settings → Devices → Sign out (this device) revokes the device,
+  deletes the keys and ends the session.
+- **An invited person is a `viewer`**, shown as "Member". The baseline has no
+  role called member.
+- **Starting a workspace is one field**, on the free plan. The baseline's
+  flow with a plan and a Git starting point is still in the code, unlinked.
+- **The theme follows the system by default**, with light and dark as
+  choices. The baseline was dark only by default.
+- **The tab title is "Up"**, and the deploy smoke looks for that instead of
+  "up Console".
+- **"Build hash" is the commit.** About shows the commit and, separately, the
+  crypto module's SHA-256. It does not show a hash of the web build's own
+  files.
+- **Still not built from the design's delivery rules**: the strict CSP.
+- **The sign-in page keeps the baseline's "Bearer token" tab**, a developer's
+  way in. It was left alone.
