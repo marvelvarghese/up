@@ -14,14 +14,15 @@
     "@saas/eslint-config": "workspace:*",
     "@saas/tsconfig": "workspace:*",
     "@types/jest": "^29.5.14",
-    "@types/node": "^20.17.0",
+    "@types/node": "^22.10.0",
     "jest": "^29.7.0",
     "ts-jest": "^29.3.4",
     "typescript": "^5.8.3"
   },
   "dependencies": {
     "@saas/contracts": "workspace:*",
-    "@saas/db": "workspace:*"
+    "@saas/db": "workspace:*",
+    "@saas/policy-engine": "workspace:*"
   },
   "jest": {
     "preset": "ts-jest/presets/default-esm",
@@ -33,6 +34,10 @@
       "^@saas/contracts$": "<rootDir>/../../packages/contracts/src/index.ts",
       "^@saas/contracts/(.*)$": "<rootDir>/../../packages/contracts/src/$1.ts",
       "^@membership-worker/(.*)$": "<rootDir>/../../apps/membership-worker/src/$1.ts",
+      "^@identity-worker/(.*)$": "<rootDir>/../../apps/identity-worker/src/$1.ts",
+      "^@billing-worker/(.*)$": "<rootDir>/../../apps/billing-worker/src/$1.ts",
+      "^@api-edge/(.*)$": "<rootDir>/../../apps/api-edge/src/$1.ts",
+      "^@saas/policy-engine$": "<rootDir>/../../packages/policy-engine/src/index.ts",
       "^@saas/db$": "<rootDir>/../../packages/db/src/index.ts",
       "^@saas/db/manifest$": "<rootDir>/../../packages/db/src/manifest.ts",
       "^@saas/db/types$": "<rootDir>/../../packages/db/src/types.ts",

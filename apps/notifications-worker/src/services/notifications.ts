@@ -74,6 +74,21 @@ export function validateEnqueueRequest(body: unknown): ValidatedEnqueue {
       }
     }
   }
+  if (b.ephemeralTemplateData !== undefined) {
+    if (
+      b.ephemeralTemplateData === null ||
+      typeof b.ephemeralTemplateData !== "object" ||
+      Array.isArray(b.ephemeralTemplateData)
+    ) {
+      errors.ephemeralTemplateData = ["Must be an object of string/number/boolean/null values"];
+    } else {
+      for (const [k, v] of Object.entries(b.ephemeralTemplateData as Record<string, unknown>)) {
+        if (v !== null && typeof v !== "string" && typeof v !== "number" && typeof v !== "boolean") {
+          errors[`ephemeralTemplateData.${k}`] = ["Must be string, number, boolean, or null"];
+        }
+      }
+    }
+  }
   if (b.idempotencyKey !== undefined && (typeof b.idempotencyKey !== "string" || b.idempotencyKey.length === 0 || b.idempotencyKey.length > 200)) {
     errors.idempotencyKey = ["Must be a string 1-200 chars"];
   }
@@ -297,7 +312,16 @@ export async function enqueueNotification(
     orgId: notification.orgId,
     category: notification.category as EnqueueNotificationRequest["category"],
     templateKey: notification.templateKey,
-    templateData: (notification.templateData as Record<string, string | number | boolean | null>) ?? {},
+    // Stored substitutions, with the request's ephemeral ones laid over them
+    // for this one render. `ephemeralTemplateData` is read from the REQUEST
+    // and from nowhere else: it was not written to the row above, it is in no
+    // event payload below, and nothing logs it. (It is how an invitation's
+    // join link, which carries the invitation token, reaches the email
+    // without being kept.)
+    templateData: {
+      ...((notification.templateData as Record<string, string | number | boolean | null>) ?? {}),
+      ...(request.ephemeralTemplateData ?? {}),
+    },
     recipient: {
       channel: notification.channel as "email",
       address: notification.recipientAddress,

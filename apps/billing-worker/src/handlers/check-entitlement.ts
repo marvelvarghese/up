@@ -10,6 +10,7 @@ import { createEntitlementDecisionRepository } from "@saas/db/billing";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { parseOrgPublicId } from "../ids.js";
 import { generateUuid } from "../ids.js";
+import { MESSENGER_MEMBERS_PER_WORKSPACE } from "../plan-catalog.js";
 
 // Entitlement keys are stable machine identifiers like "feature.custom_domains"
 // or "limit.projects". Constrain to a conservative character set so the route
@@ -54,7 +55,10 @@ interface ParsedRequest {
 const DEFAULT_TIER_ENTITLEMENTS: Record<string, number> = {
   "limit.projects": 3,
   "limit.environments": 3,
-  "limit.members": 5,
+  // The free plan's own value (plan-catalog.ts), so the net and the plan
+  // cannot drift apart: a workspace whose plan assignment failed at bootstrap
+  // gets the same member limit as one whose assignment succeeded.
+  "limit.members": MESSENGER_MEMBERS_PER_WORKSPACE,
   // saas-integrations D4 default recommendation (activation-friendly,
   // Vercel-style): GitHub integration available on the default tier with one
   // repo link. Catalog rows override these the moment plans configure them.

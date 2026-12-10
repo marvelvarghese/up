@@ -36,6 +36,9 @@ export function isSoloMode(env: Env): boolean {
 const ORG_MEMBERS_RE = /^\/v1\/organizations\/[^/]+\/members(?:\/[^/]+)?$/;
 const ORG_INVITATIONS_RE = /^\/v1\/organizations\/[^/]+\/invitations(?:\/[^/]+)?$/;
 const ORG_API_KEYS_RE = /^\/v1\/organizations\/[^/]+\/api-keys(?:\/[^/]+)?$/;
+// People (UP-6): the directory and "my invitations" are collaboration too.
+const ORG_DIRECTORY_RE = /^\/v1\/organizations\/[^/]+\/directory$/;
+const MY_INVITATIONS_RE = /^\/v1\/invitations\/(?:mine|[^/]+\/(?:accept|decline))$/;
 
 /**
  * Is this (path, method) suppressed under the Solo profile?
@@ -83,6 +86,8 @@ export function isSoloSuppressed(pathname: string, _method: string): boolean {
   if (ORG_MEMBERS_RE.test(pathname)) return true;
   if (ORG_INVITATIONS_RE.test(pathname)) return true;
   if (ORG_API_KEYS_RE.test(pathname)) return true;
+  if (ORG_DIRECTORY_RE.test(pathname)) return true;
+  if (MY_INVITATIONS_RE.test(pathname)) return true;
 
   return false;
 }

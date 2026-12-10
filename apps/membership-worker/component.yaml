@@ -33,6 +33,9 @@ spec:
           when:
             triggerRef: github-pull-request
     - component: billing-worker
+    # Names and emails for the workspace directory (up-messenger UP-6): one
+    # batched call over the IDENTITY_WORKER binding. A peer edge, like billing.
+    - component: identity-worker
     - component: cloudflare-d1
       mode: enforced
       modeRules:

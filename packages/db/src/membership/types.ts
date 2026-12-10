@@ -141,6 +141,35 @@ export interface AcceptInvitationInput {
   acceptedAt: Date;
 }
 
+/**
+ * Accept an invitation by its id (up-messenger UP-6). No token: the caller is
+ * the signed-in account whose verified email the invitation was sent to, and
+ * `emailLower` is that email. Everything else is as `AcceptInvitationInput`.
+ */
+export interface AcceptInvitationByIdInput {
+  invitationId: string;
+  emailLower: string;
+  memberId: string;
+  roleAssignmentId: string;
+  subjectId: string;
+  subjectType: string;
+  acceptedAt: Date;
+}
+
+/** One active person in a workspace, with the organization roles they hold. */
+export interface DirectoryEntry {
+  memberId: string;
+  subjectId: string;
+  joinedAt: Date;
+  roles: string[];
+}
+
+/** An invitation together with the name and status of the workspace it is for. */
+export interface InvitationWithOrganization {
+  invitation: OrganizationInvitation;
+  organization: { id: string; name: string; status: string };
+}
+
 export interface MembershipRepository {
   createOrganization(input: CreateOrganizationInput): Promise<MembershipResult<Organization>>;
   getOrganizationById(id: string): Promise<MembershipResult<Organization>>;
@@ -150,12 +179,41 @@ export interface MembershipRepository {
   /** Set an org's lifecycle status (e.g. freeze a child to 'suspended', MO3). */
   setOrganizationStatus(orgId: string, status: string, updatedAt: Date): Promise<MembershipResult<Organization>>;
   listOrganizationsForSubject(subjectId: string): Promise<MembershipResult<Organization[]>>;
+  /**
+   * The organizations `subjectId` OWNS: an active member holding an active
+   * organization-scoped `owner` role. This, not "every organization they are a
+   * member of", is what an account's workspace allowance counts, and where its
+   * billing parent is looked for (up-messenger UP-6): being invited into
+   * someone else's workspace must neither use up the invitee's allowance nor
+   * make that workspace the parent of one they create.
+   */
+  listOrganizationsOwnedBySubject(subjectId: string): Promise<MembershipResult<Organization[]>>;
   listOrganizationsForSubjectPaged(subjectId: string, params: PageQueryParams): Promise<MembershipResult<PagedResult<Organization>>>;
 
   bootstrapOrganization(input: BootstrapOrganizationInput): Promise<MembershipResult<{ org: Organization; member: OrganizationMember; roleAssignment: RoleAssignment }>>;
 
   createMember(input: CreateOrganizationMemberInput): Promise<MembershipResult<OrganizationMember>>;
   getMemberById(orgId: Uuid, memberId: string): Promise<MembershipResult<OrganizationMember>>;
+  /** A subject's member row in a workspace, whatever its status; `not_found` if there never was one. */
+  getMemberBySubject(orgId: Uuid, subjectId: string): Promise<MembershipResult<OrganizationMember>>;
+  /**
+   * Every active PERSON in a workspace with their active organization-scoped
+   * roles, in one statement (a join, so no bound-parameter list and no
+   * per-member query). Service principals are not people and are left out.
+   */
+  listDirectory(orgId: Uuid): Promise<MembershipResult<DirectoryEntry[]>>;
+  /**
+   * The caller leaves a workspace: their member row goes to `removed` and
+   * every role they hold in it is revoked, in one atomic batch. The removal
+   * carries the last-owner rule in its own WHERE clause, so two owners leaving
+   * at the same moment cannot both succeed. `not_found` when nothing changed:
+   * the subject is not an active member, or is the last active owner.
+   */
+  leaveOrganization(
+    orgId: Uuid,
+    subjectId: string,
+    leftAt: Date,
+  ): Promise<MembershipResult<{ member: OrganizationMember; revokedRoles: RoleAssignment[] }>>;
   listMembers(orgId: Uuid): Promise<MembershipResult<OrganizationMember[]>>;
   listMembersPaged(orgId: Uuid, params: PageQueryParams): Promise<MembershipResult<PagedResult<OrganizationMember>>>;
   removeMember(orgId: Uuid, memberId: string, updatedAt: Date): Promise<MembershipResult<OrganizationMember>>;
@@ -167,6 +225,34 @@ export interface MembershipRepository {
   listInvitationsPaged(orgId: Uuid, params: PageQueryParams): Promise<MembershipResult<PagedResult<OrganizationInvitation>>>;
   revokeInvitation(orgId: Uuid, invitationId: string, revokedAt: Date): Promise<MembershipResult<OrganizationInvitation>>;
   acceptInvitation(input: AcceptInvitationInput): Promise<MembershipResult<{ invitation: OrganizationInvitation; member: OrganizationMember; roleAssignment: RoleAssignment }>>;
+  /** The same transition as `acceptInvitation`, found by invitation id instead of by token. */
+  acceptInvitationById(input: AcceptInvitationByIdInput): Promise<MembershipResult<{ invitation: OrganizationInvitation; member: OrganizationMember; roleAssignment: RoleAssignment }>>;
+  /**
+   * Pending, unexpired invitations addressed to `emailLower`, across every
+   * active workspace, newest first. Workspaces `subjectId` already belongs to
+   * are left out: there is nothing left to accept there.
+   */
+  listPendingInvitationsForEmail(
+    emailLower: string,
+    subjectId: string,
+    now: Date,
+  ): Promise<MembershipResult<InvitationWithOrganization[]>>;
+  /**
+   * One invitation by id, only if it is addressed to `emailLower`, in whatever
+   * state it is (pending, accepted, revoked, expired): the caller decides what
+   * each state means. `not_found` covers "no such invitation" and "not yours"
+   * alike, so the answer tells a stranger nothing.
+   */
+  getInvitationForRecipient(
+    invitationId: string,
+    emailLower: string,
+  ): Promise<MembershipResult<InvitationWithOrganization>>;
+  /** The invited person turns an invitation down. It ends as `revoked`, which frees its seat. */
+  declineInvitation(
+    invitationId: string,
+    emailLower: string,
+    declinedAt: Date,
+  ): Promise<MembershipResult<OrganizationInvitation>>;
 
   createRoleAssignment(input: CreateRoleAssignmentInput): Promise<MembershipResult<RoleAssignment>>;
   listRoleAssignments(orgId: Uuid, subjectId: string): Promise<MembershipResult<RoleAssignment[]>>;

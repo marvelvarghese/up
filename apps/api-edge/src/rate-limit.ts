@@ -50,6 +50,8 @@ import type { Env } from "./env.js";
 export type RouteFamily =
   | "auth"
   | "org"
+  | "directory"
+  | "invitations"
   | "project"
   | "config"
   | "webhooks"
@@ -90,6 +92,23 @@ const LIMITS: Record<RouteFamily, FamilyConfig> = {
   },
   org: {
     identity: { limit: 60, windowSec: 60 },
+    org: { limit: 300, windowSec: 60 },
+  },
+  // Up messenger (UP-6): the workspace directory. A read every member makes
+  // on every app start and whenever they open "new chat", so it has its own
+  // budget rather than the admin routes'; the workspace bucket allows a full
+  // hundred-member workspace to start at once several times over.
+  directory: {
+    identity: { limit: 120, windowSec: 60 },
+    org: { limit: 600, windowSec: 60 },
+  },
+  // Up messenger (UP-6): invitations addressed to the caller (list, accept,
+  // decline). No workspace in the path, so only the per-caller bucket
+  // applies. Tighter than `org`: an invitation id is the only thing a caller
+  // could guess at here, and thirty a minute makes guessing 122-bit ids
+  // pointless while leaving an honest person ample room.
+  invitations: {
+    identity: { limit: 30, windowSec: 60 },
     org: { limit: 300, windowSec: 60 },
   },
   project: {

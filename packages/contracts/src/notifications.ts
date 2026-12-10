@@ -93,6 +93,16 @@ export interface EnqueueNotificationRequest {
   category: NotificationCategory;
   templateKey: string;
   templateData?: Record<string, string | number | boolean | null>;
+  /**
+   * Substitutions that exist for the one send and are never written down:
+   * not in the notification row, not in an event, not in a log line. This is
+   * the only place a value that IS the message may travel when it must not be
+   * kept — the join link of an invitation, which carries the invitation
+   * token. Merged over `templateData` for rendering, then dropped. A send that
+   * is replayed by its idempotency key does not render again, so nothing here
+   * is needed twice.
+   */
+  ephemeralTemplateData?: Record<string, string | number | boolean | null>;
   recipient: NotificationRecipient;
   /** Optional caller-provided idempotency key (must be unique per orgId). */
   idempotencyKey?: string;

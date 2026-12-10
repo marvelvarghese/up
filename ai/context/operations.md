@@ -22,7 +22,9 @@ consent to grant.
   D1 database bindings.
 - **`apps/*-worker`** — bounded-context Workers (identity, membership,
   projects, policy, config, events, webhooks, metering, billing,
-  notifications, …). Never public; reached only through the edge.
+  notifications, …). Never public; reached only through the edge. Each sets
+  `"workers_dev": false` for stage and prod, and
+  `tests/api-edge/src/fleet-exposure.test.ts` fails if one does not.
 - **`apps/web-console-next`** — the console UI, Next.js on Workers +
   Static Assets, configured against the edge.
 - **`infra/terraform/*`** — data plane: the D1 database (stage/prod) and
@@ -155,6 +157,7 @@ stands in:
 | `intent.yaml` | `BASE_DOMAIN`, and `CONSOLE_CUSTOM_DOMAIN` per environment (`stage.`/`prod.` + the domain) — what `infra/terraform/cloudflare-domain` attaches once it is wired |
 | `apps/api-edge/wrangler.template.jsonc` | `CONSOLE_CUSTOM_DOMAIN` — the console origin CORS allows beside the workers.dev one |
 | `apps/identity-worker/wrangler.template.jsonc` | `OAUTH_ALLOWED_CONSOLE_ORIGINS` — the custom console origin, listed beside the workers.dev one, so sign-in works meanwhile |
+| `apps/membership-worker/wrangler.template.jsonc` | `CONSOLE_ORIGIN` — the origin an invitation email's join link is built on. It is NOT the placeholder: it is the console's workers.dev origin, so `git grep up.example.com` does not find it. Change it to the console's domain by hand |
 | `apps/notifications-worker/wrangler.template.jsonc` | `EMAIL_FROM_ADDRESS` (`no-reply@mail.<domain>`) — mail from the placeholder does not deliver until a real, verified domain replaces it |
 | `apps/billing-worker/wrangler.template.jsonc` | `POLAR_SUCCESS_URL` — where a checkout returns |
 | `tests/api-edge` | the CORS tests, which assert those origins |

@@ -217,6 +217,13 @@ export interface IdentityRepository {
   createUser(input: CreateUserInput): Promise<IdentityResult<User>>;
   getUserById(id: string): Promise<IdentityResult<User>>;
   getUserByEmail(emailLower: string): Promise<IdentityResult<User>>;
+  /**
+   * Every user among `ids`, in ONE statement however many ids there are (the
+   * ids travel as a single JSON parameter, so D1's cap on bound parameters
+   * never applies). Ids that name nobody are simply absent from the answer.
+   * The workspace directory resolves names with this (up-messenger UP-6).
+   */
+  getUsersByIds(ids: string[]): Promise<IdentityResult<User[]>>;
   updateUserProfile(userId: string, input: UpdateUserProfileInput): Promise<IdentityResult<User>>;
 
   createAuthIdentity(input: CreateAuthIdentityInput): Promise<IdentityResult<AuthIdentity>>;

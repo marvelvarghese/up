@@ -14,3 +14,4 @@ Part of the up runtime: a Cloudflare Worker deployed per environment (`stage`, `
 ## Depended on by
 
 - **api-edge** — Cloudflare Worker for the API edge Runtime
+- **membership-worker** — Cloudflare Worker for the Membership org runtime

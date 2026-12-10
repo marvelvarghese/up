@@ -210,5 +210,23 @@ export const manifest: MigrationManifest = {
       description:
         "Per-member device number on messaging_devices (up-messenger UP3) — the libsignal device id, 1..127, allocated at registration and never reused after revocation; backfills existing rows and adds the unique index",
     },
+    {
+      id: "210_membership_invitations_by_email",
+      context: "membership",
+      path: "210_membership_invitations_by_email/up.sql",
+      checksum:
+        "776d92fc98244a623086d0409fb45269f4c6f52b42f3d906581efaab4290221d",
+      description:
+        "Index on (email_lower, status) of invitations (up-messenger UP-6) — serves the cross-workspace lookup behind GET /v1/invitations/mine, which names no workspace",
+    },
+    {
+      id: "220_billing_messenger_plan_limits",
+      context: "billing",
+      path: "220_billing_messenger_plan_limits/up.sql",
+      checksum:
+        "f28c344976e4876e61d0b9cae8ccb01b736ee4dd1c98189d7b87a953c75e9749",
+      description:
+        "Raise the free plan's already-materialized entitlement rows to the messenger's limits (up-messenger UP-6) — 100 members per workspace, 5 workspaces per account, multi-organization on; plan-sourced rows of free-plan workspaces only, upwards only",
+    },
   ],
 };

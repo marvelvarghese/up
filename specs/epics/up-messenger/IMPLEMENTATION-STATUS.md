@@ -8,6 +8,7 @@ the code departed from `design.md`.
 | UP0 — the spec | | |
 | UP1 — the crypto core | In review (UP-2). Built, tested in CI and in a browser; not yet on stage | #4 |
 | UP2 — devices and keys | Built: the server half (UP-3) and the client half (UP-4: the messenger shell and first run). Two "done when" lines can only be checked on stage, after the merge deploys | UP-3 #5, UP-4 |
+| UP2 — people (UP-6) | Built: a directory every member can read, invitations a signed-in person can see and accept without a token, leaving, plan limits that fit a messenger, and identity-worker taken off the public internet. Not live until merged: the merge applies migrations 210 and 220 and deploys six Workers | UP-6 |
 | UP3 — one-to-one messages | Server half built (UP-5): conversations, the Mailbox Durable Object, send with the device-list rule, the socket and its tickets, acks, the 30-day alarm; migrations 201 and 202. Not done until the client half lands (the WhatsApp-style shell, the retry on `device_list_mismatch`, ticks, safety numbers) and the done-when lines about prod have been seen on prod | UP-5 |
 | UP4 — groups and a second device | | |
 | UP5 — attachments and push | | |
@@ -138,14 +139,14 @@ Worker; the done-when lines about stage and prod are true only after that.
 - **A member fetching their own bundles spends a one-time key of the device
   that is asking**, unless it says which device that is. Fixed in UP-5:
   `?excludeDevice=dev_…` (see below).
-- **The free plan caps a workspace at five members** (active plus pending
-  invitations: `limit.members`), and an account at one workspace
-  (`limit.organizations`). Both are the baseline's billing rules, untouched
-  here; a closed group larger than five needs a plan decision.
+- **The free plan capped a workspace at five members and an account at one
+  workspace.** UP-6 raised both (100 and 5); see "UP2 — people" below.
 - **Invitation email does not deliver on prod yet.** Creating an invitation
   works; the email is sent from the placeholder domain until a real one is
   verified (ai/context/operations.md, "Setting the domain later"). Stage
-  answers with the invitation token in the response (`DEBUG_DELIVERY`).
+  answers with the invitation token in the response (`DEBUG_DELIVERY`). Since
+  UP-6 an invited person no longer needs the email: they sign in and the
+  invitation is waiting (`GET /v1/invitations/mine`).
 - **Sixty bundle fetches a minute** is tight for the first message to a large
   group (one fetch per recipient). UP4 should either batch the fetch or raise
   the cap with the group size in mind. Since UP-5 the cap is per account as
@@ -470,9 +471,194 @@ once both have landed.
 - **A chat's address carries the other person's id** (`/w/{workspace}/c/usr_…`),
   so a hard reload tells the web server which chat is open. The API server
   knows who talks to whom anyway (design §5); the web server did not need to.
-- **The free plan's five-member cap has no upgrade path in the UI now.** The
-  billing pages are among the console pages nothing links to. An invitation
-  over the cap shows the server's message.
+- **The member cap has no upgrade path in the UI.** The billing pages are
+  among the console pages nothing links to. Since UP-6 the cap is 100, the
+  group cap in the design; an invitation over it shows the server's message.
+
+## UP2 — people (UP-6)
+
+The baseline was built as a developer console. Three things in it stopped a
+closed-group messenger from working, and one was a security hole.
+
+### 1. identity-worker was on the public internet (risk UP-M)
+
+`apps/identity-worker/wrangler.template.jsonc` was the one template without
+`"workers_dev": false`, so the Worker answered on
+`up-identity-worker-{stage,prod}.cookpool.workers.dev`. Its API-key routes take
+the acting user from `x-actor-subject-id`, so anyone who knew a member's user
+id and a workspace id could act as that member there. In a messenger every
+member learns every other member's user id.
+
+- The template now sets `workers_dev: false` and `preview_urls: false` for
+  stage and prod. The deploy that follows the merge takes the address down.
+- **Nothing depended on the address.** The edge reaches the Worker by service
+  binding (`IDENTITY_WORKER`). OAuth callbacks are built on
+  `OAUTH_REDIRECT_BASE_URL`, which is the edge's origin in both environments,
+  and no OAuth provider is enabled on either today (the edge's
+  `/v1/auth/oauth/providers` answers an empty list), so there is no registered
+  callback to move. The console's API base is the edge. No committed file names
+  the address; a test now fails if one does.
+- **Second line.** identity-worker and membership-worker now answer 404 to any
+  request whose hostname is under `workers.dev`, before routing. A service
+  binding delivers the URL its caller wrote (`https://identity.internal/…`);
+  only a request from the internet carries a workers.dev name. It needs no
+  secret, and it holds if `workers_dev` is ever flipped back. The other
+  Workers do not have it yet (see the table).
+- **The baseline's internal-caller mechanism** is a header allow-list
+  (`x-internal-caller` in billing-worker, `x-internal-actor` in
+  notifications-worker). It records who is calling; it is not authentication,
+  because the header is not a secret. The new internal route uses it for
+  consistency and does not rely on it.
+- **The guard** is `tests/api-edge/src/fleet-exposure.test.ts`: in stage and
+  prod only `api-edge` and `web-console-next` may be public; every other
+  Worker's template must set `workers_dev: false` and may set no route and no
+  preview URL. A new Worker is private by default in that test.
+
+Worker exposure, as audited (workers.dev `/health`, read on 2026-12-10 with a
+plain GET; no forged header was sent anywhere):
+
+| Worker | Trusts from its caller | Template `workers_dev` (stage, prod) | workers.dev today | Public-hostname refusal |
+|---|---|---|---|---|
+| api-edge | nothing: resolves the session itself and sets `x-actor-*` on a fresh header set | on (public by design) | 200 | n/a |
+| web-console-next | nothing: talks to the edge | on (public by design) | 200 | n/a |
+| identity-worker | `x-actor-subject-id/-type` on the API-key routes; `x-internal-caller` on the new batch lookup. Its auth routes take a bearer token and trust nothing | **was on; now `false`** | **200 until this merges and deploys** | yes (UP-6) |
+| membership-worker | `x-actor-subject-id/-type/-email` on every public-shaped route; its `/v1/internal/membership/*` routes take no caller identity at all | `false` | 404 | yes (UP-6) |
+| messaging-worker | `x-actor-subject-id/-type` | `false` | 404 | no |
+| projects-worker | `x-actor-subject-id/-type` | `false` | 404 | no |
+| config-worker | `x-actor-subject-id/-type` | `false` | 404 | no |
+| events-worker | `x-actor-subject-id/-type` | `false` | 404 | no |
+| webhooks-worker | `x-actor-subject-id/-type` | `false` | 404 | no |
+| metering-worker | `x-actor-subject-id/-type` | `false` | 404 | no |
+| integrations-worker | `x-actor-subject-id/-type` (its install callback is authenticated by a signed state instead) | `false` | 404 | no |
+| billing-worker | `x-actor-subject-id/-type`; `x-internal-caller` allow-list on internal routes (its webhook intake verifies a signature) | `false` | 404 | no |
+| notifications-worker | `x-internal-actor` allow-list plus `x-actor-subject-id/-type` | `false` | 404 | no |
+| admin-worker | `x-actor-id/-type` | `false` | 404 | no |
+| policy-worker | nothing: a pure decision over the facts in the request body | `false` | 404 | no |
+
+Every Worker that trusts forwarded identity is therefore reachable only over a
+service binding once this merges. Giving the remaining ten the public-hostname
+refusal is a few lines each, and was left out of this pull request on purpose:
+it would redeploy the whole fleet while two other tasks are changing it.
+
+### 2. A directory every member can read
+
+`GET /v1/organizations/{org}/directory` answers
+`{ members: [{ userId, displayName, email, role, joinedAt }] }`, sorted by
+display name, to any active member of the workspace.
+
+- New policy action `organization.directory.read`, held by all five
+  organization roles. A non-member gets the 404 a missing workspace gets.
+- Names and emails come from identity in **one** call:
+  `POST /v1/internal/identity/users/batch` on identity-worker, reached over a
+  new `IDENTITY_WORKER` binding on membership-worker, and not routed by the
+  edge. The lookup is one SQL statement whatever the size of the list (the ids
+  travel as one JSON parameter; D1 refuses more than a hundred bound ones).
+- `displayName` falls back to the local part of the email. A person sets their
+  name with the baseline's `PATCH /v1/auth/profile`, which was already exposed
+  through the edge and in the SDK; nothing had to be added.
+- One page holds 100 members, which is the workspace cap, so `meta.cursor` is
+  null in practice. A larger workspace (an explicit override) still pages.
+- Rate-limit family `directory` at the edge: 120 a minute per caller, 600 per
+  workspace.
+- `GET …/members` is unchanged: owners and admins, by subject id.
+
+### 3. Invitations that reach people
+
+- `GET /v1/invitations/mine`: pending, unexpired invitations addressed to the
+  signed-in account's email, across workspaces, with the workspace's name and
+  the inviter's display name. Every account's email is verified (an emailed
+  code, or an OAuth provider's verified address), and it is compared trimmed
+  and lower-cased, as the baseline stores `email_lower`.
+- `POST /v1/invitations/{id}/accept` and `…/decline`, with no token. Accept
+  runs the same repository transition as the token path, so expiry, revocation
+  and single use cannot differ between the two. Repeating an accept answers as
+  the first did.
+- The invitation email carries
+  `<console origin>/join#org=<id>&token=<token>`, built on a new
+  `CONSOLE_ORIGIN` var of membership-worker (the console's workers.dev origin
+  in each environment). The link travels to notifications-worker as
+  `ephemeralTemplateData`, which is rendered into the one message and written
+  nowhere, so the token is still stored only as a hash.
+- `DELETE /v1/organizations/{org}/members/me`: any member may leave except the
+  last owner (422). The member row and the role revocation are one atomic
+  batch with the last-owner rule in the removing statement; the event is the
+  baseline's `membership.removed`, with `reason: "left"`.
+- Rate-limit family `invitations`: 30 a minute per caller.
+- The role an ordinary member gets is the baseline's `viewer`; no role was
+  added. A viewer can read the directory and use messaging, and holds no
+  administrative action (asserted in `tests/policy-engine`).
+
+**Mail today.** Invitation email is sent by notifications-worker through
+Cloudflare Email Service from `no-reply@mail.up.example.com`. That is the
+placeholder domain, so on prod the send fails and is recorded as
+`notification.failed`: **invitation email does not deliver on prod today.** On
+stage `DEBUG_DELIVERY` is on, so no invitation email is attempted at all and
+the token comes back in the response. Neither was changed. An invited person
+is not stuck: they sign in with the invited address and accept from
+`/v1/invitations/mine`. The `/join` page itself belongs to the web client task.
+
+### 4. Limits that fit a messenger
+
+**A product decision made by the lead, reversible.** Up has no paid plan, so
+the free plan is the product: a workspace holds up to **100** people (the group
+cap in the design; pending invitations count, as before) and one account may
+own up to **5** workspaces. The baseline's values were 5 and 1.
+
+- The one place is `apps/billing-worker/src/plan-catalog.ts`
+  (`MESSENGER_MEMBERS_PER_WORKSPACE`, `MESSENGER_WORKSPACES_PER_ACCOUNT`). The
+  free plan also gains `feature.multi_org`, without which the workspace limit
+  is never consulted. The safety-net default in `check-entitlement.ts` reads
+  the same constant. The billing gates are untouched.
+- `pro` and `business`, which Up does not sell, were raised to the same two
+  values so that no plan grants less than free.
+- Migration `220_billing_messenger_plan_limits` raises the rows already
+  written for existing free-plan workspaces (a plan's entitlements are copied
+  at assignment, so the catalog alone reaches new workspaces only). It touches
+  plan-sourced rows of free-plan workspaces, upwards only.
+- To reverse: change the two constants and add a migration lowering the same
+  rows.
+
+### Departures and things found on the way
+
+- **An account's workspace allowance now counts the workspaces it owns.** The
+  baseline's gate counted every workspace the account was a member of and made
+  the oldest of them the billing parent of a new one. With invitations in use
+  that would have spent a person's allowance on other people's workspaces and
+  made a stranger's workspace the parent of theirs. Raising the limit without
+  fixing this would have switched that behaviour on, so the gate was changed
+  (`listOrganizationsOwnedBySubject`).
+- **Someone who left can be invited back.** A member row is unique per
+  workspace and subject and is kept as `removed`, so in the baseline accepting
+  a second invitation failed for ever with 409. Accepting now reactivates a
+  removed row, on both the token and the id path.
+- **A declined invitation is stored as `revoked`.** The status column has no
+  `declined` and SQLite cannot widen a CHECK without rebuilding the table. The
+  event log tells the two apart (`invite.declined`, `invite.revoked`).
+- **An expired or revoked invitation answers 412 with a reason** on the id
+  path (the token path answers 404 for both). The caller is proven to be the
+  person it was sent to, so there is nothing to hide from them.
+- **Accepting does not ask billing again.** Neither does the token path: an
+  invitation holds its seat from the moment it is created.
+- **Audit entries on the new routes are written after the change and a lost
+  one is logged**, as messaging does, where the baseline's routes answer 500
+  after a change they cannot roll back.
+- **API keys cannot read the directory, answer invitations or leave** (403).
+- **Two migrations**: 210 (an index for the lookup behind
+  `/v1/invitations/mine`) and 220 (above).
+- **Baseline bug, not fixed here**: the admin's `GET …/members?limit=100`
+  binds 101 parameters in its role lookup and will fail on D1 with a full
+  page. The default page of 50 works. The directory does not use that query.
+
+### Verified, and not
+
+Verified locally: every route above through the real api-edge entry, the real
+identity, membership and billing routers and the real policy engine, on a real
+SQLite database with the repository's migrations
+(`tests/membership-worker/src/people.test.ts`); the migrations on real SQLite;
+the deployment-config guard. **Not verified: anything on stage or prod.** A
+pull request deploys nothing. After the merge: both identity-worker addresses
+should answer 404, sign-in through the edge should still work, and migrations
+210 and 220 should be recorded as applied.
 
 ## Departures from the design
 

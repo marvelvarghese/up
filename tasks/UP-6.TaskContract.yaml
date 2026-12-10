@@ -1,0 +1,61 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: UP-6
+  title: "UP2: people — a directory every member can read, invitations that arrive, identity off the public internet"
+spec:
+  goal: Every member of a workspace can see who else is in it by name, an invited person can join without a raw token, and the identity worker is no longer reachable from the internet.
+  affects:
+    - apps/identity-worker/**
+    - apps/membership-worker/**
+    - apps/notifications-worker/**
+    - apps/billing-worker/**
+    - apps/api-edge/**
+    - apps/policy-worker/**
+    - packages/contracts/**
+    - packages/db/**
+    - packages/sdk/**
+    - packages/policy-engine/**
+    - packages/notifications-client/**
+    - packages/testing/**
+    - infra/**
+    - tests/**
+    - tooling/**
+    - intent.yaml
+    - pnpm-lock.yaml
+    - specs/epics/up-messenger/**
+    - tasks/**
+    - AGENTS.md
+    - README.md
+    # One line of ai/context/operations.md: the new CONSOLE_ORIGIN var joins
+    # the list of values to change when the product gets a domain.
+    - ai/context/operations.md
+    # Component keys, the form `orun task check --base` compares the diff's
+    # components against. Every one lies under a path glob above
+    # (apps/billing-worker/**, tests/**); nothing here widens the contract.
+    - default/up/billing-worker
+    - default/up/billing-worker-tests
+    - default/up/identity-worker-tests
+    - default/up/membership-worker-tests
+    - default/up/notifications-worker-tests
+    - default/up/identity-worker
+    - default/up/membership-worker
+    - default/up/notifications-worker
+    - default/up/api-edge
+    - default/up/api-edge-tests
+    - default/up/policy-worker
+    - default/up/policy-engine
+    - default/up/policy-engine-tests
+    - default/up/contracts
+    - default/up/contracts-tests
+    - default/up/sdk
+    - default/up/db
+    - default/up/db-tests
+    - default/up/db-migrate
+  doneWhen:
+    - the identity worker answers 404 on its workers.dev address on stage and prod while sign-in through the edge still works
+    - GET directory returns every member's user id, display name, email and role to any member of the workspace
+    - a signed-in person sees invitations addressed to their verified email and can accept one without a token
+    - any member except the last owner can leave a workspace
+    - a test asserts that only api-edge and the web app are public
+  gates: []

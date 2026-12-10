@@ -22,6 +22,7 @@ import { MessagingClient } from "./messaging.js";
 import { MeteringClient } from "./metering.js";
 import { NotificationsClient } from "./notifications.js";
 import { OrganizationsClient } from "./organizations.js";
+import { PeopleClient } from "./people.js";
 import { ProjectsClient } from "./projects.js";
 import { SecurityEventsClient } from "./securityEvents.js";
 import { WebhooksClient } from "./webhooks.js";
@@ -32,6 +33,8 @@ export class Up {
   readonly projects: ProjectsClient;
   readonly environments: EnvironmentsClient;
   readonly memberships: MembershipsClient;
+  /** The directory, invitations addressed to me, and leaving (up-messenger UP-6). */
+  readonly people: PeopleClient;
   readonly apiKeys: ApiKeysClient;
   readonly webhooks: WebhooksClient;
   readonly metering: MeteringClient;
@@ -52,6 +55,7 @@ export class Up {
     this.projects = new ProjectsClient(this.transport);
     this.environments = new EnvironmentsClient(this.transport);
     this.memberships = new MembershipsClient(this.transport);
+    this.people = new PeopleClient(this.transport);
     this.apiKeys = new ApiKeysClient(this.transport);
     this.webhooks = new WebhooksClient(this.transport);
     this.metering = new MeteringClient(this.transport);
@@ -71,6 +75,7 @@ export { OrganizationsClient } from "./organizations.js";
 export { ProjectsClient } from "./projects.js";
 export { EnvironmentsClient } from "./environments.js";
 export { MembershipsClient } from "./memberships.js";
+export { PeopleClient, type ListDirectoryQuery, type DirectoryPage } from "./people.js";
 export {
   ApiKeysClient,
   type ListApiKeysResponse,
@@ -155,6 +160,24 @@ export type {
 } from "@saas/contracts/membership";
 
 export { ORGANIZATION_ROLES } from "@saas/contracts/membership";
+
+export type {
+  DirectoryMember,
+  ListDirectoryResponse,
+  MyInvitation,
+  ListMyInvitationsResponse,
+  AcceptMyInvitationResponse,
+  DeclineMyInvitationResponse,
+  InvitationUnavailableReason,
+  LeaveOrganizationResponse,
+} from "@saas/contracts/people";
+
+export {
+  DIRECTORY_PAGE_MAX,
+  directoryDisplayName,
+  buildJoinLink,
+  parseJoinFragment,
+} from "@saas/contracts/people";
 
 export type {
   PublicProject,
