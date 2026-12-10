@@ -1,0 +1,31 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: UP-18
+  title: "UP6: search, pin, mute, archive, disappearing messages"
+spec:
+  goal: "Members search their history locally, pin, mute and archive chats, and turn on disappearing messages per chat."
+  affects:
+    - ".github/workflows/**"
+    - "AGENTS.md"
+    - "README.md"
+    - "ai/context/operations.md"
+    - "apps/web-console-next/**"
+    - "packages/contracts/**"
+    - "packages/crypto/**"
+    - "packages/sdk/**"
+    - "pnpm-lock.yaml"
+    - "specs/epics/**"
+    - "tasks/**"
+    - "tests/**"
+    - "default/up/contracts"
+    - "default/up/contracts-tests"
+    - "default/up/crypto"
+    - "default/up/sdk"
+    - "default/up/web-console-next"
+    - "default/up/web-console-next-tests"
+  doneWhen:
+    - "searching a word from a week-old message finds it with no request to the server"
+    - "pinned chats stay on top, muted chats do not notify, archived chats move to Archived"
+    - "disappearing messages delete themselves on every device after the chosen time"
+  gates: []

@@ -1,0 +1,30 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: LN-3
+  title: "Launch: landing page, privacy policy and terms"
+spec:
+  goal: "Visitors see what Up is, how its encryption works, and the privacy policy and terms."
+  affects:
+    - ".github/workflows/**"
+    - "AGENTS.md"
+    - "README.md"
+    - "ai/context/operations.md"
+    - "apps/web-console-next/**"
+    - "packages/contracts/**"
+    - "packages/crypto/**"
+    - "packages/sdk/**"
+    - "pnpm-lock.yaml"
+    - "specs/epics/**"
+    - "tasks/**"
+    - "tests/**"
+    - "default/up/contracts"
+    - "default/up/contracts-tests"
+    - "default/up/crypto"
+    - "default/up/sdk"
+    - "default/up/web-console-next"
+    - "default/up/web-console-next-tests"
+  doneWhen:
+    - "a public landing page, a privacy policy and terms are reachable without signing in"
+    - "the privacy policy lists exactly what the server stores, matching the no-plaintext test"
+  gates: []
