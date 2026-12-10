@@ -1,0 +1,32 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: UP-7
+  title: "UP3 client half: conversations, encrypt and send, live receive, bubbles, ticks, safety numbers"
+spec:
+  goal: Two members in two browsers exchange end-to-end encrypted messages live in the WhatsApp-style chat, with offline delivery, ticks and a safety-number screen.
+  affects:
+    - apps/web-console-next/**
+    - packages/crypto/**
+    - packages/sdk/**
+    - packages/contracts/**
+    - tests/**
+    - .github/workflows/**
+    - package.json
+    - pnpm-lock.yaml
+    - specs/epics/up-messenger/**
+    - tasks/**
+    - README.md
+    - default/up/web-console-next
+    - default/up/web-console-next-tests
+    - default/up/crypto
+    - default/up/sdk
+    - default/up/contracts
+    - default/up/contracts-tests
+  doneWhen:
+    - two members in two browsers exchange messages on prod, each arriving in under a second
+    - a message sent while the recipient's tab is closed arrives once when they reopen it
+    - a sent message shows one tick when the server accepts it and two when the recipient's device has it
+    - the chat list orders by latest message and shows the right unread count after a reload
+    - the safety numbers match on both sides and a changed identity key raises a notice in the chat
+  gates: []
