@@ -24,7 +24,9 @@ spec:
     - specs/epics/up-messenger/**
     - tasks/**
     - default/up/identity-worker
+    - default/up/identity-worker-tests
     - default/up/membership-worker
+    - default/up/membership-worker-tests
     - default/up/messaging-worker
     - default/up/messaging-worker-tests
     - default/up/api-edge
