@@ -33,7 +33,7 @@ function post(body: unknown, headers: Record<string, string> = { "x-internal-cal
 }
 
 describe("POST /v1/internal/identity/users/batch", () => {
-  it("answers id, email and display name for the users that exist, in one repository call", async () => {
+  it("answers id, email, display name, about and photo for the users that exist, in one repository call", async () => {
     const repo = await seeded();
     let calls = 0;
     const counting = {
@@ -51,17 +51,43 @@ describe("POST /v1/internal/identity/users/batch", () => {
     expect(response.status).toBe(200);
     const body = (await response.json()) as { data: { users: unknown[] } };
     expect(body.data.users).toEqual([
-      { id: usr(1), email: "Ann@Up.test", displayName: "Ann" },
-      { id: usr(2), email: "bo@up.test", displayName: null },
+      { id: usr(1), email: "Ann@Up.test", displayName: "Ann", about: "", photo: null },
+      { id: usr(2), email: "bo@up.test", displayName: null, about: "", photo: null },
     ]);
     expect(calls).toBe(1);
   });
 
-  it("carries nothing but those three fields", async () => {
+  it("carries nothing but those five fields", async () => {
     const repo = await seeded();
     const response = await handleInternalUsersBatch(post({ userIds: [usr(1)] }), env, "req_1", { repo });
     const body = (await response.json()) as { data: { users: Record<string, unknown>[] } };
-    expect(Object.keys(body.data.users[0]!).sort()).toEqual(["displayName", "email", "id"]);
+    expect(Object.keys(body.data.users[0]!).sort()).toEqual(["about", "displayName", "email", "id", "photo"]);
+  });
+
+  it("builds a photo URL in the workspace it is asked for, and gives none without one (UP7)", async () => {
+    const repo = await seeded();
+    await repo.updateUserProfile(uuid(1), { about: "Back Monday", updatedAt: new Date() });
+    const withPhoto = {
+      getUsersByIds: async (ids: string[]) => {
+        const result = await repo.getUsersByIds(ids);
+        if (!result.ok) return result;
+        return { ok: true as const, value: result.value.map((u) => ({ ...u, photoVersion: u.id === uuid(1) ? "abc123" : null })) };
+      },
+    };
+    const org = "org_0000000000004000800000000000000a";
+    const inOrg = await handleInternalUsersBatch(post({ userIds: [usr(1), usr(2)], orgId: org }), env, "r", { repo: withPhoto });
+    const users = ((await inOrg.json()) as { data: { users: Array<Record<string, unknown>> } }).data.users;
+    expect(users[0]).toMatchObject({
+      about: "Back Monday",
+      photo: { url: `/v1/organizations/${org}/members/${usr(1)}/photo?v=abc123`, version: "abc123" },
+    });
+    expect(users[1]!.photo).toBeNull();
+
+    const noOrg = await handleInternalUsersBatch(post({ userIds: [usr(1)] }), env, "r", { repo: withPhoto });
+    expect(((await noOrg.json()) as { data: { users: Array<Record<string, unknown>> } }).data.users[0]!.photo).toBeNull();
+
+    const badOrg = await handleInternalUsersBatch(post({ userIds: [usr(1)], orgId: "nope" }), env, "r", { repo: withPhoto });
+    expect(badOrg.status).toBe(422);
   });
 
   it.each([

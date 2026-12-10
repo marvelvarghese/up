@@ -1131,7 +1131,7 @@ describe("MembershipRepository", () => {
   });
 
   describe("listRoleAssignmentsForSubjects", () => {
-    it("batches with a scalar IN list (no array param) and groups by subject", async () => {
+    it("batches with ONE JSON parameter (no array param, no per-id parameter) and groups by subject", async () => {
       const { executor, queries } = createFakeExecutor({
         rows: [
           SAMPLE_ROLE_ASSIGNMENT_ROW,
@@ -1142,12 +1142,13 @@ describe("MembershipRepository", () => {
 
       const result = await repo.listRoleAssignmentsForSubjects!(ORG1, ["usr-001", "usr-002"]);
 
-      // One query, not N. Regression guard: must use scalar IN-list params,
-      // never `= ANY($array)` (array params throw under fetch_types:false).
+      // One query, not N, and two bound parameters whatever the page size:
+      // D1 refuses more than a hundred, and a page of 100 members used to
+      // bind 101 (UP-9). Never `= ANY($array)` either.
       expect(queries).toHaveLength(1);
-      expect(queries[0]!.text).toContain("subject_id IN ($2, $3)");
+      expect(queries[0]!.text).toContain("subject_id IN (SELECT value FROM json_each($2))");
       expect(queries[0]!.text).not.toContain("ANY(");
-      expect(queries[0]!.params).toEqual([ORG1, "usr-001", "usr-002"]);
+      expect(queries[0]!.params).toEqual([ORG1, JSON.stringify(["usr-001", "usr-002"])]);
 
       expect(result.ok).toBe(true);
       if (result.ok) {

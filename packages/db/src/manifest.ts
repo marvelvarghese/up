@@ -228,5 +228,23 @@ export const manifest: MigrationManifest = {
       description:
         "Raise the free plan's already-materialized entitlement rows to the messenger's limits (up-messenger UP-6) — 100 members per workspace, 5 workspaces per account, multi-organization on; plan-sourced rows of free-plan workspaces only, upwards only",
     },
+    {
+      id: "230_identity_profile_about_photo",
+      context: "identity",
+      path: "230_identity_profile_about_photo/up.sql",
+      checksum:
+        "abed09225610359179f0d8520ae8d5efc95b173358b924ddf4c922e0e8ae5fc4",
+      description:
+        "A person's about line (identity_users.about, at most 140 characters) and profile photo (identity_profile_photos: one WebP or JPEG of at most 64 KiB per person, base64, with a content-hash version) (up-messenger UP7) — not end-to-end encrypted, readable by every member of a workspace the person belongs to",
+    },
+    {
+      id: "231_messaging_status_items",
+      context: "messaging",
+      path: "231_messaging_status_items/up.sql",
+      checksum:
+        "dd9a8baebda0e496f52f1343ab702aa0d99a43e93631e2735075e1a1bd7d08bd",
+      description:
+        "Status items (up-messenger UP7) — end-to-end encrypted updates that expire 24 hours after posting: ciphertext, author, author device, size and times only; no key, no plaintext and no view records",
+    },
   ],
 };

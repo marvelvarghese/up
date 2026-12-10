@@ -7,7 +7,7 @@ import type {
   ListMyInvitationsResponse,
 } from "@saas/contracts/people";
 
-import type { RequestOptions, Transport } from "./transport.js";
+import type { BinaryResponse, RequestOptions, Transport } from "./transport.js";
 
 /** Paging for the directory. A workspace of up to a hundred people is one page. */
 export interface ListDirectoryQuery {
@@ -39,6 +39,23 @@ export interface DirectoryPage {
  */
 export class PeopleClient {
   constructor(private readonly transport: Transport) {}
+
+  /**
+   * GET /v1/organizations/:orgId/members/:userId/photo?v=… — a member's
+   * profile photo, as bytes (up-messenger UP7). Served only to members of the
+   * workspace who share it with the photo's owner; everyone else gets 404.
+   * Use the `photo.version` the directory gave, so the browser may cache it;
+   * pass `{ headers: { "if-none-match": etag } }` to get a 304 (`bytes: null`).
+   */
+  memberPhoto(orgId: string, userId: string, version?: string, opts: RequestOptions = {}): Promise<BinaryResponse> {
+    return this.transport.requestBinary(
+      {
+        path: `/v1/organizations/${encodeURIComponent(orgId)}/members/${encodeURIComponent(userId)}/photo`,
+        ...(version ? { query: { v: version } } : {}),
+      },
+      opts,
+    );
+  }
 
   /**
    * GET /v1/organizations/:orgId/directory

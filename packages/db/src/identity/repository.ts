@@ -21,6 +21,7 @@ import type {
   Session,
   UpdateUserProfileInput,
   User,
+  UserWithPhoto,
 } from "./types.js";
 import { isUniqueViolation } from "../d1/errors.js";
 import { parseJsonColumn } from "../json.js";
@@ -32,6 +33,7 @@ function mapUser(row: Record<string, unknown>): User {
     emailLower: row.email_lower as string,
     displayName: (row.display_name as string) ?? null,
     lastOrgSlug: (row.last_org_slug as string) ?? null,
+    about: typeof row.about === "string" ? row.about : "",
     status: row.status as string,
     createdAt: new Date(row.created_at as string),
     updatedAt: new Date(row.updated_at as string),
@@ -181,7 +183,7 @@ export function createIdentityRepository(executor: SqlExecutor): IdentityReposit
       }
     },
 
-    async getUsersByIds(ids: string[]): Promise<IdentityResult<User[]>> {
+    async getUsersByIds(ids: string[]): Promise<IdentityResult<UserWithPhoto[]>> {
       if (ids.length === 0) return { ok: true, value: [] };
       try {
         // One statement for any number of ids: the list is one JSON parameter
@@ -189,10 +191,21 @@ export function createIdentityRepository(executor: SqlExecutor): IdentityReposit
         // bind one parameter per id, and D1 refuses a statement with more than
         // a hundred.
         const result = await executor.execute<Record<string, unknown>>(
-          `SELECT * FROM identity_users WHERE id IN (SELECT value FROM json_each($1))`,
+          // The photo's version comes along (never its bytes): the directory
+          // builds each photo's URL from it.
+          `SELECT u.*, p.version AS photo_version
+           FROM identity_users u
+           LEFT JOIN identity_profile_photos p ON p.user_id = u.id
+           WHERE u.id IN (SELECT value FROM json_each($1))`,
           [JSON.stringify(ids)],
         );
-        return { ok: true, value: result.rows.map(mapUser) };
+        return {
+          ok: true,
+          value: result.rows.map((row) => ({
+            ...mapUser(row),
+            photoVersion: typeof row.photo_version === "string" ? row.photo_version : null,
+          })),
+        };
       } catch {
         return safeError("Failed to get users");
       }
@@ -211,6 +224,10 @@ export function createIdentityRepository(executor: SqlExecutor): IdentityReposit
         if (input.lastOrgSlug !== undefined) {
           params.push(input.lastOrgSlug);
           sets.push(`last_org_slug = $${params.length}`);
+        }
+        if (input.about !== undefined) {
+          params.push(input.about);
+          sets.push(`about = $${params.length}`);
         }
         const result = await executor.execute<Record<string, unknown>>(
           `UPDATE identity_users SET ${sets.join(", ")} WHERE id = $1 RETURNING *`,

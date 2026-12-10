@@ -185,6 +185,9 @@ export interface Stack {
   /** Every notification a Worker asked to be sent, in order. Nothing is sent. */
   notifications: EnqueueNotificationRequest[];
   membershipEnv: MembershipEnv;
+  identityEnv: IdentityEnv;
+  /** Every path identity-worker asked membership-worker for, in order (UP-9). */
+  membershipLookups: string[];
   /** A request to the public API, as a browser makes it. */
   api(method: string, path: string, token?: string | null, body?: unknown, headers?: Record<string, string>): Promise<Response>;
   /** Sign in by emailed code, through the edge. Creates the account on first use. */
@@ -254,7 +257,12 @@ export function createStack(options: StackOptions = {}): Stack {
     ...(options.consoleOrigin === null ? {} : { CONSOLE_ORIGIN: options.consoleOrigin ?? CONSOLE_ORIGIN }),
   };
   const membership = binding((request) => membershipRoute(request, membershipEnv));
-  identityEnv.MEMBERSHIP_WORKER = membership;
+  const membershipLookups: string[] = [];
+  // identity-worker's calls to membership-worker are recorded (the photo route, UP7).
+  identityEnv.MEMBERSHIP_WORKER = binding((request) => {
+    membershipLookups.push(new URL(request.url).pathname);
+    return membershipRoute(request, membershipEnv);
+  });
   billingEnv.MEMBERSHIP_WORKER = membership;
 
   const edgeEnv: EdgeEnv = {
@@ -275,7 +283,10 @@ export function createStack(options: StackOptions = {}): Stack {
     const all: Record<string, string> = { ...headers };
     if (token) all.authorization = `Bearer ${token}`;
     const init: RequestInit = { method, headers: all };
-    if (body !== undefined) {
+    if (body instanceof Uint8Array) {
+      // A raw body (a profile photo); the caller sets its content-type.
+      init.body = body;
+    } else if (body !== undefined) {
       all["content-type"] = "application/json";
       init.body = JSON.stringify(body);
     }
@@ -332,6 +343,8 @@ export function createStack(options: StackOptions = {}): Stack {
     identityLookups,
     notifications,
     membershipEnv,
+    identityEnv,
+    membershipLookups,
     api,
     signIn,
     createWorkspace,

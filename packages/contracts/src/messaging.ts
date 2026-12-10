@@ -526,3 +526,86 @@ export type MailboxClientFrame = { v: 1; type: "ack"; ids: string[] } | { v: 1; 
 /** The exact text of a ping the runtime answers on its own. */
 export const MAILBOX_PING_FRAME = '{"v":1,"type":"ping"}';
 export const MAILBOX_PONG_FRAME = '{"v":1,"type":"pong"}';
+
+// ---------------------------------------------------------------------------
+// Status (up-messenger UP7): updates that disappear after 24 hours
+// ---------------------------------------------------------------------------
+//
+// A Status item is END-TO-END ENCRYPTED. The author's browser encrypts the
+// item (text on a background colour, or one image) under a fresh random key
+// and posts only the ciphertext here. The key reaches viewers through the
+// EXISTING pairwise message path: the client sends each member device an
+// ordinary envelope (POST …/conversations/{cnv}/messages) whose plaintext
+// carries the status id and its key. The server never sees a key, a kind, a
+// caption or a colour, and it keeps no record of who has viewed what: "viewed
+// by" travels from viewer to author as another encrypted message.
+//
+// The audience is every active member of the workspace. Items expire 24 hours
+// after they were posted and are never served after that.
+
+export const STATUS_LIMITS = {
+  /** One item's ciphertext, decoded: 700 KiB (an image of at most 512 KiB, plus overhead). */
+  maxCiphertextBytes: 716_800,
+  /** The whole post body, as JSON. */
+  maxPostBodyBytes: 1_048_576,
+  /** Live items one member may hold in one workspace. */
+  maxActivePerAuthor: 30,
+  /** An item is served for this long after it was posted, and then deleted. */
+  ttlSeconds: 86_400,
+} as const;
+
+/** Error codes the Status routes add. */
+export const STATUS_ERROR_CODES = {
+  /** 409: the author already holds `STATUS_LIMITS.maxActivePerAuthor` live items here. */
+  STATUS_LIMIT_REACHED: "status_limit_reached",
+  /** 403: `authorDeviceId` is not an active device of the caller in this workspace. */
+  AUTHOR_DEVICE_INVALID: "author_device_invalid",
+} as const;
+
+/** `POST /v1/organizations/{org}/status` */
+export interface CreateStatusRequest {
+  /** `dev_<32 hex>`: the caller's device that encrypted the item and is sending its key. */
+  authorDeviceId: string;
+  /** Standard padded base64 of 1 byte to `STATUS_LIMITS.maxCiphertextBytes`. */
+  ciphertext: string;
+}
+
+export interface CreateStatusResponse {
+  status: {
+    /** `sts_<32 hex>`. */
+    id: string;
+    createdAt: string;
+    expiresAt: string;
+  };
+}
+
+/** One live item, without its ciphertext. */
+export interface StatusItemSummary {
+  /** `sts_<32 hex>`. */
+  id: string;
+  authorUserId: string;
+  /** `dev_<32 hex>`. */
+  authorDeviceId: string;
+  createdAt: string;
+  expiresAt: string;
+  /** Decoded ciphertext length in bytes. */
+  size: number;
+}
+
+/** `GET /v1/organizations/{org}/status`: every live item of every active member, newest first. */
+export interface ListStatusResponse {
+  items: StatusItemSummary[];
+}
+
+/** `GET /v1/organizations/{org}/status/{id}` */
+export interface StatusItemResponse {
+  item: StatusItemSummary & {
+    /** Base64: exactly the bytes the author posted. */
+    ciphertext: string;
+  };
+}
+
+/** `DELETE /v1/organizations/{org}/status/{id}` (the author only). */
+export interface DeleteStatusResponse {
+  status: { id: string; deleted: true };
+}

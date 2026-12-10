@@ -18,8 +18,11 @@ from `apps/messaging-worker`, deployed per environment by its CI lane.
   SQLite-backed class (`new_sqlite_classes`, migration tag `v1`), the only
   kind the Workers Free plan allows. One object per device, named
   `<workspace uuid>/<device uuid>`.
-- No secrets. Everything in D1 is public key material and membership; a
-  Mailbox holds ciphertext.
+- **Cron Trigger** `*/10 * * * *` (`triggers` in the template, inherited by
+  every environment) runs `scheduled()` (`src/scheduled.ts`): it deletes
+  Status items whose 24 hours are up.
+- No secrets. Everything in D1 is public key material, membership and Status
+  ciphertext; a Mailbox holds ciphertext.
 
 ## Data
 
@@ -36,6 +39,12 @@ In D1, reached only through `packages/db/src/messaging`:
   who opened it, when. No title: a group's name is encrypted client state.
 - **`messaging_conversation_members`** (201) — conversation, member, `admin` or
   `member`, `joined_at`, `left_at`.
+- **`messaging_status_items`** (231, UP7) — a Status item: id, workspace,
+  author, author's device, `ciphertext` (base64 text, at most 700 KiB
+  decoded), `size`, `created_at`, `expires_at` (24 hours later). No key, no
+  kind, no caption, no colour and no view: all of it is inside the ciphertext
+  or never sent. Indexed on (workspace, expires_at), (workspace, author,
+  expires_at) and expires_at.
 
 In each device's Mailbox Durable Object, and nowhere else:
 
@@ -47,7 +56,8 @@ In each device's Mailbox Durable Object, and nowhere else:
 - **`mailbox_state`** — the last envelope id handed out, and whether the
   device was revoked.
 
-There is no envelope table in D1 and no message in any log or audit entry.
+There is no envelope table in D1 and no message or Status item in any log or
+audit entry.
 `tests/messaging-worker/src/no-plaintext.test.ts` reads every row of every
 table in both places after a conversation and accounts for every cell.
 
@@ -164,20 +174,49 @@ envelopes a device has received.
 At the edge (`apps/api-edge/src/rate-limit.ts`), on the durable limiter:
 bundle fetches 60 a minute per session token and 60 a minute per account
 (each spends a member's keys); sends 300 a minute per session and 600 per
-account; socket upgrades 300 a minute per address.
+account; socket upgrades 300 a minute per address; Status routes 240 a minute
+per session and 2400 per workspace (family `status`).
 
 ## What a send costs
 
-One membership call and one policy call for the sender, one D1 batch, one
-membership call for each other member of the conversation, and one Mailbox
-call for each recipient device. membership-worker has no route that answers
-for a set of members in one request, so the membership calls grow with the
-conversation: one for a direct conversation, 99 for the largest group.
+One membership call and one policy call for the sender, one D1 batch, ONE
+membership call for all the other members of the conversation
+(`POST /v1/internal/membership/active-members`, UP-9), and one Mailbox call for
+each recipient device. Before UP-9 the membership calls grew with the
+conversation (99 for the largest group); now a send makes three service calls
+plus its Mailbox calls, whatever its size.
+
+Delivering a Status key to a whole workspace is the client's sends: either one
+send per direct conversation (N requests, each the cost above), or one send to
+a group of everyone (one request, one Mailbox call per member device, at most
+1000 envelopes). Both work; the server cannot tell either from a message.
+
+## Status (UP7)
+
+- **Who.** Every route runs the same gate as the rest of the Worker (an
+  active member of the workspace, policy action `organization.messaging.use`;
+  API keys 403, everyone else 404). The audience of an item is every active
+  member of its workspace. The list and the fetch leave out items whose author
+  is no longer an active member, asked of membership in one batch call. Only
+  the author deletes (403 for another member).
+- **The cap.** 30 live items per author per workspace, counted inside the
+  INSERT that stores the item, with the device check (the author's, active,
+  this workspace): one statement, so concurrent posts cannot pass the cap.
+- **Expiry.** `expires_at = created_at + 24h`. Every read filters
+  `expires_at > now`, so an expired item is never served even before it is
+  deleted. The cron deletes expired rows every ten minutes, in bounded batches
+  (500 rows a statement, 20 a run); a post and a list also delete their own
+  workspace's expired rows first. An item is gone from the database at most
+  about ten minutes after it expires.
+- **What is not kept.** No audit event records a post, a view or a delete (an
+  audit entry would outlive the item). No log line names an item. The
+  server never receives a view.
 
 ## Events
 
 `device.registered`, `device.revoked`, `conversation.created`,
-`conversation.member_added` and `conversation.member_removed` are appended to
+`conversation.member_added` and `conversation.member_removed` (never a Status
+event) are appended to
 the events tables with an audit entry (category `messaging`). The payload
 holds ids, kinds, counts and flags; never a key, never a message. The append
 is best-effort after the write it records: D1 cannot join the two in one

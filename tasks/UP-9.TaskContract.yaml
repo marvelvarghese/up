@@ -1,0 +1,45 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: UP-9
+  title: "UP7 server: profile photos, about lines, and encrypted Status that expires after 24 hours"
+spec:
+  goal: Members can set a profile photo and an about line that their workspace sees, and post end-to-end encrypted Status updates that expire after 24 hours.
+  affects:
+    - apps/identity-worker/**
+    - apps/membership-worker/**
+    - apps/messaging-worker/**
+    - apps/api-edge/**
+    - apps/policy-worker/**
+    - packages/contracts/**
+    - packages/db/**
+    - packages/sdk/**
+    - packages/policy-engine/**
+    - packages/testing/**
+    - infra/**
+    - tests/**
+    - tooling/**
+    - intent.yaml
+    - pnpm-lock.yaml
+    - specs/epics/up-messenger/**
+    - tasks/**
+    - default/up/identity-worker
+    - default/up/membership-worker
+    - default/up/messaging-worker
+    - default/up/messaging-worker-tests
+    - default/up/api-edge
+    - default/up/api-edge-tests
+    - default/up/policy-worker
+    - default/up/policy-engine
+    - default/up/policy-engine-tests
+    - default/up/contracts
+    - default/up/contracts-tests
+    - default/up/sdk
+    - default/up/db
+    - default/up/db-tests
+    - default/up/db-migrate
+  doneWhen:
+    - a member uploads a profile photo and about line, and the directory returns them to every member of the workspace
+    - a Status post is stored only as ciphertext and is readable only by members whose devices received its key
+    - a Status post is gone from the server 24 hours after it was posted
+  gates: []

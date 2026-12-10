@@ -1,18 +1,22 @@
 import type { Env } from "../env.js";
-import type { IdentityRepository } from "@saas/db/identity";
+import type { IdentityRepository, ProfilePhotoRepository } from "@saas/db/identity";
 import { createSqlExecutor } from "@saas/db/d1";
-import { createIdentityRepository } from "@saas/db/identity";
+import { createIdentityRepository, createProfilePhotoRepository } from "@saas/db/identity";
+import { ownPhotoPath } from "@saas/contracts/people";
+import { validateAbout } from "../profile-photo.js";
 import { createAuthService } from "../services/auth.js";
 import { successResponse, errorResponse, extractBearerToken, validationError, withTimings } from "../http.js";
 import { createTimings } from "@saas/contracts/timing";
-import { parseSessionToken } from "../ids.js";
+import { parseSessionToken, parseUserPublicId } from "../ids.js";
 
 const MAX_DISPLAY_NAME_LENGTH = 120;
 const MAX_LAST_ORG_SLUG_LENGTH = 100;
-const ALLOWED_FIELDS = new Set(["displayName", "lastOrgSlug"]);
+const ALLOWED_FIELDS = new Set(["displayName", "lastOrgSlug", "about"]);
 
 export interface HandleProfileDeps {
   repo?: IdentityRepository;
+  /** The photo table; defaults to the live one when the database is. */
+  photos?: Pick<ProfilePhotoRepository, "getPhotoVersion">;
 }
 
 export async function handleProfile(
@@ -50,7 +54,17 @@ export async function handleProfile(
       if ("error" in result) {
         return withTimings(errorResponse(result.error, result.message, 401, requestId), requestId, route, timings);
       }
-      return withTimings(successResponse({ user: result.user }, requestId, 200), requestId, route, timings);
+      // The person's own photo (up-messenger UP7): its version only, one
+      // primary-key read. The bytes are at /v1/auth/profile/photo.
+      const photos = deps?.photos ?? (executor ? createProfilePhotoRepository(executor) : null);
+      let photo: { url: string; version: string } | null | undefined;
+      const userUuid = parseUserPublicId(result.user.id);
+      if (photos && userUuid) {
+        const version = await timings.measure("photo", () => photos.getPhotoVersion(userUuid));
+        photo = version.ok && version.value ? { url: ownPhotoPath(version.value), version: version.value } : null;
+      }
+      const user = photo === undefined ? result.user : { ...result.user, photo };
+      return withTimings(successResponse({ user }, requestId, 200), requestId, route, timings);
     }
 
     // PATCH
@@ -83,7 +97,13 @@ export async function handleProfile(
     }
 
     // Partial update: validate only the provided fields; require at least one.
-    const patch: { displayName?: string | null; lastOrgSlug?: string | null } = {};
+    const patch: { displayName?: string | null; lastOrgSlug?: string | null; about?: string } = {};
+
+    if ("about" in bodyObj) {
+      const about = validateAbout(bodyObj.about);
+      if (!about.ok) return validationError(requestId, { about: [about.message] });
+      patch.about = about.value;
+    }
 
     if ("displayName" in bodyObj) {
       const rawDisplayName = bodyObj.displayName;
@@ -126,7 +146,7 @@ export async function handleProfile(
     }
 
     if (Object.keys(patch).length === 0) {
-      return validationError(requestId, { body: ["Provide at least one of: displayName, lastOrgSlug"] });
+      return validationError(requestId, { body: ["Provide at least one of: displayName, lastOrgSlug, about"] });
     }
 
     const result = await auth.updateProfile(token, patch);

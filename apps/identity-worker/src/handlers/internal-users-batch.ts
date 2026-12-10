@@ -2,12 +2,13 @@ import type { Env } from "../env.js";
 import type { IdentityRepository } from "@saas/db/identity";
 import {
   INTERNAL_USERS_BATCH_MAX,
+  memberPhotoPath,
   type BatchUsersResponse,
 } from "@saas/contracts/people";
 import { createSqlExecutor } from "@saas/db/d1";
 import { createIdentityRepository } from "@saas/db/identity";
 import { successResponse, errorResponse, validationError } from "../http.js";
-import { parseUserPublicId, userPublicId } from "../ids.js";
+import { parseOrgPublicId, parseUserPublicId, userPublicId } from "../ids.js";
 
 /**
  * POST /v1/internal/identity/users/batch — names and emails for a list of
@@ -64,10 +65,15 @@ export async function handleInternalUsersBatch(
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     return validationError(requestId, { body: ["Must be a JSON object"] });
   }
-  const { userIds } = body as { userIds?: unknown };
+  const { userIds, orgId } = body as { userIds?: unknown; orgId?: unknown };
   if (!Array.isArray(userIds) || userIds.some((id) => typeof id !== "string")) {
     return validationError(requestId, { userIds: ["Must be an array of user ids"] });
   }
+  // The workspace the answer is for: photo URLs are per workspace (UP7).
+  if (orgId !== undefined && (typeof orgId !== "string" || !parseOrgPublicId(orgId))) {
+    return validationError(requestId, { orgId: ["Must be an organization id"] });
+  }
+  const photoOrg = typeof orgId === "string" ? orgId : null;
   if (userIds.length > INTERNAL_USERS_BATCH_MAX) {
     return validationError(requestId, { userIds: [`At most ${INTERNAL_USERS_BATCH_MAX} ids per call`] });
   }
@@ -94,11 +100,19 @@ export async function handleInternalUsersBatch(
     if (!result.ok) {
       return errorResponse("internal_error", "An unexpected error occurred", 500, requestId);
     }
-    const users = result.value.map((user) => ({
-      id: userPublicId(user.id),
-      email: user.email,
-      displayName: user.displayName,
-    }));
+    const users = result.value.map((user) => {
+      const id = userPublicId(user.id);
+      return {
+        id,
+        email: user.email,
+        displayName: user.displayName,
+        about: user.about,
+        photo:
+          photoOrg && user.photoVersion
+            ? { url: memberPhotoPath(photoOrg, id, user.photoVersion), version: user.photoVersion }
+            : null,
+      };
+    });
     return successResponse<BatchUsersResponse>({ users }, requestId, 200);
   } catch {
     return errorResponse("internal_error", "An unexpected error occurred", 500, requestId);

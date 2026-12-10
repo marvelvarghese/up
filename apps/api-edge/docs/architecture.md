@@ -36,6 +36,20 @@ logs none of them. Three things here are not the baseline's:
 - **A `429` is never written to the idempotency store** (`src/idempotency.ts`),
   and a socket ticket is not either: its route bypasses the store.
 
+UP7 (task UP-9) added:
+
+- **Status** (`/v1/organizations/{org}/status`, `…/status/{id}`) to
+  `messaging-worker`, under the `status` family (240 a minute per session,
+  2400 per workspace). Ciphertext in, ciphertext out.
+- **Profile photos.** `PUT|GET|DELETE /v1/auth/profile/photo` go to
+  `identity-worker` like the rest of `/v1/auth/profile` (the raw image body is
+  forwarded as a stream; family `profile_photo`, 30 a minute).
+  `GET /v1/organizations/{org}/members/{user}/photo` goes through the org
+  facade with the resolved actor, but to `identity-worker`, not membership
+  (family `photos`, 600 a minute per session, 6000 per workspace). Both forward
+  `If-None-Match`; the bytes and `ETag`/`Cache-Control` come back untouched.
+- **CORS** allows the `If-None-Match` request header and exposes `ETag`.
+
 ## Boundaries
 
 This Worker owns its bounded context: its data, its invariants, its

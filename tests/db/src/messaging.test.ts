@@ -121,6 +121,7 @@ describe("messaging migration", () => {
       MIGRATION_ID,
       "201_messaging_conversations",
       "202_messaging_device_numbers",
+      "231_messaging_status_items",
     ]);
     for (const id of ids.slice(ids.indexOf(MIGRATION_ID))) {
       const m = manifest.migrations.find((x) => x.id === id)!;
@@ -576,7 +577,7 @@ describe("messaging migration 201: conversations", () => {
     ]);
   });
 
-  it("creates no table that could hold an envelope: those live in the Mailbox Durable Objects", () => {
+  it("creates no table that could hold an envelope: those live in the Mailbox Durable Objects (Status items are ciphertext with their own table, 231)", () => {
     const tables = (
       db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'messaging_%' ORDER BY name").all() as Array<{
         name: string;
@@ -587,6 +588,7 @@ describe("messaging migration 201: conversations", () => {
       "messaging_conversations",
       "messaging_devices",
       "messaging_prekeys",
+      "messaging_status_items",
     ]);
   });
 

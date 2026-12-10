@@ -16,7 +16,12 @@ const AUTH_ROUTES: Record<string, string> = {
 
 const AUTH_MULTI_METHOD_ROUTES: Record<string, Set<string>> = {
   "/v1/auth/profile": new Set(["GET", "PATCH"]),
+  // The signed-in person's own profile photo (up-messenger UP7): the raw
+  // image as the body of a PUT, at most 64 KiB, checked by identity-worker.
+  "/v1/auth/profile/photo": new Set(["GET", "PUT", "DELETE"]),
 };
+
+const PROFILE_PHOTO_PATH = "/v1/auth/profile/photo";
 
 // OAuth sign-in routes (all GET). `start` and `callback` are browser-redirect
 // navigations; `providers` is a JSON read. The `:provider` segment is dynamic,
@@ -42,6 +47,8 @@ const FORWARDED_HEADERS = [
   // Forwarded so the OAuth callback can read the state cookie set by `start`
   // (double-submit CSRF defense). Cookies are first-party to api-edge.
   "cookie",
+  // A profile photo read may be conditional (UP7).
+  "if-none-match",
 ];
 
 export function isAuthRoute(pathname: string): boolean {
@@ -72,7 +79,8 @@ export async function handleAuthRoute(
     return errorResponse("unsupported", "Method not allowed", 405, requestId);
   }
 
-  return replayOrExecute(request, requestId, env, "auth", async () => {
+  const family = pathname === PROFILE_PHOTO_PATH ? "profile_photo" : "auth";
+  return replayOrExecute(request, requestId, env, family, async () => {
     if (!env.IDENTITY_WORKER) {
       return errorResponse(
         "internal_error",
@@ -103,7 +111,7 @@ export async function handleAuthRoute(
       redirect: "manual",
     };
 
-    if (request.method === "POST" || request.method === "PATCH") {
+    if (request.method === "POST" || request.method === "PATCH" || request.method === "PUT") {
       init.body = request.body;
     }
 

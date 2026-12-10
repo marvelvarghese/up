@@ -1,7 +1,7 @@
 import type { MembershipFact, PolicyResource } from "@saas/contracts/policy";
 import type { Env } from "./env.js";
 import type { ActorContext } from "./router.js";
-import { fetchAuthorizationContext } from "./membership-client.js";
+import { fetchActiveMembers, fetchAuthorizationContext } from "./membership-client.js";
 import { authorizeViaPolicy } from "./policy-client.js";
 import { errorResponse } from "./http.js";
 
@@ -93,14 +93,14 @@ export async function isActiveMember(env: Env, userId: string, orgId: string, re
 }
 
 /**
- * Which of `userIds` are active members of the workspace, asked in parallel.
- * `null` when any one of them could not be determined.
+ * Which of `userIds` are active members of the workspace. `null` when
+ * membership-worker could not be asked.
  *
- * ONE CALL PER MEMBER. membership-worker has no internal route that answers
- * for a set of subjects (or lists a workspace's active members) in one
- * request; `authorization-context` takes a single subject. Two calls for a
- * direct conversation; a hundred for the largest group. Recorded as a gap in
- * specs/epics/up-messenger/IMPLEMENTATION-STATUS.md.
+ * ONE CALL, whatever the number of ids: membership-worker's internal
+ * `POST /v1/internal/membership/active-members` answers for the whole set in
+ * one statement (up-messenger UP-9). Until UP-9 this asked
+ * `authorization-context` once per member: one call for a direct
+ * conversation's send, ninety-nine for the largest group's.
  */
 export async function activeMembersAmong(
   env: Env,
@@ -108,7 +108,9 @@ export async function activeMembersAmong(
   orgId: string,
   requestId: string,
 ): Promise<Set<string> | null> {
-  const statuses = await Promise.all(userIds.map((userId) => membershipStatus(env, userId, orgId, requestId)));
-  if (statuses.includes("unknown")) return null;
-  return new Set(userIds.filter((_, index) => statuses[index] === "active"));
+  const unique = [...new Set(userIds)];
+  if (unique.length === 0) return new Set();
+  const result = await fetchActiveMembers(env.MEMBERSHIP_WORKER!, orgId, unique, requestId);
+  if (!result.ok) return null;
+  return new Set(unique.filter((userId) => result.members.has(userId)));
 }

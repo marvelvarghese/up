@@ -81,6 +81,8 @@ describe("GET /v1/organizations/{org}/directory", () => {
       email: "amy@up.test",
       role: "admin",
       joinedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
+      about: "",
+      photo: null,
     });
     expect(body.meta.cursor).toBeNull();
   });

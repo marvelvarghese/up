@@ -26,6 +26,9 @@ const ORG_API_KEY_ID_RE = /^\/v1\/organizations\/[^/]+\/api-keys\/[^/]+$/;
 const ORG_DIRECTORY_RE = /^\/v1\/organizations\/[^/]+\/directory$/;
 const ORG_MEMBERS_ME_RE = /^\/v1\/organizations\/[^/]+\/members\/me$/;
 const MY_INVITATIONS_PATH = "/v1/invitations/mine";
+// Up messenger UP7, served by identity-worker:
+//   GET    /v1/organizations/{org}/members/{user}/photo   a member's profile photo
+const ORG_MEMBER_PHOTO_RE = /^\/v1\/organizations\/[^/]+\/members\/[^/]+\/photo$/;
 const MY_INVITATION_ACTION_RE = /^\/v1\/invitations\/[^/]+\/(?:accept|decline)$/;
 
 function isMyInvitationsRoute(pathname: string): boolean {
@@ -40,6 +43,7 @@ function isMyInvitationsRoute(pathname: string): boolean {
  */
 export function orgRouteFamily(pathname: string): RouteFamily {
   if (ORG_DIRECTORY_RE.test(pathname)) return "directory";
+  if (ORG_MEMBER_PHOTO_RE.test(pathname)) return "photos";
   if (isMyInvitationsRoute(pathname)) return "invitations";
   return "org";
 }
@@ -49,10 +53,12 @@ const FORWARDED_HEADERS = [
   "x-request-id",
   "traceparent",
   "idempotency-key",
+  // A member photo read may be conditional (UP7).
+  "if-none-match",
 ];
 
 export function isOrgRoute(pathname: string): boolean {
-  return pathname in ORG_ROUTES || ORG_DIRECTORY_RE.test(pathname) || isMyInvitationsRoute(pathname) || ORG_ID_RE.test(pathname) || ORG_MEMBERS_RE.test(pathname) || ORG_MEMBER_ID_RE.test(pathname) || ORG_INVITATIONS_ACCEPT_RE.test(pathname) || ORG_INVITATIONS_RE.test(pathname) || ORG_INVITATION_ID_RE.test(pathname) || ORG_API_KEYS_RE.test(pathname) || ORG_API_KEY_ID_RE.test(pathname);
+  return pathname in ORG_ROUTES || ORG_DIRECTORY_RE.test(pathname) || ORG_MEMBER_PHOTO_RE.test(pathname) || isMyInvitationsRoute(pathname) || ORG_ID_RE.test(pathname) || ORG_MEMBERS_RE.test(pathname) || ORG_MEMBER_ID_RE.test(pathname) || ORG_INVITATIONS_ACCEPT_RE.test(pathname) || ORG_INVITATIONS_RE.test(pathname) || ORG_INVITATION_ID_RE.test(pathname) || ORG_API_KEYS_RE.test(pathname) || ORG_API_KEY_ID_RE.test(pathname);
 }
 
 export async function handleOrgRoute(
@@ -71,6 +77,10 @@ export async function handleOrgRoute(
   }
 
   if (ORG_DIRECTORY_RE.test(pathname) && request.method !== "GET") {
+    return errorResponse("unsupported", "Method not allowed", 405, requestId);
+  }
+
+  if (ORG_MEMBER_PHOTO_RE.test(pathname) && request.method !== "GET") {
     return errorResponse("unsupported", "Method not allowed", 405, requestId);
   }
 
@@ -160,9 +170,12 @@ export async function handleOrgRoute(
     }
 
     const url = new URL(request.url);
-    const isApiKeyRoute = ORG_API_KEYS_RE.test(pathname) || ORG_API_KEY_ID_RE.test(pathname);
-    const targetWorker = isApiKeyRoute ? env.IDENTITY_WORKER! : env.MEMBERSHIP_WORKER!;
-    const targetHost = isApiKeyRoute ? "https://identity.internal" : "https://membership.internal";
+    // API keys and profile photos belong to identity; everything else here
+    // to membership.
+    const isIdentityRoute =
+      ORG_API_KEYS_RE.test(pathname) || ORG_API_KEY_ID_RE.test(pathname) || ORG_MEMBER_PHOTO_RE.test(pathname);
+    const targetWorker = isIdentityRoute ? env.IDENTITY_WORKER! : env.MEMBERSHIP_WORKER!;
+    const targetHost = isIdentityRoute ? "https://identity.internal" : "https://membership.internal";
     const target = new URL(pathname + url.search, targetHost);
 
     const init: RequestInit = {

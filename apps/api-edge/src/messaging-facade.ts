@@ -34,6 +34,9 @@ const CONVERSATIONS_RE = new RegExp(`^${ORG}\\/conversations$`);
 const CONVERSATION_RE = new RegExp(`^${ORG}\\/conversations\\/[^/]+$`);
 const CONVERSATION_MEMBERS_RE = new RegExp(`^${ORG}\\/conversations\\/[^/]+\\/members$`);
 const CONVERSATION_MESSAGES_RE = new RegExp(`^${ORG}\\/conversations\\/[^/]+\\/messages$`);
+// Status (UP7): end-to-end encrypted updates that expire after 24 hours.
+const STATUS_RE = new RegExp(`^${ORG}\\/status$`);
+const STATUS_ITEM_RE = new RegExp(`^${ORG}\\/status\\/[^/]+$`);
 
 const FORWARDED_HEADERS = ["content-type", "traceparent", "idempotency-key"];
 
@@ -51,6 +54,8 @@ function allowedMethods(pathname: string): readonly string[] | null {
   if (CONVERSATION_MEMBERS_RE.test(pathname)) return ["PUT"];
   if (CONVERSATION_MESSAGES_RE.test(pathname)) return ["POST"];
   if (CONVERSATION_RE.test(pathname)) return ["GET"];
+  if (STATUS_RE.test(pathname)) return ["GET", "POST"];
+  if (STATUS_ITEM_RE.test(pathname)) return ["GET", "DELETE"];
   return null;
 }
 
@@ -69,6 +74,7 @@ export function messagingRouteFamily(pathname: string): RouteFamily {
   if (MEMBER_PREKEY_BUNDLES_RE.test(pathname)) return "prekey_bundles";
   if (CONVERSATION_MESSAGES_RE.test(pathname)) return "messaging_send";
   if (DEVICE_SOCKET_RE.test(pathname)) return "messaging_socket";
+  if (STATUS_RE.test(pathname) || STATUS_ITEM_RE.test(pathname)) return "status";
   return "messaging";
 }
 

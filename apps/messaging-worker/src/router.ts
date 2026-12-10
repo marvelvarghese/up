@@ -14,6 +14,7 @@ import {
 } from "./handlers/conversations.js";
 import { handleSendMessage } from "./handlers/send-message.js";
 import { handleAckEnvelopes, handleCreateSocketTicket, handleOpenSocket } from "./handlers/device-socket.js";
+import { handleCreateStatus, handleDeleteStatus, handleGetStatus, handleListStatus } from "./handlers/status.js";
 import { errorResponse, notFound, methodNotAllowed } from "./http.js";
 import {
   generateRequestId,
@@ -21,6 +22,7 @@ import {
   parseConversationPublicId,
   parseDevicePublicId,
   parseOrgPublicId,
+  parseStatusPublicId,
 } from "./ids.js";
 
 const REQUEST_ID_RE = /^[\w-]{1,128}$/;
@@ -56,6 +58,9 @@ const MEMBER_BUNDLES_RE = /^\/v1\/organizations\/([^/]+)\/members\/([^/]+)\/prek
 const CONVERSATIONS_RE = /^\/v1\/organizations\/([^/]+)\/conversations$/;
 const CONVERSATION_RE = /^\/v1\/organizations\/([^/]+)\/conversations\/([^/]+)$/;
 const CONVERSATION_SUB_RE = /^\/v1\/organizations\/([^/]+)\/conversations\/([^/]+)\/(members|messages)$/;
+// Status (UP7): updates that disappear after 24 hours.
+const STATUS_RE = /^\/v1\/organizations\/([^/]+)\/status$/;
+const STATUS_ITEM_RE = /^\/v1\/organizations\/([^/]+)\/status\/([^/]+)$/;
 
 type Matched =
   | { route: "devices"; orgId: string }
@@ -66,7 +71,9 @@ type Matched =
   | { route: "bundles"; orgId: string; userId: string }
   | { route: "conversations"; orgId: string }
   | { route: "conversation"; orgId: string; conversationId: string }
-  | { route: "conversation-members" | "conversation-messages"; orgId: string; conversationId: string };
+  | { route: "conversation-members" | "conversation-messages"; orgId: string; conversationId: string }
+  | { route: "status"; orgId: string }
+  | { route: "status-item"; orgId: string; statusId: string };
 
 /** `undefined`: no messaging route has this shape. `null`: the shape matched
  *  but an id in it is not one, which is a 404 like any unknown resource. */
@@ -125,6 +132,19 @@ function matchRoute(pathname: string): Matched | null | undefined {
     const orgId = parseOrgPublicId(m[1]!);
     const deviceId = parseDevicePublicId(m[2]!);
     return orgId && deviceId ? { route: "device", orgId, deviceId } : null;
+  }
+
+  m = pathname.match(STATUS_RE);
+  if (m) {
+    const orgId = parseOrgPublicId(m[1]!);
+    return orgId ? { route: "status", orgId } : null;
+  }
+
+  m = pathname.match(STATUS_ITEM_RE);
+  if (m) {
+    const orgId = parseOrgPublicId(m[1]!);
+    const statusId = parseStatusPublicId(m[2]!);
+    return orgId && statusId ? { route: "status-item", orgId, statusId } : null;
   }
 
   m = pathname.match(MEMBER_BUNDLES_RE);
@@ -224,6 +244,16 @@ export async function route(request: Request, env: Env): Promise<Response> {
       case "conversation-messages":
         if (request.method === "POST") {
           return handleSendMessage(request, env, requestId, actor, matched.orgId, matched.conversationId);
+        }
+        return methodNotAllowed(requestId);
+      case "status":
+        if (request.method === "POST") return handleCreateStatus(request, env, requestId, actor, matched.orgId);
+        if (request.method === "GET") return handleListStatus(env, requestId, actor, matched.orgId);
+        return methodNotAllowed(requestId);
+      case "status-item":
+        if (request.method === "GET") return handleGetStatus(env, requestId, actor, matched.orgId, matched.statusId);
+        if (request.method === "DELETE") {
+          return handleDeleteStatus(env, requestId, actor, matched.orgId, matched.statusId);
         }
         return methodNotAllowed(requestId);
     }

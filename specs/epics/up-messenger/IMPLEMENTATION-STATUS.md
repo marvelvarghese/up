@@ -14,6 +14,7 @@ the code departed from `design.md`.
 | UP5 — attachments and push | | |
 | UP6 — the chat feels finished | | |
 | UP7 — the sign-in screen (UP-8) | Built: the login page is a WhatsApp-style welcome, email, six-box code and "Profile info" flow; onboarding and `/join` restyled to match; the "Bearer token" tab removed. Not live until merged | UP-8 |
+| UP7 — profiles and Status | Server half built (UP-9): profile photos and the about line, end-to-end encrypted Status that expires after 24 hours, the membership batch check, and the members-list fix. Migrations 230 and 231. Not live until merged; the client half (uploading a photo, encrypting Status, sending its key) is a separate task | UP-9 |
 
 ## UP1 — the crypto core (UP-2)
 
@@ -277,7 +278,9 @@ one-time keys pruned after 7 days.
   So a send asks about each other conversation member separately: one call for
   a direct conversation, up to 99 for a group. UP4 (groups) should add an
   internal batch route to membership-worker and use it in
-  `activeMembersAmong` (`apps/messaging-worker/src/authz.ts`).
+  `activeMembersAmong` (`apps/messaging-worker/src/authz.ts`). **Closed by
+  UP-9**: `POST /v1/internal/membership/active-members`; a send now makes one
+  membership call for all the other members (see UP7 below).
 - **A send costs one subrequest per recipient device** (one Mailbox call each),
   plus the membership calls above. Cloudflare's Free plan allows 1,000
   subrequests to internal services per request; whether Durable Object and
@@ -649,6 +652,7 @@ own up to **5** workspaces. The baseline's values were 5 and 1.
 - **Baseline bug, not fixed here**: the admin's `GET …/members?limit=100`
   binds 101 parameters in its role lookup and will fail on D1 with a full
   page. The default page of 50 works. The directory does not use that query.
+  **Fixed in UP-9** (see UP7 below).
 
 ### Verified, and not
 
@@ -929,6 +933,213 @@ Screenshots from the browser run: `design/up3-chat/`.
 - **The Messenger's `MessengerApi` is a port**; the provider adapts
   `@saas/sdk`'s `MessagingClient` to it. Groups (UP4) can reuse send,
   receipts and the outbox; the envelope has room for sender-key kinds.
+
+## UP7 — profiles and Status: the server half (UP-9)
+
+What the task built. The owner asked for WhatsApp-like profile pictures, an
+"about" line and Status (updates that last 24 hours). The client half
+(choosing and resizing a photo, encrypting a Status item, sending its key to
+every member device, the Status viewer, "viewed by") is a separate task; until
+it lands nothing calls these routes except tests.
+
+### 1. The about line and the profile photo
+
+NOT END-TO-END ENCRYPTED, by decision, exactly like WhatsApp: the server stores
+both and shows them to every member of a workspace the person belongs to (risk
+UP-N, ACCEPTED).
+
+- **Migration `230_identity_profile_about_photo`** — `identity_users.about`
+  (text, `''` by default) and `identity_profile_photos` (one row per person:
+  type, base64 bytes, size, version = 32 hex of the SHA-256 of the bytes,
+  `updated_at`; CHECKs on the type and on 1..65536 bytes; goes with the
+  account). In D1, not R2 (UP-G).
+- **About**: `PATCH /v1/auth/profile` accepts `about`: plain text on one line,
+  at most 140 characters counted as code points after trimming; `null` or
+  `""` clears it. Control characters and line breaks are refused (422). The
+  profile, the session and the batch lookup return it.
+- **Photo, the person's own**: `PUT /v1/auth/profile/photo` with the raw image
+  as the body and `Content-Type: image/webp|image/jpeg`. At most 64 KiB (413
+  past it; the body is read with a cap, never buffered whole). The magic bytes
+  must match the declared type (JPEG `FF D8 FF`; WebP `RIFF`, a length that
+  covers exactly the file, `WEBP`, a `VP8`/`VP8L`/`VP8X` chunk): a PNG renamed
+  as WebP, a JPEG sent as WebP, an SVG, text, or no type at all is 415.
+  `DELETE` removes it; `GET` returns it to the person themselves.
+  `GET /v1/auth/profile` now carries `photo: { url, version } | null`.
+- **Photo, as other members see it**:
+  `GET /v1/organizations/{org}/members/{user}/photo?v=<version>`, served by
+  identity-worker through the edge's org facade. Rule: the caller and the
+  photo's owner are both active members of `{org}`. The workspace is in the
+  path because it makes the check ONE indexed question (one call to
+  membership-worker's new batch route, for both people), where "do these two
+  share any workspace?" would intersect every membership of both across
+  contexts. Then the policy decision on the caller's facts, reusing
+  `organization.directory.read` (a photo is part of the directory, every role
+  holds it: no new policy action, so policy-worker does not redeploy), then
+  one primary-key read. Anyone else, a missing photo, or someone who has left
+  (either side) gets the same 404. API keys: 403.
+- **Caching**: `Cache-Control: private` always (the answer depends on who
+  asks). At the versioned URL (`v` = the current version, as every URL the API
+  hands out), `max-age=86400, immutable`: a new picture is a new URL. Without
+  `v`, or with a stale one, `no-cache`. `ETag` is the version; `If-None-Match`
+  gives a 304. The day is also how long a person who left a workspace keeps a
+  copy they had already fetched; nothing new reaches them. Plus
+  `X-Content-Type-Options: nosniff` and `Content-Security-Policy:
+  default-src 'none'; sandbox`. CORS now allows `If-None-Match` and exposes
+  `ETag`.
+- **The directory and the batch lookup** return `about` and
+  `photo: { url, version } | null` for every member. The URL is per workspace,
+  so identity's `POST /v1/internal/identity/users/batch` builds it only when
+  the request names the workspace (`orgId`); the directory does. Its SQL reads
+  the version with a LEFT JOIN, never the bytes.
+- **Edge**: families `profile_photo` (30 a minute per session) and `photos`
+  (600 a minute per session, 6000 per workspace: a hundred-member directory's
+  first load, then the browser's cache answers).
+- **SDK**: `auth.setProfilePhoto(bytes, type)`, `auth.deleteProfilePhoto()`,
+  `auth.getProfilePhoto(version)`, `people.memberPhoto(org, user, version)`
+  (bytes, content type, ETag; a 304 has `bytes: null`), and `updateProfile({
+  about })`. The transport gained raw bodies and binary answers.
+
+A browser cannot put `Authorization` on an `<img src>`. The client fetches a
+photo with the SDK (the session header) and shows it from an object URL; the
+browser's HTTP cache still applies to that fetch.
+
+### 2. Status
+
+END-TO-END ENCRYPTED. The server stores and serves ciphertext only.
+
+- **Migration `231_messaging_status_items`** — `id, org_id, author_user_id,
+  author_device_id, ciphertext (base64), size, created_at, expires_at`. No key,
+  no kind, no caption, no colour, no view. Indexes on (org, expires_at), (org,
+  author, expires_at) and (expires_at).
+- **Routes** (messaging-worker, under `/v1/organizations/{org}`):
+  `POST /status` `{ authorDeviceId, ciphertext }` → `201 { status: { id:
+  sts_…, createdAt, expiresAt } }`; `GET /status` → `{ items: [{ id,
+  authorUserId, authorDeviceId, createdAt, expiresAt, size }] }`, newest first;
+  `GET /status/{id}` → the item with its ciphertext; `DELETE /status/{id}`.
+  Wire types and `STATUS_LIMITS` in `packages/contracts/src/messaging.ts`; SDK
+  `messaging.postStatus / listStatus / getStatus / deleteStatus`.
+- **Authorization**: the Worker's usual gate (an active member, policy action
+  `organization.messaging.use`, reused; non-members 404, API keys 403). The
+  audience is every active member of the workspace. Items whose author is no
+  longer an active member are left out of the list and answer 404 (one batch
+  membership call for all authors). Only the author deletes (another member
+  403, a stranger 404).
+- **Validation**: canonical padded base64, 1 byte to 700 KiB decoded (an image
+  of at most 512 KiB plus overhead); body at most 1 MiB (413, before any
+  membership call); unknown fields 422. `authorDeviceId` must be one of the
+  caller's active devices in this workspace (`403 author_device_invalid`).
+- **The cap**: 30 live items per author per workspace (`409
+  status_limit_reached`), counted INSIDE the INSERT, with the device check, so
+  35 posts at once leave exactly 30 (tested).
+- **Expiry**: `expires_at = created_at + 24h`. Every read filters `expires_at >
+  now`: an expired item is never returned, whether or not it has been deleted
+  yet (tested a minute before and at the 24-hour mark, and with the row still
+  present). Deletion: a **Cron Trigger on messaging-worker, `*/10 * * * *`**
+  (`triggers` in the template, inherited by every environment, the convention
+  metering-worker and webhooks-worker already use), deleting expired rows
+  everywhere in bounded batches (500 a statement, 20 a run); and every post
+  and list first deletes its own workspace's expired rows. So an item is gone
+  from the database at most about ten minutes after its 24 hours.
+- **The key**: the author's client sends it to every member device as an
+  ordinary envelope through `POST …/conversations/{cnv}/messages`. **The send
+  route was not changed for this**: it takes any `type` 0..255 and any
+  ciphertext as opaque bytes, so a Status key is indistinguishable from a
+  message (tested). "Viewed by" travels back the same way. The server keeps
+  no key and no view record.
+- **Reaching every member device**: either one send per direct conversation
+  (N requests; each now costs the sender's gate, one D1 batch, ONE membership
+  call and one Mailbox call per device) or one send to a group of the whole
+  workspace (one request, at most 1000 envelopes and 4 MiB; a key envelope is
+  well under 1 KiB). With 100 members, N direct sends fit the per-session send
+  budget (300 a minute) but the group is far cheaper. The choice is the
+  client's.
+- **Nothing else is kept**: no audit event for a post, a view or a delete (it
+  would outlive the item), and no log line names one. The sweep logs a count.
+- **Edge**: family `status`, 240 a minute per session, 2400 per workspace.
+
+### 3. The membership batch check
+
+`POST /v1/internal/membership/active-members` on membership-worker:
+`{ orgId, subjectIds }` (at most 500) → `{ members: [{ subjectId,
+memberships }] }`, only the active ones (an active member row AND a live
+organization-scoped role), each with every live role as policy facts. One SQL
+statement, the ids as one JSON parameter (`json_each`), so 150 ids bind two
+parameters. Service binding only: not routed by the edge (404, tested), and
+the Worker's public-hostname refusal applies.
+
+It replaced, in messaging-worker's `activeMembersAmong` (every send, group
+creation and member changes, and the Status list), one `authorization-context`
+call per member: a send to the largest group made 99 membership calls and now
+makes one. identity-worker's member photo route uses it for both people at
+once. The single-subject checks (bundle fetch, socket connect, opening a
+direct conversation) still use `authorization-context`, which is one call
+already.
+
+### 4. The admin members list with a full page
+
+`GET /v1/organizations/{org}/members?limit=100` bound 101 parameters in its
+role lookup (`IN ($2, …, $101)` plus the workspace) and failed on D1.
+Reproduced in `tests/membership-worker/src/profiles.test.ts` through the real
+edge and router on a binding that, like D1, refuses more than 100 bound
+parameters: 500 before the fix, 200 with 100 members after. The lookup now
+passes the ids as one JSON parameter, as the directory's and identity's
+lookups already did.
+
+### Verified, and how
+
+- `tests/membership-worker/src/profiles.test.ts` (29 tests): the about line,
+  uploads (types, sizes, magic bytes, a PNG renamed as WebP, an SVG), the
+  photo access rule end to end (edge → identity → membership → policy, one
+  SQLite database), caching headers and the 304, leaving on either side, ONE
+  membership call per photo, the batch route's correctness and limits, and the
+  100-member page.
+- `tests/messaging-worker/src/status.test.ts` (25 tests): posting, the device
+  rule, validation and sizes, the cap (and 35 racing posts), listing and
+  fetching, non-members, other workspaces, expiry never returned, authors who
+  left, author-only delete, the Worker's own `scheduled()` handler, a Status
+  key sent as an ordinary envelope, and the send path's single batch call.
+  `no-plaintext.test.ts` now posts a Status item and sends its key: the item's
+  ciphertext is in exactly one cell (its own row) and in no Mailbox, the audit
+  trail is unchanged, every cell of `messaging_status_items` is accounted for,
+  and after the sweep no trace of it remains.
+- `tests/db/src/profiles-status.test.ts` (16 tests): both migrations, the photo
+  repository, the cap under concurrency, expiry at the boundary, the sweep's
+  batches, the batch membership query (150 ids, two parameters) and the
+  101-parameter fix at the repository.
+- `tests/api-edge/src/up7-routes.test.ts` (15 tests): which Worker each route
+  reaches, methods, families, the actor, raw bodies and binary answers through
+  the edge, CORS. The fleet-exposure guard still passes (no Worker became
+  public). `packages/sdk/src/__tests__/up7.test.ts`.
+- **Not verified**: anything on stage or prod; the cron firing on Cloudflare
+  (only the handler was run); a real browser fetching a photo with the
+  session header. A pull request deploys nothing.
+
+### Departures and things found on the way
+
+- **Status is built although design §3.5 and §5 rule it out.** The owner
+  decided to add it; the design's reason (nothing behind the tab) no longer
+  holds, and its privacy promise is kept: Status is end-to-end encrypted, and
+  the server keeps no presence and no view.
+- **The photo URL is per workspace** (`/v1/organizations/{org}/members/{user}/
+  photo`), not `/v1/users/{user}/photo`: the access check is then one indexed
+  question. A browser caches a picture once per workspace it sees it in.
+- **No new policy action.** Photos reuse `organization.directory.read`;
+  Status reuses `organization.messaging.use`. policy-worker does not redeploy.
+- **Squareness is not checked by the server.** It checks type and size; the
+  client crops. Nothing is decoded server-side.
+- **The about line counts code points**, not UTF-16 units or graphemes: an
+  emoji with a skin tone counts as two.
+- **The batch user lookup gives `photo: null` when it is not told the
+  workspace** (`orgId`), because a photo URL is per workspace. "My
+  invitations" does not ask for photos.
+- **A Status item from a member who has left is hidden, not deleted**; it is
+  deleted at expiry like any other.
+- **Deleting an expired item answers 404** rather than succeeding.
+- **`activeMembersAmong` now requires an active member row as well as a live
+  organization role.** Removal and leaving change both in one batch, so the
+  answer is the same in practice; the old path read roles only.
+- **The send route was not touched for Status**: confirmed by test, not by
+  change.
 
 ## Departures from the design
 
