@@ -1236,7 +1236,7 @@ What the task built, in `apps/web-console-next` (no worker, no migration).
 
 ### Verified, and how
 
-- Unit (`tests/web-console-next/src/up/status.test.ts`, 26 tests; the
+- Unit (`tests/web-console-next/src/up/status.test.ts`, 22 tests; the
   suite is 451 tests): the encoder stays ≤ 64 KiB (WebP and the JPEG
   fallback) and ≤ 512 KiB for Status, cropper geometry, the photo cache (one
   fetch across a reload, a new version replaces the old, failures not
