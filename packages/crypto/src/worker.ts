@@ -30,6 +30,7 @@ import {
   type CallRequest,
   type MethodName,
   type Methods,
+  type ModuleInfo,
   type OpenRequest,
   type PublicPreKey,
   type SignedPublicPreKey,
@@ -80,9 +81,48 @@ function acquireLock(storeName: string, timeoutMs: number): Promise<() => void> 
  * Fetch the module with its integrity value and instantiate it. A module
  * whose bytes are not the ones this script was built with does not load.
  */
-async function loadModule(wasmUrl: string | undefined): Promise<void> {
-  const url = wasmUrl ?? String(new URL("../pkg/up_crypto_bg.wasm", import.meta.url));
-  await init({ module_or_path: fetch(url, { integrity: integrity.wasm }) });
+let loading: Promise<void> | undefined;
+
+function loadModule(wasmUrl: string | undefined): Promise<void> {
+  loading ??= (async () => {
+    const url = wasmUrl ?? String(new URL("../pkg/up_crypto_bg.wasm", import.meta.url));
+    await init({ module_or_path: fetch(url, { integrity: integrity.wasm }) });
+  })();
+  return loading;
+}
+
+async function moduleInfo(wasmUrl: string | undefined): Promise<ModuleInfo> {
+  await loadModule(wasmUrl);
+  return { libsignal: libsignalVersion(), wasmIntegrity: integrity.wasm };
+}
+
+/**
+ * Open the vault and read what it holds. IndexedDB can be missing or refuse
+ * (a browser with site data blocked, some private windows): that is its own
+ * error, so the page can say what is wrong instead of "the worker failed".
+ */
+async function openVault(storeName: string): Promise<{ vault: StateVault; saved: Uint8Array | undefined }> {
+  if (typeof indexedDB === "undefined") {
+    throw new CryptoError("storage_unavailable", "this browser has no IndexedDB");
+  }
+  let vault: StateVault;
+  try {
+    vault = await StateVault.open(storeName);
+  } catch (error) {
+    throw new CryptoError("storage_unavailable", describe(error));
+  }
+  try {
+    return { vault, saved: await vault.load() };
+  } catch (error) {
+    vault.close();
+    const known = toCryptoError(error);
+    // A record that does not decrypt is corrupt state, not missing storage.
+    throw known.code === "corrupt_state" ? known : new CryptoError("storage_unavailable", describe(error));
+  }
+}
+
+function describe(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 async function open(request: OpenRequest): Promise<StoreInfo> {
@@ -90,14 +130,23 @@ async function open(request: OpenRequest): Promise<StoreInfo> {
   const release = await acquireLock(request.storeName, request.lockTimeoutMs);
   try {
     await loadModule(request.wasmUrl);
-    const vault = await StateVault.open(request.storeName);
-    const saved = await vault.load();
+    const { vault, saved } = await openVault(request.storeName);
     let store: CryptoStore;
-    if (saved) {
-      store = CryptoStore.importState(saved);
-    } else {
-      store = CryptoStore.create(request.address.name, request.address.deviceId);
-      await vault.save(store.exportState());
+    try {
+      if (saved) {
+        store = CryptoStore.importState(saved);
+      } else {
+        store = CryptoStore.create(request.address.name, request.address.deviceId);
+        try {
+          await vault.save(store.exportState());
+        } catch (error) {
+          store.free();
+          throw new CryptoError("storage_unavailable", describe(error));
+        }
+      }
+    } catch (error) {
+      vault.close();
+      throw error;
     }
     opened = { store, vault, release };
     return {
@@ -105,6 +154,7 @@ async function open(request: OpenRequest): Promise<StoreInfo> {
       registrationId: store.registrationId,
       identityKey: store.identityKey,
       created: !saved,
+      appData: store.appData,
       libsignal: libsignalVersion(),
     };
   } catch (error) {
@@ -201,6 +251,16 @@ const handlers: Handlers = {
   },
   groupEncrypt: ({ store }, distributionId, plaintext) => store.groupEncrypt(distributionId, plaintext),
   groupDecrypt: ({ store }, sender, ciphertext) => store.groupDecrypt(sender.name, sender.deviceId, ciphertext),
+  setLocalDeviceId: ({ store }, deviceId) => {
+    store.setLocalDeviceId(deviceId);
+    return { name: store.name, deviceId: store.deviceId };
+  },
+  sessionCount: ({ store }) => store.sessionCount(),
+  appData: ({ store }) => store.appData,
+  setAppData: ({ store }, value) => {
+    store.setAppData(value);
+    return null;
+  },
   close: () => {
     shut();
     return null;
@@ -231,6 +291,15 @@ let queue: Promise<void> = Promise.resolve();
 scope.onmessage = (event) => {
   const request = event.data;
   queue = queue.then(async () => {
+    if (request.kind === "module-info") {
+      try {
+        scope.postMessage({ kind: "module-info", info: await moduleInfo(request.wasmUrl) });
+      } catch (error) {
+        const { code, message } = toCryptoError(error);
+        scope.postMessage({ kind: "module-info-failed", code, message });
+      }
+      return;
+    }
     if (request.kind === "open") {
       try {
         scope.postMessage({ kind: "opened", info: await open(request) });

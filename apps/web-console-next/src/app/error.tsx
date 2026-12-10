@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
  * Root segment error boundary — catches errors that escape the app shell
  * (e.g. thrown by `(app)/layout.tsx` itself). Rendered inside the root layout,
  * so the app's styles are available. Keeps a single page fault from
- * white-screening the whole console.
+ * white-screening the whole app.
  */
 export default function RootError({
   error,
@@ -26,7 +26,7 @@ export default function RootError({
       <div className="w-full max-w-md space-y-4 text-center">
         <h1 className="text-lg font-semibold tracking-tight">Something went wrong</h1>
         <p className="text-sm text-muted-foreground">
-          The console hit an unexpected error. Retry, or return to your organizations.
+          Up hit an unexpected error. Try again, or go back to your chats.
         </p>
         {error.digest && (
           <p className="font-mono text-[11px] text-muted-foreground/70">ref: {error.digest}</p>
@@ -41,10 +41,10 @@ export default function RootError({
           </button>
           <button
             type="button"
-            onClick={() => router.push("/orgs")}
+            onClick={() => router.push("/")}
             className="inline-flex h-9 items-center rounded-md bg-primary px-4 text-sm text-primary-foreground hover:bg-primary/90"
           >
-            Back to organizations
+            Back to chats
           </button>
         </div>
       </div>

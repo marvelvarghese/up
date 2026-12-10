@@ -1,0 +1,150 @@
+"use client";
+
+import * as React from "react";
+import { useRouter, useSelectedLayoutSegments } from "next/navigation";
+import { Button } from "@/components/ui/button";
+import { LastOrgRecorder } from "@/components/shell/last-org-recorder";
+import { wrap } from "@/lib/api";
+import { cn } from "@/lib/cn";
+import { clearLastOrgSlug, readLastOrgSlug } from "@/lib/last-org";
+import { qk, useApiQuery } from "@/lib/query";
+import { useSession } from "@/lib/session";
+import { useRequireAuth } from "@/lib/use-async";
+import { paneVisibility, shellView, workspacePath } from "@/lib/up/routes";
+import { ChatListPane } from "./chat-list";
+import { ConversationPane, EmptyDetail, Splash } from "./conversation";
+import { DeviceGate } from "./device-gate";
+import { DeviceProvider } from "./device-provider";
+import { SettingsDetail, SettingsMenuPane } from "./settings";
+import { UpMark } from "./up-mark";
+import { WorkspaceProvider } from "./workspace-context";
+
+/**
+ * The signed-in home: Up, for one workspace (design §3.1).
+ *
+ * Resolves the workspace in the URL and the member, makes this browser a
+ * device of theirs (the device gate), then shows the two panes. What each
+ * pane holds comes from the URL alone, through `shellView`.
+ */
+export function WorkspaceShell({ orgSlug }: { orgSlug: string }) {
+  const ready = useRequireAuth();
+  const router = useRouter();
+  const { client, setToken } = useSession();
+  const orgs = useApiQuery(
+    qk.orgs(),
+    () => wrap(async () => (await client.organizations.list()).organizations),
+    { enabled: ready },
+  );
+  const profile = useApiQuery(qk.profile(), () => wrap(async () => (await client.auth.getProfile()).user), {
+    enabled: ready,
+  });
+
+  const org = orgs.data?.find((candidate) => candidate.slug === orgSlug) ?? null;
+  const noWorkspaces = orgs.data !== null && orgs.data.length === 0;
+
+  // An account with no workspace has nothing to show: it creates or joins one.
+  React.useEffect(() => {
+    if (noWorkspaces) router.replace("/onboarding");
+  }, [noWorkspaces, router]);
+
+  // A remembered workspace that is gone must not be the landing place again.
+  React.useEffect(() => {
+    if (orgs.data && !org && readLastOrgSlug() === orgSlug) clearLastOrgSlug();
+  }, [orgs.data, org, orgSlug]);
+
+  // A session the server no longer accepts: back to sign-in.
+  const unauthenticated = orgs.error?.code === "unauthenticated" || profile.error?.code === "unauthenticated";
+  React.useEffect(() => {
+    if (!unauthenticated) return;
+    setToken(null);
+    router.replace("/login");
+  }, [unauthenticated, router, setToken]);
+
+  if (!ready || orgs.loading || profile.loading || noWorkspaces || unauthenticated) return <Splash />;
+
+  const error = orgs.error ?? profile.error;
+  if (error || !profile.data) {
+    return (
+      <Notice title="Couldn't open Up" body={error?.message ?? "Your account could not be loaded."}>
+        <Button
+          onClick={() => {
+            orgs.reload();
+            profile.reload();
+          }}
+        >
+          Try again
+        </Button>
+      </Notice>
+    );
+  }
+
+  if (!org) {
+    const other = orgs.data?.[0];
+    return (
+      <Notice
+        title="This workspace isn't yours to open"
+        body="It may have been removed, or you are no longer a member of it."
+      >
+        {other && <Button onClick={() => router.replace(workspacePath(other.slug))}>Open {other.name}</Button>}
+      </Notice>
+    );
+  }
+
+  return (
+    <WorkspaceProvider value={{ org, user: profile.data }}>
+      <LastOrgRecorder />
+      {/* Keyed: another workspace or member is another device and another store. */}
+      <DeviceProvider key={`${org.id}:${profile.data.id}`} orgId={org.id} userId={profile.data.id}>
+        <DeviceGate>
+          <Panes orgSlug={org.slug} />
+        </DeviceGate>
+      </DeviceProvider>
+    </WorkspaceProvider>
+  );
+}
+
+function Panes({ orgSlug }: { orgSlug: string }) {
+  const segments = useSelectedLayoutSegments();
+  const view = shellView(orgSlug, segments);
+  const activeSection = view.detail.kind === "settings" && view.phonePane === "detail" ? view.detail.section : null;
+
+  return (
+    <div className="flex h-dvh overflow-hidden bg-up-thread text-foreground" data-testid="messenger-shell">
+      <aside
+        data-testid="list-pane"
+        className={cn(
+          paneVisibility("list", view.phonePane),
+          "relative w-full flex-col bg-up-pane wide:w-[34%] wide:min-w-[300px] wide:max-w-[440px] wide:border-r",
+        )}
+      >
+        {view.list === "chats" ? (
+          <ChatListPane activeChatId={view.detail.kind === "chat" ? view.detail.chatId : null} />
+        ) : (
+          <SettingsMenuPane active={activeSection ?? (view.detail.kind === "settings" ? view.detail.section : null)} />
+        )}
+      </aside>
+      <main data-testid="detail-pane" className={cn(paneVisibility("detail", view.phonePane), "min-w-0 flex-1 flex-col")}>
+        {view.detail.kind === "chat" ? (
+          <ConversationPane chatId={view.detail.chatId} backHref={view.backHref} />
+        ) : view.detail.kind === "settings" ? (
+          <SettingsDetail section={view.detail.section} backHref={view.backHref} />
+        ) : (
+          <EmptyDetail />
+        )}
+      </main>
+    </div>
+  );
+}
+
+function Notice({ title, body, children }: { title: string; body: string; children?: React.ReactNode }) {
+  return (
+    <div className="grid min-h-dvh place-items-center bg-up-thread px-4" data-testid="workspace-notice">
+      <div className="w-full max-w-md rounded-2xl border bg-card p-6 text-center shadow-sm">
+        <UpMark className="mx-auto mb-4 h-11 w-11" />
+        <h1 className="text-lg font-semibold tracking-tight">{title}</h1>
+        <p className="mt-2 text-sm text-muted-foreground">{body}</p>
+        {children && <div className="mt-5 flex justify-center gap-2">{children}</div>}
+      </div>
+    </div>
+  );
+}

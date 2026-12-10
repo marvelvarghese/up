@@ -61,6 +61,11 @@ export interface StoreInfo {
   identityKey: Uint8Array;
   /** True when this open created the identity; false when it was read back. */
   created: boolean;
+  /**
+   * The application's record kept with the keys (`setAppData`), as it was
+   * when the store opened. Empty for a store that has never been given one.
+   */
+  appData: string;
   /** The libsignal tag the module was built from. */
   libsignal: string;
 }
@@ -79,6 +84,7 @@ export type CryptoErrorCode =
   | "protocol_error"
   | "store_locked"
   | "store_closed"
+  | "storage_unavailable"
   | "worker_failed";
 
 const CODES: ReadonlySet<string> = new Set<CryptoErrorCode>([
@@ -94,6 +100,7 @@ const CODES: ReadonlySet<string> = new Set<CryptoErrorCode>([
   "protocol_error",
   "store_locked",
   "store_closed",
+  "storage_unavailable",
   "worker_failed",
 ]);
 
@@ -142,6 +149,14 @@ export interface Methods {
   processSenderKeyDistributionMessage: { args: [sender: Address, message: Uint8Array]; result: null };
   groupEncrypt: { args: [distributionId: string, plaintext: Uint8Array]; result: Uint8Array };
   groupDecrypt: { args: [sender: Address, ciphertext: Uint8Array]; result: Uint8Array };
+  /**
+   * Give this device the number its server assigned. Refused with
+   * `invalid_argument` once a session or a sender key exists.
+   */
+  setLocalDeviceId: { args: [deviceId: number]; result: Address };
+  sessionCount: { args: []; result: number };
+  appData: { args: []; result: string };
+  setAppData: { args: [value: string]; result: null };
   /** Release the store's lock; the worker can then be terminated. */
   close: { args: []; result: null };
   /** Delete the stored state and its wrapping key, then close. */
@@ -163,6 +178,8 @@ export const MUTATING: ReadonlySet<MethodName> = new Set<MethodName>([
   "processSenderKeyDistributionMessage",
   "groupEncrypt",
   "groupDecrypt",
+  "setLocalDeviceId",
+  "setAppData",
 ]);
 
 export interface OpenRequest {
@@ -184,9 +201,25 @@ export interface CallRequest<M extends MethodName = MethodName> {
   args: Methods[M]["args"];
 }
 
-export type WorkerRequest = OpenRequest | CallRequest;
+/** Load the module and report what it is, without opening a store. */
+export interface ModuleInfoRequest {
+  kind: "module-info";
+  wasmUrl?: string;
+}
+
+/** What the running module is: for an About panel. */
+export interface ModuleInfo {
+  /** The libsignal tag the module was built from (`libsignalVersion()`). */
+  libsignal: string;
+  /** The integrity value the module was fetched with: `sha256-<base64>`. */
+  wasmIntegrity: string;
+}
+
+export type WorkerRequest = OpenRequest | CallRequest | ModuleInfoRequest;
 
 export type WorkerResponse =
+  | { kind: "module-info"; info: ModuleInfo }
+  | { kind: "module-info-failed"; code: CryptoErrorCode; message: string }
   | { kind: "opened"; info: StoreInfo }
   | { kind: "open-failed"; code: CryptoErrorCode; message: string }
   | { kind: "result"; id: number; result: unknown }

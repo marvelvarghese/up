@@ -29,6 +29,12 @@ pub struct StateProto {
     pub next_signed_pre_key_id: u32,
     #[prost(uint32, tag = "8")]
     pub next_kyber_pre_key_id: u32,
+    /// The application's own record, kept with the keys so the two cannot
+    /// drift apart: the web client stores the server's id for this device
+    /// here. Opaque to this crate. Absent (empty) in states written before
+    /// the field existed.
+    #[prost(string, tag = "9")]
+    pub app_data: String,
     /// The identity key last trusted for each remote address.
     #[prost(message, repeated, tag = "10")]
     pub identities: Vec<AddressedRecord>,

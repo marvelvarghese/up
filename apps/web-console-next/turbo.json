@@ -4,6 +4,7 @@
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
+      "env": ["GITHUB_SHA", "NEXT_PUBLIC_BUILD_COMMIT"],
       "outputs": [".open-next/**", ".next/**", "!.next/cache/**"]
     }
   }

@@ -92,11 +92,11 @@ describe("postCreatePath", () => {
     );
   });
 
-  it("routes everything else to the new org's projects dashboard", () => {
-    expect(postCreatePath("parent", { kind: "scratch" }, "acme")).toBe("/orgs/acme/projects");
-    expect(postCreatePath("child", { kind: "scratch" }, "acme")).toBe("/orgs/acme/projects");
+  it("routes everything else to the new workspace's home, the messenger", () => {
+    expect(postCreatePath("parent", { kind: "scratch" }, "acme")).toBe("/w/acme");
+    expect(postCreatePath("child", { kind: "scratch" }, "acme")).toBe("/w/acme");
     expect(postCreatePath("child", { kind: "template", templateId: "web-app" }, "acme")).toBe(
-      "/orgs/acme/projects",
+      "/w/acme",
     );
   });
 

@@ -78,6 +78,23 @@ export class CryptoStore {
         wasm.__wbg_cryptostore_free(ptr, 0);
     }
     /**
+     * The application's own record, exported and imported with the keys.
+     * Opaque here; empty until `setAppData` is called.
+     * @returns {string}
+     */
+    get appData() {
+        let deferred1_0;
+        let deferred1_1;
+        try {
+            const ret = wasm.cryptostore_appData(this.__wbg_ptr);
+            deferred1_0 = ret[0];
+            deferred1_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+        }
+    }
+    /**
      * This device's sender key for a group (a distribution id), created on
      * first use, as the message to send to each member over a 1:1 session.
      * @param {string} distribution
@@ -506,6 +523,43 @@ export class CryptoStore {
             wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
         }
         return v3;
+    }
+    /**
+     * Sessions this device holds with other devices.
+     * @returns {number}
+     */
+    sessionCount() {
+        const ret = wasm.cryptostore_sessionCount(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * Replace the application's record. At most 4096 bytes: it is for a few
+     * identifiers, not for messages.
+     * @param {string} value
+     */
+    setAppData(value) {
+        const ptr0 = passStringToWasm0(value, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.cryptostore_setAppData(this.__wbg_ptr, ptr0, len0);
+        if (ret[1]) {
+            throw takeFromExternrefTable0(ret[0]);
+        }
+    }
+    /**
+     * Give this device the number its server assigned at registration.
+     *
+     * A store is created before the server has seen it, so it starts with a
+     * provisional device id. The number is part of the address every session
+     * and sender key is bound to, so it can change only while there are
+     * none: afterwards this fails with `invalid_argument`. Setting the id it
+     * already has always succeeds.
+     * @param {number} device
+     */
+    setLocalDeviceId(device) {
+        const ret = wasm.cryptostore_setLocalDeviceId(this.__wbg_ptr, device);
+        if (ret[1]) {
+            throw takeFromExternrefTable0(ret[0]);
+        }
     }
     /**
      * Accept `identityKey` for a remote device, replacing any other. This is

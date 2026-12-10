@@ -7,6 +7,7 @@ import { resolvePostAuthDestination } from "@/lib/last-org";
 import { createClient } from "@/lib/api";
 import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
+import { readPendingJoin } from "@/lib/up/pending-join";
 
 // Human-readable copy for the `error` codes the identity-worker callback may
 // return in the URL fragment.
@@ -47,9 +48,9 @@ export default function OAuthCallbackPage() {
     if (token) {
       setToken(token);
       toast({ kind: "success", title: "Signed in" });
-      void resolvePostAuthDestination(createClient(target, token)).then((dest) =>
-        router.replace(dest),
-      );
+      // An invitation link opened before signing in comes first.
+      if (readPendingJoin()) router.replace("/join");
+      else void resolvePostAuthDestination(createClient(target, token)).then((dest) => router.replace(dest));
       return;
     }
 

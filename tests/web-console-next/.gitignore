@@ -1,0 +1,4 @@
+# Playwright: traces of a failed run, and the screenshots the shell test takes
+# (the ones worth keeping are copied to specs/epics/up-messenger/design/up2-shell).
+test-results/
+e2e/.screenshots/

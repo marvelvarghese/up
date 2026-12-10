@@ -25,6 +25,7 @@ export const __wbg_set_signedpublicprekey_publicKey: (a: number, b: number, c: n
 export const __wbg_set_signedpublicprekey_signature: (a: number, b: number, c: number) => void;
 export const __wbg_signedpublicprekey_free: (a: number, b: number) => void;
 export const compareFingerprints: (a: number, b: number, c: number, d: number) => [number, number, number];
+export const cryptostore_appData: (a: number) => [number, number];
 export const cryptostore_create: (a: number, b: number, c: number) => [number, number, number];
 export const cryptostore_createSenderKeyDistributionMessage: (a: number, b: number, c: number) => [number, number, number, number];
 export const cryptostore_decrypt: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number, number, number];
@@ -47,6 +48,9 @@ export const cryptostore_processPreKeyBundle: (a: number, b: number, c: number, 
 export const cryptostore_processSenderKeyDistributionMessage: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
 export const cryptostore_registrationId: (a: number) => number;
 export const cryptostore_remoteIdentity: (a: number, b: number, c: number, d: number) => [number, number, number, number];
+export const cryptostore_sessionCount: (a: number) => number;
+export const cryptostore_setAppData: (a: number, b: number, c: number) => [number, number];
+export const cryptostore_setLocalDeviceId: (a: number, b: number) => [number, number];
 export const cryptostore_trustIdentity: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number];
 export const libsignalVersion: () => [number, number];
 export const start: () => void;

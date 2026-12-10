@@ -115,11 +115,35 @@ export class CryptoStore {
      */
     remoteIdentity(remote_name: string, remote_device: number): Uint8Array | undefined;
     /**
+     * Sessions this device holds with other devices.
+     */
+    sessionCount(): number;
+    /**
+     * Replace the application's record. At most 4096 bytes: it is for a few
+     * identifiers, not for messages.
+     */
+    setAppData(value: string): void;
+    /**
+     * Give this device the number its server assigned at registration.
+     *
+     * A store is created before the server has seen it, so it starts with a
+     * provisional device id. The number is part of the address every session
+     * and sender key is bound to, so it can change only while there are
+     * none: afterwards this fails with `invalid_argument`. Setting the id it
+     * already has always succeeds.
+     */
+    setLocalDeviceId(device: number): void;
+    /**
      * Accept `identityKey` for a remote device, replacing any other. This is
      * the deliberate step after an `untrusted_identity` error. Returns true
      * when a different key was replaced.
      */
     trustIdentity(remote_name: string, remote_device: number, identity_key: Uint8Array | number[]): boolean;
+    /**
+     * The application's own record, exported and imported with the keys.
+     * Opaque here; empty until `setAppData` is called.
+     */
+    readonly appData: string;
     readonly deviceId: number;
     /**
      * The public identity key: 33 bytes, what a server stores and a bundle
@@ -240,6 +264,7 @@ export interface InitOutput {
     readonly __wbg_set_signedpublicprekey_signature: (a: number, b: number, c: number) => void;
     readonly __wbg_signedpublicprekey_free: (a: number, b: number) => void;
     readonly compareFingerprints: (a: number, b: number, c: number, d: number) => [number, number, number];
+    readonly cryptostore_appData: (a: number) => [number, number];
     readonly cryptostore_create: (a: number, b: number, c: number) => [number, number, number];
     readonly cryptostore_createSenderKeyDistributionMessage: (a: number, b: number, c: number) => [number, number, number, number];
     readonly cryptostore_decrypt: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number, number, number];
@@ -262,6 +287,9 @@ export interface InitOutput {
     readonly cryptostore_processSenderKeyDistributionMessage: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly cryptostore_registrationId: (a: number) => number;
     readonly cryptostore_remoteIdentity: (a: number, b: number, c: number, d: number) => [number, number, number, number];
+    readonly cryptostore_sessionCount: (a: number) => number;
+    readonly cryptostore_setAppData: (a: number, b: number, c: number) => [number, number];
+    readonly cryptostore_setLocalDeviceId: (a: number, b: number) => [number, number];
     readonly cryptostore_trustIdentity: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number];
     readonly libsignalVersion: () => [number, number];
     readonly start: () => void;

@@ -1,0 +1,330 @@
+// The API the messenger talks to, played by the test.
+//
+// Every request to an api-edge host is answered here, in the server's own
+// envelopes ({ data, meta } and { error }). It keeps just enough state to
+// behave like the real routes the first-run flow uses: one identity key per
+// member (409 identity_key_mismatch, replaceIdentity), revocation, and prekey
+// counts. Requests are recorded so a test can assert what the page sent.
+import type { BrowserContext, Route } from "@playwright/test";
+
+export const ORG_ID = "org_0000000000000000000000000000a001";
+export const SELF_ID = "usr_000000000000000000000000000000aa";
+
+const b64len = (value: string): number => Buffer.from(value, "base64").length;
+
+export interface RecordedRequest {
+  method: string;
+  path: string;
+  body: unknown;
+}
+
+export interface MockPerson {
+  userId: string;
+  displayName: string | null;
+  email: string | null;
+  role: string;
+}
+
+interface MockDevice {
+  id: string;
+  name: string;
+  registrationId: number;
+  identityKey: string;
+  createdAt: string;
+  lastSeenAt: string;
+  revokedAt: string | null;
+  deviceNumber?: number;
+  oneTime: number;
+  kyberOneTime: number;
+}
+
+export interface MockOptions {
+  /** Serve GET …/directory (names for every member). Off: 404, as before UP-6. */
+  directory?: boolean;
+  /** Serve GET /v1/invitations/mine. Off: 404. */
+  myInvitations?: { id: string; organization: { id: string; name: string }; role: string; invitedBy: { displayName: string | null }; expiresAt: string }[] | null;
+  organizations?: { id: string; name: string; slug: string; createdAt: string }[];
+  /** Return `deviceNumber` with a registered device. */
+  deviceNumber?: number | null;
+}
+
+export class MockApi {
+  readonly requests: RecordedRequest[] = [];
+  readonly unhandled: string[] = [];
+  readonly blocked: string[] = [];
+  user = { id: SELF_ID, email: "asha@example.com", displayName: "Asha Rao" as string | null, lastOrgSlug: null as string | null };
+  organizations: { id: string; name: string; slug: string; createdAt: string }[];
+  people: MockPerson[] = [
+    { userId: SELF_ID, displayName: "Asha Rao", email: "asha@example.com", role: "owner" },
+    { userId: "usr_000000000000000000000000000000b1", displayName: "Ben Okafor", email: "ben@example.com", role: "viewer" },
+    { userId: "usr_000000000000000000000000000000c2", displayName: "Chiara Bianchi", email: "chiara@example.com", role: "admin" },
+    { userId: "usr_000000000000000000000000000000d3", displayName: "Dmitri Volkov", email: "dmitri@example.com", role: "viewer" },
+    { userId: "usr_000000000000000000000000000000e4", displayName: null, email: "elif.kaya@example.com", role: "viewer" },
+  ];
+  devices: MockDevice[] = [];
+  invitations: { id: string; email: string; role: string; status: string; invitedBy: string; expiresAt: string; createdAt: string; acceptedAt: null; revokedAt: null }[] = [];
+  private serial = 0;
+
+  constructor(private readonly options: MockOptions = {}) {
+    this.organizations = options.organizations ?? [
+      { id: ORG_ID, name: "Harbour Street", slug: "harbour-street", createdAt: "2026-11-01T09:00:00.000Z" },
+    ];
+  }
+
+  /** Answer the API from here, and refuse everything else that is not this machine. */
+  async install(context: BrowserContext): Promise<void> {
+    await context.route(
+      (url) => !["localhost", "127.0.0.1"].includes(url.hostname),
+      (route) => {
+        this.blocked.push(route.request().url());
+        return route.abort();
+      },
+    );
+    await context.route(/^https:\/\/up-api-edge-[a-z]+\.[a-z0-9-]+\.workers\.dev\//, (route) => this.handle(route));
+  }
+
+  /** A session that exists only in this browser profile's localStorage. */
+  async signIn(context: BrowserContext): Promise<void> {
+    await context.addInitScript(() => {
+      if (window.sessionStorage.getItem("e2e.seeded")) return;
+      window.sessionStorage.setItem("e2e.seeded", "1");
+      window.localStorage.setItem("up.next.token", "e2e-mock-session");
+    });
+  }
+
+  calls(method: string, pattern: RegExp): RecordedRequest[] {
+    return this.requests.filter((request) => request.method === method && pattern.test(request.path));
+  }
+
+  /** A device registered from some other browser, with another identity key. */
+  seedOtherDevice(name = "Firefox on Windows"): MockDevice {
+    const identity = Buffer.concat([Buffer.from([0x05]), Buffer.alloc(32, 0x42)]).toString("base64");
+    const device: MockDevice = {
+      id: `dev_${String(++this.serial).padStart(32, "f")}`,
+      name,
+      registrationId: 4242,
+      identityKey: identity,
+      createdAt: "2026-11-20T08:00:00.000Z",
+      lastSeenAt: "2026-12-01T08:00:00.000Z",
+      revokedAt: null,
+      oneTime: 100,
+      kyberOneTime: 100,
+    };
+    this.devices.push(device);
+    return device;
+  }
+
+  private active(): MockDevice[] {
+    return this.devices.filter((device) => !device.revokedAt);
+  }
+
+  private async handle(route: Route): Promise<void> {
+    const request = route.request();
+    const cors = {
+      "access-control-allow-origin": "*",
+      "access-control-allow-headers": "*",
+      "access-control-allow-methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
+      "access-control-expose-headers": "*",
+    };
+    if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
+
+    const url = new URL(request.url());
+    let body: unknown = null;
+    try {
+      body = request.postDataJSON();
+    } catch {
+      body = null;
+    }
+    this.requests.push({ method: request.method(), path: url.pathname, body });
+
+    const send = (status: number, payload: unknown) =>
+      route.fulfill({
+        status,
+        headers: { ...cors, "content-type": "application/json", "x-request-id": "req_e2e" },
+        body: JSON.stringify(payload),
+      });
+    const ok = (data: unknown, status = 200) => send(status, { data, meta: { requestId: "req_e2e", cursor: null } });
+    const fail = (status: number, code: string, message: string) =>
+      send(status, { error: { code, message, details: {}, requestId: "req_e2e" } });
+
+    if (request.headers()["authorization"] !== "Bearer e2e-mock-session" && !url.pathname.startsWith("/v1/auth/oauth")) {
+      return fail(401, "unauthenticated", "Authentication required");
+    }
+
+    const result = this.respond(request.method(), url.pathname, body);
+    if (!result) {
+      this.unhandled.push(`${request.method()} ${url.pathname}`);
+      return fail(404, "not_found", `Route not found: ${url.pathname}`);
+    }
+    if ("error" in result) return fail(result.status, result.error, result.message);
+    return ok(result.data, result.status ?? 200);
+  }
+
+  private respond(
+    method: string,
+    path: string,
+    body: unknown,
+  ): { data: unknown; status?: number } | { error: string; status: number; message: string } | null {
+    const notFound = { error: "not_found", status: 404, message: "Not found" } as const;
+    if (path === "/v1/auth/oauth/providers") return { data: { providers: [] } };
+    if (path === "/v1/auth/profile") {
+      if (method === "PATCH") Object.assign(this.user, body);
+      return { data: { user: this.user } };
+    }
+    if (path === "/v1/invitations/mine" && method === "GET") {
+      return this.options.myInvitations ? { data: this.options.myInvitations } : notFound;
+    }
+    if (path === "/v1/organizations") {
+      if (method === "GET") return { data: { organizations: this.organizations } };
+      if (method === "POST") {
+        const name = String((body as { name?: unknown }).name ?? "");
+        const organization = {
+          id: ORG_ID,
+          name,
+          slug: name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""),
+          createdAt: "2026-12-10T10:00:00.000Z",
+        };
+        this.organizations.push(organization);
+        this.people = this.people.filter((person) => person.userId === SELF_ID);
+        return { data: { organization, membership: { role: "owner", joinedAt: organization.createdAt } }, status: 201 };
+      }
+    }
+
+    const scoped = /^\/v1\/organizations\/([^/]+)(\/.*)?$/.exec(path);
+    if (!scoped) return null;
+    if (!this.organizations.some((organization) => organization.id === scoped[1])) return notFound;
+    const rest = scoped[2] ?? "";
+
+    if (rest === "/directory" && method === "GET") {
+      if (!this.options.directory) return notFound;
+      return {
+        data: {
+          members: this.people.map((person) => ({ ...person, joinedAt: "2026-11-02T09:00:00.000Z" })),
+        },
+      };
+    }
+    if (rest === "/members" && method === "GET") {
+      return {
+        data: {
+          members: this.people.map((person, index) => ({
+            id: `mem_${String(index).padStart(32, "0")}`,
+            subjectType: "user",
+            subjectId: person.userId,
+            status: "active",
+            joinedAt: "2026-11-02T09:00:00.000Z",
+            roles: [{ role: person.role, scopeKind: "organization" }],
+          })),
+        },
+      };
+    }
+    if (rest === "/invitations") {
+      if (method === "GET") return { data: { invitations: this.invitations } };
+      if (method === "POST") {
+        const { email, role } = body as { email: string; role: string };
+        const invitation = {
+          id: `inv_${String(++this.serial).padStart(32, "0")}`,
+          email,
+          role,
+          status: "pending",
+          invitedBy: SELF_ID,
+          expiresAt: "2026-12-17T10:00:00.000Z",
+          createdAt: "2026-12-10T10:00:00.000Z",
+          acceptedAt: null,
+          revokedAt: null,
+        };
+        this.invitations.push(invitation);
+        return { data: { invitation, delivery: { mode: "local_debug", token: "ab".repeat(32) } }, status: 201 };
+      }
+    }
+
+    if (rest === "/devices") {
+      if (method === "GET") return { data: { devices: this.active().map(publicDevice) } };
+      if (method === "POST") {
+        const request = body as {
+          registrationId: number;
+          identityKey: string;
+          name: string;
+          oneTimePreKeys: unknown[];
+          kyberOneTimePreKeys: unknown[];
+          replaceIdentity?: boolean;
+        };
+        const others = this.active().filter((device) => device.identityKey !== request.identityKey);
+        const revokedDeviceIds: string[] = [];
+        if (others.length > 0) {
+          if (!request.replaceIdentity) {
+            return { error: "identity_key_mismatch", status: 409, message: "This member has a device with a different identity key" };
+          }
+          for (const device of others) {
+            device.revokedAt = "2026-12-10T10:00:00.000Z";
+            revokedDeviceIds.push(device.id);
+          }
+        }
+        const device: MockDevice = {
+          id: `dev_${String(++this.serial).padStart(32, "0")}`,
+          name: request.name,
+          registrationId: request.registrationId,
+          identityKey: request.identityKey,
+          createdAt: "2026-12-10T10:00:00.000Z",
+          lastSeenAt: "2026-12-10T10:00:00.000Z",
+          revokedAt: null,
+          oneTime: request.oneTimePreKeys.length,
+          kyberOneTime: request.kyberOneTimePreKeys.length,
+          ...(this.options.deviceNumber ? { deviceNumber: this.options.deviceNumber } : {}),
+        };
+        this.devices.push(device);
+        return {
+          data: {
+            device: publicDevice(device),
+            revokedDeviceIds,
+            prekeys: { oneTime: device.oneTime, kyberOneTime: device.kyberOneTime },
+          },
+          status: 201,
+        };
+      }
+    }
+
+    const deviceRoute = /^\/devices\/(dev_[0-9a-f]{32})(\/prekeys(\/count)?)?$/.exec(rest);
+    if (deviceRoute) {
+      const device = this.active().find((candidate) => candidate.id === deviceRoute[1]);
+      if (!device) return notFound;
+      if (!deviceRoute[2] && method === "DELETE") {
+        device.revokedAt = "2026-12-10T10:00:00.000Z";
+        return { data: { device: publicDevice(device) } };
+      }
+      if (deviceRoute[3] && method === "GET") {
+        return { data: { prekeys: { oneTime: device.oneTime, kyberOneTime: device.kyberOneTime } } };
+      }
+      if (deviceRoute[2] && !deviceRoute[3] && method === "PUT") {
+        const upload = body as { oneTimePreKeys?: unknown[]; kyberOneTimePreKeys?: unknown[] };
+        device.oneTime += upload.oneTimePreKeys?.length ?? 0;
+        device.kyberOneTime += upload.kyberOneTimePreKeys?.length ?? 0;
+        return { data: { prekeys: { oneTime: device.oneTime, kyberOneTime: device.kyberOneTime } } };
+      }
+    }
+    return null;
+  }
+}
+
+function publicDevice(device: MockDevice) {
+  const { id, name, registrationId, identityKey, createdAt, lastSeenAt, revokedAt, deviceNumber } = device;
+  return {
+    id,
+    name,
+    registrationId,
+    identityKey,
+    createdAt,
+    lastSeenAt,
+    revokedAt,
+    ...(deviceNumber !== undefined ? { deviceNumber } : {}),
+  };
+}
+
+/** The decoded sizes of the keys in a registration or a top-up, for assertions. */
+export function keySizes(keys: { publicKey: string; signature?: string }[]): { publicKey: number[]; signature: number[] } {
+  return {
+    publicKey: [...new Set(keys.map((key) => b64len(key.publicKey)))],
+    signature: [...new Set(keys.map((key) => (key.signature ? b64len(key.signature) : 0)))],
+  };
+}
+
+export { b64len };

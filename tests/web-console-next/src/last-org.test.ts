@@ -4,8 +4,8 @@ import {
 } from "@web-console-next/lib/last-org";
 
 describe("defaultOrgDestination", () => {
-  it("routes to the last-used org's projects when one is remembered", () => {
-    expect(defaultOrgDestination("acme")).toBe("/orgs/acme/projects");
+  it("routes to the last-used workspace's messenger when one is remembered", () => {
+    expect(defaultOrgDestination("acme")).toBe("/w/acme");
   });
 
   it("falls back to onboarding when none is remembered — there is no org-less landing view", () => {
@@ -19,8 +19,8 @@ describe("defaultOrgDestination", () => {
     expect(defaultOrgDestination(null, true)).toBe("/onboarding");
   });
 
-  it("baseline (soloMode=false) still lands on projects", () => {
-    expect(defaultOrgDestination("acme", false)).toBe("/orgs/acme/projects");
+  it("with Solo off a workspace's home is the messenger", () => {
+    expect(defaultOrgDestination("acme", false)).toBe("/w/acme");
   });
 });
 
@@ -40,7 +40,7 @@ describe("resolvePostAuthDestination", () => {
       auth: profile("acme"),
       organizations: { list: async () => ({ organizations: [] }) },
     });
-    expect(dest).toBe("/orgs/acme/projects");
+    expect(dest).toBe("/w/acme");
   });
 
   it("sends a first sign-in (no orgs) to mandatory onboarding", async () => {
@@ -63,7 +63,7 @@ describe("resolvePostAuthDestination", () => {
         }),
       },
     });
-    expect(dest).toBe("/orgs/alpha/projects");
+    expect(dest).toBe("/w/alpha");
   });
 
   it("still resolves via the org list when the profile read fails", async () => {
@@ -73,7 +73,7 @@ describe("resolvePostAuthDestination", () => {
         list: async () => ({ organizations: [org("org_a", "alpha", "2026-01-01T00:00:00Z")] }),
       },
     });
-    expect(dest).toBe("/orgs/alpha/projects");
+    expect(dest).toBe("/w/alpha");
   });
 
   it("falls back to the local cache (empty here) when every read fails", async () => {

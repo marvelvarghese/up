@@ -1,0 +1,138 @@
+/**
+ * The messenger's URLs and what each one shows. Pure, so the two-pane /
+ * one-pane behaviour is decided in one tested place and the components only
+ * render the answer. Dependency-free.
+ *
+ *   /w/{workspace}                    the chat list        (and the empty state beside it)
+ *   /w/{workspace}/c/{chat}           a conversation
+ *   /w/{workspace}/settings           the settings menu    (and Profile beside it)
+ *   /w/{workspace}/settings/{section} one settings section
+ *
+ * Wide screens show two panes, the list (or menu) on the left and the detail
+ * on the right. Phones show one: the list until a detail is open, then the
+ * detail with a back arrow that returns to the list.
+ */
+
+export const SETTINGS_SECTIONS = [
+  { id: "profile", label: "Profile", hint: "Your name and email" },
+  { id: "devices", label: "Devices", hint: "Browsers signed in as you" },
+  { id: "workspace", label: "Workspace", hint: "People and invitations" },
+  { id: "appearance", label: "Appearance", hint: "Light, dark or system" },
+  { id: "about", label: "About", hint: "Version, source and licence" },
+] as const;
+
+export type SettingsSection = (typeof SETTINGS_SECTIONS)[number]["id"];
+
+export function isSettingsSection(value: string | null | undefined): value is SettingsSection {
+  return SETTINGS_SECTIONS.some((section) => section.id === value);
+}
+
+const enc = encodeURIComponent;
+
+export function workspacePath(orgSlug: string): string {
+  return `/w/${enc(orgSlug)}`;
+}
+
+export function chatPath(orgSlug: string, chatId: string): string {
+  return `/w/${enc(orgSlug)}/c/${enc(chatId)}`;
+}
+
+export function settingsPath(orgSlug: string, section?: SettingsSection): string {
+  return section ? `/w/${enc(orgSlug)}/settings/${section}` : `/w/${enc(orgSlug)}/settings`;
+}
+
+export type ListPane = "chats" | "settings";
+
+export type DetailPane =
+  /** Nothing open: the lock mark and the line about encryption. */
+  | { kind: "empty" }
+  | { kind: "chat"; chatId: string }
+  | { kind: "settings"; section: SettingsSection };
+
+export interface ShellView {
+  /** What the left pane holds. */
+  list: ListPane;
+  /** What the right pane holds on a wide screen. */
+  detail: DetailPane;
+  /**
+   * Which single pane a phone shows. A wide screen shows both and ignores it.
+   */
+  phonePane: "list" | "detail";
+  /** Where the detail pane's back arrow goes (phones only). */
+  backHref: string;
+}
+
+/**
+ * The view for a URL, from the path segments below `/w/{workspace}` (what
+ * Next's `useSelectedLayoutSegments` gives the workspace layout).
+ */
+export function shellView(orgSlug: string, segments: readonly string[]): ShellView {
+  const [first, second] = segments;
+  if (first === "c" && second) {
+    return {
+      list: "chats",
+      detail: { kind: "chat", chatId: decodeURIComponent(second) },
+      phonePane: "detail",
+      backHref: workspacePath(orgSlug),
+    };
+  }
+  if (first === "settings") {
+    if (isSettingsSection(second)) {
+      return {
+        list: "settings",
+        detail: { kind: "settings", section: second },
+        phonePane: "detail",
+        backHref: settingsPath(orgSlug),
+      };
+    }
+    // The menu alone: a wide screen fills the right pane with the first section.
+    return {
+      list: "settings",
+      detail: { kind: "settings", section: "profile" },
+      phonePane: "list",
+      backHref: workspacePath(orgSlug),
+    };
+  }
+  return { list: "chats", detail: { kind: "empty" }, phonePane: "list", backHref: workspacePath(orgSlug) };
+}
+
+/** The widest viewport that is laid out as a phone (one pane). */
+export const PHONE_MAX_WIDTH = 640;
+
+/**
+ * The Tailwind classes that show or hide a pane: the phone's one pane is
+ * always laid out; the other appears from the `wide` breakpoint (641 px,
+ * tailwind.config.mjs), which is where the second pane fits.
+ */
+export function paneVisibility(pane: "list" | "detail", phonePane: "list" | "detail"): string {
+  return pane === phonePane ? "flex" : "hidden wide:flex";
+}
+
+// ---------------------------------------------------------------------------
+// Invitation links
+// ---------------------------------------------------------------------------
+
+export interface JoinTarget {
+  orgId: string;
+  token: string;
+}
+
+/**
+ * The link an invited person opens. The workspace and the one-time token ride
+ * in the fragment, which a browser never sends to a server, so the token is
+ * in no access log.
+ */
+export function joinLink(origin: string, target: JoinTarget): string {
+  return `${origin.replace(/\/$/, "")}/join#org=${enc(target.orgId)}&token=${enc(target.token)}`;
+}
+
+/** Read `#org=…&token=…` back; null unless both are well formed. */
+export function parseJoinFragment(hash: string | null | undefined): JoinTarget | null {
+  const raw = (hash ?? "").replace(/^#/, "");
+  if (!raw) return null;
+  const params = new URLSearchParams(raw);
+  const orgId = params.get("org") ?? "";
+  const token = params.get("token") ?? "";
+  if (!/^org_[0-9a-f]{32}$/.test(orgId) || !/^[0-9a-f]{64}$/.test(token)) return null;
+  return { orgId, token };
+}

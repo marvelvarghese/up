@@ -30,7 +30,11 @@ fallback recorded in UP-A before UP2 starts.
 - the gzipped module is under 1.5 MB, and the number is recorded in the status file
 - the repository carries libsignal's AGPL notice and the app has an About panel linking to the source
 
-## UP2 — devices and keys
+## UP2 — devices and keys ✅
+
+Built by UP-3 (server) and UP-4 (client). Every line below that can be true
+before a deploy is true; the first two need a live environment and are to be
+checked on stage after the merge (IMPLEMENTATION-STATUS.md has the table).
 
 `apps/messaging-worker` behind the edge API; the D1 migration for `device`
 and `prekey`; registration, listing, revocation, prekey replenishment and

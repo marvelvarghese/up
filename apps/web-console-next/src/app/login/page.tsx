@@ -11,7 +11,9 @@ import { Label } from "@/components/ui/label";
 import { useSession } from "@/lib/session";
 import { resolvePostAuthDestination } from "@/lib/last-org";
 import { wrap, createClient } from "@/lib/api";
-import { consoleTitle } from "@/lib/app-config";
+import { brandName } from "@/lib/app-config";
+import { UpMark } from "@/components/up/up-mark";
+import { readPendingJoin } from "@/lib/up/pending-join";
 import { useToast } from "@/components/ui/toast";
 import { ZodForm } from "@/components/ui/zod-form";
 import type { OAuthProviderInfo } from "@saas/contracts/auth";
@@ -35,6 +37,11 @@ const PROVIDER_ICONS: Record<string, React.ReactNode> = {
     </svg>
   ),
 };
+
+/** Where a fresh sign-in goes: back to a waiting invitation link, else home. */
+async function afterSignIn(client: Parameters<typeof resolvePostAuthDestination>[0]): Promise<string> {
+  return readPendingJoin() ? "/join" : resolvePostAuthDestination(client);
+}
 
 export default function LoginPage() {
   const router = useRouter();
@@ -73,11 +80,9 @@ export default function LoginPage() {
     <div className="min-h-screen grid place-items-center bg-gradient-to-br from-background via-background to-primary/5 px-4">
       <div className="w-full max-w-md space-y-4">
         <div className="flex items-center gap-3">
-          <div className="h-9 w-9 rounded-lg bg-gradient-to-br from-primary to-primary/40 grid place-items-center text-primary-foreground font-bold">
-            S
-          </div>
+          <UpMark />
           <div>
-            <div className="text-base font-semibold tracking-tight">{consoleTitle()}</div>
+            <div className="text-base font-semibold tracking-tight">{brandName()}</div>
             <div className="text-xs text-muted-foreground">
               {isLocked ? `locked to ${target.name}` : `target: ${target.name}`}
             </div>
@@ -87,7 +92,7 @@ export default function LoginPage() {
         <Card className="animate-fade-in">
           <CardHeader>
             <CardTitle>Sign in</CardTitle>
-            <CardDescription>Use email code or paste a bearer token for prod testing.</CardDescription>
+            <CardDescription>We email you a code. There is no password.</CardDescription>
           </CardHeader>
           <CardContent>
             {oauthProviders.length > 0 && (
@@ -191,9 +196,7 @@ export default function LoginPage() {
                           }
                           setToken(r.data.token);
                           toast({ kind: "success", title: "Signed in" });
-                          router.push(
-                            await resolvePostAuthDestination(createClient(target, r.data.token)),
-                          );
+                          router.push(await afterSignIn(createClient(target, r.data.token)));
                         }}
                       >
                         Sign in
@@ -223,9 +226,7 @@ export default function LoginPage() {
                   onClick={async () => {
                     setToken(tokenInput);
                     toast({ kind: "success", title: "Token set" });
-                    router.push(
-                      await resolvePostAuthDestination(createClient(target, tokenInput)),
-                    );
+                    router.push(await afterSignIn(createClient(target, tokenInput)));
                   }}
                 >
                   Continue

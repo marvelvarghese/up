@@ -1,0 +1,33 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: UP-4
+  title: "UP2 client half: the messenger shell and first run — this browser becomes a device"
+spec:
+  goal: After sign-in the web app shows the Up messenger shell, generates an identity in the browser, registers it as a device with its prekeys, and keeps the one-time keys topped up.
+  affects:
+    - apps/web-console-next/**
+    - packages/crypto/**
+    - packages/sdk/**
+    - packages/contracts/**
+    - tests/**
+    - .github/workflows/**
+    - package.json
+    - pnpm-lock.yaml
+    - pnpm-workspace.yaml
+    - specs/epics/up-messenger/**
+    - tasks/**
+    - README.md
+    - default/up/web-console-next
+    - default/up/web-console-next-tests
+    - default/up/crypto
+    - default/up/sdk
+    - default/up/contracts
+    - default/up/contracts-tests
+  doneWhen:
+    - signing in from a fresh browser profile creates one device and uploads 100 EC and 100 Kyber one-time prekeys
+    - the client tops its one-time keys back up when fewer than 20 of either kind remain
+    - a signed-in member lands on the two-pane messenger shell with the workspace's members listed, not the baseline console
+    - at 390 px wide the list and the detail pane are separate screens with a working back arrow
+    - settings shows this member's devices, an About panel with the source link and build hash, and the first-run notice
+  gates: []
