@@ -1,0 +1,36 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: UP-17
+  title: "UP6: replies, reactions, read receipts, typing"
+spec:
+  goal: "The chat gains replies with quotes, emoji reactions, read receipts with a setting to turn them off, and typing indicators that are never stored."
+  affects:
+    - ".github/workflows/**"
+    - "AGENTS.md"
+    - "README.md"
+    - "ai/context/operations.md"
+    - "apps/messaging-worker/**"
+    - "apps/web-console-next/**"
+    - "default/up/messaging-worker"
+    - "packages/contracts/**"
+    - "packages/crypto/**"
+    - "packages/sdk/**"
+    - "pnpm-lock.yaml"
+    - "specs/epics/**"
+    - "tasks/**"
+    - "tests/**"
+    - "default/up/contracts"
+    - "default/up/contracts-tests"
+    - "default/up/crypto"
+    - "default/up/messaging-worker"
+    - "default/up/messaging-worker-tests"
+    - "default/up/sdk"
+    - "default/up/web-console-next"
+    - "default/up/web-console-next-tests"
+  doneWhen:
+    - "a reply shows the quoted message, and tapping the quote scrolls to the original"
+    - "a reaction appears under the bubble on both sides within a second"
+    - "ticks turn accent when read, and stay grey with read receipts off on either side"
+    - "a typing indicator shows in the header and leaves nothing in Mailbox storage"
+  gates: []
