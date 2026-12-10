@@ -550,9 +550,6 @@ importers:
 
   packages/crypto:
     devDependencies:
-      '@playwright/test':
-        specifier: ^1.65.2
-        version: 1.65.2
       '@saas/eslint-config':
         specifier: workspace:*
         version: link:../../tooling/eslint

@@ -6,6 +6,11 @@ name: Crypto core
 # the pinned toolchain, runs the round-trip tests against THAT build, and
 # fails if the committed files are not byte-for-byte what it built.
 #
+# The module in a real browser (its worker, the integrity-checked fetch, the
+# IndexedDB vault, a reload) is covered by "Messenger" (messenger.yml), which
+# drives the real chat with two members. The /lab/crypto page and its own
+# browser job went with UP3.
+#
 # Plain Actions, not an Orun lane: it deploys nothing and needs no workspace.
 
 on:
@@ -13,12 +18,10 @@ on:
     branches: [main]
     paths:
       - "packages/crypto/**"
-      - "apps/web-console-next/src/app/lab/**"
       - ".github/workflows/crypto.yml"
   pull_request:
     paths:
       - "packages/crypto/**"
-      - "apps/web-console-next/src/app/lab/**"
       - ".github/workflows/crypto.yml"
   workflow_dispatch:
 
@@ -86,44 +89,3 @@ jobs:
 
       - name: The committed module is this build
         run: node packages/crypto/scripts/verify-pkg.mjs "$RUNNER_TEMP/up-crypto-pkg"
-
-  browser:
-    name: The lab page in a headless browser
-    needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v6
-
-      # The page is built around the module this run compiled, not the
-      # committed copy (the job above proves they are the same bytes).
-      - uses: actions/download-artifact@v8
-        with:
-          name: up-crypto-pkg
-          path: packages/crypto/pkg
-
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v6
-        with:
-          node-version: "22"
-          cache: pnpm
-
-      - run: pnpm install --frozen-lockfile
-
-      - name: Build the console
-        run: pnpm --filter @saas/web-console-next exec next build
-        env:
-          NEXT_TELEMETRY_DISABLED: "1"
-
-      - name: Install Chromium
-        run: pnpm --filter @saas/crypto exec playwright install --with-deps chromium
-
-      - name: PQXDH, 20 messages each way, reload, in the browser
-        run: pnpm --filter @saas/crypto test:browser
-
-      - uses: actions/upload-artifact@v7
-        if: failure()
-        with:
-          name: playwright-traces
-          path: packages/crypto/test-results
-          if-no-files-found: ignore

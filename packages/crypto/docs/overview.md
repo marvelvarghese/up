@@ -54,7 +54,7 @@ Errors are `CryptoError` with a stable `code`: `untrusted_identity`,
 
 ## Depended on by
 
-- `web-console-next` (the `/lab/crypto` page; the conversation view from UP3)
+- `web-console-next`: the device session (UP2) and messaging (UP3) drive it from the messenger
 
 ## Licence
 
