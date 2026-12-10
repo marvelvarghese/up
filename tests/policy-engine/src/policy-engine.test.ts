@@ -704,6 +704,72 @@ describe("organization.messaging.use", () => {
   });
 });
 
+describe("organization.directory.read (up-messenger UP-6)", () => {
+  // Every member of a workspace may see who else is in it, by name.
+  it.each(["owner", "admin", "builder", "viewer", "billing_admin"] as const)(
+    "is held by the %s role",
+    (role) => {
+      const result = authorize(authReq("organization.directory.read", "org_1", [orgFact(role, "org_1")]));
+      expect(result.allow).toBe(true);
+      expect(result.reason).toBe(`org_${role}`);
+    },
+  );
+
+  it("is refused to someone with no membership in the workspace", () => {
+    expect(authorize(authReq("organization.directory.read", "org_1", [])).allow).toBe(false);
+  });
+
+  it("is refused across workspaces: an owner elsewhere reads nothing here", () => {
+    const result = authorize(authReq("organization.directory.read", "org_2", [orgFact("owner", "org_1")]));
+    expect(result.allow).toBe(false);
+  });
+
+  it("is not granted by a project role alone", () => {
+    const result = authorize(
+      authReq("organization.directory.read", "org_1", [projectFact("project_admin", "org_1", "prj_1")]),
+    );
+    expect(result.allow).toBe(false);
+  });
+
+  it("does not bring the admin's member list with it", () => {
+    for (const role of ["builder", "viewer", "billing_admin"] as const) {
+      expect(authorize(authReq("organization.member.list", "org_1", [orgFact(role, "org_1")])).allow).toBe(false);
+    }
+  });
+});
+
+describe("the viewer role is Up's ordinary member", () => {
+  // The client invites as `viewer` and calls it "Member". It must be able to
+  // do what a messenger member does and nothing administrative.
+  const can = (action: string) => authorize(authReq(action, "org_1", [orgFact("viewer", "org_1")])).allow;
+
+  it("may read the directory and use messaging", () => {
+    expect(can("organization.directory.read")).toBe(true);
+    expect(can("organization.messaging.use")).toBe(true);
+    expect(can("organization.read")).toBe(true);
+  });
+
+  it.each([
+    "organization.invitation.create",
+    "organization.invitation.list",
+    "organization.invitation.revoke",
+    "organization.member.list",
+    "organization.member.remove",
+    "organization.member.update_role",
+    "organization.settings.update",
+    "organization.api_key.create",
+    "organization.api_key.revoke",
+    "organization.config.write",
+    "organization.webhook.write",
+    "organization.integration.manage",
+    "billing.manage",
+    "audit.read",
+    "project.create",
+  ])("may not %s", (action) => {
+    expect(can(action)).toBe(false);
+  });
+});
+
 describe("listEffectivePermissions", () => {
   it("returns all permissions for owner", () => {
     const input: EffectivePermissionsRequest = {
@@ -716,7 +782,7 @@ describe("listEffectivePermissions", () => {
     expect(result.derivedScope.orgId).toBe("org_1");
 
     const allowed = result.permissions.filter((p) => p.allow);
-    expect(allowed.length).toBe(32);
+    expect(allowed.length).toBe(33);
   });
 
   it("returns limited permissions for viewer", () => {
@@ -729,6 +795,7 @@ describe("listEffectivePermissions", () => {
     const allowed = result.permissions.filter((p) => p.allow);
     expect(allowed.map((p) => p.action).sort()).toEqual([
       "organization.config.read",
+      "organization.directory.read",
       "organization.integration.read",
       "organization.messaging.use",
       "organization.metering.read",
@@ -750,6 +817,7 @@ describe("listEffectivePermissions", () => {
     expect(allowed.map((p) => p.action).sort()).toEqual([
       "billing.manage",
       "billing.read",
+      "organization.directory.read",
       "organization.messaging.use",
       "organization.read",
     ]);

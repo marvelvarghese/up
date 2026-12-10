@@ -181,6 +181,23 @@ export function createIdentityRepository(executor: SqlExecutor): IdentityReposit
       }
     },
 
+    async getUsersByIds(ids: string[]): Promise<IdentityResult<User[]>> {
+      if (ids.length === 0) return { ok: true, value: [] };
+      try {
+        // One statement for any number of ids: the list is one JSON parameter
+        // that SQLite unpacks with json_each. An `IN ($2, $3, …)` list would
+        // bind one parameter per id, and D1 refuses a statement with more than
+        // a hundred.
+        const result = await executor.execute<Record<string, unknown>>(
+          `SELECT * FROM identity_users WHERE id IN (SELECT value FROM json_each($1))`,
+          [JSON.stringify(ids)],
+        );
+        return { ok: true, value: result.rows.map(mapUser) };
+      } catch {
+        return safeError("Failed to get users");
+      }
+    },
+
     async updateUserProfile(userId: string, input: UpdateUserProfileInput): Promise<IdentityResult<User>> {
       try {
         // Partial update: only set the columns the caller provided. `updated_at`

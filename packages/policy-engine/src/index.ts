@@ -17,6 +17,7 @@ import { POLICY_VERSION } from "@saas/contracts/policy";
 const ORG_ROLE_PERMISSIONS: Record<OrganizationRole, readonly string[]> = {
   owner: [
     "organization.read",
+    "organization.directory.read",
     "organization.settings.update",
     "organization.invitation.create",
     "organization.invitation.list",
@@ -61,6 +62,7 @@ const ORG_ROLE_PERMISSIONS: Record<OrganizationRole, readonly string[]> = {
   ],
   admin: [
     "organization.read",
+    "organization.directory.read",
     "organization.settings.update",
     "organization.invitation.create",
     "organization.invitation.list",
@@ -103,6 +105,7 @@ const ORG_ROLE_PERMISSIONS: Record<OrganizationRole, readonly string[]> = {
   ],
   builder: [
     "organization.read",
+    "organization.directory.read",
     "project.create",
     "project.list",
     "project.read",
@@ -120,6 +123,7 @@ const ORG_ROLE_PERMISSIONS: Record<OrganizationRole, readonly string[]> = {
   ],
   viewer: [
     "organization.read",
+    "organization.directory.read",
     "project.list",
     "project.read",
     "environment.read",
@@ -133,6 +137,7 @@ const ORG_ROLE_PERMISSIONS: Record<OrganizationRole, readonly string[]> = {
   ],
   billing_admin: [
     "organization.read",
+    "organization.directory.read",
     "billing.read",
     "billing.manage",
     "organization.messaging.use",
@@ -212,6 +217,10 @@ const PROJECT_GRANTABLE_ACTIONS: ReadonlySet<string> = new Set([
 
 const ALL_KNOWN_ACTIONS: ReadonlySet<string> = new Set([
   "organization.read",
+  // Up messenger (UP-6): read the workspace's directory — who is in it, by
+  // name. Every organization role holds it, because a member has to see who
+  // they can write to; `organization.member.list` stays the admin's view.
+  "organization.directory.read",
   "organization.settings.update",
   "organization.invitation.create",
   "organization.invitation.list",

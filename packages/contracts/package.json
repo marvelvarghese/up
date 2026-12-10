@@ -11,6 +11,7 @@
     "./tenancy": "./src/tenancy.ts",
     "./auth": "./src/auth.ts",
     "./membership": "./src/membership.ts",
+    "./people": "./src/people.ts",
     "./policy": "./src/policy.ts",
     "./projects": "./src/projects.ts",
     "./events": "./src/events.ts",

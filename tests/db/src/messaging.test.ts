@@ -113,8 +113,10 @@ describe("messaging migration", () => {
     expect(entry.context).toBe("messaging");
   });
 
-  it("is in the manifest with a checksum that matches the file, followed only by later messaging migrations", () => {
-    const ids = manifest.migrations.map((m) => m.id);
+  it("is in the manifest with a checksum that matches the file, followed by the later messaging migrations", () => {
+    // The messaging migrations, in order. Other contexts' migrations follow
+    // them in the manifest (210 and 220, UP-6) and are not this suite's.
+    const ids = manifest.migrations.filter((m) => m.context === "messaging").map((m) => m.id);
     expect(ids.slice(ids.indexOf(MIGRATION_ID))).toEqual([
       MIGRATION_ID,
       "201_messaging_conversations",
