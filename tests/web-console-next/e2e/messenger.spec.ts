@@ -114,31 +114,35 @@ test.describe("at 1280 px", () => {
     await expect(page.getByTestId("new-chat-fab")).toBeHidden();
     for (const chip of ["all", "unread", "groups"]) await expect(page.getByTestId(`filter-${chip}`)).toBeVisible();
 
-    // The workspace's other people, by name; not the member themself.
-    const rows = page.getByTestId("chat-row");
-    await expect(rows).toHaveCount(4);
-    await expect(rows).toContainText(["Ben Okafor", "Chiara Bianchi", "Dmitri Volkov", "elif.kaya"]);
-    await expect(page.getByTestId("chat-list")).not.toContainText("Asha Rao");
+    // No chats yet: the list says how to start one; the people are a search away.
+    await expect(page.getByTestId("list-empty")).toContainText("No chats yet");
     await shot(page, "desktop-light-empty");
-
-    // Search narrows the list; the other chips are honestly empty.
+    const rows = page.getByTestId("chat-row");
     await page.getByTestId("chat-search").fill("chi");
     await expect(rows).toHaveCount(1);
+    await expect(rows).toContainText("Chiara Bianchi");
+    await page.getByTestId("chat-search").fill("asha");
+    await expect(page.getByTestId("list-empty")).toContainText("No one matches"); // not the member themself
     await page.getByTestId("chat-search").fill("");
     await page.getByTestId("filter-unread").click();
     await expect(page.getByTestId("list-empty")).toContainText("No unread chats");
     await page.getByTestId("filter-all").click();
 
-    // Open a person: header, thread, composer, and no invented messages.
-    await rows.filter({ hasText: "Ben Okafor" }).click();
+    // New chat lists the workspace's other people, by name.
+    await page.getByTestId("new-chat").click();
+    const people = page.getByTestId("new-chat-dialog").getByTestId("chat-row");
+    await expect(people).toHaveCount(4);
+    await expect(people).toContainText(["Ben Okafor", "Chiara Bianchi", "Dmitri Volkov", "elif.kaya"]);
+    await people.filter({ hasText: "Ben Okafor" }).click();
+
+    // A person: header, the encryption notice, an empty thread, a composer that works.
     await expect(page).toHaveURL(/\/c\/usr_000000000000000000000000000000b1$/);
     await expect(page.getByTestId("conversation-name")).toHaveText("Ben Okafor");
     await expect(page.getByTestId("encryption-notice")).toContainText("Only people in this chat can read them");
-    await expect(page.getByTestId("messaging-placeholder")).toContainText("next milestone");
-    await expect(page.getByTestId("composer-input")).toBeDisabled();
-    await expect(page.getByTestId("composer-send")).toBeDisabled();
+    await expect(page.getByTestId("composer-input")).toBeEnabled();
+    await expect(page.getByTestId("bubble")).toHaveCount(0);
     await expect(page.getByTestId("back")).toBeHidden();
-    await shot(page, "desktop-light");
+    expect(api.calls("POST", /\/conversations$/)).toHaveLength(1);
 
     // The top-up asked for the counts and, with 100 of each, uploaded nothing.
     expect(api.calls("GET", /\/prekeys\/count$/).length).toBeGreaterThanOrEqual(1);
@@ -182,7 +186,7 @@ test.describe("at 1280 px", () => {
     await page.getByTestId("theme-dark").click();
     await expect(page.locator("html")).toHaveClass(/dark/);
     await page.getByTestId("settings-back").click();
-    await rows.filter({ hasText: "Chiara Bianchi" }).click();
+    await page.goto(`${HOME}/c/usr_000000000000000000000000000000c2`);
     await expect(page.getByTestId("conversation-name")).toHaveText("Chiara Bianchi");
     await shot(page, "desktop-dark");
 
@@ -354,7 +358,8 @@ test.describe("at 1280 px", () => {
     const api = new MockApi({ directory: false });
     await signedIn(context, api);
     await enter(page);
-    const rows = page.getByTestId("chat-row");
+    await page.getByTestId("new-chat").click();
+    const rows = page.getByTestId("new-chat-dialog").getByTestId("chat-row");
     await expect(rows).toHaveCount(4);
     await expect(rows.first()).toContainText(/Member [0-9A-F]{6}/);
     expect(api.calls("GET", /\/directory$/).length).toBeGreaterThanOrEqual(1);
@@ -440,11 +445,12 @@ test.describe("at 390 px", () => {
     expect(Math.abs(box.width - box.height)).toBeLessThan(1);
     // No bottom tab bar.
     await expect(page.getByRole("navigation")).toHaveCount(0);
-    await expect(page.getByTestId("chat-row")).toHaveCount(4);
+    await expect(page.getByTestId("list-empty")).toContainText("No chats yet");
     await shot(page, "phone-list");
 
     // A person: the detail takes the screen, with a back arrow.
-    await page.getByTestId("chat-row").filter({ hasText: "Ben Okafor" }).click();
+    await fab.click();
+    await page.getByTestId("new-chat-dialog").getByTestId("chat-row").filter({ hasText: "Ben Okafor" }).click();
     await expect(page.getByTestId("detail-pane")).toBeVisible();
     await expect(page.getByTestId("list-pane")).toBeHidden();
     await expect(page.getByTestId("conversation-name")).toHaveText("Ben Okafor");

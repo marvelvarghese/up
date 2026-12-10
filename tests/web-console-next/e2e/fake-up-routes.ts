@@ -1,0 +1,134 @@
+// Puts the in-process FakeUpServer behind a browser context: every request to
+// an api-edge host is answered by it (in the edge's { data, meta } / { error }
+// envelopes), and the device socket is a routed WebSocket speaking frame
+// protocol v1. Each context is one member: its session token names them.
+// Anything else off this machine is refused.
+import type { BrowserContext, Route, WebSocketRoute } from "@playwright/test";
+import { FakeUpServer, type FakePerson } from "./fake-up-server";
+
+export const CHAT_ORG = {
+  id: "org_0000000000000000000000000000c0de",
+  name: "Harbour Street",
+  slug: "harbour-street",
+  createdAt: "2026-11-01T09:00:00.000Z",
+};
+
+export const ASHA: FakePerson = { userId: "usr_000000000000000000000000000000aa", displayName: "Asha Rao", email: "asha@example.com", role: "owner" };
+export const BEN: FakePerson = { userId: "usr_000000000000000000000000000000b1", displayName: "Ben Okafor", email: "ben@example.com", role: "viewer" };
+export const CHIARA: FakePerson = { userId: "usr_000000000000000000000000000000c2", displayName: "Chiara Bianchi", email: "chiara@example.com", role: "admin" };
+
+/** This machine: localhost, 127.0.0.1, or a name under .localhost (which a browser resolves to it). */
+const isLocal = (hostname: string) => hostname === "localhost" || hostname === "127.0.0.1" || hostname.endsWith(".localhost");
+
+const API = /^https:\/\/up-api-edge-[a-z]+\.[a-z0-9-]+\.workers\.dev\//;
+
+export class FakeUpNetwork {
+  readonly server: FakeUpServer;
+  readonly blocked: string[] = [];
+  readonly unhandled: string[] = [];
+  /** Sockets opened, per member: for asserting the subprotocols. */
+  readonly sockets: { userId: string; protocols: string[] }[] = [];
+
+  constructor(people: FakePerson[] = [ASHA, BEN, CHIARA]) {
+    this.server = new FakeUpServer(people);
+  }
+
+  /** Make `context` a browser signed in as `person`. */
+  async install(context: BrowserContext, person: FakePerson): Promise<void> {
+    const token = `e2e-${person.userId}`;
+    await context.route(
+      (url) => !isLocal(url.hostname) && !API.test(url.href),
+      (route) => {
+        this.blocked.push(route.request().url());
+        return route.abort();
+      },
+    );
+    await context.route(API, (route) => this.handle(route, person, token));
+    await context.routeWebSocket(/\/devices\/dev_[0-9a-f]{32}\/socket$/, (ws) => this.socket(ws, person));
+    await context.addInitScript((value) => {
+      if (window.sessionStorage.getItem("e2e.seeded")) return;
+      window.sessionStorage.setItem("e2e.seeded", "1");
+      window.localStorage.setItem("up.next.token", value);
+    }, token);
+  }
+
+  private socket(ws: WebSocketRoute, person: FakePerson): void {
+    const deviceId = /\/devices\/(dev_[0-9a-f]{32})\/socket$/.exec(ws.url())![1]!;
+    this.sockets.push({ userId: person.userId, protocols: ws.protocols() });
+    let open = true;
+    const peer = {
+      send: (text: string) => {
+        if (open) ws.send(text);
+      },
+      close: (code: number, reason: string) => {
+        if (!open) return;
+        open = false;
+        void ws.close({ code, reason });
+      },
+    };
+    const onFrame = this.server.connect(deviceId, ws.protocols(), peer);
+    if (!onFrame) {
+      open = false;
+      void ws.close({ code: 1011, reason: "refused" });
+      return;
+    }
+    ws.onMessage((message) => onFrame(typeof message === "string" ? message : message.toString("utf8")));
+    ws.onClose(() => {
+      open = false;
+      this.server.disconnect(deviceId, peer);
+    });
+  }
+
+  private async handle(route: Route, person: FakePerson, token: string): Promise<void> {
+    const request = route.request();
+    const cors = {
+      "access-control-allow-origin": "*",
+      "access-control-allow-headers": "*",
+      "access-control-allow-methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
+      "access-control-expose-headers": "*",
+    };
+    if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
+    const url = new URL(request.url());
+    const send = (status: number, payload: unknown) =>
+      route.fulfill({ status, headers: { ...cors, "content-type": "application/json" }, body: JSON.stringify(payload) });
+    const fail = (status: number, code: string, message: string, details: Record<string, unknown> = {}) =>
+      send(status, { error: { code, message, details, requestId: "req_e2e" } });
+
+    if (url.pathname === "/v1/auth/oauth/providers") return send(200, { data: { providers: [] }, meta: { requestId: "req_e2e" } });
+    if (request.headers()["authorization"] !== `Bearer ${token}`) return fail(401, "unauthenticated", "Authentication required");
+
+    let body: unknown = null;
+    try {
+      body = request.postDataJSON();
+    } catch {
+      body = null;
+    }
+    const data = (value: unknown, status = 200) => send(status, { data: value, meta: { requestId: "req_e2e", cursor: null } });
+
+    if (url.pathname === "/v1/auth/profile") {
+      return data({ user: { id: person.userId, email: person.email, displayName: person.displayName, lastOrgSlug: null } });
+    }
+    if (url.pathname === "/v1/organizations" && request.method() === "GET") return data({ organizations: [CHAT_ORG] });
+    if (url.pathname === "/v1/invitations/mine") return fail(404, "not_found", "Not found");
+
+    const scoped = /^\/v1\/organizations\/([^/]+)(\/.*)?$/.exec(url.pathname);
+    if (!scoped || scoped[1] !== CHAT_ORG.id) {
+      this.unhandled.push(`${request.method()} ${url.pathname}`);
+      return fail(404, "not_found", "Not found");
+    }
+    const rest = scoped[2] ?? "";
+    if (rest === "/directory" && request.method() === "GET") {
+      return data({ members: [...this.server.people.values()].map((p) => ({ ...p, joinedAt: "2026-11-02T09:00:00.000Z" })) });
+    }
+    if (rest === "/invitations" && request.method() === "GET") return data({ invitations: [] });
+
+    const result = this.server.route(person.userId, request.method(), rest, url.searchParams, body, request.headers()["idempotency-key"] ?? null);
+    if (result === "network") return route.abort("connectionreset");
+    if (!result) {
+      this.unhandled.push(`${request.method()} ${url.pathname}`);
+      return fail(404, "not_found", "Not found");
+    }
+    if ("error" in result) return fail(result.status, result.error.code, result.error.message, result.error.details);
+    return data(result.data, result.status);
+  }
+}
