@@ -10,6 +10,8 @@ import { resolvePostAuthDestination } from "@/lib/last-org";
 import { wrap, createClient } from "@/lib/api";
 import { brandName } from "@/lib/app-config";
 import { readPendingJoin } from "@/lib/up/pending-join";
+import type { Encoded } from "@/lib/up/image";
+import { PhotoCropDialog, usePicturePicker } from "@/components/up/photo-crop";
 import {
   RESEND_AFTER_SECONDS,
   emailProblem,
@@ -70,6 +72,17 @@ export default function LoginPage() {
   const [name, setName] = React.useState("");
   const [nameError, setNameError] = React.useState<string | null>(null);
   const [saving, setSaving] = React.useState(false);
+  // The first-run photo (UP7): cropped here, uploaded with the name.
+  const [cropping, setCropping] = React.useState<File | null>(null);
+  const [photo, setPhoto] = React.useState<Encoded | null>(null);
+  const [photoUrl, setPhotoUrl] = React.useState<string | null>(null);
+  const picker = usePicturePicker(setCropping);
+  React.useEffect(() => {
+    if (!photo) return setPhotoUrl(null);
+    const url = URL.createObjectURL(photo.blob);
+    setPhotoUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [photo]);
 
   const [providers, setProviders] = React.useState<OAuthProviderInfo[]>([]);
 
@@ -187,6 +200,15 @@ export default function LoginPage() {
       setNameError(r.error.code === "network_error" ? OFFLINE : r.error.message);
       return;
     }
+    if (photo) {
+      const uploaded = await wrap(() => signedIn.auth.setProfilePhoto(photo.blob, photo.type));
+      if (!uploaded.ok) {
+        setSaving(false);
+        setNameError(`Your name is saved, but the photo wasn't: ${uploaded.error.message}`);
+        setPhoto(null);
+        return;
+      }
+    }
     await finish(sessionToken);
   };
 
@@ -270,8 +292,19 @@ export default function LoginPage() {
           onSubmit={() => void saveName()}
           busy={saving}
           error={nameError}
+          photoUrl={photoUrl}
+          onPickPhoto={picker.pick}
         />
       )}
+      {step === "name" && picker.input}
+      <PhotoCropDialog
+        file={cropping}
+        onCancel={() => setCropping(null)}
+        onDone={(encoded) => {
+          setPhoto(encoded);
+          setCropping(null);
+        }}
+      />
     </AuthFrame>
   );
 }

@@ -28,6 +28,9 @@ export class FakeUpNetwork {
   readonly unhandled: string[] = [];
   /** Sockets opened, per member: for asserting the subprotocols. */
   readonly sockets: { userId: string; protocols: string[] }[] = [];
+  /** UP7: every PATCH of a profile, and every photo fetched (`viewer->owner`). */
+  readonly profilePatches: { userId: string; body: unknown }[] = [];
+  readonly photoFetches: string[] = [];
 
   constructor(people: FakePerson[] = [ASHA, BEN, CHIARA]) {
     this.server = new FakeUpServer(people);
@@ -98,15 +101,53 @@ export class FakeUpNetwork {
     if (request.headers()["authorization"] !== `Bearer ${token}`) return fail(401, "unauthenticated", "Authentication required");
 
     let body: unknown = null;
+    const raw = url.pathname === "/v1/auth/profile/photo" && request.method() === "PUT";
     try {
-      body = request.postDataJSON();
+      body = raw ? null : request.postDataJSON();
     } catch {
       body = null;
     }
     const data = (value: unknown, status = 200) => send(status, { data: value, meta: { requestId: "req_e2e", cursor: null } });
 
+    const server = this.server;
+    const me = () => {
+      const current = server.people.get(person.userId) ?? person;
+      const photo = server.photos.get(person.userId);
+      return {
+        id: person.userId,
+        email: current.email,
+        displayName: current.displayName,
+        lastOrgSlug: null,
+        about: server.about.get(person.userId) ?? "",
+        photo: photo ? { url: `/v1/auth/profile/photo?v=${photo.version}`, version: photo.version } : null,
+      };
+    };
     if (url.pathname === "/v1/auth/profile") {
-      return data({ user: { id: person.userId, email: person.email, displayName: person.displayName, lastOrgSlug: null } });
+      if (request.method() === "PATCH") {
+        const patch = (body ?? {}) as { displayName?: string; about?: string | null };
+        this.profilePatches.push({ userId: person.userId, body: patch });
+        if (typeof patch.displayName === "string") {
+          const current = server.people.get(person.userId);
+          if (current) server.people.set(person.userId, { ...current, displayName: patch.displayName });
+        }
+        if (patch.about !== undefined) {
+          const about = (patch.about ?? "").trim();
+          if ([...about].length > 140) return fail(422, "validation_failed", "about is too long");
+          server.about.set(person.userId, about);
+        }
+      }
+      return data({ user: me() });
+    }
+    if (url.pathname === "/v1/auth/profile/photo") {
+      if (request.method() === "PUT") {
+        const result = server.setPhoto(person.userId, request.postDataBuffer() ?? Buffer.alloc(0), request.headers()["content-type"] ?? "");
+        if ("error" in result) return fail(result.status, result.error.code, result.error.message);
+        return data(result.data);
+      }
+      if (request.method() === "DELETE") {
+        const deleted = server.photos.delete(person.userId);
+        return data({ photo: null, deleted });
+      }
     }
     if (url.pathname === "/v1/organizations" && request.method() === "GET") return data({ organizations: [CHAT_ORG] });
     if (url.pathname === "/v1/invitations/mine") return fail(404, "not_found", "Not found");
@@ -118,7 +159,25 @@ export class FakeUpNetwork {
     }
     const rest = scoped[2] ?? "";
     if (rest === "/directory" && request.method() === "GET") {
-      return data({ members: [...this.server.people.values()].map((p) => ({ ...p, joinedAt: "2026-11-02T09:00:00.000Z" })) });
+      return data({
+        members: [...this.server.people.values()].map((p) => ({
+          ...p,
+          joinedAt: "2026-11-02T09:00:00.000Z",
+          about: this.server.about.get(p.userId) ?? "",
+          photo: this.server.photoRef(CHAT_ORG.id, p.userId),
+        })),
+      });
+    }
+    const photoPath = /^\/members\/(usr_[0-9a-f]+)\/photo$/.exec(rest);
+    if (photoPath && request.method() === "GET") {
+      const photo = this.server.photos.get(photoPath[1]!);
+      this.photoFetches.push(`${person.userId}->${photoPath[1]}`);
+      if (!photo || !this.server.people.has(person.userId)) return fail(404, "not_found", "Not found");
+      return route.fulfill({
+        status: 200,
+        headers: { ...cors, "content-type": photo.contentType, etag: photo.version, "cache-control": "private, max-age=86400, immutable" },
+        body: photo.bytes,
+      });
     }
     if (rest === "/invitations" && request.method() === "GET") return data({ invitations: [] });
 

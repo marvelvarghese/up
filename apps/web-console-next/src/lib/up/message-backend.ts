@@ -11,6 +11,7 @@
  *   contacts       one sealed record per person: the identity key seen, "verified"
  *   messages       one sealed record per message; index `byConversation` on [conversationId, sort]
  *   outbox         one sealed record per message or receipt not yet accepted by the server
+ *   status         one sealed record per Status item this device holds a key for (UP7)
  *   envelopes      ids of envelopes already processed (`env_…`), to drop redeliveries
  *
  * What is NOT sealed, because an index needs it: a message's conversation id
@@ -19,7 +20,7 @@
  * outbox record's creation time. The server knows all of those anyway.
  */
 
-export type SealedStore = "conversations" | "contacts" | "messages" | "outbox";
+export type SealedStore = "conversations" | "contacts" | "messages" | "outbox" | "status";
 
 export interface SealedRecord {
   key: string;
@@ -59,8 +60,9 @@ export interface MessageBackend {
 // IndexedDB
 // ---------------------------------------------------------------------------
 
-const VERSION = 1;
-const STORES = ["conversations", "contacts", "messages", "outbox"] as const;
+/** 2: the `status` store (UP7). An upgrade only adds it. */
+const VERSION = 2;
+const STORES = ["conversations", "contacts", "messages", "outbox", "status"] as const;
 
 function req<T>(request: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -180,6 +182,7 @@ export function memoryBackend(): MemoryBackend {
     contacts: new Map<string, SealedRecord>(),
     messages: new Map<string, SealedRecord>(),
     outbox: new Map<string, SealedRecord>(),
+    status: new Map<string, SealedRecord>(),
   };
   const envelopeIds = new Map<string, number>();
   let key: CryptoKey | undefined;

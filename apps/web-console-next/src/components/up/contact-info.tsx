@@ -11,7 +11,7 @@ import { personName, type Person } from "@/lib/up/people";
 import { encodeQr, qrPath } from "@/lib/up/qr";
 import { chatPanelPath, chatPath } from "@/lib/up/routes";
 import { safetyNumberRows } from "@/lib/up/thread-layout";
-import { PersonAvatar } from "./avatar";
+import { PersonAvatar, PhotoViewer } from "./avatar";
 import { DetailHeader, useChatTarget } from "./conversation";
 import { useContact, useMessenger } from "./messenger-provider";
 import { useWorkspace } from "./workspace-context";
@@ -69,11 +69,22 @@ function ContactInfo({ person, safetyHref }: { person: Person; safetyHref: strin
   const contact = useContact(person.userId);
   const name = personName(person);
   const change = contact?.change ?? null;
+  const [viewing, setViewing] = React.useState(false);
 
   return (
     <>
       <div className="flex flex-col items-center px-6 pb-6 pt-8 text-center">
-        <PersonAvatar person={person} size="xl" className="h-28 w-28 text-4xl" />
+        <button
+          type="button"
+          className="rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default"
+          aria-label={`View ${name}'s photo`}
+          data-testid="contact-photo"
+          disabled={!person.photo}
+          onClick={() => setViewing(true)}
+        >
+          <PersonAvatar person={person} size="xl" className="h-40 w-40 text-5xl" />
+        </button>
+        <PhotoViewer open={viewing} onClose={() => setViewing(false)} person={person} title={name} />
         <h3 className="mt-4 text-xl font-semibold tracking-tight" data-testid="contact-name">
           {name}
         </h3>
@@ -83,6 +94,14 @@ function ContactInfo({ person, safetyHref }: { person: Person; safetyHref: strin
           </p>
         )}
       </div>
+      {person.about?.trim() && (
+        <div className="mb-4 border-y bg-up-pane px-5 py-3.5">
+          <p className="text-xs text-muted-foreground">About</p>
+          <p className="mt-0.5 break-words text-sm" data-testid="contact-about">
+            {person.about}
+          </p>
+        </div>
+      )}
 
       {change && (
         <div className="mx-4 mb-4 rounded-xl border border-destructive/30 bg-destructive/5 p-4" role="alert" data-testid="identity-banner">

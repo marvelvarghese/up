@@ -77,8 +77,27 @@ type SendFault = { status: number; code: string; details?: Record<string, unknow
 
 const hex = (bytes: number) => randomBytes(bytes).toString("hex");
 
+export interface FakeStatusItem {
+  id: string;
+  authorUserId: string;
+  authorDeviceId: string;
+  ciphertext: string;
+  createdAt: string;
+  expiresAt: string;
+}
+
+export interface FakePhoto {
+  bytes: Buffer;
+  contentType: string;
+  version: string;
+}
+
 export class FakeUpServer {
   readonly people = new Map<string, FakePerson>();
+  /** UP7: about lines and photos by person, and live Status items (ciphertext only). */
+  readonly about = new Map<string, string>();
+  readonly photos = new Map<string, FakePhoto>();
+  readonly statusItems: FakeStatusItem[] = [];
   readonly devices = new Map<string, FakeDevice>();
   readonly conversations = new Map<string, FakeConversation>();
   readonly mailboxes = new Map<string, StoredEnvelope[]>();
@@ -384,6 +403,58 @@ export class FakeUpServer {
     return box.length - kept.length;
   }
 
+  // -- profiles and Status (UP7) ------------------------------------------------------
+
+  photoRef(orgId: string, userId: string): { url: string; version: string } | null {
+    const photo = this.photos.get(userId);
+    return photo ? { url: `/v1/organizations/${orgId}/members/${userId}/photo?v=${photo.version}`, version: photo.version } : null;
+  }
+
+  /** PUT /v1/auth/profile/photo: the server's checks (size, magic bytes). */
+  setPhoto(userId: string, bytes: Buffer, contentType: string): Result {
+    if (bytes.length === 0 || bytes.length > 65_536) return fail(413, "payload_too_large", "At most 64 KiB");
+    const jpeg = contentType === "image/jpeg" && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+    const webp =
+      contentType === "image/webp" &&
+      bytes.subarray(0, 4).toString("latin1") === "RIFF" &&
+      bytes.subarray(8, 12).toString("latin1") === "WEBP" &&
+      bytes.readUInt32LE(4) + 8 === bytes.length;
+    if (!jpeg && !webp) return fail(415, "unsupported_media_type", "Not a WebP or JPEG");
+    const version = createHash("sha256").update(bytes).digest("hex").slice(0, 32);
+    this.photos.set(userId, { bytes, contentType, version });
+    return ok({ photo: { url: `/v1/auth/profile/photo?v=${version}`, version, contentType, size: bytes.length } });
+  }
+
+  private liveStatus(): FakeStatusItem[] {
+    const now = this.now().getTime();
+    return this.statusItems.filter((item) => Date.parse(item.expiresAt) > now && this.isMember(item.authorUserId));
+  }
+
+  private statusSummary(item: FakeStatusItem) {
+    const { ciphertext, ...rest } = item;
+    return { ...rest, size: Buffer.from(ciphertext, "base64").length };
+  }
+
+  postStatus(caller: string, body: Record<string, unknown>): Result {
+    const device = this.ownDevice(caller, String(body.authorDeviceId));
+    if (!device) return fail(403, "author_device_invalid", "authorDeviceId is not one of your active devices");
+    const ciphertext = String(body.ciphertext ?? "");
+    const size = Buffer.from(ciphertext, "base64").length;
+    if (size < 1 || size > 716_800) return fail(422, "validation_failed", "ciphertext size");
+    if (this.liveStatus().filter((item) => item.authorUserId === caller).length >= 30) return fail(409, "status_limit_reached", "30 live items");
+    const created = this.now();
+    const item: FakeStatusItem = {
+      id: `sts_${hex(16)}`,
+      authorUserId: caller,
+      authorDeviceId: device.id,
+      ciphertext,
+      createdAt: created.toISOString(),
+      expiresAt: new Date(created.getTime() + 86_400_000).toISOString(),
+    };
+    this.statusItems.push(item);
+    return ok({ status: { id: item.id, createdAt: item.createdAt, expiresAt: item.expiresAt } }, 201);
+  }
+
   /** Every route under /v1/organizations/{org}, by method and the rest of the path. */
   route(caller: string, method: string, rest: string, query: URLSearchParams, body: unknown, idempotencyKey: string | null): Result | "network" | null {
     const b = (body ?? {}) as Record<string, unknown>;
@@ -414,6 +485,25 @@ export class FakeUpServer {
     if (m && method === "GET") return this.getConversation(caller, m[1]!);
     m = /^\/conversations\/(cnv_[0-9a-f]{32})\/messages$/.exec(rest);
     if (m && method === "POST") return this.send(caller, m[1]!, b, idempotencyKey);
+    if (!this.isMember(caller)) return fail(404, "not_found", "Not found");
+    if (rest === "/status") {
+      if (method === "POST") return this.postStatus(caller, b);
+      if (method === "GET") {
+        const items = this.liveStatus().sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+        return ok({ items: items.map((item) => this.statusSummary(item)) });
+      }
+    }
+    m = /^\/status\/(sts_[0-9a-f]{32})$/.exec(rest);
+    if (m) {
+      const item = this.liveStatus().find((candidate) => candidate.id === m![1]);
+      if (!item) return fail(404, "not_found", "Not found");
+      if (method === "GET") return ok({ item: { ...this.statusSummary(item), ciphertext: item.ciphertext } });
+      if (method === "DELETE") {
+        if (item.authorUserId !== caller) return fail(403, "forbidden", "Only the author");
+        this.statusItems.splice(this.statusItems.indexOf(item), 1);
+        return ok({ status: { id: item.id, deleted: true } });
+      }
+    }
     return null;
   }
 }

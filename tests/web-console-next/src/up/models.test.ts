@@ -137,7 +137,7 @@ describe("people", () => {
       { subjectType: "service_principal", subjectId: "sp_1", status: "active", joinedAt: "x", roles: [] },
       { subjectType: "user", subjectId: "usr_gone", status: "removed", joinedAt: "x", roles: [] },
     ]);
-    expect(people).toEqual([{ userId: ben.userId, displayName: null, email: null, role: "admin", joinedAt: "x" }]);
+    expect(people).toEqual([{ userId: ben.userId, displayName: null, email: null, role: "admin", joinedAt: "x", about: "", photo: null }]);
   });
 });
 
@@ -203,8 +203,8 @@ describe("the messenger's own API calls", () => {
       ],
     });
     expect(await fetchDirectory(t, "org_1")).toEqual([
-      { userId: "usr_1", displayName: "Ben", email: "ben@example.com", role: "viewer", joinedAt: "2026-11-02" },
-      { userId: "usr_2", displayName: null, email: null, role: "viewer", joinedAt: "" },
+      { userId: "usr_1", displayName: "Ben", email: "ben@example.com", role: "viewer", joinedAt: "2026-11-02", about: "", photo: null },
+      { userId: "usr_2", displayName: null, email: null, role: "viewer", joinedAt: "", about: "", photo: null },
     ]);
     expect(t.calls).toEqual([{ method: "GET", path: "/v1/organizations/org_1/directory" }]);
   });

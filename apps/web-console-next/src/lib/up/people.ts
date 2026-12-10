@@ -4,7 +4,7 @@
  * and filtered. Dependency-free.
  */
 
-import type { DirectoryMember } from "./api";
+import type { DirectoryMember, PhotoRef } from "./api";
 
 export interface Person {
   /** The member's subject id (`usr_…`): also the name half of their address. */
@@ -13,6 +13,10 @@ export interface Person {
   email: string | null;
   role: string;
   joinedAt: string;
+  /** The about line (UP7); "" or absent when unset or unknown. */
+  about?: string;
+  /** The profile photo (UP7), when they have one. */
+  photo?: PhotoRef | null;
 }
 
 /** A baseline member row: an id and roles, no name. */
@@ -36,6 +40,8 @@ export function peopleFromMembers(members: readonly MemberRow[]): Person[] {
       userId: member.subjectId,
       displayName: null,
       email: null,
+      about: "",
+      photo: null,
       role: member.roles.find((role) => role.scopeKind === "organization")?.role ?? member.roles[0]?.role ?? "viewer",
       joinedAt: member.joinedAt,
     }));
@@ -58,6 +64,30 @@ export function personName(person: Pick<Person, "userId" | "displayName" | "emai
 /** Whether the server told us who this is (a name or an email). */
 export function personIsNamed(person: Pick<Person, "displayName" | "email">): boolean {
   return Boolean(person.displayName?.trim() || person.email?.trim());
+}
+
+/** WhatsApp-like quick picks for the about line. */
+export const ABOUT_PRESETS = [
+  "Available",
+  "Busy",
+  "At work",
+  "In a meeting",
+  "At school",
+  "At the gym",
+  "Sleeping",
+  "Battery about to die",
+  "Urgent calls only",
+] as const;
+
+/** The about line's limit, in code points (the server counts the same way). */
+export const ABOUT_MAX = 140;
+
+/** An about line as the server takes it, or the reason it will not. */
+export function validateAbout(value: string): { ok: true; value: string } | { ok: false; message: string } {
+  const trimmed = value.trim();
+  if ([...trimmed].some((ch) => ch.charCodeAt(0) < 0x20 || ch.charCodeAt(0) === 0x7f)) return { ok: false, message: "Keep it to one line." };
+  if ([...trimmed].length > ABOUT_MAX) return { ok: false, message: `At most ${ABOUT_MAX} characters.` };
+  return { ok: true, value: trimmed };
 }
 
 /** One or two letters for an avatar. */

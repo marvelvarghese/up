@@ -21,6 +21,23 @@ export interface DirectoryMember {
   email: string | null;
   role: string;
   joinedAt: string;
+  /** The about line (UP7), "" when unset. */
+  about: string;
+  /** Their photo in this workspace (UP7): fetch with the session, cache by version. */
+  photo: PhotoRef | null;
+}
+
+export interface PhotoRef {
+  url: string;
+  version: string;
+}
+
+function photoRef(value: unknown): PhotoRef | null {
+  if (!value || typeof value !== "object") return null;
+  const r = value as Record<string, unknown>;
+  const url = text(r.url);
+  const version = text(r.version);
+  return url && version ? { url, version } : null;
 }
 
 /** An invitation waiting for the signed-in account. */
@@ -62,6 +79,8 @@ export async function fetchDirectory(transport: TransportPort, orgId: string): P
       email: text(r.email),
       role: text(r.role) ?? "viewer",
       joinedAt: text(r.joinedAt) ?? "",
+      about: typeof r.about === "string" ? r.about : "",
+      photo: photoRef(r.photo),
     });
   }
   return members;

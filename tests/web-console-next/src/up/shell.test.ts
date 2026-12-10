@@ -140,10 +140,10 @@ describe("the baseline console's navigation is gone", () => {
     }
   });
 
-  it("the messenger shows no presence and none of the tabs it has nothing behind", () => {
+  it("the messenger shows no presence and none of the tabs it has nothing behind (Status has something since UP7)", () => {
     for (const file of ["chat-list", "conversation", "settings", "shell"]) {
       const source = read(`src/components/up/${file}.tsx`).replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
-      for (const absent of ["last seen", "Last seen", "online", "Online", "Communities", "Calls", "Status"]) {
+      for (const absent of ["last seen", "Last seen", "online", "Online", "Communities", "Calls"]) {
         expect(source).not.toContain(absent);
       }
     }

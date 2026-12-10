@@ -116,6 +116,20 @@ attachments, local search over decrypted history, pin and mute.
 - a 30-second voice note records, sends and plays back on the other side
 - searching a word from a week-old message finds it with the network tab showing no request
 
+## UP7 — profiles and Status ✅
+
+Added by the owner after UP3: WhatsApp's profile photo, about line and
+Status, and its phone tab bar. The welcome screen (UP-8), the server half
+(UP-9) and the client (UP-10). Photos and about lines are seen by the
+workspace's server, by decision (risk UP-N); Status is end-to-end encrypted,
+its keys travel over the pairwise message path, and the server keeps no view.
+
+**Done when**
+- a member crops and uploads a profile photo and sets an about line, and both show for others in the list, chat header and contact info
+- a member posts a text or image Status and every other member sees it in the Status tab with a ring around the avatar
+- a viewed Status shows the viewer to its author, and Status disappears after 24 hours
+- on phones a bottom tab bar switches between Chats and Status
+
 ## Sequencing note
 
 UP1 goes first because it is the only milestone that can invalidate the plan,

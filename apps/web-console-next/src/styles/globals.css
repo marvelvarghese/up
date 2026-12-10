@@ -134,4 +134,22 @@
   .pr-safe {
     padding-right: env(safe-area-inset-right);
   }
+
+  /* Up's chat background (UP7): a faint lattice of diamonds with a dot at
+     each crossing, in the accent's tint. Up's own; not anyone's doodles. */
+  .up-pattern {
+    background-color: hsl(var(--up-thread));
+    background-image:
+      radial-gradient(circle at center, hsl(var(--up-accent) / 0.14) 1.1px, transparent 1.7px),
+      linear-gradient(45deg, transparent calc(50% - 0.6px), hsl(var(--up-accent) / 0.06) calc(50% - 0.6px), hsl(var(--up-accent) / 0.06) calc(50% + 0.6px), transparent calc(50% + 0.6px)),
+      linear-gradient(-45deg, transparent calc(50% - 0.6px), hsl(var(--up-accent) / 0.06) calc(50% - 0.6px), hsl(var(--up-accent) / 0.06) calc(50% + 0.6px), transparent calc(50% + 0.6px));
+    background-size: 36px 36px, 36px 36px, 36px 36px;
+    background-position: 18px 18px, 0 0, 0 0;
+  }
+  .dark .up-pattern {
+    background-image:
+      radial-gradient(circle at center, hsl(var(--up-accent) / 0.16) 1.1px, transparent 1.7px),
+      linear-gradient(45deg, transparent calc(50% - 0.6px), hsl(var(--up-accent) / 0.07) calc(50% - 0.6px), hsl(var(--up-accent) / 0.07) calc(50% + 0.6px), transparent calc(50% + 0.6px)),
+      linear-gradient(-45deg, transparent calc(50% - 0.6px), hsl(var(--up-accent) / 0.07) calc(50% - 0.6px), hsl(var(--up-accent) / 0.07) calc(50% + 0.6px), transparent calc(50% + 0.6px));
+  }
 }

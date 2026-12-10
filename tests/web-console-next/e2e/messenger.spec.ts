@@ -434,17 +434,20 @@ test.describe("at 390 px", () => {
     await enter(page);
     expect(registrations(api)).toHaveLength(1);
 
-    // The list first, alone, with the round new-chat button bottom right.
+    // The list first, alone, with the new-chat button bottom right, above the tab bar (UP7).
     await expect(page.getByTestId("list-pane")).toBeVisible();
     await expect(page.getByTestId("detail-pane")).toBeHidden();
     const fab = page.getByTestId("new-chat-fab");
     await expect(fab).toBeVisible();
     const box = (await fab.boundingBox())!;
     expect(box.x + box.width).toBeGreaterThan(PHONE.width - 40);
-    expect(box.y + box.height).toBeGreaterThan(PHONE.height - 60);
+    const tabs = (await page.getByTestId("tab-bar").boundingBox())!;
+    expect(tabs.y + tabs.height).toBeGreaterThan(PHONE.height - 2);
+    expect(box.y + box.height).toBeLessThan(tabs.y);
+    expect(box.y + box.height).toBeGreaterThan(tabs.y - 40);
     expect(Math.abs(box.width - box.height)).toBeLessThan(1);
-    // No bottom tab bar.
-    await expect(page.getByRole("navigation")).toHaveCount(0);
+    // The bottom tab bar (UP7): Chats and Status; Settings stays behind the avatar.
+    await expect(page.getByTestId("tab-bar").getByRole("link")).toHaveText(["Chats", "Status"]);
     await expect(page.getByTestId("list-empty")).toContainText("No chats yet");
     await shot(page, "phone-list");
 

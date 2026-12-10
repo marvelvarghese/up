@@ -7,6 +7,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useTheme } from "next-themes";
 import {
   ArrowLeft,
+  Camera,
   ChevronRight,
   CircleUser,
   Info,
@@ -36,15 +37,17 @@ import { qk, useApiQuery } from "@/lib/query";
 import { useSession } from "@/lib/session";
 import { isNotFound, leaveWorkspace } from "@/lib/up/api";
 import { buildInfo, integrityToHex, LICENCE_NAME, LICENCE_SPDX, SOURCE_REPOSITORY_URL } from "@/lib/up/build-info";
-import { canAdminister, personName, roleLabel } from "@/lib/up/people";
+import { ABOUT_MAX, ABOUT_PRESETS, canAdminister, personName, roleLabel, validateAbout } from "@/lib/up/people";
+import type { Encoded } from "@/lib/up/image";
 import { SETTINGS_SECTIONS, settingsPath, workspacePath, type SettingsSection } from "@/lib/up/routes";
-import { PersonAvatar } from "./avatar";
+import { PersonAvatar, PhotoViewer } from "./avatar";
+import { PhotoCropDialog, usePicturePicker } from "./photo-crop";
 import { DetailHeader } from "./conversation";
 import { OnlyCopyWarning } from "./device-gate";
 import { useDevice } from "./device-provider";
 import { InviteDialog } from "./invite-dialog";
 import { UpMark } from "./up-mark";
-import { devicesKey, usePeople, useWorkspace } from "./workspace-context";
+import { devicesKey, peopleKey, usePeople, useWorkspace } from "./workspace-context";
 
 const SECTION_ICON: Record<SettingsSection, React.ComponentType<{ className?: string }>> = {
   profile: CircleUser,
@@ -57,7 +60,7 @@ const SECTION_ICON: Record<SettingsSection, React.ComponentType<{ className?: st
 /** The left pane while settings are open: who you are, then the sections. */
 export function SettingsMenuPane({ active }: { active: SettingsSection | null }) {
   const { org, user } = useWorkspace();
-  const self = { userId: user.id, displayName: user.displayName, email: user.email };
+  const self = { userId: user.id, displayName: user.displayName, email: user.email, photo: user.photo ?? null };
   return (
     <>
       <header className="flex h-14 shrink-0 items-center gap-2 px-2">
@@ -76,7 +79,7 @@ export function SettingsMenuPane({ active }: { active: SettingsSection | null })
           <PersonAvatar person={self} size="lg" />
           <div className="min-w-0">
             <div className="truncate text-sm font-semibold">{personName(self)}</div>
-            <div className="truncate text-xs text-muted-foreground">{user.email}</div>
+            <div className="truncate text-xs text-muted-foreground" data-testid="settings-about">{user.about?.trim() || user.email}</div>
           </div>
         </div>
         <nav aria-label="Settings sections">
@@ -148,20 +151,36 @@ function Panel({ title, children, testid }: { title?: string; children: React.Re
 // ---------------------------------------------------------------------------
 
 function ProfileSection() {
-  const { user } = useWorkspace();
+  const { org, user } = useWorkspace();
   const { client, setToken } = useSession();
   const { toast } = useToast();
   const router = useRouter();
   const qc = useQueryClient();
   const [name, setName] = React.useState(user.displayName ?? "");
+  const [about, setAbout] = React.useState(user.about ?? "");
   const [saving, setSaving] = React.useState(false);
+  const [savingAbout, setSavingAbout] = React.useState(false);
+  const [cropping, setCropping] = React.useState<File | null>(null);
+  const [removing, setRemoving] = React.useState(false);
+  const [viewing, setViewing] = React.useState(false);
+  const picker = usePicturePicker(setCropping);
 
   React.useEffect(() => {
     setName(user.displayName ?? "");
   }, [user.id, user.displayName]);
+  React.useEffect(() => {
+    setAbout(user.about ?? "");
+  }, [user.id, user.about]);
 
   const validation = validateDisplayName(name);
   const patch = buildProfilePatch(user.displayName, name);
+  const aboutCheck = validateAbout(about);
+  const aboutChanged = aboutCheck.ok && aboutCheck.value !== (user.about ?? "").trim();
+
+  const refreshProfile = async () => {
+    await qc.invalidateQueries({ queryKey: qk.profile() });
+    await qc.invalidateQueries({ queryKey: peopleKey(org.id) });
+  };
 
   const save = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -173,18 +192,85 @@ function ProfileSection() {
       toast({ kind: "error", title: "Couldn't save your name", description: result.error.message });
       return;
     }
-    await qc.invalidateQueries({ queryKey: qk.profile() });
+    await refreshProfile();
     toast({ kind: "success", title: "Name saved" });
   };
+
+  const saveAbout = async (value: string) => {
+    const checked = validateAbout(value);
+    if (!checked.ok) return;
+    setAbout(checked.value);
+    setSavingAbout(true);
+    const result = await wrap(() => client.auth.updateProfile({ about: checked.value }));
+    setSavingAbout(false);
+    if (!result.ok) {
+      toast({ kind: "error", title: "Couldn't save your about", description: result.error.message });
+      return;
+    }
+    await refreshProfile();
+    toast({ kind: "success", title: "About saved" });
+  };
+
+  const upload = async (photo: Encoded) => {
+    const result = await wrap(() => client.auth.setProfilePhoto(photo.blob, photo.type));
+    if (!result.ok) throw new Error(result.error.message);
+    setCropping(null);
+    await refreshProfile();
+    toast({ kind: "success", title: "Profile photo updated" });
+  };
+
+  const remove = async () => {
+    setRemoving(true);
+    const result = await wrap(() => client.auth.deleteProfilePhoto());
+    setRemoving(false);
+    if (!result.ok) {
+      toast({ kind: "error", title: "Couldn't remove your photo", description: result.error.message });
+      return;
+    }
+    await refreshProfile();
+  };
+
+  const self = { userId: user.id, displayName: user.displayName, email: user.email, photo: user.photo ?? null };
 
   return (
     <>
       <Panel>
-        <div className="mb-4 flex items-center gap-4">
-          <PersonAvatar person={{ userId: user.id, displayName: user.displayName, email: user.email }} size="xl" />
-          <p className="text-xs leading-relaxed text-muted-foreground">
-            Your name is what people in your workspaces see. It is kept by the server, like your email address; your
-            messages are not.
+        <div className="mb-5 flex flex-col items-center gap-3">
+          <div className="relative">
+            <button
+              type="button"
+              className="rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              aria-label={user.photo ? "View your photo" : "Add a profile photo"}
+              data-testid="profile-photo"
+              onClick={() => (user.photo ? setViewing(true) : picker.pick())}
+            >
+              <PersonAvatar person={self} size="xl" className="h-32 w-32 text-4xl" />
+            </button>
+            <button
+              type="button"
+              aria-label={user.photo ? "Change your photo" : "Add a profile photo"}
+              data-testid="profile-photo-edit"
+              onClick={picker.pick}
+              className="absolute bottom-1 right-1 grid h-10 w-10 place-items-center rounded-full border-2 border-card bg-up-accent text-up-accent-foreground shadow outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Camera className="h-[18px] w-[18px]" />
+            </button>
+            {picker.input}
+          </div>
+          {user.photo && (
+            <button
+              type="button"
+              className="text-xs font-medium text-destructive hover:underline disabled:opacity-60"
+              onClick={() => void remove()}
+              disabled={removing}
+              data-testid="profile-photo-remove"
+            >
+              {removing ? "Removing…" : "Remove photo"}
+            </button>
+          )}
+          <p className="max-w-sm text-center text-xs leading-relaxed text-muted-foreground">
+            Your name, photo and about are what people in your workspaces see. The server keeps them, like your email
+            address; your messages and Status updates it cannot read.
           </p>
         </div>
         <form onSubmit={(event) => void save(event)} className="space-y-4">
@@ -209,6 +295,50 @@ function ProfileSection() {
           </Button>
         </form>
       </Panel>
+      <Panel title="About">
+        <form
+          className="space-y-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void saveAbout(about);
+          }}
+        >
+          <div className="flex gap-2">
+            <Input
+              value={about}
+              onChange={(event) => setAbout(event.target.value)}
+              maxLength={ABOUT_MAX + 10}
+              placeholder="Say something about yourself"
+              aria-label="About"
+              data-testid="profile-about"
+            />
+            <Button type="submit" loading={savingAbout} disabled={!aboutChanged} data-testid="profile-about-save">
+              Save
+            </Button>
+          </div>
+          <div className="flex justify-between text-[11px] text-muted-foreground">
+            <span>{!aboutCheck.ok ? <span className="text-destructive">{aboutCheck.message}</span> : "One line, shown under your name."}</span>
+            <span className="tabular-nums">{ABOUT_MAX - [...about.trim()].length}</span>
+          </div>
+        </form>
+        <div className="mt-3 flex flex-wrap gap-1.5" data-testid="about-presets">
+          {ABOUT_PRESETS.map((preset) => (
+            <button
+              key={preset}
+              type="button"
+              onClick={() => void saveAbout(preset)}
+              className={cn(
+                "h-7 rounded-full px-3 text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                (user.about ?? "") === preset ? "bg-up-accent-soft font-medium text-up-accent" : "bg-up-row text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {preset}
+            </button>
+          ))}
+        </div>
+      </Panel>
+      <PhotoCropDialog file={cropping} onCancel={() => setCropping(null)} onDone={upload} />
+      <PhotoViewer open={viewing} onClose={() => setViewing(false)} person={self} title={personName(self)} />
       <Panel title="Session">
         <p className="mb-3 text-xs leading-relaxed text-muted-foreground">
           Signing out ends this session. Your keys stay in this browser, so signing in again here carries on where you

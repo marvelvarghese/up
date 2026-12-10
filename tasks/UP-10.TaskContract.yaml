@@ -1,0 +1,28 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: UP-10
+  title: "UP7 client: profile photos, about, the Status tab and a WhatsApp-style phone tab bar"
+spec:
+  goal: Members set a profile photo and about line, see everyone's photos, and post and view encrypted Status updates from a Status tab.
+  affects:
+    - apps/web-console-next/**
+    - packages/crypto/**
+    - packages/sdk/**
+    - packages/contracts/**
+    - tests/**
+    - .github/workflows/**
+    - pnpm-lock.yaml
+    - specs/epics/up-messenger/**
+    - tasks/**
+    - default/up/web-console-next
+    - default/up/web-console-next-tests
+    - default/up/crypto
+    - default/up/sdk
+    - default/up/contracts
+  doneWhen:
+    - a member crops and uploads a profile photo and sets an about line, and both show for others in the list, chat header and contact info
+    - a member posts a text or image Status and every other member sees it in the Status tab with a ring around the avatar
+    - a viewed Status shows the viewer to its author, and Status disappears after 24 hours
+    - on phones a bottom tab bar switches between Chats and Status
+  gates: []

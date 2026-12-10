@@ -79,6 +79,7 @@ import {
   type MessageStatus,
   type MessageStore,
   type OutboxRecord,
+  type StatusRecord,
   type StoreChanges,
   type StoredMessage,
 } from "./message-store";
@@ -90,6 +91,8 @@ import {
   encodePayload,
   newMessageId,
   type ReceiptPayload,
+  type StatusKeyPayload,
+  type StatusViewPayload,
   type TextPayload,
   type WirePayload,
 } from "./wire";
@@ -164,7 +167,9 @@ export type MessengerEvent =
   | { type: "contacts" }
   /** Messages added or changed in a conversation. */
   | { type: "messages"; conversationId: string; messages: StoredMessage[] }
-  | { type: "removed"; conversationId: string; ids: string[] };
+  | { type: "removed"; conversationId: string; ids: string[] }
+  /** Status keys, seen state or viewers changed (UP7). */
+  | { type: "status" };
 
 /** libsignal's CiphertextMessageType. */
 export const PREKEY_MESSAGE_TYPE = 3;
@@ -918,6 +923,89 @@ export class Messenger {
     }
   }
 
+  // -- Status (UP7) ---------------------------------------------------------------
+
+  /** Queue a payload that is not a chat message (no bubble, no `last`, no unread). */
+  private async enqueue(conversationId: string, make: (id: string, sentAt: string) => WirePayload, extra: StoreChanges = {}): Promise<void> {
+    await this.serial(async () => {
+      const id = (this.deps.newId ?? newMessageId)();
+      const at = this.iso();
+      await this.deps.store.commit({ ...extra, outbox: [{ id, conversationId, createdAt: at, payload: make(id, at), attempt: null, tries: 0 }] });
+    });
+  }
+
+  /**
+   * Keep the key of an item this device just posted, and send it to every
+   * other member through each one's direct conversation (opened if needed; it
+   * shows in no chat list until it holds a message). Each send also reaches
+   * the author's own other devices. Resolves once everything is queued.
+   */
+  async shareStatus(record: StatusRecord, memberIds: readonly string[]): Promise<void> {
+    await this.serial(() => this.deps.store.commit({ statuses: [record] }));
+    this.emit({ type: "status" });
+    for (const userId of new Set(memberIds)) {
+      if (userId === this.deps.userId) continue;
+      let conversation: ConversationRecord;
+      try {
+        conversation = await this.openDirect(userId);
+      } catch {
+        continue; // Someone who left: nobody to send to.
+      }
+      await this.enqueue(conversation.id, (id, sentAt): StatusKeyPayload => ({
+        v: 1,
+        kind: "status-key",
+        id,
+        conversationId: conversation.id,
+        sentAt,
+        statusId: record.id,
+        key: record.key,
+        expiresAt: record.expiresAt,
+      }));
+    }
+    this.pump();
+  }
+
+  /**
+   * The member opened an item: seen here, and (once) a `status-view` to its
+   * author, which also tells this member's other devices.
+   */
+  async markStatusSeen(statusId: string): Promise<void> {
+    const record = this.deps.store.status(statusId);
+    if (!record || record.authorUserId === this.deps.userId) return;
+    if (record.seen && record.viewSent) return;
+    const next: StatusRecord = { ...record, seen: true, viewSent: true };
+    if (record.viewSent) {
+      await this.serial(() => this.deps.store.commit({ statuses: [next] }));
+    } else {
+      let conversation: ConversationRecord | null = null;
+      try {
+        conversation = await this.openDirect(record.authorUserId);
+      } catch {
+        conversation = null;
+      }
+      if (conversation) {
+        const target = conversation;
+        await this.enqueue(
+          target.id,
+          (id, sentAt): StatusViewPayload => ({ v: 1, kind: "status-view", id, conversationId: target.id, sentAt, statusId }),
+          { statuses: [next] },
+        );
+        this.pump();
+      } else {
+        await this.serial(() => this.deps.store.commit({ statuses: [{ ...next, viewSent: false }] }));
+      }
+    }
+    this.emit({ type: "status" });
+  }
+
+  /** Forget items: deleted by their author, or expired. */
+  async forgetStatuses(ids: readonly string[]): Promise<void> {
+    const known = ids.filter((id) => this.deps.store.status(id));
+    if (known.length === 0) return;
+    await this.serial(() => this.deps.store.commit({ deleteStatuses: known }));
+    this.emit({ type: "status" });
+  }
+
   // -- receiving ----------------------------------------------------------------
 
   /**
@@ -1039,6 +1127,31 @@ export class Messenger {
         emitted.push(next);
         if (current.last?.id === id) current = { ...current, last: { ...current.last, status } };
       }
+    } else if (payload.kind === "status-key") {
+      // The envelope's sender is the author: a key cannot be claimed for someone else's item.
+      const known = store.status(payload.statusId);
+      if (!known && Date.parse(payload.expiresAt) > this.deps.now()) {
+        changes.statuses = [
+          {
+            id: payload.statusId,
+            authorUserId: envelope.senderUserId,
+            key: payload.key,
+            expiresAt: payload.expiresAt,
+            receivedAt: envelope.receivedAt,
+            seen: false,
+            viewSent: false,
+            viewers: [],
+          },
+        ];
+      }
+    } else if (payload.kind === "status-view") {
+      const known = store.status(payload.statusId);
+      if (known && fromSelf && !known.seen) {
+        // Seen on another of this member's devices.
+        changes.statuses = [{ ...known, seen: true, viewSent: true }];
+      } else if (known && !fromSelf && known.authorUserId === this.deps.userId && !known.viewers.some((v) => v.userId === envelope.senderUserId)) {
+        changes.statuses = [{ ...known, viewers: [...known.viewers, { userId: envelope.senderUserId, at: envelope.receivedAt }] }];
+      }
     }
     // Other kinds (a newer client's): acked and ignored.
 
@@ -1047,6 +1160,7 @@ export class Messenger {
     if (changes.contacts!.length) this.emit({ type: "contacts" });
     this.emitMessages(emitted);
     this.emit({ type: "conversations" });
+    if (changes.statuses) this.emit({ type: "status" });
     if (changes.outbox) this.pump();
   }
 
@@ -1092,8 +1206,9 @@ function address(device: DeviceListEntry): Address {
 type Lane = "text" | "receipt";
 const LANES: readonly Lane[] = ["text", "receipt"];
 
+/** Texts have their own lane; receipts and Status keys and views (UP7), which are not chat, share the other. */
 function laneOf(entry: OutboxRecord): Lane {
-  return entry.payload.kind === "receipt" ? "receipt" : "text";
+  return entry.payload.kind === "text" ? "text" : "receipt";
 }
 
 function randomUuid(): string {

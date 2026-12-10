@@ -5,6 +5,14 @@
  *
  *   { v: 1, kind: "text",    id, conversationId, sentAt, body }
  *   { v: 1, kind: "receipt", id, conversationId, sentAt, receipt: { type: "delivered" | "read", ids } }
+ *   { v: 1, kind: "status-key",  id, conversationId, sentAt, statusId, key, expiresAt }   (UP7)
+ *   { v: 1, kind: "status-view", id, conversationId, sentAt, statusId }                   (UP7)
+ *
+ * `status-key` carries the random AES-256-GCM key of one Status item (raw,
+ * base64) to a member device; the author's own other devices get it too.
+ * `status-view` goes from a viewer to the author ("viewed by"), and to the
+ * viewer's own other devices, which mark the item seen. Neither shows in a
+ * chat: they are not messages.
  *
  * `id` is the client's message id: random, made by the sender, the same in
  * every device's copy. Receivers dedupe on it, so a send that is retried
@@ -57,10 +65,28 @@ export interface UnknownPayload extends Base {
   sentKind: string;
 }
 
-export type WirePayload = TextPayload | ReceiptPayload;
+export interface StatusKeyPayload extends Base {
+  kind: "status-key";
+  /** `sts_<32 hex>`. */
+  statusId: string;
+  /** The item's AES-256-GCM key, raw (32 bytes), standard base64. */
+  key: string;
+  /** When the server stops serving the item. ISO 8601. */
+  expiresAt: string;
+}
+
+export interface StatusViewPayload extends Base {
+  kind: "status-view";
+  statusId: string;
+}
+
+export type WirePayload = TextPayload | ReceiptPayload | StatusKeyPayload | StatusViewPayload;
 export type DecodedPayload = WirePayload | UnknownPayload;
 
 const ID = /^[0-9a-f]{32}$/;
+const STATUS_ID = /^sts_[0-9a-f]{32}$/;
+/** 32 bytes, standard padded base64. */
+const STATUS_KEY = /^[A-Za-z0-9+/]{43}=$/;
 
 /** A fresh client message id: 128 random bits as hex. */
 export function newMessageId(random: (bytes: Uint8Array) => Uint8Array = (b) => crypto.getRandomValues(b)): string {
@@ -132,6 +158,13 @@ export function decodePayload(bytes: Uint8Array): DecodedPayload {
       throw new WireError("bad receipt ids");
     }
     return { ...base, kind: "receipt", receipt: { type: receipt.type, ids: [...ids] } };
+  }
+  if (r.kind === "status-key" || r.kind === "status-view") {
+    if (typeof r.statusId !== "string" || !STATUS_ID.test(r.statusId)) throw new WireError("bad status id");
+    if (r.kind === "status-view") return { ...base, kind: "status-view", statusId: r.statusId };
+    if (typeof r.key !== "string" || !STATUS_KEY.test(r.key)) throw new WireError("bad status key");
+    if (typeof r.expiresAt !== "string" || Number.isNaN(Date.parse(r.expiresAt))) throw new WireError("bad expiry");
+    return { ...base, kind: "status-key", statusId: r.statusId, key: r.key, expiresAt: r.expiresAt };
   }
   if (typeof r.kind === "string" && /^[a-z][a-z0-9_-]{0,31}$/.test(r.kind)) {
     return { ...base, kind: "unknown", sentKind: r.kind };

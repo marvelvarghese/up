@@ -83,7 +83,7 @@ export function ChatListPane({ activeChatId }: { activeChatId: string | null }) 
     query.trim() && filter === "all"
       ? visiblePeople(others, { selfId: user.id, query, filter: "all" }).filter((person) => !talkedTo.has(person.userId))
       : [];
-  const self = { userId: user.id, displayName: user.displayName, email: user.email };
+  const self = { userId: user.id, displayName: user.displayName, email: user.email, photo: user.photo ?? null };
   const loading = people.loading || conversations === null;
 
   return (
@@ -264,13 +264,13 @@ export function ChatListPane({ activeChatId }: { activeChatId: string | null }) 
         )}
       </div>
 
-      {/* Phones: the round new-chat button, bottom right of the list (§3.1). */}
+      {/* Phones: the new-chat button, bottom right of the list (§3.1), above the tab bar. */}
       <button
         type="button"
         aria-label="New chat"
         data-testid="new-chat-fab"
         onClick={() => setNewChatOpen(true)}
-        className="absolute bottom-[calc(env(safe-area-inset-bottom)+1.25rem)] right-5 grid h-14 w-14 place-items-center rounded-full bg-up-accent text-up-accent-foreground shadow-lg outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 wide:hidden"
+        className="absolute bottom-[calc(env(safe-area-inset-bottom)+4.75rem)] right-5 grid h-14 w-14 place-items-center rounded-2xl bg-up-accent text-up-accent-foreground shadow-lg outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 wide:hidden"
       >
         <MessageSquarePlus className="h-6 w-6" />
       </button>
@@ -321,7 +321,7 @@ export function ConversationRow({
       <PersonAvatar person={person} size="lg" />
       <span className="min-w-0 flex-1">
         <span className="flex items-baseline gap-2">
-          <span className="min-w-0 flex-1 truncate text-[15px] font-medium leading-5" data-testid="chat-row-name">
+          <span className={cn("min-w-0 flex-1 truncate text-[15px] leading-5", unread ? "font-semibold" : "font-medium")} data-testid="chat-row-name">
             {personName(person)}
           </span>
           {last && (
@@ -333,7 +333,7 @@ export function ConversationRow({
         <span className="mt-0.5 flex items-center gap-2">
           <span className="flex min-w-0 flex-1 items-center gap-1 text-[13px] leading-5 text-muted-foreground">
             {last?.mine && last.status && <Ticks status={last.status} className="shrink-0" />}
-            <span className={cn("truncate", last?.kind !== "text" && "italic")} data-testid="chat-row-preview">
+            <span className={cn("truncate", last?.kind !== "text" && "italic", unread && "font-medium text-foreground")} data-testid="chat-row-preview">
               {last ? last.preview : ""}
             </span>
           </span>

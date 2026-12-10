@@ -112,7 +112,31 @@ export interface OutboxRecord {
   tries: number;
 }
 
+/**
+ * A Status item this device can open (UP7): its key, as the author's
+ * `status-key` envelope brought it (or as this device made it), and what this
+ * device knows about it. Deleted once it expires.
+ */
+export interface StatusRecord {
+  /** `sts_<32 hex>`. */
+  id: string;
+  authorUserId: string;
+  /** The raw AES-256-GCM key, base64. */
+  key: string;
+  expiresAt: string;
+  /** When the key arrived (or the item was posted, for one's own). ISO 8601. */
+  receivedAt: string;
+  /** This member has opened it (here or on another of their devices). */
+  seen: boolean;
+  /** A `status-view` has been queued to the author. */
+  viewSent: boolean;
+  /** Own items: who has viewed it, as their `status-view` envelopes said. */
+  viewers: { userId: string; at: string }[];
+}
+
 export interface StoreChanges {
+  statuses?: StatusRecord[];
+  deleteStatuses?: string[];
   messages?: StoredMessage[];
   deleteMessages?: string[];
   conversations?: ConversationRecord[];
@@ -134,6 +158,7 @@ export class MessageStore {
   private readonly conversationCache = new Map<string, ConversationRecord>();
   private readonly contactCache = new Map<string, ContactRecord>();
   private outboxCache: OutboxRecord[] = [];
+  private readonly statusCache = new Map<string, StatusRecord>();
 
   private constructor(
     private readonly backend: MessageBackend,
@@ -156,6 +181,10 @@ export class MessageStore {
     for (const record of await backend.getAll("contacts")) {
       const value = await store.open<ContactRecord>("contacts", record);
       if (value) store.contactCache.set(value.userId, value);
+    }
+    for (const record of await backend.getAll("status")) {
+      const value = await store.open<StatusRecord>("status", record);
+      if (value) store.statusCache.set(value.id, value);
     }
     const outbox: OutboxRecord[] = [];
     for (const record of await backend.getAll("outbox")) {
@@ -220,6 +249,14 @@ export class MessageStore {
     return this.contactCache.get(userId) ?? null;
   }
 
+  statuses(): StatusRecord[] {
+    return [...this.statusCache.values()];
+  }
+
+  status(id: string): StatusRecord | null {
+    return this.statusCache.get(id) ?? null;
+  }
+
   outbox(): OutboxRecord[] {
     return [...this.outboxCache];
   }
@@ -272,6 +309,9 @@ export class MessageStore {
     for (const contact of changes.contacts ?? []) {
       put.push({ store: "contacts", record: await this.seal("contacts", contact.userId, contact) });
     }
+    for (const status of changes.statuses ?? []) {
+      put.push({ store: "status", record: await this.seal("status", status.id, status) });
+    }
     for (const entry of changes.outbox ?? []) {
       put.push({ store: "outbox", record: await this.seal("outbox", entry.id, entry, { sort: entry.createdAt }) });
     }
@@ -280,11 +320,14 @@ export class MessageStore {
       delete: [
         ...(changes.deleteMessages ?? []).map((key) => ({ store: "messages" as const, key })),
         ...(changes.deleteOutbox ?? []).map((key) => ({ store: "outbox" as const, key })),
+        ...(changes.deleteStatuses ?? []).map((key) => ({ store: "status" as const, key })),
       ],
       envelopes: (changes.envelopes ?? []).map((id) => ({ id, at: now })),
     });
     for (const conversation of changes.conversations ?? []) this.conversationCache.set(conversation.id, conversation);
     for (const contact of changes.contacts ?? []) this.contactCache.set(contact.userId, contact);
+    for (const status of changes.statuses ?? []) this.statusCache.set(status.id, status);
+    for (const id of changes.deleteStatuses ?? []) this.statusCache.delete(id);
     if (changes.outbox?.length || changes.deleteOutbox?.length) {
       const removed = new Set(changes.deleteOutbox ?? []);
       const next = new Map(this.outboxCache.filter((entry) => !removed.has(entry.id)).map((entry) => [entry.id, entry]));
@@ -300,6 +343,7 @@ export class MessageStore {
   destroy(): Promise<void> {
     this.conversationCache.clear();
     this.contactCache.clear();
+    this.statusCache.clear();
     this.outboxCache = [];
     return this.backend.destroy();
   }
