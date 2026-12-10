@@ -1,0 +1,341 @@
+/**
+ * Message history, conversations, contacts and the outbox, encrypted at rest
+ * (up-messenger design §3: "message history, previews, unread counts and
+ * search all come from the browser's own store").
+ *
+ * The same pattern as `packages/crypto/src/storage.ts`: AES-256-GCM under a
+ * key WebCrypto generated as NON-EXTRACTABLE and keeps in IndexedDB as a
+ * CryptoKey; a fresh 12-byte IV per record; the database name, the object
+ * store and the record key as additional data, so a record moved to another
+ * place does not open. Unlike the crypto state, every record is sealed and
+ * written on its own (message-backend.ts), so a new message costs one small
+ * write, not a rewrite of the history.
+ *
+ * Conversations and contacts are few and small: they are read once when the
+ * store opens and kept in memory. Messages are read a page at a time.
+ *
+ * One tab writes at a time (the crypto store's lock decides which), so a
+ * check followed by a write cannot race another writer. Nothing here logs.
+ */
+
+import type { DeviceListEntry, SendMessageRequest } from "@saas/contracts/messaging";
+import type { MessageBackend, SealedRecord, SealedStore } from "./message-backend";
+import type { WirePayload } from "./wire";
+
+export type MessageStatus = "pending" | "sent" | "delivered" | "read" | "failed" | "blocked";
+
+export type MessageKind =
+  /** A text message, sent or received. */
+  | "text"
+  /** An envelope that arrived and could not be decrypted or read. */
+  | "undecryptable"
+  /** "Ben's security code changed": a notice in the thread. */
+  | "identity_changed";
+
+export interface StoredMessage {
+  /** The client message id (text), or the envelope id (`env_…`) / a local id for notices. */
+  id: string;
+  conversationId: string;
+  /** Where it sorts: the server's time for received messages, this browser's for its own. ISO 8601. */
+  sortAt: string;
+  kind: MessageKind;
+  senderUserId: string;
+  mine: boolean;
+  body?: string;
+  /** The time shown in the bubble. ISO 8601. */
+  sentAt: string;
+  /** Own messages only. */
+  status?: MessageStatus;
+  /** identity_changed: whose code changed. */
+  subjectUserId?: string;
+}
+
+export interface LastMessage {
+  id: string;
+  kind: MessageKind;
+  preview: string;
+  mine: boolean;
+  status?: MessageStatus;
+  at: string;
+}
+
+export interface ConversationRecord {
+  id: string;
+  kind: "direct" | "group";
+  /** A direct conversation's other member. */
+  peerUserId: string | null;
+  memberIds: string[];
+  /** The devices to encrypt to, as the server last said (409 or bundles). Null: not known yet. */
+  devices: DeviceListEntry[] | null;
+  last: LastMessage | null;
+  /** What the list sorts by. ISO 8601. */
+  lastActivityAt: string;
+  unread: number;
+  createdAt: string;
+}
+
+export interface IdentityChange {
+  /** The key trusted before, base64. */
+  previousKey: string;
+  at: string;
+  /** The member had marked this person verified: sending waits for an acknowledgement. */
+  wasVerified: boolean;
+}
+
+export interface ContactRecord {
+  userId: string;
+  /** The identity key last seen for this person, base64. Null until a session exists. */
+  identityKey: string | null;
+  /** "Mark as verified": stored here only. */
+  verified: boolean;
+  /** An identity change the member has not acknowledged yet. */
+  change: IdentityChange | null;
+}
+
+export interface PreparedSend {
+  idempotencyKey: string;
+  body: SendMessageRequest;
+}
+
+export interface OutboxRecord {
+  /** The payload's client message id. */
+  id: string;
+  conversationId: string;
+  createdAt: string;
+  payload: WirePayload;
+  /**
+   * The exact request last tried, kept so a send whose answer was lost is
+   * repeated with the same Idempotency-Key and the same ciphertexts. Null
+   * when the next try has to encrypt afresh.
+   */
+  attempt: PreparedSend | null;
+  tries: number;
+}
+
+export interface StoreChanges {
+  messages?: StoredMessage[];
+  deleteMessages?: string[];
+  conversations?: ConversationRecord[];
+  contacts?: ContactRecord[];
+  outbox?: OutboxRecord[];
+  deleteOutbox?: string[];
+  /** Envelope ids processed by this change. */
+  envelopes?: string[];
+}
+
+const RECORD_VERSION = 1;
+
+/** The sort key of a message: time, then id, so equal times keep a stable order. */
+export function messageSortKey(message: Pick<StoredMessage, "sortAt" | "id">): string {
+  return `${message.sortAt}|${message.id}`;
+}
+
+export class MessageStore {
+  private readonly conversationCache = new Map<string, ConversationRecord>();
+  private readonly contactCache = new Map<string, ContactRecord>();
+  private outboxCache: OutboxRecord[] = [];
+
+  private constructor(
+    private readonly backend: MessageBackend,
+    private readonly name: string,
+    private readonly key: CryptoKey,
+  ) {}
+
+  /** Open (creating the key on first use) and read conversations, contacts and the outbox. */
+  static async open(backend: MessageBackend, name: string, options: { now?: number } = {}): Promise<MessageStore> {
+    let key = await backend.getKey();
+    if (!key) {
+      key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+      await backend.putKey(key);
+    }
+    const store = new MessageStore(backend, name, key);
+    for (const record of await backend.getAll("conversations")) {
+      const value = await store.open<ConversationRecord>("conversations", record);
+      if (value) store.conversationCache.set(value.id, value);
+    }
+    for (const record of await backend.getAll("contacts")) {
+      const value = await store.open<ContactRecord>("contacts", record);
+      if (value) store.contactCache.set(value.userId, value);
+    }
+    const outbox: OutboxRecord[] = [];
+    for (const record of await backend.getAll("outbox")) {
+      const value = await store.open<OutboxRecord>("outbox", record);
+      if (value) outbox.push(value);
+    }
+    store.outboxCache = sortOutbox(outbox);
+    // A redelivered envelope arrives within the server's 30 days; past that, forget it.
+    const now = options.now ?? Date.now();
+    await backend.pruneEnvelopes(now - 31 * 24 * 60 * 60 * 1000).catch(() => undefined);
+    return store;
+  }
+
+  // -- sealing ----------------------------------------------------------------
+
+  private additionalData(store: SealedStore, key: string): BufferSource {
+    return new TextEncoder().encode(`up-messages:v${RECORD_VERSION}:${this.name}:${store}:${key}`) as BufferSource;
+  }
+
+  private async seal(store: SealedStore, key: string, value: unknown, extra: Partial<SealedRecord> = {}): Promise<SealedRecord> {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const ciphertext = await crypto.subtle.encrypt(
+      { name: "AES-GCM", iv, additionalData: this.additionalData(store, key) },
+      this.key,
+      new TextEncoder().encode(JSON.stringify(value)) as BufferSource,
+    );
+    return { key, ...extra, iv, ciphertext };
+  }
+
+  /** A record that does not open (moved, tampered, another key) reads as absent. */
+  private async open<T>(store: SealedStore, record: SealedRecord): Promise<T | null> {
+    try {
+      const plaintext = await crypto.subtle.decrypt(
+        { name: "AES-GCM", iv: record.iv as BufferSource, additionalData: this.additionalData(store, record.key) },
+        this.key,
+        record.ciphertext,
+      );
+      return JSON.parse(new TextDecoder().decode(plaintext)) as T;
+    } catch {
+      return null;
+    }
+  }
+
+  // -- reads ------------------------------------------------------------------
+
+  conversations(): ConversationRecord[] {
+    return [...this.conversationCache.values()];
+  }
+
+  conversation(id: string): ConversationRecord | null {
+    return this.conversationCache.get(id) ?? null;
+  }
+
+  directConversationWith(userId: string): ConversationRecord | null {
+    for (const conversation of this.conversationCache.values()) {
+      if (conversation.kind === "direct" && conversation.peerUserId === userId) return conversation;
+    }
+    return null;
+  }
+
+  contact(userId: string): ContactRecord | null {
+    return this.contactCache.get(userId) ?? null;
+  }
+
+  outbox(): OutboxRecord[] {
+    return [...this.outboxCache];
+  }
+
+  hasMessage(id: string): Promise<boolean> {
+    return this.backend.has("messages", id);
+  }
+
+  async message(id: string): Promise<StoredMessage | null> {
+    const record = await this.backend.get("messages", id);
+    return record ? this.open<StoredMessage>("messages", record) : null;
+  }
+
+  /** Up to `limit` messages of a conversation that sort before `before` (a sort key), oldest first. */
+  async page(conversationId: string, before: string | null, limit: number): Promise<StoredMessage[]> {
+    const records = await this.backend.page(conversationId, before, limit);
+    const out: StoredMessage[] = [];
+    for (const record of records) {
+      const value = await this.open<StoredMessage>("messages", record);
+      if (value) out.push(value);
+    }
+    return out.reverse();
+  }
+
+  hasEnvelope(id: string): Promise<boolean> {
+    return this.backend.hasEnvelope(id);
+  }
+
+  // -- writes -----------------------------------------------------------------
+
+  /**
+   * Seal and write a set of changes in ONE transaction, then update the
+   * in-memory view. Resolves only once IndexedDB has committed (strict
+   * durability): what an ack or a receipt depends on is on disk first.
+   */
+  async commit(changes: StoreChanges, now: number = Date.now()): Promise<void> {
+    const put: { store: SealedStore; record: SealedRecord }[] = [];
+    for (const message of changes.messages ?? []) {
+      put.push({
+        store: "messages",
+        record: await this.seal("messages", message.id, message, {
+          conversationId: message.conversationId,
+          sort: messageSortKey(message),
+        }),
+      });
+    }
+    for (const conversation of changes.conversations ?? []) {
+      put.push({ store: "conversations", record: await this.seal("conversations", conversation.id, conversation) });
+    }
+    for (const contact of changes.contacts ?? []) {
+      put.push({ store: "contacts", record: await this.seal("contacts", contact.userId, contact) });
+    }
+    for (const entry of changes.outbox ?? []) {
+      put.push({ store: "outbox", record: await this.seal("outbox", entry.id, entry, { sort: entry.createdAt }) });
+    }
+    await this.backend.write({
+      put,
+      delete: [
+        ...(changes.deleteMessages ?? []).map((key) => ({ store: "messages" as const, key })),
+        ...(changes.deleteOutbox ?? []).map((key) => ({ store: "outbox" as const, key })),
+      ],
+      envelopes: (changes.envelopes ?? []).map((id) => ({ id, at: now })),
+    });
+    for (const conversation of changes.conversations ?? []) this.conversationCache.set(conversation.id, conversation);
+    for (const contact of changes.contacts ?? []) this.contactCache.set(contact.userId, contact);
+    if (changes.outbox?.length || changes.deleteOutbox?.length) {
+      const removed = new Set(changes.deleteOutbox ?? []);
+      const next = new Map(this.outboxCache.filter((entry) => !removed.has(entry.id)).map((entry) => [entry.id, entry]));
+      for (const entry of changes.outbox ?? []) if (!removed.has(entry.id)) next.set(entry.id, entry);
+      this.outboxCache = sortOutbox([...next.values()]);
+    }
+  }
+
+  close(): void {
+    this.backend.close();
+  }
+
+  destroy(): Promise<void> {
+    this.conversationCache.clear();
+    this.contactCache.clear();
+    this.outboxCache = [];
+    return this.backend.destroy();
+  }
+}
+
+function sortOutbox(entries: OutboxRecord[]): OutboxRecord[] {
+  return entries.sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : a.id < b.id ? -1 : 1));
+}
+
+/** The one-line preview of a message in the chat list. */
+export function previewOf(message: StoredMessage, names: (userId: string) => string): string {
+  switch (message.kind) {
+    case "text":
+      return (message.body ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
+    case "undecryptable":
+      return "Couldn't decrypt this message";
+    case "identity_changed":
+      return `${names(message.subjectUserId ?? message.senderUserId)}'s security code changed`;
+  }
+}
+
+/** Whether a status may replace another: ticks only move forward. */
+export function statusRank(status: MessageStatus | undefined): number {
+  switch (status) {
+    case "failed":
+    case "blocked":
+      return -1;
+    case "pending":
+      return 0;
+    case "sent":
+      return 1;
+    case "delivered":
+      return 2;
+    case "read":
+      return 3;
+    default:
+      return -2;
+  }
+}

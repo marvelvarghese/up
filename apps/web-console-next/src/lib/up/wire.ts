@@ -1,0 +1,140 @@
+/**
+ * What travels INSIDE the ciphertext: the plaintext envelope Up encrypts with
+ * the Signal Protocol, one per recipient device. The server never sees it; it
+ * sees `type` (libsignal's message type, prekey or normal) and the bytes.
+ *
+ *   { v: 1, kind: "text",    id, conversationId, sentAt, body }
+ *   { v: 1, kind: "receipt", id, conversationId, sentAt, receipt: { type: "delivered" | "read", ids } }
+ *
+ * `id` is the client's message id: random, made by the sender, the same in
+ * every device's copy. Receivers dedupe on it, so a send that is retried
+ * after a 502 shows once.
+ *
+ * Kinds UP4–UP6 will add (sender-key distribution, attachments, reactions,
+ * replies, typing) are new `kind` values with their own optional fields. A
+ * receiver that meets a kind it does not know ignores the message (and still
+ * acks it), so older clients keep working when newer ones send more.
+ *
+ * Encoding: UTF-8 JSON, then padded (ISO/IEC 7816-4 style: one 0x80 byte,
+ * then zeros) to a multiple of 64 bytes, so the ciphertext's length says less
+ * about the text's. Dependency-free.
+ */
+
+export const WIRE_VERSION = 1;
+/** Plaintext is padded to a multiple of this many bytes. */
+export const WIRE_PAD_BLOCK = 64;
+/** A text message's body, in UTF-16 code units. Far below the 64 KiB envelope cap. */
+export const MAX_TEXT_LENGTH = 16_000;
+/** Message ids one receipt may carry. */
+export const MAX_RECEIPT_IDS = 500;
+
+export type ReceiptType = "delivered" | "read";
+
+interface Base {
+  v: typeof WIRE_VERSION;
+  /** The client message id: 32 lowercase hex characters. */
+  id: string;
+  /** `cnv_…`: must match the envelope's conversation, or the message is refused. */
+  conversationId: string;
+  /** The sender's clock, ISO 8601. Shown, never trusted for ordering. */
+  sentAt: string;
+}
+
+export interface TextPayload extends Base {
+  kind: "text";
+  body: string;
+}
+
+export interface ReceiptPayload extends Base {
+  kind: "receipt";
+  receipt: { type: ReceiptType; ids: string[] };
+}
+
+/** A kind this client does not understand yet (a newer sender). */
+export interface UnknownPayload extends Base {
+  kind: "unknown";
+  /** The kind the sender wrote. */
+  sentKind: string;
+}
+
+export type WirePayload = TextPayload | ReceiptPayload;
+export type DecodedPayload = WirePayload | UnknownPayload;
+
+const ID = /^[0-9a-f]{32}$/;
+
+/** A fresh client message id: 128 random bits as hex. */
+export function newMessageId(random: (bytes: Uint8Array) => Uint8Array = (b) => crypto.getRandomValues(b)): string {
+  const bytes = random(new Uint8Array(16));
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+export function isMessageId(value: unknown): value is string {
+  return typeof value === "string" && ID.test(value);
+}
+
+export function encodePayload(payload: WirePayload): Uint8Array {
+  const json = new TextEncoder().encode(JSON.stringify(payload));
+  const length = Math.ceil((json.length + 1) / WIRE_PAD_BLOCK) * WIRE_PAD_BLOCK;
+  const padded = new Uint8Array(length);
+  padded.set(json);
+  padded[json.length] = 0x80;
+  return padded;
+}
+
+export class WireError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "WireError";
+  }
+}
+
+function unpad(bytes: Uint8Array): Uint8Array {
+  let end = bytes.length - 1;
+  while (end >= 0 && bytes[end] === 0) end--;
+  if (end < 0 || bytes[end] !== 0x80) throw new WireError("the plaintext is not padded");
+  return bytes.subarray(0, end);
+}
+
+/**
+ * Read a decrypted plaintext back. Throws `WireError` for anything that is not
+ * a well-formed version-1 envelope; a well-formed envelope of a kind this
+ * client does not know comes back as `kind: "unknown"`.
+ */
+export function decodePayload(bytes: Uint8Array): DecodedPayload {
+  let value: unknown;
+  try {
+    value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(unpad(bytes)));
+  } catch (error) {
+    if (error instanceof WireError) throw error;
+    throw new WireError("the plaintext is not JSON");
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new WireError("the plaintext is not an object");
+  const r = value as Record<string, unknown>;
+  if (r.v !== WIRE_VERSION) throw new WireError("unsupported version");
+  if (!isMessageId(r.id)) throw new WireError("bad id");
+  if (typeof r.conversationId !== "string" || !/^cnv_[0-9a-f]{32}$/.test(r.conversationId)) {
+    throw new WireError("bad conversation");
+  }
+  if (typeof r.sentAt !== "string" || Number.isNaN(Date.parse(r.sentAt))) throw new WireError("bad time");
+  const base = { v: WIRE_VERSION, id: r.id, conversationId: r.conversationId, sentAt: r.sentAt } as const;
+
+  if (r.kind === "text") {
+    if (typeof r.body !== "string" || r.body.length === 0 || r.body.length > MAX_TEXT_LENGTH) {
+      throw new WireError("bad body");
+    }
+    return { ...base, kind: "text", body: r.body };
+  }
+  if (r.kind === "receipt") {
+    const receipt = r.receipt as Record<string, unknown> | undefined;
+    if (!receipt || (receipt.type !== "delivered" && receipt.type !== "read")) throw new WireError("bad receipt");
+    const ids = receipt.ids;
+    if (!Array.isArray(ids) || ids.length === 0 || ids.length > MAX_RECEIPT_IDS || !ids.every(isMessageId)) {
+      throw new WireError("bad receipt ids");
+    }
+    return { ...base, kind: "receipt", receipt: { type: receipt.type, ids: [...ids] } };
+  }
+  if (typeof r.kind === "string" && /^[a-z][a-z0-9_-]{0,31}$/.test(r.kind)) {
+    return { ...base, kind: "unknown", sentKind: r.kind };
+  }
+  throw new WireError("bad kind");
+}

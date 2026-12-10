@@ -1,0 +1,419 @@
+// The messaging server, played in-process: the routes of
+// packages/contracts/src/messaging.ts that UP2 and UP3 use (devices, prekeys,
+// bundles, conversations, send with the device-list rule, socket tickets,
+// acks) and the Mailbox's frame protocol v1. It keeps real state: the public
+// keys a browser registered are the ones a bundle hands out, one-time keys
+// are spent, envelopes wait in a mailbox per device until acked.
+//
+// No Playwright and no Jest here: the unit tests drive it directly, and the
+// end-to-end test puts it behind route interception (fake-up-routes.ts).
+// Every key and ciphertext that passes through is opaque base64, as on the
+// real server; nothing is decrypted here and nothing is logged.
+import { createHash, randomBytes } from "node:crypto";
+
+export type Result = { status: number; data: unknown } | { status: number; error: { code: string; message: string; details: Record<string, unknown> } };
+
+export const ok = (data: unknown, status = 200): Result => ({ status, data });
+export const fail = (status: number, code: string, message = code, details: Record<string, unknown> = {}): Result => ({
+  status,
+  error: { code, message, details },
+});
+
+export interface FakePerson {
+  userId: string;
+  displayName: string | null;
+  email: string | null;
+  role: string;
+}
+
+interface Key {
+  keyId: number;
+  publicKey: string;
+  signature?: string;
+}
+
+export interface FakeDevice {
+  id: string;
+  userId: string;
+  deviceNumber: number;
+  name: string;
+  registrationId: number;
+  identityKey: string;
+  createdAt: string;
+  lastSeenAt: string;
+  revokedAt: string | null;
+  signedPreKey: Key;
+  kyberLastResort: Key;
+  oneTime: Key[];
+  kyberOneTime: Key[];
+}
+
+export interface FakeConversation {
+  id: string;
+  kind: "direct" | "group";
+  createdBy: string;
+  createdAt: string;
+  members: string[];
+}
+
+export interface StoredEnvelope {
+  id: string;
+  conversationId: string;
+  senderUserId: string;
+  senderDeviceId: string;
+  senderDeviceNumber: number;
+  type: number;
+  ciphertext: string;
+  receivedAt: string;
+}
+
+/** What the server holds for an open socket. */
+export interface SocketPeer {
+  send(text: string): void;
+  close(code: number, reason: string): void;
+}
+
+type SendFault = { status: number; code: string; details?: Record<string, unknown> } | "network";
+
+const hex = (bytes: number) => randomBytes(bytes).toString("hex");
+
+export class FakeUpServer {
+  readonly people = new Map<string, FakePerson>();
+  readonly devices = new Map<string, FakeDevice>();
+  readonly conversations = new Map<string, FakeConversation>();
+  readonly mailboxes = new Map<string, StoredEnvelope[]>();
+  readonly sockets = new Map<string, SocketPeer>();
+  private readonly tickets = new Map<string, { deviceId: string; userId: string; expires: number }>();
+  private readonly nextNumber = new Map<string, number>();
+  private envelopeSerial = 0;
+  /** Faults the next sends answer with, in order (then normal service). */
+  readonly sendFaults: SendFault[] = [];
+  /** Every send request, as received: for assertions about idempotency keys and device lists. */
+  readonly sends: { userId: string; conversationId: string; idempotencyKey: string | null; body: { senderDeviceId: string; envelopes: { deviceId: string; type: number; ciphertext: string }[] } }[] = [];
+  readonly bundleFetches: { userId: string; target: string; excludeDevice: string | null }[] = [];
+  /** Answers already given per idempotency key (the edge's store: final answers only, not 5xx or 429). */
+  private readonly idempotency = new Map<string, Result>();
+  now: () => Date = () => new Date();
+
+  constructor(people: FakePerson[] = []) {
+    for (const person of people) this.people.set(person.userId, person);
+  }
+
+  private iso(): string {
+    return this.now().toISOString();
+  }
+
+  private isMember(userId: string): boolean {
+    return this.people.has(userId);
+  }
+
+  activeDevices(userId: string): FakeDevice[] {
+    return [...this.devices.values()].filter((device) => device.userId === userId && !device.revokedAt);
+  }
+
+  private publicDevice(device: FakeDevice) {
+    const { id, deviceNumber, name, registrationId, identityKey, createdAt, lastSeenAt, revokedAt } = device;
+    return { id, deviceNumber, name, registrationId, identityKey, createdAt, lastSeenAt, revokedAt };
+  }
+
+  // -- devices ----------------------------------------------------------------
+
+  registerDevice(userId: string, body: Record<string, unknown>): Result {
+    const identityKey = String(body.identityKey);
+    const others = this.activeDevices(userId).filter((device) => device.identityKey !== identityKey);
+    const revokedDeviceIds: string[] = [];
+    if (others.length > 0) {
+      if (!body.replaceIdentity) return fail(409, "identity_key_mismatch", "This member has a device with a different identity key");
+      for (const device of others) {
+        this.revoke(device);
+        revokedDeviceIds.push(device.id);
+      }
+    }
+    const number = this.nextNumber.get(userId) ?? 1;
+    this.nextNumber.set(userId, number + 1);
+    const at = this.iso();
+    const device: FakeDevice = {
+      id: `dev_${hex(16)}`,
+      userId,
+      deviceNumber: number,
+      name: String(body.name),
+      registrationId: Number(body.registrationId),
+      identityKey,
+      createdAt: at,
+      lastSeenAt: at,
+      revokedAt: null,
+      signedPreKey: body.signedPreKey as Key,
+      kyberLastResort: body.kyberLastResortPreKey as Key,
+      oneTime: [...((body.oneTimePreKeys as Key[]) ?? [])],
+      kyberOneTime: [...((body.kyberOneTimePreKeys as Key[]) ?? [])],
+    };
+    this.devices.set(device.id, device);
+    this.mailboxes.set(device.id, []);
+    return ok(
+      {
+        device: this.publicDevice(device),
+        revokedDeviceIds,
+        prekeys: { oneTime: device.oneTime.length, kyberOneTime: device.kyberOneTime.length },
+      },
+      201,
+    );
+  }
+
+  listDevices(userId: string): Result {
+    return ok({ devices: this.activeDevices(userId).map((device) => this.publicDevice(device)) });
+  }
+
+  private ownDevice(userId: string, deviceId: string): FakeDevice | null {
+    const device = this.devices.get(deviceId);
+    return device && device.userId === userId && !device.revokedAt ? device : null;
+  }
+
+  private revoke(device: FakeDevice): void {
+    device.revokedAt = this.iso();
+    this.mailboxes.set(device.id, []);
+    const socket = this.sockets.get(device.id);
+    this.sockets.delete(device.id);
+    socket?.close(4002, "revoked");
+  }
+
+  revokeDevice(userId: string, deviceId: string): Result {
+    const device = this.ownDevice(userId, deviceId);
+    if (!device) return fail(404, "not_found", "Not found");
+    this.revoke(device);
+    return ok({ device: this.publicDevice(device) });
+  }
+
+  preKeyCount(userId: string, deviceId: string): Result {
+    const device = this.ownDevice(userId, deviceId);
+    if (!device) return fail(404, "not_found", "Not found");
+    return ok({ prekeys: { oneTime: device.oneTime.length, kyberOneTime: device.kyberOneTime.length } });
+  }
+
+  replenish(userId: string, deviceId: string, body: Record<string, unknown>): Result {
+    const device = this.ownDevice(userId, deviceId);
+    if (!device) return fail(404, "not_found", "Not found");
+    device.oneTime.push(...((body.oneTimePreKeys as Key[]) ?? []));
+    device.kyberOneTime.push(...((body.kyberOneTimePreKeys as Key[]) ?? []));
+    if (body.signedPreKey) device.signedPreKey = body.signedPreKey as Key;
+    if (body.kyberLastResortPreKey) device.kyberLastResort = body.kyberLastResortPreKey as Key;
+    return ok({ prekeys: { oneTime: device.oneTime.length, kyberOneTime: device.kyberOneTime.length } });
+  }
+
+  fetchBundles(caller: string, target: string, excludeDevice: string | null): Result {
+    this.bundleFetches.push({ userId: caller, target, excludeDevice });
+    if (!this.isMember(caller) || !this.isMember(target)) return fail(404, "not_found", "Not found");
+    if (excludeDevice && (caller !== target || !this.ownDevice(caller, excludeDevice))) {
+      return fail(422, "validation_failed", "excludeDevice is not one of your devices");
+    }
+    const devices = this.activeDevices(target).filter((device) => device.id !== excludeDevice);
+    const bundles = devices.map((device) => {
+      const oneTime = device.oneTime.shift();
+      const kyber = device.kyberOneTime.shift();
+      return {
+        deviceId: device.id,
+        deviceNumber: device.deviceNumber,
+        registrationId: device.registrationId,
+        identityKey: device.identityKey,
+        signedPreKey: device.signedPreKey,
+        ...(oneTime ? { oneTimePreKey: oneTime } : {}),
+        kyberPreKey: { ...(kyber ?? device.kyberLastResort), lastResort: !kyber },
+      };
+    });
+    return ok({
+      userId: target,
+      deviceIds: devices.map((device) => device.id),
+      devices: devices.map((device) => ({ deviceId: device.id, deviceNumber: device.deviceNumber })),
+      bundles,
+    });
+  }
+
+  // -- conversations --------------------------------------------------------------
+
+  private publicConversation(conversation: FakeConversation) {
+    return {
+      id: conversation.id,
+      kind: conversation.kind,
+      createdBy: conversation.createdBy,
+      createdAt: conversation.createdAt,
+      members: conversation.members.map((userId) => ({ userId, role: "member", joinedAt: conversation.createdAt })),
+    };
+  }
+
+  createConversation(caller: string, body: Record<string, unknown>): Result {
+    if (body.kind !== "direct") return fail(422, "validation_failed", "Groups arrive with UP4");
+    const other = String(body.userId);
+    if (other === caller || !this.isMember(other)) return fail(404, "not_found", "Not found");
+    const pair = [caller, other].sort();
+    const id = `cnv_${createHash("sha256").update(`direct:${pair.join(":")}`).digest("hex").slice(0, 32)}`;
+    const existing = this.conversations.get(id);
+    if (existing) return ok({ conversation: this.publicConversation(existing) });
+    const conversation: FakeConversation = { id, kind: "direct", createdBy: caller, createdAt: this.iso(), members: pair };
+    this.conversations.set(id, conversation);
+    return ok({ conversation: this.publicConversation(conversation) }, 201);
+  }
+
+  listConversations(caller: string): Result {
+    const mine = [...this.conversations.values()]
+      .filter((conversation) => conversation.members.includes(caller))
+      .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+    return ok({ conversations: mine.map((conversation) => this.publicConversation(conversation)) });
+  }
+
+  getConversation(caller: string, id: string): Result {
+    const conversation = this.conversations.get(id);
+    if (!conversation || !conversation.members.includes(caller)) return fail(404, "not_found", "Not found");
+    return ok({ conversation: this.publicConversation(conversation) });
+  }
+
+  // -- send ---------------------------------------------------------------------
+
+  /** The devices a send must cover: every active device of every member, minus the sender's. */
+  expectedDevices(conversation: FakeConversation, senderDeviceId: string) {
+    return conversation.members
+      .filter((userId) => this.isMember(userId))
+      .flatMap((userId) => this.activeDevices(userId))
+      .filter((device) => device.id !== senderDeviceId)
+      .map((device) => ({ userId: device.userId, deviceId: device.id, deviceNumber: device.deviceNumber }));
+  }
+
+  send(caller: string, conversationId: string, body: Record<string, unknown>, idempotencyKey: string | null): Result | "network" {
+    const request = body as FakeUpServer["sends"][number]["body"];
+    this.sends.push({ userId: caller, conversationId, idempotencyKey, body: request });
+    const scope = idempotencyKey ? `${caller}:${conversationId}:${idempotencyKey}` : null;
+    if (scope && this.idempotency.has(scope)) return this.idempotency.get(scope)!;
+
+    const fault = this.sendFaults.shift();
+    if (fault === "network") {
+      // The request landed, and the answer was lost on the way back.
+      const result = this.deliver(caller, conversationId, request);
+      if (scope && result.status < 500) this.idempotency.set(scope, result);
+      return "network";
+    }
+    if (fault) return fail(fault.status, fault.code, fault.code, fault.details ?? {});
+    const result = this.deliver(caller, conversationId, request);
+    if (scope && result.status < 500 && result.status !== 429) this.idempotency.set(scope, result);
+    return result;
+  }
+
+  private deliver(caller: string, conversationId: string, request: FakeUpServer["sends"][number]["body"]): Result {
+    const conversation = this.conversations.get(conversationId);
+    if (!conversation || !conversation.members.includes(caller)) return fail(404, "not_found", "Not found");
+    const sender = this.ownDevice(caller, request.senderDeviceId);
+    if (!sender) return fail(403, "sender_device_invalid", "senderDeviceId is not one of your active devices");
+    const expected = this.expectedDevices(conversation, sender.id);
+    const want = new Set(expected.map((device) => device.deviceId));
+    const got = new Set(request.envelopes.map((envelope) => envelope.deviceId));
+    const missing = [...want].filter((id) => !got.has(id));
+    const extra = [...got].filter((id) => !want.has(id));
+    if (missing.length || extra.length || got.size !== request.envelopes.length) {
+      return fail(409, "device_list_mismatch", "The envelopes do not cover the conversation's devices", {
+        devices: expected,
+        missing,
+        extra,
+      });
+    }
+    const at = this.iso();
+    const sent = request.envelopes.map((envelope) => {
+      const stored: StoredEnvelope = {
+        id: `env_${String(++this.envelopeSerial).padStart(32, "0")}`,
+        conversationId,
+        senderUserId: caller,
+        senderDeviceId: sender.id,
+        senderDeviceNumber: sender.deviceNumber,
+        type: envelope.type,
+        ciphertext: envelope.ciphertext,
+        receivedAt: at,
+      };
+      this.mailboxes.get(envelope.deviceId)!.push(stored);
+      this.sockets.get(envelope.deviceId)?.send(JSON.stringify({ v: 1, type: "envelope", envelope: stored }));
+      return { deviceId: envelope.deviceId, id: stored.id };
+    });
+    return ok({ sentAt: at, envelopes: sent, dropped: [] }, 201);
+  }
+
+  // -- the socket -------------------------------------------------------------------
+
+  createTicket(caller: string, deviceId: string): Result {
+    if (!this.ownDevice(caller, deviceId)) return fail(404, "not_found", "Not found");
+    const ticket = randomBytes(32).toString("base64url");
+    this.tickets.set(ticket, { deviceId, userId: caller, expires: Date.now() + 30_000 });
+    return ok({ ticket, expiresAt: new Date(Date.now() + 30_000).toISOString() }, 201);
+  }
+
+  /**
+   * A WebSocket upgrade on `…/devices/{dev}/socket` with these subprotocols.
+   * Returns the frame handler for the connection, or null (refused).
+   */
+  connect(deviceId: string, protocols: string[], peer: SocketPeer): ((text: string) => void) | null {
+    if (!protocols.includes("up.v1")) return null;
+    const offered = protocols.find((protocol) => protocol.startsWith("up.ticket."));
+    const ticket = offered ? this.tickets.get(offered.slice("up.ticket.".length)) : undefined;
+    if (offered) this.tickets.delete(offered.slice("up.ticket.".length));
+    if (!ticket || ticket.deviceId !== deviceId || ticket.expires < Date.now() || !this.ownDevice(ticket.userId, deviceId)) return null;
+
+    const previous = this.sockets.get(deviceId);
+    this.sockets.set(deviceId, peer);
+    previous?.close(4001, "replaced");
+    const pending = this.mailboxes.get(deviceId) ?? [];
+    peer.send(JSON.stringify({ v: 1, type: "hello", deviceId, pending: pending.length }));
+    for (const envelope of pending) peer.send(JSON.stringify({ v: 1, type: "envelope", envelope }));
+
+    return (text: string) => {
+      if (text === '{"v":1,"type":"ping"}') return peer.send('{"v":1,"type":"pong"}');
+      let frame: { v?: unknown; type?: unknown; ids?: unknown };
+      try {
+        frame = JSON.parse(text) as typeof frame;
+      } catch {
+        return peer.send(JSON.stringify({ v: 1, type: "error", code: "invalid_frame", message: "not JSON" }));
+      }
+      if (frame.v !== 1) return peer.send(JSON.stringify({ v: 1, type: "error", code: "unsupported_version", message: "v" }));
+      if (frame.type === "ack" && Array.isArray(frame.ids)) return void this.ack(deviceId, frame.ids as string[]);
+      peer.send(JSON.stringify({ v: 1, type: "error", code: "invalid_frame", message: "unknown frame" }));
+    };
+  }
+
+  disconnect(deviceId: string, peer: SocketPeer): void {
+    if (this.sockets.get(deviceId) === peer) this.sockets.delete(deviceId);
+  }
+
+  ack(deviceId: string, ids: string[]): number {
+    const box = this.mailboxes.get(deviceId) ?? [];
+    const drop = new Set(ids);
+    const kept = box.filter((envelope) => !drop.has(envelope.id));
+    this.mailboxes.set(deviceId, kept);
+    return box.length - kept.length;
+  }
+
+  /** Every route under /v1/organizations/{org}, by method and the rest of the path. */
+  route(caller: string, method: string, rest: string, query: URLSearchParams, body: unknown, idempotencyKey: string | null): Result | "network" | null {
+    const b = (body ?? {}) as Record<string, unknown>;
+    if (rest === "/devices") {
+      if (method === "GET") return this.listDevices(caller);
+      if (method === "POST") return this.registerDevice(caller, b);
+    }
+    let m = /^\/devices\/(dev_[0-9a-f]{32})$/.exec(rest);
+    if (m && method === "DELETE") return this.revokeDevice(caller, m[1]!);
+    m = /^\/devices\/(dev_[0-9a-f]{32})\/prekeys\/count$/.exec(rest);
+    if (m && method === "GET") return this.preKeyCount(caller, m[1]!);
+    m = /^\/devices\/(dev_[0-9a-f]{32})\/prekeys$/.exec(rest);
+    if (m && method === "PUT") return this.replenish(caller, m[1]!, b);
+    m = /^\/devices\/(dev_[0-9a-f]{32})\/socket-tickets$/.exec(rest);
+    if (m && method === "POST") return this.createTicket(caller, m[1]!);
+    m = /^\/devices\/(dev_[0-9a-f]{32})\/acks$/.exec(rest);
+    if (m && method === "POST") {
+      if (!this.ownDevice(caller, m[1]!)) return fail(404, "not_found", "Not found");
+      return ok({ acked: this.ack(m[1]!, (b.ids as string[]) ?? []) });
+    }
+    m = /^\/members\/(usr_[0-9a-f]+)\/prekey-bundles$/.exec(rest);
+    if (m && method === "GET") return this.fetchBundles(caller, m[1]!, query.get("excludeDevice"));
+    if (rest === "/conversations") {
+      if (method === "POST") return this.createConversation(caller, b);
+      if (method === "GET") return this.listConversations(caller);
+    }
+    m = /^\/conversations\/(cnv_[0-9a-f]{32})$/.exec(rest);
+    if (m && method === "GET") return this.getConversation(caller, m[1]!);
+    m = /^\/conversations\/(cnv_[0-9a-f]{32})\/messages$/.exec(rest);
+    if (m && method === "POST") return this.send(caller, m[1]!, b, idempotencyKey);
+    return null;
+  }
+}
