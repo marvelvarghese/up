@@ -179,7 +179,6 @@ class FakeCrypto implements CryptoPort {
 }
 
 export interface ServerDevice extends PublicDevice {
-  deviceNumber?: number;
   oneTime: number;
   kyberOneTime: number;
   signedPreKeyId: number;
@@ -194,7 +193,7 @@ export class FakeServer implements MessagingPort {
   listRequests = 0;
   /** Thrown by the next call of that name, once. */
   failNext: Partial<Record<keyof MessagingPort, ApiError>> = {};
-  /** When set, registered devices carry this `deviceNumber`. */
+  /** The `deviceNumber` registered devices carry; 1 when null. */
   assignDeviceNumber: number | null = null;
   maxDevices = 10;
   now = "2026-12-10T10:00:00.000Z";
@@ -222,6 +221,7 @@ export class FakeServer implements MessagingPort {
       createdAt: this.now,
       lastSeenAt: this.now,
       revokedAt: null,
+      deviceNumber: 1,
       oneTime: 100,
       kyberOneTime: 100,
       signedPreKeyId: 1,
@@ -256,7 +256,7 @@ export class FakeServer implements MessagingPort {
       kyberOneTime: body.kyberOneTimePreKeys.length,
       signedPreKeyId: body.signedPreKey.keyId,
       lastResortKeyId: body.kyberLastResortPreKey.keyId,
-      ...(this.assignDeviceNumber !== null ? { deviceNumber: this.assignDeviceNumber } : {}),
+      deviceNumber: this.assignDeviceNumber ?? 1,
     };
     this.devices.push(device);
     return { device, revokedDeviceIds, prekeys: { oneTime: device.oneTime, kyberOneTime: device.kyberOneTime } };

@@ -1,4 +1,5 @@
 import type { ReplenishPreKeysResponse } from "@saas/contracts/messaging";
+import { MESSAGING_LIMITS } from "@saas/contracts/messaging";
 import { createSqlExecutor } from "@saas/db/d1";
 import { createMessagingRepository } from "@saas/db/messaging";
 import type { Env } from "../env.js";
@@ -15,6 +16,10 @@ import { bindingsMissing, bodyError, repositoryError, unavailable } from "./shar
  * Adds one-time keys of either kind and, when given, replaces the signed
  * prekey and the Kyber last-resort key. All of it lands in one atomic batch,
  * or none of it does. Answers with the counts after the upload.
+ *
+ * The same batch drops this device's one-time keys that were handed out more
+ * than seven days ago: a top-up is when a device is here anyway, and the rows
+ * are of no further use.
  */
 export async function handleReplenishPreKeys(
   request: Request,
@@ -45,6 +50,7 @@ export async function handleReplenishPreKeys(
       kyberOneTimePreKeys: valid.value.kyberOneTimePreKeys,
       signedPreKey: valid.value.signedPreKey,
       kyberLastResortPreKey: valid.value.kyberLastResortPreKey,
+      consumedRetentionMs: MESSAGING_LIMITS.consumedPreKeyRetentionDays * 86_400_000,
       now: new Date(),
     });
     if (!result.ok) return repositoryError(result.error, requestId);

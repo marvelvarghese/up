@@ -50,11 +50,13 @@ describe("messaging-worker prekey bundles", () => {
     const data = await fetchBundles(h, BOB, ALICE);
     expect(data.userId).toBe(ALICE);
     expect(data.deviceIds).toEqual([device.id]);
+    expect(data.devices).toEqual([{ deviceId: device.id, deviceNumber: 1 }]);
     expect(data.bundles).toHaveLength(1);
 
     const bundle = data.bundles[0]!;
     expect(bundle).toEqual({
       deviceId: device.id,
+      deviceNumber: 1,
       registrationId: 1234,
       identityKey: request.identityKey,
       signedPreKey: request.signedPreKey,
@@ -139,7 +141,7 @@ describe("messaging-worker prekey bundles", () => {
 
   it("answers an empty list for a member who has registered no device", async () => {
     const data = await fetchBundles(h, ALICE, BOB);
-    expect(data).toEqual({ userId: BOB, deviceIds: [], bundles: [] });
+    expect(data).toEqual({ userId: BOB, deviceIds: [], devices: [], bundles: [] });
   });
 
   // ── Who may ask, and about whom ───────────────────────────
@@ -169,7 +171,7 @@ describe("messaging-worker prekey bundles", () => {
       await registerDevice(h, ALICE, ORG_A_PUBLIC, { identity: 1 });
 
       const data = await fetchBundles(h, CAROL, ALICE, ORG_B_PUBLIC);
-      expect(data).toEqual({ userId: ALICE, deviceIds: [], bundles: [] });
+      expect(data).toEqual({ userId: ALICE, deviceIds: [], devices: [], bundles: [] });
       expect(h.database.count("messaging_prekeys", "consumed_at IS NOT NULL")).toBe(0);
     });
 

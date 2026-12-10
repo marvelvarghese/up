@@ -7,7 +7,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 
-import { Up } from "../index.js";
+import { Up, socketPath, socketProtocols } from "../index.js";
 import {
   ConflictError,
   ForbiddenError,
@@ -828,5 +828,87 @@ describe("MessagingClient", () => {
     await expect(client(fetch).messaging.replenishPreKeys("org_1", "dev_9", {})).rejects.toBeInstanceOf(
       ValidationError,
     );
+  });
+  // ── UP3: conversations, sending, the device socket ──
+
+  it("fetchPreKeyBundles passes excludeDevice as a query parameter, and only when given", async () => {
+    const { fetch, calls } = captureFetch(jsonResponse(envelope({ userId: "usr_1", deviceIds: [], devices: [], bundles: [] })));
+    await client(fetch).messaging.fetchPreKeyBundles("org_1", "usr_1", { excludeDevice: "dev_9" });
+    expect(calls[0]!.url).toBe("https://api.test/v1/organizations/org_1/members/usr_1/prekey-bundles?excludeDevice=dev_9");
+  });
+
+  it("createConversation POSTs a direct or a group request", async () => {
+    const { fetch, calls } = captureFetch(jsonResponse(envelope({ conversation: { id: "cnv_1" } }), { status: 201 }));
+    const res = await client(fetch).messaging.createConversation("org_1", { kind: "direct", userId: "usr_2" });
+    expect(calls[0]!.url).toBe("https://api.test/v1/organizations/org_1/conversations");
+    expect(calls[0]!.init.method).toBe("POST");
+    expect(JSON.parse(String(calls[0]!.init.body))).toEqual({ kind: "direct", userId: "usr_2" });
+    expect(res.conversation.id).toBe("cnv_1");
+  });
+
+  it("listConversations pages with limit and cursor and returns the next cursor", async () => {
+    const { fetch, calls } = captureFetch(
+      jsonResponse({ data: { conversations: [] }, meta: { requestId: "req_1", cursor: "next-page" } }),
+    );
+    const res = await client(fetch).messaging.listConversations("org_1", { limit: 20, cursor: "this-page" });
+    expect(calls[0]!.url).toBe("https://api.test/v1/organizations/org_1/conversations?limit=20&cursor=this-page");
+    expect(res).toEqual({ conversations: [], cursor: "next-page" });
+  });
+
+  it("listConversations reports a null cursor on the last page", async () => {
+    const { fetch, calls } = captureFetch(jsonResponse(envelope({ conversations: [] })));
+    const res = await client(fetch).messaging.listConversations("org_1");
+    expect(calls[0]!.url).toBe("https://api.test/v1/organizations/org_1/conversations");
+    expect(res.cursor).toBeNull();
+  });
+
+  it("getConversation and updateConversationMembers address one conversation", async () => {
+    const { fetch, calls } = captureFetch(jsonResponse(envelope({ conversation: { id: "cnv_1" } })));
+    await client(fetch).messaging.getConversation("org_1", "cnv_1");
+    await client(fetch).messaging.updateConversationMembers("org_1", "cnv_1", { add: ["usr_3"], remove: ["usr_2"] });
+    expect(calls[0]!.url).toBe("https://api.test/v1/organizations/org_1/conversations/cnv_1");
+    expect(calls[0]!.init.method).toBe("GET");
+    expect(calls[1]!.url).toBe("https://api.test/v1/organizations/org_1/conversations/cnv_1/members");
+    expect(calls[1]!.init.method).toBe("PUT");
+    expect(JSON.parse(String(calls[1]!.init.body))).toEqual({ add: ["usr_3"], remove: ["usr_2"] });
+  });
+
+  it("sendMessage POSTs the envelopes to the conversation", async () => {
+    const { fetch, calls } = captureFetch(
+      jsonResponse(envelope({ sentAt: "2026-12-10T00:00:00.000Z", envelopes: [{ deviceId: "dev_2", id: "env_1" }], dropped: [] }), {
+        status: 201,
+      }),
+    );
+    const body = { senderDeviceId: "dev_1", envelopes: [{ deviceId: "dev_2", type: 3, ciphertext: "b3BhcXVl" }] };
+    const res = await client(fetch).messaging.sendMessage("org_1", "cnv_1", body, { idempotencyKey: "send-1" });
+    expect(calls[0]!.url).toBe("https://api.test/v1/organizations/org_1/conversations/cnv_1/messages");
+    expect(calls[0]!.init.method).toBe("POST");
+    expect(JSON.parse(String(calls[0]!.init.body))).toEqual(body);
+    expect(new Headers(calls[0]!.init.headers).get("idempotency-key")).toBe("send-1");
+    expect(res.envelopes).toEqual([{ deviceId: "dev_2", id: "env_1" }]);
+  });
+
+  it("surfaces device_list_mismatch with its code on a 409", async () => {
+    const { fetch } = captureFetch(errorResponse("device_list_mismatch", 409));
+    await expect(
+      client(fetch).messaging.sendMessage("org_1", "cnv_1", { senderDeviceId: "dev_1", envelopes: [] }),
+    ).rejects.toMatchObject({ code: "device_list_mismatch", status: 409 });
+  });
+
+  it("createSocketTicket POSTs with no body, and ackEnvelopes POSTs the ids", async () => {
+    const { fetch, calls } = captureFetch(jsonResponse(envelope({ ticket: "t", expiresAt: "soon", acked: 2 }), { status: 201 }));
+    await client(fetch).messaging.createSocketTicket("org_1", "dev_9");
+    await client(fetch).messaging.ackEnvelopes("org_1", "dev_9", ["env_1", "env_2"]);
+    expect(calls[0]!.url).toBe("https://api.test/v1/organizations/org_1/devices/dev_9/socket-tickets");
+    expect(calls[0]!.init.method).toBe("POST");
+    expect(calls[0]!.init.body).toBeUndefined();
+    expect(calls[1]!.url).toBe("https://api.test/v1/organizations/org_1/devices/dev_9/acks");
+    expect(JSON.parse(String(calls[1]!.init.body))).toEqual({ ids: ["env_1", "env_2"] });
+  });
+
+  it("socketPath and socketProtocols keep the ticket out of the URL", () => {
+    expect(socketPath("org_1", "dev_9")).toBe("/v1/organizations/org_1/devices/dev_9/socket");
+    expect(socketPath("org_1", "dev_9")).not.toContain("ticket");
+    expect(socketProtocols("TICKET")).toEqual(["up.v1", "up.ticket.TICKET"]);
   });
 });

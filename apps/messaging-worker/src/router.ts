@@ -6,8 +6,22 @@ import { handleRevokeDevice } from "./handlers/revoke-device.js";
 import { handleReplenishPreKeys } from "./handlers/replenish-prekeys.js";
 import { handlePreKeyCount } from "./handlers/prekey-count.js";
 import { handlePreKeyBundles } from "./handlers/prekey-bundles.js";
+import {
+  handleCreateConversation,
+  handleGetConversation,
+  handleListConversations,
+  handleUpdateConversationMembers,
+} from "./handlers/conversations.js";
+import { handleSendMessage } from "./handlers/send-message.js";
+import { handleAckEnvelopes, handleCreateSocketTicket, handleOpenSocket } from "./handlers/device-socket.js";
 import { errorResponse, notFound, methodNotAllowed } from "./http.js";
-import { generateRequestId, isSubjectId, parseDevicePublicId, parseOrgPublicId } from "./ids.js";
+import {
+  generateRequestId,
+  isSubjectId,
+  parseConversationPublicId,
+  parseDevicePublicId,
+  parseOrgPublicId,
+} from "./ids.js";
 
 const REQUEST_ID_RE = /^[\w-]{1,128}$/;
 
@@ -37,14 +51,22 @@ const DEVICES_RE = /^\/v1\/organizations\/([^/]+)\/devices$/;
 const DEVICE_RE = /^\/v1\/organizations\/([^/]+)\/devices\/([^/]+)$/;
 const DEVICE_PREKEYS_RE = /^\/v1\/organizations\/([^/]+)\/devices\/([^/]+)\/prekeys$/;
 const DEVICE_PREKEY_COUNT_RE = /^\/v1\/organizations\/([^/]+)\/devices\/([^/]+)\/prekeys\/count$/;
+const DEVICE_SUB_RE = /^\/v1\/organizations\/([^/]+)\/devices\/([^/]+)\/(socket|socket-tickets|acks)$/;
 const MEMBER_BUNDLES_RE = /^\/v1\/organizations\/([^/]+)\/members\/([^/]+)\/prekey-bundles$/;
+const CONVERSATIONS_RE = /^\/v1\/organizations\/([^/]+)\/conversations$/;
+const CONVERSATION_RE = /^\/v1\/organizations\/([^/]+)\/conversations\/([^/]+)$/;
+const CONVERSATION_SUB_RE = /^\/v1\/organizations\/([^/]+)\/conversations\/([^/]+)\/(members|messages)$/;
 
 type Matched =
   | { route: "devices"; orgId: string }
   | { route: "device"; orgId: string; deviceId: string }
   | { route: "prekeys"; orgId: string; deviceId: string }
   | { route: "prekey-count"; orgId: string; deviceId: string }
-  | { route: "bundles"; orgId: string; userId: string };
+  | { route: "socket" | "socket-tickets" | "acks"; orgId: string; deviceId: string }
+  | { route: "bundles"; orgId: string; userId: string }
+  | { route: "conversations"; orgId: string }
+  | { route: "conversation"; orgId: string; conversationId: string }
+  | { route: "conversation-members" | "conversation-messages"; orgId: string; conversationId: string };
 
 /** `undefined`: no messaging route has this shape. `null`: the shape matched
  *  but an id in it is not one, which is a 404 like any unknown resource. */
@@ -67,6 +89,35 @@ function matchRoute(pathname: string): Matched | null | undefined {
     const orgId = parseOrgPublicId(m[1]!);
     const deviceId = parseDevicePublicId(m[2]!);
     return orgId && deviceId ? { route: "prekeys", orgId, deviceId } : null;
+  }
+
+  m = pathname.match(DEVICE_SUB_RE);
+  if (m) {
+    const orgId = parseOrgPublicId(m[1]!);
+    const deviceId = parseDevicePublicId(m[2]!);
+    const route = m[3] as "socket" | "socket-tickets" | "acks";
+    return orgId && deviceId ? { route, orgId, deviceId } : null;
+  }
+
+  m = pathname.match(CONVERSATIONS_RE);
+  if (m) {
+    const orgId = parseOrgPublicId(m[1]!);
+    return orgId ? { route: "conversations", orgId } : null;
+  }
+
+  m = pathname.match(CONVERSATION_SUB_RE);
+  if (m) {
+    const orgId = parseOrgPublicId(m[1]!);
+    const conversationId = parseConversationPublicId(m[2]!);
+    const route = m[3] === "members" ? "conversation-members" : "conversation-messages";
+    return orgId && conversationId ? { route, orgId, conversationId } : null;
+  }
+
+  m = pathname.match(CONVERSATION_RE);
+  if (m) {
+    const orgId = parseOrgPublicId(m[1]!);
+    const conversationId = parseConversationPublicId(m[2]!);
+    return orgId && conversationId ? { route: "conversation", orgId, conversationId } : null;
   }
 
   m = pathname.match(DEVICE_RE);
@@ -98,6 +149,14 @@ export async function route(request: Request, env: Env): Promise<Response> {
     const matched = matchRoute(url.pathname);
     if (matched === undefined) return notFound(requestId, url.pathname);
 
+    // The socket upgrade is the one route with no session: a browser cannot
+    // put one on a WebSocket. Its credential is a single-use ticket, checked
+    // by the handler and redeemed by the device's Mailbox. Any refusal is 401.
+    if (matched?.route === "socket") {
+      if (request.method !== "GET") return methodNotAllowed(requestId);
+      return await handleOpenSocket(request, env, requestId, matched.orgId, matched.deviceId);
+    }
+
     const actor = resolveActor(request);
     if (!actor) {
       return errorResponse("unauthenticated", "Authentication required", 401, requestId);
@@ -126,7 +185,45 @@ export async function route(request: Request, env: Env): Promise<Response> {
         return methodNotAllowed(requestId);
       case "bundles":
         if (request.method === "GET") {
-          return handlePreKeyBundles(env, requestId, actor, matched.orgId, matched.userId);
+          return handlePreKeyBundles(env, requestId, actor, matched.orgId, matched.userId, url);
+        }
+        return methodNotAllowed(requestId);
+      case "socket-tickets":
+        if (request.method === "POST") {
+          return handleCreateSocketTicket(env, requestId, actor, matched.orgId, matched.deviceId);
+        }
+        return methodNotAllowed(requestId);
+      case "acks":
+        if (request.method === "POST") {
+          return handleAckEnvelopes(request, env, requestId, actor, matched.orgId, matched.deviceId);
+        }
+        return methodNotAllowed(requestId);
+      case "conversations":
+        if (request.method === "POST") {
+          return handleCreateConversation(request, env, requestId, actor, matched.orgId);
+        }
+        if (request.method === "GET") return handleListConversations(env, requestId, actor, matched.orgId, url);
+        return methodNotAllowed(requestId);
+      case "conversation":
+        if (request.method === "GET") {
+          return handleGetConversation(env, requestId, actor, matched.orgId, matched.conversationId);
+        }
+        return methodNotAllowed(requestId);
+      case "conversation-members":
+        if (request.method === "PUT") {
+          return handleUpdateConversationMembers(
+            request,
+            env,
+            requestId,
+            actor,
+            matched.orgId,
+            matched.conversationId,
+          );
+        }
+        return methodNotAllowed(requestId);
+      case "conversation-messages":
+        if (request.method === "POST") {
+          return handleSendMessage(request, env, requestId, actor, matched.orgId, matched.conversationId);
         }
         return methodNotAllowed(requestId);
     }

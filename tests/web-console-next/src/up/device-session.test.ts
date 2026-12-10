@@ -60,7 +60,7 @@ describe("a fresh browser", () => {
     expect([...w.browser.stores.keys()]).toEqual([`${ORG}.${USER}`]);
   });
 
-  it("takes device number 1 until the server assigns one, then the server's", async () => {
+  it("takes the device number the server assigns", async () => {
     const w = world();
     const first = w.session();
     await first.start();

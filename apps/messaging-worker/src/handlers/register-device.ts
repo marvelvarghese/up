@@ -8,6 +8,7 @@ import { authorizeMember } from "../authz.js";
 import { recordDeviceEvent } from "../audit.js";
 import { successResponse, validationError } from "../http.js";
 import { devicePublicId } from "../ids.js";
+import { revokeMailbox } from "../mailbox-client.js";
 import { toPublicCounts, toPublicDevice } from "../mappers.js";
 import { readJsonBody, validateRegisterDevice } from "../validation.js";
 import { bindingsMissing, bodyError, repositoryError, unavailable } from "./shared.js";
@@ -55,6 +56,17 @@ export async function handleRegisterDevice(
     const { device, revokedDeviceIds, prekeys } = result.value;
 
     for (const revokedId of revokedDeviceIds) {
+      // A device revoked by a replaced identity loses its socket and its
+      // stored envelopes like any other revoked device. Best-effort here, for
+      // the reason the audit append is: the registration has committed, and
+      // failing it would make the browser register a second device. A Mailbox
+      // that was not reached holds envelopes no socket can collect (a revoked
+      // device gets no ticket) until its thirty-day alarm.
+      if (env.MAILBOX && !(await revokeMailbox(env, orgId, revokedId))) {
+        console.warn(
+          JSON.stringify({ level: "warn", msg: "messaging.mailbox_revoke_failed", requestId, deviceId: devicePublicId(revokedId) }),
+        );
+      }
       await recordDeviceEvent(executor, {
         type: "device.revoked",
         orgId,

@@ -70,8 +70,9 @@ export default {
     } else if (isBillingRoute(url.pathname)) {
       response = await handleBillingRoute(request, env, requestId, url.pathname);
     } else if (isMessagingRoute(url.pathname)) {
-      // Devices, prekeys and bundles. Matched before the org facade: the
-      // bundle route lives under /members/{user}/, which is otherwise its.
+      // Devices, prekeys, bundles, conversations, sends and the device
+      // socket. Matched before the org facade: the bundle route lives under
+      // /members/{user}/, which is otherwise its.
       response = await handleMessagingRoute(request, env, requestId, url.pathname);
     } else if (isProjectRoute(url.pathname)) {
       response = await handleProjectRoute(request, env, requestId, url.pathname);
@@ -80,6 +81,12 @@ export default {
     } else {
       response = notFound(requestId, url.pathname);
     }
+
+    // A WebSocket upgrade's answer carries the socket: it goes back exactly as
+    // it is. Decorating it would mean rebuilding it, and a rebuilt Response
+    // has no socket. (CORS does not apply to a WebSocket handshake anyway;
+    // the messaging facade checks the Origin itself.)
+    if (response.status === 101) return response;
 
     return applyCorsHeaders(response, request, env);
   },

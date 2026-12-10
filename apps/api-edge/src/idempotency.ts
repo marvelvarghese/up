@@ -241,8 +241,11 @@ export async function replayOrExecute(
         // --- Cache miss: execute downstream, then store to KV (global) + L1. ---
         const fresh = await downstream();
 
-        // Only cache "successful" final responses (skip 5xx — transient).
-        if (fresh.status < 500) {
+        // Only cache final responses: skip 5xx (transient) and 429. A facade
+        // that rate-limits after authentication (the per-account gate) answers
+        // 429 from inside `downstream`; storing it would replay "slow down"
+        // to every retry of that key for a day, long after the bucket refilled.
+        if (fresh.status < 500 && fresh.status !== 429) {
           try {
             const envelope = await buildEnvelope(fresh, requestId);
             // `buildEnvelope` operates on a clone, so `fresh` is still streamable.

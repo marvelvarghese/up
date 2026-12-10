@@ -101,7 +101,7 @@ export { ConfigClient, type ConfigScope } from "./config.js";
 export { NotificationsClient } from "./notifications.js";
 export { AuthClient } from "./auth.js";
 export { IntegrationsClient } from "./integrations.js";
-export { MessagingClient } from "./messaging.js";
+export { MessagingClient, socketPath, socketProtocols } from "./messaging.js";
 
 // Transport surface.
 export {
@@ -321,9 +321,41 @@ export type {
   PreKeyBundle,
   PreKeyBundlesResponse,
   MessagingErrorCode,
+  DeviceRef,
+  ConversationKind,
+  ConversationRole,
+  ConversationMember,
+  PublicConversation,
+  CreateConversationRequest,
+  ConversationResponse,
+  ListConversationsResponse,
+  UpdateConversationMembersRequest,
+  OutgoingEnvelope,
+  SendMessageRequest,
+  SentEnvelope,
+  SendMessageResponse,
+  DeviceListEntry,
+  DeviceListMismatchDetails,
+  DeliveryIncompleteDetails,
+  SocketTicketResponse,
+  AckEnvelopesRequest,
+  AckEnvelopesResponse,
+  ReceivedEnvelope,
+  EphemeralEnvelope,
+  MailboxServerFrame,
+  MailboxClientFrame,
 } from "@saas/contracts/messaging";
 
-export { MESSAGING_LIMITS, MESSAGING_ERROR_CODES } from "@saas/contracts/messaging";
+export {
+  MESSAGING_LIMITS,
+  MESSAGING_ERROR_CODES,
+  MAILBOX_SUBPROTOCOL,
+  MAILBOX_TICKET_SUBPROTOCOL_PREFIX,
+  MAILBOX_FRAME_VERSION,
+  MAILBOX_CLOSE_CODES,
+  MAILBOX_PING_FRAME,
+  MAILBOX_PONG_FRAME,
+} from "@saas/contracts/messaging";
 
 export { ERROR_CODES, type ErrorCode } from "@saas/contracts/errors";
 

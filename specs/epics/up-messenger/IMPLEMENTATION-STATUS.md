@@ -8,7 +8,7 @@ the code departed from `design.md`.
 | UP0 — the spec | | |
 | UP1 — the crypto core | In review (UP-2). Built, tested in CI and in a browser; not yet on stage | #4 |
 | UP2 — devices and keys | Built: the server half (UP-3) and the client half (UP-4: the messenger shell and first run). Two "done when" lines can only be checked on stage, after the merge deploys | UP-3 #5, UP-4 |
-| UP3 — one-to-one messages | | |
+| UP3 — one-to-one messages | Server half built (UP-5): conversations, the Mailbox Durable Object, send with the device-list rule, the socket and its tickets, acks, the 30-day alarm; migrations 201 and 202. Not done until the client half lands (the WhatsApp-style shell, the retry on `device_list_mismatch`, ticks, safety numbers) and the done-when lines about prod have been seen on prod | UP-5 |
 | UP4 — groups and a second device | | |
 | UP5 — attachments and push | | |
 | UP6 — the chat feels finished | | |
@@ -136,9 +136,8 @@ Worker; the done-when lines about stage and prod are true only after that.
   revokes the member's other devices in that workspace. The first-run flow has
   to offer that choice in plain words.
 - **A member fetching their own bundles spends a one-time key of the device
-  that is asking.** The server does not know which device a session belongs
-  to. Harmless with one device; UP4 should let the caller name its own device
-  so it is skipped.
+  that is asking**, unless it says which device that is. Fixed in UP-5:
+  `?excludeDevice=dev_…` (see below).
 - **The free plan caps a workspace at five members** (active plus pending
   invitations: `limit.members`), and an account at one workspace
   (`limit.organizations`). Both are the baseline's billing rules, untouched
@@ -147,11 +146,172 @@ Worker; the done-when lines about stage and prod are true only after that.
   works; the email is sent from the placeholder domain until a real one is
   verified (ai/context/operations.md, "Setting the domain later"). Stage
   answers with the invitation token in the response (`DEBUG_DELIVERY`).
-- **Sixty bundle fetches a minute per caller** is tight for the first message
-  to a large group (one fetch per recipient). UP4 should either batch the
-  fetch or raise the cap with the group size in mind.
-- **Consumed one-time keys keep their row** (`consumed_at`), so a key id can
-  never be uploaded twice. Nothing prunes them yet.
+- **Sixty bundle fetches a minute** is tight for the first message to a large
+  group (one fetch per recipient). UP4 should either batch the fetch or raise
+  the cap with the group size in mind. Since UP-5 the cap is per account as
+  well as per session, so a second browser does not double it.
+- **Consumed one-time keys keep their row** (`consumed_at`) for seven days,
+  then go at the device's next top-up (UP-5). Within those seven days a key
+  id still cannot be uploaded twice; after them it can.
+
+## UP3 — one-to-one messages: the server half (UP-5)
+
+What the task built. The client half (the chat shell, encrypting to the
+device list and retrying on `device_list_mismatch`, receipts, ticks, safety
+numbers, removing the lab page) is a separate task; until it lands, nothing
+calls these routes except tests.
+
+- **Migration `201_messaging_conversations`** — `messaging_conversations` (id,
+  workspace, `direct|group`, created_by, created_at; no title) and
+  `messaging_conversation_members` (conversation, member, `admin|member`,
+  joined_at, left_at). Repository: `packages/db/src/messaging/conversations.ts`.
+- **Migration `202_messaging_device_numbers`** — `device_number` on
+  `messaging_devices`, backfilled, with a unique index per member per
+  workspace. Added at the crypto task's request: libsignal addresses a device
+  as (name, device id 1..127), and the client uses (member's subject id,
+  device number). `dev_…` stays the server's id for routes and mailboxes.
+- **Routes**, all under `/v1/organizations/{org}`:
+  `POST /conversations`, `GET /conversations`, `GET /conversations/{cnv}`,
+  `PUT /conversations/{cnv}/members`, `POST /conversations/{cnv}/messages`,
+  `POST /devices/{dev}/socket-tickets`, `GET /devices/{dev}/socket`,
+  `POST /devices/{dev}/acks`. Wire types, limits and the frame protocol in
+  `packages/contracts/src/messaging.ts`; client in `packages/sdk/src/messaging.ts`.
+- **The Mailbox Durable Object** (`apps/messaging-worker/src/mailbox.ts`) — one
+  per device, SQLite-backed (`new_sqlite_classes`, so the Workers Free plan
+  can run it), WebSocket Hibernation API, nothing held in memory. It stores
+  envelopes, pushes them down the device's socket, sends everything pending on
+  connect (oldest first), deletes on ack, and drops anything older than thirty
+  days from an alarm. One live socket per device. It is the only writer of
+  envelopes: D1 has no envelope table.
+- **Send** — validated entirely by reads, then delivered. The envelopes must
+  name exactly every active device of every current conversation member who is
+  still an active member of the workspace, the sender's own other devices
+  included, the sending device left out. Otherwise `409 device_list_mismatch`
+  with `devices: [{ userId, deviceId, deviceNumber }]`, `missing` and `extra`,
+  and no Mailbox is called. `ephemeral: true` is pushed to open sockets and
+  never stored.
+- **Socket authentication: a single-use ticket.** The console's session is a
+  bearer token kept in localStorage and sent as `Authorization`
+  (`apps/api-edge/src/resolve-actor.ts`, `apps/web-console-next/src/lib/session.tsx`).
+  There is no cookie, and a browser cannot set `Authorization` on a WebSocket.
+  So the device's owner asks `POST /devices/{dev}/socket-tickets` with their
+  session and gets 256 random bits, good for thirty seconds and one
+  connection, bound to the account, the workspace and the device (the Mailbox
+  of that device keeps its SHA-256 beside the account and workspace). It is
+  presented as a WebSocket subprotocol (`up.v1` plus `up.ticket.<ticket>`),
+  never in the URL; the edge drops the upgrade's query string. The Worker
+  checks the device and its owner's membership again at connect time. The
+  edge also refuses an `Origin` that is not the console's.
+- **Revocation** — `DELETE /devices/{dev}` marks the row, then the Mailbox
+  closes the socket (4002), deletes its envelopes and tickets, and refuses
+  everything afterwards. Devices revoked by `replaceIdentity` get the same.
+- **Rate limits** — sends have their own family (300 a minute per session,
+  6000 per workspace) and socket upgrades theirs (300 a minute per address).
+  Bundle fetches and sends also have a per-account cap (60 and 600 a minute)
+  applied after authentication, so several sessions of one account share one
+  budget. A 429 is no longer written to the edge's idempotency store.
+- **Audit** — `conversation.created`, `conversation.member_added`,
+  `conversation.member_removed`: ids, kinds and counts. A send, a delivery and
+  an ack leave no event and no log line.
+
+### The frame protocol (version 1)
+
+One JSON text message per frame, each with `v: 1` and a `type`. Subprotocol
+`up.v1`.
+
+| Direction | Frame | Meaning |
+|---|---|---|
+| server → device | `{ v, type: "hello", deviceId, pending }` | First frame of every connection; `pending` stored envelopes follow |
+| server → device | `{ v, type: "envelope", envelope: { id, conversationId, senderUserId, senderDeviceId, senderDeviceNumber, type, ciphertext, receivedAt } }` | A stored envelope. Sent again on every connection until acked |
+| server → device | `{ v, type: "ephemeral", envelope: { conversationId, senderUserId, senderDeviceId, senderDeviceNumber, type, ciphertext, sentAt } }` | Never stored, no id, not acked |
+| server → device | `{ v, type: "pong" }` | Answer to `ping` |
+| server → device | `{ v, type: "error", code, message }` | The last frame was refused (`invalid_frame`, `unsupported_version`, `frame_too_large`); the socket stays open |
+| device → server | `{ v, type: "ack", ids: [env_…] }` | Delete these envelopes. No reply |
+| device → server | `{"v":1,"type":"ping"}` | Keepalive; this exact text is answered without waking the Mailbox |
+
+Close codes: `4001` replaced by a newer connection of the same device, `4002`
+device revoked. A device never sends an envelope down the socket.
+
+### Limits
+
+Conversation 2..100 members. Ciphertext 1 byte..64 KiB per envelope, `type`
+0..255, 1000 envelopes and 4 MiB per send, 1000 ids per ack. Envelopes kept
+30 days, at most 10,000 per Mailbox (oldest dropped first). Ticket 30 seconds.
+Device numbers 1..127 per member per workspace, never reused. Consumed
+one-time keys pruned after 7 days.
+
+### What was verified, and how
+
+- **`tests/messaging-worker`** (337 tests) runs the real router against a real
+  SQLite engine and the real `Mailbox` class over a real SQLite database per
+  object, constructing a new instance for every event. It covers
+  conversations and their 404s, direct idempotency under twenty racing
+  requests, the send rule (missing, extra, revoked, removed from the group,
+  removed from the workspace: 409 and nothing stored), the two races between
+  validation and delivery, offline store and deliver on connect, live push,
+  acks over HTTP and over the socket, redelivery, ordering, ephemeral, the
+  alarm, socket auth (wrong owner, expired, reused, wrong device, wrong
+  workspace), revoke, device numbers (allocation, non-reuse, races,
+  exhaustion, the backfill), and `no-plaintext.test.ts`, which reads every row
+  of every table in the database and in every Mailbox after a conversation
+  and accounts for every cell.
+- **Under workerd** (`wrangler dev` 4.150, workerd 1.20261006, api-edge →
+  messaging-worker → Mailbox, real WebSocket clients, a local D1 with every
+  migration applied): 31 checks passed, among them the upgrade passing through
+  both Workers, `up.v1` selected, frames sent before the 101 arriving in
+  order, the runtime's own ping answer, replace (4001), revoke (4002), ticket
+  reuse refused, redelivery and ordering. This was a manual run, not a
+  committed test.
+- **Not verified:** anything on stage or prod. The merge applies the
+  migrations and deploys the Workers; the first deploy creates the `Mailbox`
+  class. Hibernation itself (the object being evicted with its socket open)
+  was not observed, only designed for and tested by re-instantiation.
+
+### Known gaps and things the next tasks should know
+
+- **membership-worker cannot answer for a set of members in one call.** It has
+  `authorization-context` for a single subject and a paged, actor-authorized
+  members list, and no internal route that lists a workspace's active members.
+  So a send asks about each other conversation member separately: one call for
+  a direct conversation, up to 99 for a group. UP4 (groups) should add an
+  internal batch route to membership-worker and use it in
+  `activeMembersAmong` (`apps/messaging-worker/src/authz.ts`).
+- **A send costs one subrequest per recipient device** (one Mailbox call each),
+  plus the membership calls above. Cloudflare's Free plan allows 1,000
+  subrequests to internal services per request; whether Durable Object and
+  service-binding calls are counted there or against the 50 of the general
+  limit is not stated on its limits page. A direct conversation is far below
+  either. The largest group (100 members with 10 devices each) is not, on any
+  plan's default, and UP4 has to size for it.
+- **Leaving the workspace does not edit conversations.** A removed member stays
+  in `messaging_conversation_members` and in `GET /conversations` answers; they
+  are left out of every send's device list and get nothing, because each send
+  asks membership. Nothing consumes membership events yet.
+- **Delivery to several Mailboxes is not atomic.** See the architecture page:
+  a device revoked mid-send is dropped (reported in `dropped`), a device
+  registered mid-send is caught by the next send, and an unreachable Mailbox
+  gives `502 delivery_incomplete` after one retry. A client that retries a 502
+  re-sends to devices that already have the message; libsignal rejects the
+  repeat. Use an `Idempotency-Key` on sends so a retry of a send that DID
+  succeed is answered by the edge without delivering again.
+- **A `409 device_list_mismatch` is stored by the edge's idempotency store**
+  like any other 4xx. The corrected send needs a new `Idempotency-Key`.
+- **Server-initiated close and a silent client.** Under local workerd, when
+  the server closes a socket (4001, 4002) on which the device has never sent a
+  frame, the device receives the Close frame and answers it, the Mailbox sees
+  the answer, and the transport is still not torn down; the client's `close`
+  event waits for its own timeout. After the device has sent any frame, the
+  close completes at once. So the protocol says: ping as soon as `hello`
+  arrives. Not checked on Cloudflare's network.
+- **The mailbox cap drops the oldest envelopes** once a device has 10,000
+  waiting. A device away for a month in a very busy group loses the start of
+  its backlog before the thirty days are up.
+- **`GET /conversations` is ordered by creation**, not by latest activity: the
+  server has no last-message time. The client sorts from its own store.
+- **The worker's one-line description** in `component.yaml` still says "key
+  directory". It is mirrored into other components' docs pages
+  (membership-worker, policy-worker, db-migrate); changing it would redeploy
+  those for a sentence. The overview page says what the Worker does now.
 
 ## UP2 — devices and keys: the client half (UP-4)
 
@@ -289,9 +449,9 @@ once both have landed.
 ### Things the next tasks should know
 
 - **The device number.** A store is created as device 1 and takes
-  `response.device.deviceNumber` (1..127) at registration if the server sends
-  one; today it does not, so every device is 1. `setLocalDeviceId` is refused
-  once a session or sender key exists.
+  `response.device.deviceNumber` (1..127) at registration. The server sends
+  it since UP-5; a response without one is read as 1. `setLocalDeviceId` is
+  refused once a session or sender key exists.
 - **A member has one identity per workspace per browser.** The store is named
   `{org}.{user}`, so someone in two workspaces has two identities and two
   devices in the same browser.
@@ -401,6 +561,60 @@ UP2 (server half, UP-3):
   make the browser register twice. A lost entry is logged, ids only.
 - **API keys cannot use messaging** (403). The design says "a session"; the
   edge also authenticates API keys, so the Worker refuses them itself.
+
+UP3 (server half, UP-5):
+
+- **Socket authentication is a ticket in `Sec-WebSocket-Protocol`**, with a
+  route the design does not list: `POST /devices/{dev}/socket-tickets`. The
+  design says only "WebSocket upgrade"; the session being a bearer token made
+  this necessary.
+- **Two more routes than §2 lists**: `GET /conversations/{cnv}` and the ticket
+  route above.
+- **`envelope` gained `sender_user_id` and `sender_device_number`.** The design
+  has `sender_device_id` only. The recipient needs the member's id and the
+  device number to pick the libsignal session (`(userId, deviceNumber)`), and
+  the server already knows both.
+- **`device` gained `device_number`** (migration 202): 1..127 per member per
+  workspace, never reused, `409 device_numbers_exhausted` at the 128th.
+- **Envelope ids are `env_<32 hex>`: time and randomness, bumped to stay
+  increasing.** "Ordered" in the design; a plain counter would have told each
+  sender how many envelopes a recipient's device has ever received.
+- **`ciphertext` is a BLOB in the Mailbox** (as designed), unlike the keys in
+  D1, which are base64 text: a Durable Object's SQLite binds bytes directly.
+- **A direct conversation's id is derived** (SHA-256 of workspace and the two
+  members, cut to a UUID) rather than random. That is what makes opening one
+  idempotent without a second unique column or a transaction.
+- **A direct conversation has no admin**; both members have role `member`.
+- **The last admin leaving a group promotes the longest-standing member.** The
+  design does not say what happens; without it the group could never change
+  again.
+- **`PUT …/members` lets any member remove themselves.** The design says
+  "admins add or remove".
+- **`GET /conversations` is paged** (`limit`, `cursor`), 50 by default.
+- **The send body carries `senderDeviceId`** and optionally `ephemeral`; the
+  design shows `{ envelopes }` only. The server has to know which of the
+  caller's devices to leave out of the list.
+- **An empty send is accepted** when the conversation has no device but the
+  sending one. The rule is "exactly the device list", and the list is empty.
+- **The send answers 201 with `dropped`** (devices revoked mid-send) beside
+  the envelope ids, and `502 delivery_incomplete` when a Mailbox could not be
+  reached. Neither is in the design.
+- **A send never reports whether a recipient was connected**, including for
+  ephemeral envelopes: that would be presence (§3.5).
+- **A Mailbox keeps at most 10,000 envelopes.** The design has only the
+  thirty-day alarm.
+- **Revocation leaves a tombstone in the Mailbox** rather than deleting the
+  object's storage outright, so a delivery that was validated a moment
+  earlier is refused instead of recreating an empty mailbox.
+- **Rate limits are per account as well as per session** for bundle fetches
+  and sends. The design says "through the baseline's edge limiter", which
+  keys on the session token.
+- **Durable Objects do not need Workers Paid.** §4 says they do; the class is
+  SQLite-backed, which the Free plan allows. R2 (UP5) is unaffected.
+- **`excludeDevice` on the bundle route** and **pruning of consumed one-time
+  keys after seven days**: both follow-ups from UP2, neither in the design.
+- **The bundle response lists `devices: [{ deviceId, deviceNumber }]`** beside
+  `deviceIds`, and every bundle and device carries `deviceNumber`.
 
 UP2 (client half, UP-4):
 

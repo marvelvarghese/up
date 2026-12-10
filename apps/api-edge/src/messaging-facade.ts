@@ -1,22 +1,39 @@
 import type { Env } from "./env.js";
+import { isAllowedOrigin } from "./cors.js";
 import { errorResponse, withEdgeTimings } from "./http.js";
 import { replayOrExecute } from "./idempotency.js";
 import { resolveActor } from "./resolve-actor.js";
-import type { RouteFamily } from "./rate-limit.js";
+import {
+  enforceAccountRateLimit,
+  enforceRateLimit,
+  hasAccountRateLimit,
+  mergeRateLimitHeaders,
+  type RouteFamily,
+} from "./rate-limit.js";
 import { createTimings } from "@saas/contracts/timing";
 
-// Up messenger (up-messenger UP2): devices, prekeys and prekey bundles, served
-// by `apps/messaging-worker`. The edge authenticates the session and forwards
-// the actor; the worker checks workspace membership and device ownership.
+// Up messenger (up-messenger UP2 and UP3), served by `apps/messaging-worker`:
+// devices, prekeys and prekey bundles; conversations; sending; the device
+// socket and acks. The edge authenticates the session and forwards the actor;
+// the worker checks workspace membership, conversation membership and device
+// ownership.
 //
-// The bodies that pass through here carry PUBLIC keys only. The edge neither
-// reads nor logs them.
+// The bodies that pass through here carry PUBLIC keys and CIPHERTEXT. The edge
+// neither reads nor logs them: a body is handed on as the stream it arrived as.
 
-const DEVICES_RE = /^\/v1\/organizations\/[^/]+\/devices$/;
-const DEVICE_RE = /^\/v1\/organizations\/[^/]+\/devices\/[^/]+$/;
-const DEVICE_PREKEYS_RE = /^\/v1\/organizations\/[^/]+\/devices\/[^/]+\/prekeys$/;
-const DEVICE_PREKEY_COUNT_RE = /^\/v1\/organizations\/[^/]+\/devices\/[^/]+\/prekeys\/count$/;
-const MEMBER_PREKEY_BUNDLES_RE = /^\/v1\/organizations\/[^/]+\/members\/[^/]+\/prekey-bundles$/;
+const ORG = "\\/v1\\/organizations\\/[^/]+";
+const DEVICES_RE = new RegExp(`^${ORG}\\/devices$`);
+const DEVICE_RE = new RegExp(`^${ORG}\\/devices\\/[^/]+$`);
+const DEVICE_PREKEYS_RE = new RegExp(`^${ORG}\\/devices\\/[^/]+\\/prekeys$`);
+const DEVICE_PREKEY_COUNT_RE = new RegExp(`^${ORG}\\/devices\\/[^/]+\\/prekeys\\/count$`);
+const DEVICE_SOCKET_RE = new RegExp(`^${ORG}\\/devices\\/[^/]+\\/socket$`);
+const DEVICE_SOCKET_TICKETS_RE = new RegExp(`^${ORG}\\/devices\\/[^/]+\\/socket-tickets$`);
+const DEVICE_ACKS_RE = new RegExp(`^${ORG}\\/devices\\/[^/]+\\/acks$`);
+const MEMBER_PREKEY_BUNDLES_RE = new RegExp(`^${ORG}\\/members\\/[^/]+\\/prekey-bundles$`);
+const CONVERSATIONS_RE = new RegExp(`^${ORG}\\/conversations$`);
+const CONVERSATION_RE = new RegExp(`^${ORG}\\/conversations\\/[^/]+$`);
+const CONVERSATION_MEMBERS_RE = new RegExp(`^${ORG}\\/conversations\\/[^/]+\\/members$`);
+const CONVERSATION_MESSAGES_RE = new RegExp(`^${ORG}\\/conversations\\/[^/]+\\/messages$`);
 
 const FORWARDED_HEADERS = ["content-type", "traceparent", "idempotency-key"];
 
@@ -25,8 +42,15 @@ function allowedMethods(pathname: string): readonly string[] | null {
   if (DEVICES_RE.test(pathname)) return ["GET", "POST"];
   if (DEVICE_PREKEY_COUNT_RE.test(pathname)) return ["GET"];
   if (DEVICE_PREKEYS_RE.test(pathname)) return ["PUT"];
+  if (DEVICE_SOCKET_RE.test(pathname)) return ["GET"];
+  if (DEVICE_SOCKET_TICKETS_RE.test(pathname)) return ["POST"];
+  if (DEVICE_ACKS_RE.test(pathname)) return ["POST"];
   if (DEVICE_RE.test(pathname)) return ["DELETE"];
   if (MEMBER_PREKEY_BUNDLES_RE.test(pathname)) return ["GET"];
+  if (CONVERSATIONS_RE.test(pathname)) return ["GET", "POST"];
+  if (CONVERSATION_MEMBERS_RE.test(pathname)) return ["PUT"];
+  if (CONVERSATION_MESSAGES_RE.test(pathname)) return ["POST"];
+  if (CONVERSATION_RE.test(pathname)) return ["GET"];
   return null;
 }
 
@@ -36,12 +60,16 @@ export function isMessagingRoute(pathname: string): boolean {
 
 /**
  * A bundle fetch spends one-time prekeys, so it is the one read that could be
- * used to drain another member's keys. It gets its own, durable rate-limit
- * family (see `prekey_bundles` in ./rate-limit.ts); everything else shares
+ * used to drain another member's keys: it gets its own, durable family (see
+ * `prekey_bundles` in ./rate-limit.ts), and a per-account cap on top. Sends
+ * and the socket upgrade have their own budgets; everything else shares
  * `messaging`.
  */
 export function messagingRouteFamily(pathname: string): RouteFamily {
-  return MEMBER_PREKEY_BUNDLES_RE.test(pathname) ? "prekey_bundles" : "messaging";
+  if (MEMBER_PREKEY_BUNDLES_RE.test(pathname)) return "prekey_bundles";
+  if (CONVERSATION_MESSAGES_RE.test(pathname)) return "messaging_send";
+  if (DEVICE_SOCKET_RE.test(pathname)) return "messaging_socket";
+  return "messaging";
 }
 
 export async function handleMessagingRoute(
@@ -55,53 +83,140 @@ export async function handleMessagingRoute(
     return errorResponse("unsupported", "Method not allowed", 405, requestId);
   }
 
-  return replayOrExecute(request, requestId, env, messagingRouteFamily(pathname), async () => {
-    if (!env.IDENTITY_WORKER) {
-      return errorResponse("internal_error", "Authentication service unavailable", 503, requestId);
-    }
-    if (!env.MESSAGING_WORKER) {
-      return errorResponse("internal_error", "Messaging service unavailable", 503, requestId);
-    }
+  if (DEVICE_SOCKET_RE.test(pathname)) return handleSocketUpgrade(request, env, requestId, pathname);
 
-    const timings = createTimings();
-    const endTotal = timings.start("edge_total");
-    const sessionResult = await timings.measure("edge_auth", () => resolveActor(request, env, requestId));
-    if ("error" in sessionResult) {
-      return sessionResult.error;
-    }
+  const family = messagingRouteFamily(pathname);
+  const forward = (): Promise<Response> => forwardAuthenticated(request, env, requestId, pathname, family);
 
-    // The actor headers are set here and nowhere else: whatever the browser
-    // sent under these names is dropped, never forwarded.
-    const headers = new Headers();
-    headers.set("x-request-id", requestId);
-    headers.set("x-actor-subject-id", sessionResult.subjectId);
-    headers.set("x-actor-subject-type", sessionResult.subjectType);
-    headers.set("x-actor-email", sessionResult.email);
-    for (const name of FORWARDED_HEADERS) {
-      const value = request.headers.get(name);
-      if (value) headers.set(name, value);
-    }
+  // A socket ticket is a credential, short-lived and single-use. It is never
+  // written to the idempotency store, whatever header the request carries:
+  // replaying one would hand back a ticket that is already spent.
+  if (DEVICE_SOCKET_TICKETS_RE.test(pathname)) {
+    const gate = await enforceRateLimit(request, requestId, env, family);
+    if (gate.kind === "denied") return gate.response;
+    return mergeRateLimitHeaders(await forward(), gate.headers);
+  }
 
-    const url = new URL(request.url);
-    const target = new URL(pathname + url.search, "https://messaging.internal");
+  return replayOrExecute(request, requestId, env, family, forward);
+}
 
-    const init: RequestInit = { method: request.method, headers };
-    if (request.method === "POST" || request.method === "PUT") {
-      init.body = request.body;
-    }
+async function forwardAuthenticated(
+  request: Request,
+  env: Env,
+  requestId: string,
+  pathname: string,
+  family: RouteFamily,
+): Promise<Response> {
+  if (!env.IDENTITY_WORKER) {
+    return errorResponse("internal_error", "Authentication service unavailable", 503, requestId);
+  }
+  if (!env.MESSAGING_WORKER) {
+    return errorResponse("internal_error", "Messaging service unavailable", 503, requestId);
+  }
 
-    try {
-      const downstream = await timings.measure("edge_downstream", () =>
-        env.MESSAGING_WORKER!.fetch(target.toString(), init),
-      );
-      const response = new Response(downstream.body, {
-        status: downstream.status,
-        headers: downstream.headers,
-      });
-      endTotal();
-      return withEdgeTimings(response, requestId, "edge.messaging", timings);
-    } catch {
-      return errorResponse("internal_error", "Messaging service unavailable", 503, requestId);
-    }
-  });
+  const timings = createTimings();
+  const endTotal = timings.start("edge_total");
+  const sessionResult = await timings.measure("edge_auth", () => resolveActor(request, env, requestId));
+  if ("error" in sessionResult) {
+    return sessionResult.error;
+  }
+
+  // Now that the account is known: the caps that follow the person rather
+  // than the session token (see ACCOUNT_LIMITS in ./rate-limit.ts).
+  if (hasAccountRateLimit(family)) {
+    const denied = await timings.measure("edge_account_ratelimit", () =>
+      enforceAccountRateLimit(env, requestId, family, sessionResult.subjectId),
+    );
+    if (denied) return denied;
+  }
+
+  // The actor headers are set here and nowhere else: whatever the browser
+  // sent under these names is dropped, never forwarded.
+  const headers = new Headers();
+  headers.set("x-request-id", requestId);
+  headers.set("x-actor-subject-id", sessionResult.subjectId);
+  headers.set("x-actor-subject-type", sessionResult.subjectType);
+  headers.set("x-actor-email", sessionResult.email);
+  for (const name of FORWARDED_HEADERS) {
+    const value = request.headers.get(name);
+    if (value) headers.set(name, value);
+  }
+
+  const url = new URL(request.url);
+  const target = new URL(pathname + url.search, "https://messaging.internal");
+
+  const init: RequestInit = { method: request.method, headers };
+  if (request.method === "POST" || request.method === "PUT") {
+    init.body = request.body;
+  }
+
+  try {
+    const downstream = await timings.measure("edge_downstream", () =>
+      env.MESSAGING_WORKER!.fetch(target.toString(), init),
+    );
+    const response = new Response(downstream.body, {
+      status: downstream.status,
+      headers: downstream.headers,
+    });
+    endTotal();
+    return withEdgeTimings(response, requestId, "edge.messaging", timings);
+  } catch {
+    return errorResponse("internal_error", "Messaging service unavailable", 503, requestId);
+  }
+}
+
+/**
+ * GET /v1/organizations/{org}/devices/{dev}/socket: the WebSocket upgrade.
+ *
+ * NO SESSION IS RESOLVED HERE. The console keeps its session as a bearer
+ * token and sends it in `Authorization`; a browser cannot set that header on
+ * a WebSocket. The credential is a single-use ticket the device's owner got
+ * from `POST …/socket-tickets` (an authenticated request) no more than thirty
+ * seconds ago, carried in `Sec-WebSocket-Protocol`. The edge forwards that
+ * header untouched and reads nothing from the query string: the ticket is
+ * redeemed by the device's Mailbox, behind messaging-worker.
+ *
+ * A browser also says where the page came from. An `Origin` that is not one
+ * of the console's is refused before anything else happens; a client that
+ * sends none (not a browser) still needs a ticket.
+ *
+ * The 101 answer carries the socket and must be returned exactly as it came:
+ * rebuilding the Response would drop it.
+ */
+async function handleSocketUpgrade(
+  request: Request,
+  env: Env,
+  requestId: string,
+  pathname: string,
+): Promise<Response> {
+  if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") {
+    return errorResponse("bad_request", "This route is a WebSocket upgrade", 426, requestId);
+  }
+  const origin = request.headers.get("origin");
+  if (origin && !isAllowedOrigin(origin, env)) {
+    return errorResponse("forbidden", "Origin not allowed", 403, requestId);
+  }
+
+  const gate = await enforceRateLimit(request, requestId, env, "messaging_socket");
+  if (gate.kind === "denied") return gate.response;
+
+  if (!env.MESSAGING_WORKER) {
+    return errorResponse("internal_error", "Messaging service unavailable", 503, requestId);
+  }
+
+  const headers = new Headers();
+  headers.set("x-request-id", requestId);
+  headers.set("upgrade", "websocket");
+  const protocols = request.headers.get("sec-websocket-protocol");
+  if (protocols) headers.set("sec-websocket-protocol", protocols);
+
+  try {
+    // The path only: nothing in the query string reaches the worker.
+    return await env.MESSAGING_WORKER.fetch(new URL(pathname, "https://messaging.internal").toString(), {
+      method: "GET",
+      headers,
+    });
+  } catch {
+    return errorResponse("internal_error", "Messaging service unavailable", 503, requestId);
+  }
 }
