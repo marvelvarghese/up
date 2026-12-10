@@ -8,6 +8,7 @@ Part of the up runtime: a Cloudflare Worker deployed per environment (`stage`, `
 
 - **policy-worker** — Cloudflare Worker for policy authorization decisions
 - **billing-worker** — Cloudflare Worker for the Billing API surface (private, service-binding only)
+- **identity-worker** — Cloudflare Worker for the Identity auth runtime
 - **cloudflare-d1** — Provisions the Cloudflare D1 platform database for stage and prod
 
 ## Depended on by

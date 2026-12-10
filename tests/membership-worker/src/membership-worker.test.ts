@@ -171,6 +171,15 @@ function createFakeRepository(): MembershipRepository & { _orgs: Map<string, Org
     async countBillableMembers() { return { ok: false, error: { kind: "internal" as const, message: "not implemented" } }; },
     async listChildOrganizations() { return { ok: true as const, value: [] }; },
     async setOrganizationStatus() { return { ok: false as const, error: { kind: "not_found" as const } }; },
+    // People (UP-6): not exercised by this suite; see people.test.ts.
+    async listOrganizationsOwnedBySubject() { return { ok: true as const, value: [] }; },
+    async getMemberBySubject() { return { ok: false as const, error: { kind: "not_found" as const } }; },
+    async listDirectory() { return { ok: true as const, value: [] }; },
+    async leaveOrganization() { return { ok: false as const, error: { kind: "not_found" as const } }; },
+    async acceptInvitationById() { return { ok: false as const, error: { kind: "not_found" as const } }; },
+    async listPendingInvitationsForEmail() { return { ok: true as const, value: [] }; },
+    async getInvitationForRecipient() { return { ok: false as const, error: { kind: "not_found" as const } }; },
+    async declineInvitation() { return { ok: false as const, error: { kind: "not_found" as const } }; },
   };
 
   return repo;
