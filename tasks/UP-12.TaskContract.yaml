@@ -1,0 +1,15 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: UP-12
+  title: "Plan the rest: contracts for UP4–UP6, the hardening epic and the launch epic, and the hand-off guide"
+spec:
+  goal: Every remaining piece of Up is a task with a contract in the repository and in Orunbase, and a coding agent can pick up any of them from the hand-off guide.
+  affects:
+    - "specs/epics/**"
+    - "tasks/**"
+    - "AGENTS.md"
+  doneWhen:
+    - "tasks/ holds a contract for every task minted in Orunbase for up-messenger, up-hardening and up-launch"
+    - "specs/epics/up-messenger/HANDOFF.md explains how to pick up and land a task"
+  gates: []

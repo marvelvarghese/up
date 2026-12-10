@@ -1,0 +1,34 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: HD-1
+  title: "Hardening: strict CSP, integrity and build provenance"
+spec:
+  goal: "The web app runs under a strict Content-Security-Policy with no inline script, and any member can check that the running build matches a public commit."
+  affects:
+    - ".github/workflows/**"
+    - "AGENTS.md"
+    - "README.md"
+    - "ai/context/operations.md"
+    - "apps/api-edge/**"
+    - "apps/web-console-next/**"
+    - "default/up/api-edge"
+    - "packages/contracts/**"
+    - "packages/crypto/**"
+    - "packages/sdk/**"
+    - "pnpm-lock.yaml"
+    - "specs/epics/**"
+    - "tasks/**"
+    - "tests/**"
+    - "default/up/api-edge"
+    - "default/up/api-edge-tests"
+    - "default/up/contracts"
+    - "default/up/contracts-tests"
+    - "default/up/crypto"
+    - "default/up/sdk"
+    - "default/up/web-console-next"
+    - "default/up/web-console-next-tests"
+  doneWhen:
+    - "the app serves a strict CSP with no unsafe-inline or unsafe-eval and works in every tested browser"
+    - "Settings \u2192 About shows the commit, and CI publishes the hashes of each deployed build"
+  gates: []
