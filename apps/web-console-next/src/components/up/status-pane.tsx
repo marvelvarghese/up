@@ -6,7 +6,7 @@ import { ArrowLeft, Camera, ChevronUp, Eye, ImagePlus, LockKeyhole, Pencil, Plus
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { cn } from "@/lib/cn";
-import { STATUS_IMAGE_SIZES, canvasEncoder, encodeToFit, loadImage } from "@/lib/up/image";
+import { STATUS_IMAGE_SIZES, canvasEncoder, encodeToFit, fitWithin, loadImage } from "@/lib/up/image";
 import { personName, type Person } from "@/lib/up/people";
 import { settingsPath } from "@/lib/up/routes";
 import {
@@ -406,8 +406,13 @@ function StatusViewer({
       data-testid="status-viewer"
       data-status-id={entry.id}
       data-author={authorId}
-      className="fixed inset-0 z-50 flex select-none flex-col bg-black text-white"
-      style={{ transform: dragY ? `translateY(${dragY}px)` : undefined, opacity: dragY ? Math.max(0.4, 1 - dragY / 400) : 1 }}
+      className="fixed inset-0 z-50 flex select-none flex-col bg-black text-white transition-colors"
+      style={{
+        transform: dragY ? `translateY(${dragY}px)` : undefined,
+        opacity: dragY ? Math.max(0.4, 1 - dragY / 400) : 1,
+        // A text update fills the whole screen with its colour, as on WhatsApp.
+        ...(content?.type === "text" ? { backgroundColor: content.background } : {}),
+      }}
     >
       <div className="mx-auto flex h-full w-full max-w-[520px] flex-col">
         {/* Progress bars, one per item. */}
@@ -496,7 +501,7 @@ function StatusViewer({
           ) : !content ? (
             <div className="grid h-full place-items-center text-xs text-white/60">Opening…</div>
           ) : content.type === "text" ? (
-            <div className="grid h-full place-items-center px-8 text-center" style={{ backgroundColor: content.background }} data-testid="status-text">
+            <div className="grid h-full place-items-center px-8 text-center" data-testid="status-text">
               <p className="whitespace-pre-wrap break-words font-medium leading-snug" style={{ fontSize: statusFontSize(content.text) }}>
                 {content.text}
               </p>
@@ -572,14 +577,14 @@ async function imageContent(file: File, caption: string): Promise<StatusContent>
     maxBytes: STATUS_IMAGE_MAX_BYTES,
     sizes: STATUS_IMAGE_SIZES,
   });
-  const bitmap = await loadImage(encoded.blob);
+  const dimensions = fitWithin(image.naturalWidth, image.naturalHeight, encoded.size);
   const trimmed = caption.trim();
   return {
     type: "image",
     mime: encoded.type,
     data: toBase64(new Uint8Array(await encoded.blob.arrayBuffer())),
-    width: bitmap.naturalWidth,
-    height: bitmap.naturalHeight,
+    width: dimensions.width,
+    height: dimensions.height,
     ...(trimmed ? { caption: trimmed.slice(0, STATUS_CAPTION_MAX) } : {}),
   };
 }

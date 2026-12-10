@@ -1141,6 +1141,139 @@ lookups already did.
 - **The send route was not touched for Status**: confirmed by test, not by
   change.
 
+## UP7 — profiles and Status: the client half (UP-10)
+
+What the task built, in `apps/web-console-next` (no worker, no migration).
+
+### 1. Photos and the about line
+
+- **Settings → Profile** and the first-run **Profile info** step (its camera
+  badge now works): pick a picture, crop it in a built-in square cropper
+  (drag to move, slider or wheel to zoom, a round window over the square;
+  `components/up/photo-crop.tsx`, no new dependency), then `lib/up/image.ts`
+  draws the square into a canvas and steps quality (0.86 → 0.4) and then size
+  (640 → 128 px) down until it is at most 64 KiB, as WebP, or JPEG where the
+  browser cannot write WebP. `PUT /v1/auth/profile/photo`; "Remove photo" is
+  the DELETE. On first run the photo goes up right after the name.
+- **About**: one line, at most 140 code points (counted as the server
+  counts), with WhatsApp-like quick picks (Available, Busy, At work, In a
+  meeting…). Shown under the name in the settings menu and on contact info.
+- **Everywhere an avatar is** (chat list, chat header, contact info, the new
+  chat dialog, people in Settings → Workspace, the rail, Status), the photo,
+  with initials on the person's colour as the fallback. Contact info shows the
+  about line and a large photo that opens full size.
+- **Fetching and caching** (`lib/up/photo-cache.ts`, `components/up/photos.tsx`):
+  the photo route needs the session header, so the SDK's
+  `people.memberPhoto(org, user, version)` fetches it and it is shown from an
+  object URL. Keyed by (workspace, person, version): once per tab in memory,
+  and in the Cache API (`up-photos-v1`, a synthetic `https://photos.up.invalid/…`
+  key) so a reload does not fetch an unchanged photo (asserted in e2e: one
+  fetch across a reload). A new version replaces the old one in both and its
+  object URL is released. One's own photo is read through the same member
+  route, with the version `GET /v1/auth/profile` gives.
+
+### 2. Status, end-to-end encrypted
+
+- **Sealing** (`lib/up/status.ts`): an item is `{type:"text", text,
+  background}` or `{type:"image", mime, data, width, height, caption?}`, as
+  JSON, padded to a multiple of 256 bytes, sealed with AES-256-GCM under a
+  FRESH random 32-byte key per item (WebCrypto), additional data
+  `up-status:v1`; the ciphertext is `IV(12) ‖ sealed`. Images are re-encoded to
+  at most 512 KiB (longest side 1600 → 400 px, the same quality steps). The
+  server gets `POST …/status {authorDeviceId, ciphertext}` and nothing else.
+- **The key's delivery**: two new plaintext envelope kinds in `lib/up/wire.ts`:
+  `{v:1, kind:"status-key", id, conversationId, sentAt, statusId, key,
+  expiresAt}` and `{v:1, kind:"status-view", id, conversationId, sentAt,
+  statusId}`. `Messenger.shareStatus` sends a `status-key` to every other
+  member through each one's DIRECT conversation (opened if needed), via the
+  ordinary outbox and its device-list rule; each of those sends also reaches
+  the author's own other devices (the send covers every device in the
+  conversation but the sender's). The author of a key is the envelope's
+  sender, never a field. Neither kind makes a message, a preview, an unread
+  count or a receipt, so a conversation that only carried keys stays out of
+  the chat list (it lists only conversations with a `last` message). Older
+  clients ack and ignore both kinds, as before.
+- **Where keys rest**: a new sealed object store `status` in the message
+  database (IndexedDB version 2; the upgrade only adds it), one record per
+  item: key, author, expiry, seen, whether the view was sent, and for one's
+  own items the viewers. Sealed like every other record. Expired keys are
+  deleted (a sweep every 30 s, a minute's grace), and a key that arrives
+  already expired is not kept.
+- **The Status tab** (`components/up/status-pane.tsx`,
+  `components/up/status-provider.tsx`): the server's live list (`GET
+  …/status`, read on open, every minute, and whenever a new key arrives)
+  merged with the keys this device holds (`buildStatusBoard`): "My status"
+  (avatar with a "+", or a ring), "Recent updates" (anything unseen) and
+  "Viewed updates", each author's avatar in a segmented ring (one arc per live
+  item, indigo unseen, grey seen). The full-screen viewer has progress bars,
+  tap right/left, hold to pause, auto-advance (5 s text, 6 s image), swipe
+  down or ✕ to close, the caption and the time ago; a text item fills the
+  screen with its colour. An item whose key has not arrived shows "Waiting for
+  this update" and opens by itself when the key lands. Expired items vanish by
+  their own `expiresAt` even if a list still has them.
+- **Seen and "Viewed by"**: seen is local. Opening someone's item queues ONE
+  `status-view` to its author (and, through the same send, to the viewer's own
+  other devices, which mark it seen). The author's viewer shows "Viewed by N"
+  and the list. The server records nothing.
+- **Own items**: the expiry countdown ("Disappears in 23 h"), delete
+  (`DELETE …/status/{id}`, then the key is forgotten).
+- **Posting**: a text (eight background colours of Up's own, font size fitted
+  to the length) or one picture with a caption.
+
+### 3. Navigation and polish
+
+- **Phones (≤ 640 px)**: a bottom tab bar with **Chats** (the unread-chat
+  count) and **Status** (a dot while something is unseen), on the two list
+  screens only; Settings stays behind the avatar. The new-chat button sits
+  above it; the Status list has WhatsApp's pair, a small pencil over a camera.
+  New route `/w/{workspace}/status`.
+- **Wide screens**: a narrow left rail (Chats, Status, and the avatar for
+  Settings at the bottom) switching the left pane, like WhatsApp's desktop app.
+- **Chats**: an original background for the thread, a faint lattice of
+  diamonds with a dot at each crossing in the accent's tint (`.up-pattern`,
+  light and dark), not WhatsApp's doodles. Unread chats show the name in
+  semibold, the preview in the foreground colour and the time in the accent.
+
+### Verified, and how
+
+- Unit (`tests/web-console-next/src/up/status.test.ts`, 26 tests; the
+  suite is 451 tests): the encoder stays ≤ 64 KiB (WebP and the JPEG
+  fallback) and ≤ 512 KiB for Status, cropper geometry, the photo cache (one
+  fetch across a reload, a new version replaces the old, failures not
+  remembered), the Status round trip, wrong key and tampering refused, the two
+  envelopes, a key reaching every member device and the author's other device
+  with no chat listed and no receipt, one `status-view` per item reaching the
+  author and the viewer's other device, expiry, sealing at rest, the board.
+- End to end (`tests/web-console-next/e2e/status.spec.ts`, real libsignal in
+  two browser contexts, fake server extended with the UP7 routes): Asha
+  (1280 px, the rail) crops and uploads a photo (checked ≤ 64 KiB and WebP or
+  JPEG by the fake's magic-byte check) and sets an about line; Ben (390 px,
+  the tab bar) sees both in the new-chat list, the chat header and contact
+  info, and a reload does not refetch the photo; Asha posts a text and a
+  picture Status (the fake holds ciphertext without the words); Ben sees the
+  dot and a two-segment ring, views both, and the author moves to "Viewed";
+  Asha sees "Viewed by 1" with Ben listed, deletes one; at 25 hours later the
+  list is empty. The existing suites pass (29 e2e tests in all).
+- Screenshots: `design/up7-status/`.
+- **Not verified**: stage or prod (nothing is deployed by a pull request);
+  Safari's WebP encoding (the JPEG fallback is unit-tested, not run in
+  WebKit); a real phone's touch gestures (driven with pointer events only).
+
+### Departures and things found on the way
+
+- **Keys go per member through direct conversations**, N sends per post, not
+  one send to a workspace-wide group (groups are UP4). Fine for closed groups
+  of tens; a 100-member workspace is 99 sends, inside the send budget.
+- **A member alone in a workspace** has no conversation to carry a key to
+  their own other devices, so those devices show "Waiting for this update".
+- **A device that joins after a post** never gets that item's key (it was
+  sent to the devices that existed); it shows as waiting until it expires.
+- **Photos are not end-to-end encrypted** (decided in UP-9, risk UP-N); the
+  copy in Settings says so.
+- **Status keys and views use the outbox like messages**, so a key to a
+  verified contact whose code changed waits with the messages until the
+  change is acknowledged.
+
 ## Departures from the design
 
 UP1 (UP-2):

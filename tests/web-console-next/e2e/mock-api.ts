@@ -293,6 +293,7 @@ export class MockApi {
     }
 
     // Conversations (UP3): direct ones, enough for opening a chat.
+    if (rest === "/status" && method === "GET") return { data: { items: [] } }; // UP7: nobody has posted
     if (rest === "/conversations") {
       if (method === "GET") return { data: { conversations: this.conversations } };
       if (method === "POST") {

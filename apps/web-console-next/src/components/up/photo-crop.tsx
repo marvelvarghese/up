@@ -39,6 +39,7 @@ export function PhotoCropDialog({
   const [error, setError] = React.useState<string | null>(null);
   const [crop, setCrop] = React.useState<CropState>({ zoom: 1, x: 0, y: 0 });
   const [busy, setBusy] = React.useState(false);
+  const [preview, setPreview] = React.useState<string | null>(null);
   const drag = React.useRef<{ id: number; x: number; y: number; start: CropState } | null>(null);
 
   React.useEffect(() => {
@@ -46,12 +47,17 @@ export function PhotoCropDialog({
     setError(null);
     setCrop({ zoom: 1, x: 0, y: 0 });
     if (!file) return;
+    // Its own URL for the preview: loadImage's is released once decoded.
+    const url = URL.createObjectURL(file);
+    setPreview(url);
     let live = true;
     loadImage(file)
       .then((loaded) => live && setImage(loaded))
       .catch((cause: unknown) => live && setError(cause instanceof Error ? cause.message : String(cause)));
     return () => {
       live = false;
+      URL.revokeObjectURL(url);
+      setPreview(null);
     };
   }, [file]);
 
@@ -103,9 +109,9 @@ export function PhotoCropDialog({
           onPointerCancel={() => (drag.current = null)}
           onWheel={(event) => set({ ...crop, zoom: crop.zoom * (event.deltaY < 0 ? 1.08 : 1 / 1.08) })}
         >
-          {image && (
+          {image && preview && (
             <img
-              src={image.src}
+              src={preview}
               alt=""
               draggable={false}
               className="pointer-events-none absolute left-1/2 top-1/2 max-w-none"
@@ -117,7 +123,10 @@ export function PhotoCropDialog({
             />
           )}
           {/* The round window: what others see in lists. */}
-          <div className="pointer-events-none absolute inset-0 rounded-full shadow-[0_0_0_999px_rgba(0,0,0,0.5)] ring-2 ring-white/80" />
+          <svg className="pointer-events-none absolute inset-0 h-full w-full" viewBox="0 0 100 100" aria-hidden>
+            <path d="M0 0H100V100H0Z M50 1A49 49 0 1 0 50 99A49 49 0 1 0 50 1Z" fillRule="evenodd" fill="rgba(0,0,0,0.55)" />
+            <circle cx="50" cy="50" r="49" fill="none" stroke="rgba(255,255,255,0.85)" strokeWidth="0.6" />
+          </svg>
           {!image && !error && <div className="absolute inset-0 grid place-items-center text-xs text-white/70">Opening…</div>}
         </div>
         <div className="flex items-center gap-3 px-2">
