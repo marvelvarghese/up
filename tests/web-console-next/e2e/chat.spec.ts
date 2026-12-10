@@ -470,7 +470,9 @@ test("served under a host that names an environment, every page hydrates without
   const asha = await member(browser, network, ASHA);
   const stage = `http://up-web-console-next-stage.localhost:${new URL(baseURL!).port}`;
   await asha.page.goto(`${stage}/login`);
-  await expect(asha.page.getByText("locked to stage")).toBeVisible();
+  // Locked to stage on both sides: no API target picker (rendered on the server and not in the browser, it was the mismatch).
+  await asha.page.waitForLoadState("networkidle");
+  await expect(asha.page.getByTestId("api-target")).toHaveCount(0);
   await asha.page.goto(`${stage}/`);
   await expect(asha.page.getByTestId("first-run-notice")).toBeVisible({ timeout: 30_000 });
   await asha.page.getByTestId("first-run-continue").click();
