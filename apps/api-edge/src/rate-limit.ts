@@ -154,11 +154,11 @@ const LIMITS: Record<RouteFamily, FamilyConfig> = {
   },
   // Prekey-bundle fetches. Each one spends a one-time prekey of every device
   // of the member it asks about, so this is the route a caller could use to
-  // drain someone's keys: 60 a minute per caller. The workspace bucket is
-  // wider than the others because a workspace's honest traffic here grows
-  // with its size (every member fetches bundles for the people they write to).
+  // drain someone's keys: 120 a minute per caller (enough for the first send
+  // to a full 100-member group in UP4). The workspace bucket is wider than
+  // the others because a workspace's honest traffic here grows with its size.
   prekey_bundles: {
-    identity: { limit: 60, windowSec: 60 },
+    identity: { limit: 120, windowSec: 60 },
     org: { limit: 1200, windowSec: 60 },
   },
   // Sends (up-messenger UP3). A member in a busy group sends far more often
@@ -210,7 +210,7 @@ const LIMITS: Record<RouteFamily, FamilyConfig> = {
 //   - messaging_send: bounds what one account can put into other people's
 //     mailboxes across all of its sessions.
 const ACCOUNT_LIMITS: Partial<Record<RouteFamily, BucketLimits>> = {
-  prekey_bundles: { limit: 60, windowSec: 60 },
+  prekey_bundles: { limit: 120, windowSec: 60 },
   messaging_send: { limit: 600, windowSec: 60 },
 };
 

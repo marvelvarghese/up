@@ -13,29 +13,40 @@ import { chatPanelPath, chatPath } from "@/lib/up/routes";
 import { safetyNumberRows } from "@/lib/up/thread-layout";
 import { PersonAvatar, PhotoViewer } from "./avatar";
 import { DetailHeader, useChatTarget } from "./conversation";
+import { GroupInfo } from "./group-info";
 import { useContact, useMessenger } from "./messenger-provider";
 import { useWorkspace } from "./workspace-context";
 
 /**
- * The third pane (design §3.1, §3.4): contact info, or the safety number.
- * On a phone it is its own screen with a back arrow; on a wide screen it sits
- * beside the conversation with a close button.
+ * The third pane (design §3.1, §3.4): contact info, group info (UP4), or the
+ * safety number. On a phone it is its own screen with a back arrow; on a wide
+ * screen it sits beside the conversation with a close button.
  */
 export function ChatPanel({ chatId, panel, backHref }: { chatId: string; panel: "info" | "safety"; backHref: string }) {
   const { org } = useWorkspace();
-  const { person, loading } = useChatTarget(chatId);
+  const { person, conversation, loading } = useChatTarget(chatId);
   const closeHref = chatPath(org.slug, chatId);
   const infoHref = chatPanelPath(org.slug, chatId, "info");
+  const isGroup = conversation?.kind === "group";
 
   return (
-    <section className="flex h-full min-h-0 flex-col bg-up-pane" data-testid={panel === "info" ? "contact-info" : "safety-screen"}>
-      <PanelHeader title={panel === "info" ? "Contact info" : "Safety number"} backHref={backHref} closeHref={panel === "info" ? closeHref : infoHref} />
+    <section
+      className="flex h-full min-h-0 flex-col bg-up-pane"
+      data-testid={isGroup ? "group-info-panel" : panel === "info" ? "contact-info" : "safety-screen"}
+    >
+      <PanelHeader
+        title={isGroup ? "Group info" : panel === "info" ? "Contact info" : "Safety number"}
+        backHref={backHref}
+        closeHref={panel === "info" || isGroup ? closeHref : infoHref}
+      />
       <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto">
         {loading ? (
           <div className="flex flex-col items-center gap-3 p-8" aria-hidden>
             <Skeleton className="h-24 w-24 rounded-full" />
             <Skeleton className="h-4 w-40" />
           </div>
+        ) : isGroup && conversation ? (
+          <GroupInfo conversation={conversation} />
         ) : !person ? (
           <p className="p-8 text-center text-sm text-muted-foreground">There is no one here by that address.</p>
         ) : panel === "info" ? (

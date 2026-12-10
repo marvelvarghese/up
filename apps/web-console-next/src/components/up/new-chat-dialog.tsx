@@ -1,24 +1,26 @@
 "use client";
 
 import * as React from "react";
-import { Search, UserPlus } from "lucide-react";
+import { Search, UserPlus, Users } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { visiblePeople, type Person } from "@/lib/up/people";
 import { chatPath } from "@/lib/up/routes";
 import { PersonRow } from "./chat-list";
 import { useWorkspace } from "./workspace-context";
 
-/** "New chat": pick someone in the workspace, or invite someone who is not. */
+/** "New chat": pick someone in the workspace, start a group, or invite someone who is not. */
 export function NewChatDialog({
   open,
   onOpenChange,
   people,
   onInvite,
+  onNewGroup,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   people: Person[];
   onInvite: () => void;
+  onNewGroup?: () => void;
 }) {
   const { org } = useWorkspace();
   const [query, setQuery] = React.useState("");
@@ -46,6 +48,19 @@ export function NewChatDialog({
           />
         </label>
         <div className="scrollbar-thin -mx-1 max-h-[50dvh] overflow-y-auto">
+          {onNewGroup && (
+            <button
+              type="button"
+              data-testid="new-group-action"
+              onClick={onNewGroup}
+              className="flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left text-sm font-medium outline-none hover:bg-up-row focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <span className="grid h-10 w-10 place-items-center rounded-full bg-up-accent-soft text-up-accent">
+                <Users className="h-5 w-5" aria-hidden />
+              </span>
+              New group
+            </button>
+          )}
           <button
             type="button"
             onClick={onInvite}

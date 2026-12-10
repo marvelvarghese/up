@@ -54,6 +54,7 @@ export interface FakeConversation {
   createdBy: string;
   createdAt: string;
   members: string[];
+  roles?: Record<string, "admin" | "member">;
 }
 
 export interface StoredEnvelope {
@@ -254,12 +255,33 @@ export class FakeUpServer {
       kind: conversation.kind,
       createdBy: conversation.createdBy,
       createdAt: conversation.createdAt,
-      members: conversation.members.map((userId) => ({ userId, role: "member", joinedAt: conversation.createdAt })),
+      members: conversation.members.map((userId) => ({
+        userId,
+        role: conversation.kind === "group" ? (conversation.roles?.[userId] ?? "member") : "member",
+        joinedAt: conversation.createdAt,
+      })),
     };
   }
 
   createConversation(caller: string, body: Record<string, unknown>): Result {
-    if (body.kind !== "direct") return fail(422, "validation_failed", "Groups arrive with UP4");
+    if (body.kind === "group") {
+      const raw = Array.isArray(body.userIds) ? (body.userIds as unknown[]).map(String) : [];
+      const others = [...new Set(raw.filter((id) => id !== caller))];
+      if (others.length < 1 || others.length + 1 > 100) {
+        return fail(422, "validation_failed", "A group has 2 to 100 members, you included");
+      }
+      if (!others.every((id) => this.isMember(id))) {
+        return fail(422, "validation_failed", "Every id must name an active member of this workspace");
+      }
+      const id = `cnv_${hex(16)}`;
+      const members = [caller, ...others];
+      const roles: Record<string, "admin" | "member"> = { [caller]: "admin" };
+      for (const userId of others) roles[userId] = "member";
+      const conversation: FakeConversation = { id, kind: "group", createdBy: caller, createdAt: this.iso(), members, roles };
+      this.conversations.set(id, conversation);
+      return ok({ conversation: this.publicConversation(conversation) }, 201);
+    }
+    if (body.kind !== "direct") return fail(422, "validation_failed", "Invalid conversation kind");
     const other = String(body.userId);
     if (other === caller || !this.isMember(other)) return fail(404, "not_found", "Not found");
     const pair = [caller, other].sort();
@@ -269,6 +291,34 @@ export class FakeUpServer {
     const conversation: FakeConversation = { id, kind: "direct", createdBy: caller, createdAt: this.iso(), members: pair };
     this.conversations.set(id, conversation);
     return ok({ conversation: this.publicConversation(conversation) }, 201);
+  }
+
+  updateMembers(caller: string, id: string, body: Record<string, unknown>): Result {
+    const conversation = this.conversations.get(id);
+    if (!conversation || !conversation.members.includes(caller)) return fail(404, "not_found", "Not found");
+    if (conversation.kind !== "group") return fail(409, "direct_conversation_immutable", "Direct conversations cannot change members");
+    const add = Array.isArray(body.add) ? [...new Set((body.add as unknown[]).map(String))] : [];
+    const remove = Array.isArray(body.remove) ? [...new Set((body.remove as unknown[]).map(String))] : [];
+    const isAdmin = conversation.roles?.[caller] === "admin";
+    const selfLeaveOnly = add.length === 0 && remove.length === 1 && remove[0] === caller;
+    if (!isAdmin && !selfLeaveOnly) return fail(403, "forbidden", "Only group admins can add or remove members");
+    if (!add.every((uid) => this.isMember(uid))) return fail(422, "validation_failed", "Every id must name an active member");
+    const nextMembers = conversation.members.filter((uid) => !remove.includes(uid));
+    for (const uid of add) {
+      if (!nextMembers.includes(uid)) {
+        nextMembers.push(uid);
+        if (conversation.roles) conversation.roles[uid] = "member";
+      }
+    }
+    if (nextMembers.length > 100) return fail(409, "conversation_full", "Conversation full");
+    for (const uid of remove) {
+      if (conversation.roles) delete conversation.roles[uid];
+    }
+    if (conversation.roles && nextMembers.length > 0 && !nextMembers.some((uid) => conversation.roles![uid] === "admin")) {
+      conversation.roles[nextMembers[0]!] = "admin";
+    }
+    conversation.members = nextMembers;
+    return ok({ conversation: this.publicConversation(conversation) });
   }
 
   listConversations(caller: string): Result {
@@ -483,6 +533,8 @@ export class FakeUpServer {
     }
     m = /^\/conversations\/(cnv_[0-9a-f]{32})$/.exec(rest);
     if (m && method === "GET") return this.getConversation(caller, m[1]!);
+    m = /^\/conversations\/(cnv_[0-9a-f]{32})\/members$/.exec(rest);
+    if (m && method === "PUT") return this.updateMembers(caller, m[1]!, b);
     m = /^\/conversations\/(cnv_[0-9a-f]{32})\/messages$/.exec(rest);
     if (m && method === "POST") return this.send(caller, m[1]!, b, idempotencyKey);
     if (!this.isMember(caller)) return fail(404, "not_found", "Not found");

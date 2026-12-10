@@ -7,10 +7,10 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/cn";
 import type { ConversationRecord, StoredMessage } from "@/lib/up/message-store";
-import { personName, type Person } from "@/lib/up/people";
+import { hueFor, personName, type Person } from "@/lib/up/people";
 import { chatPanelPath } from "@/lib/up/routes";
 import { bubbleTime, layoutThread, type ThreadItem } from "@/lib/up/thread-layout";
-import { PersonAvatar } from "./avatar";
+import { GroupAvatar, PersonAvatar } from "./avatar";
 import { useContact, useConversations, useMessenger, useThread } from "./messenger-provider";
 import { Ticks } from "./ticks";
 import { UpMark } from "./up-mark";
@@ -55,7 +55,7 @@ export function DetailHeader({ backHref, children, alwaysBack = false }: { backH
   );
 }
 
-/** Who a chat address names: a person (direct chat, `usr_…`) or a conversation (`cnv_…`). */
+/** Who a chat address names: a person (direct chat, `usr_…`) or a conversation (`cnv_…`, direct or group). */
 export function useChatTarget(chatId: string): {
   loading: boolean;
   person: Person | null;
@@ -68,9 +68,11 @@ export function useChatTarget(chatId: string): {
     conversations?.find((candidate) =>
       chatId.startsWith("cnv_") ? candidate.id === chatId : candidate.kind === "direct" && candidate.peerUserId === chatId,
     ) ?? null;
-  const userId = chatId.startsWith("cnv_") ? (conversation?.peerUserId ?? null) : chatId;
+  const isGroup = conversation?.kind === "group";
+  const userId = isGroup ? null : chatId.startsWith("cnv_") ? (conversation?.peerUserId ?? null) : chatId;
   const person = (userId ? people.data?.people.find((candidate) => candidate.userId === userId) : undefined) ?? null;
-  return { loading: people.loading, person, conversation };
+  const loading = people.loading || (chatId.startsWith("cnv_") && conversations === null);
+  return { loading, person, conversation };
 }
 
 /**
@@ -79,10 +81,20 @@ export function useChatTarget(chatId: string): {
  */
 export function ConversationPane({ chatId, backHref }: { chatId: string; backHref: string }) {
   const { org } = useWorkspace();
+  const people = usePeople(org.id);
   const { messenger, connection } = useMessenger();
   const { loading, person, conversation } = useChatTarget(chatId);
   const [openError, setOpenError] = React.useState<string | null>(null);
   const contact = useContact(person?.userId ?? null);
+  const isGroup = conversation?.kind === "group";
+
+  const everyone = people.data?.people ?? [];
+  const byId = React.useMemo(() => new Map(everyone.map((candidate) => [candidate.userId, candidate])), [everyone]);
+  const personFor = React.useCallback(
+    (userId: string): Person =>
+      byId.get(userId) ?? { userId, displayName: null, email: null, role: "viewer", joinedAt: "" },
+    [byId],
+  );
 
   // Opening a chat with someone opens (or creates) the direct conversation; the server's call is idempotent.
   const peerId = person?.userId ?? null;
@@ -124,7 +136,7 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
     );
   }
 
-  if (!person) {
+  if (!person && !isGroup) {
     return (
       <>
         <DetailHeader backHref={backHref}>
@@ -140,13 +152,18 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
   }
 
   const infoHref = chatPanelPath(org.slug, chatId, "info");
-  const safetyHref = chatPanelPath(org.slug, chatId, "safety");
-  const waiting = contact?.change?.wasVerified ?? false;
+  const safetyHref = isGroup ? infoHref : chatPanelPath(org.slug, chatId, "safety");
+  const waiting = !isGroup && (contact?.change?.wasVerified ?? false);
+  const leftGroup = Boolean(conversation?.left);
 
   return (
     <>
-      <ConversationHeader person={person} backHref={backHref} infoHref={infoHref} connection={connection} />
-      {waiting && (
+      {isGroup && conversation ? (
+        <GroupConversationHeader conversation={conversation} backHref={backHref} infoHref={infoHref} connection={connection} />
+      ) : person ? (
+        <ConversationHeader person={person} backHref={backHref} infoHref={infoHref} connection={connection} />
+      ) : null}
+      {waiting && person && (
         <div className="flex shrink-0 items-center gap-2 border-b bg-destructive/10 px-4 py-2 text-xs" role="alert" data-testid="verified-changed-banner">
           <ShieldAlert className="h-4 w-4 shrink-0 text-destructive" aria-hidden />
           <span className="flex-1">
@@ -158,7 +175,12 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
         </div>
       )}
       {conversation ? (
-        <ThreadView conversation={conversation} person={person} safetyHref={safetyHref} />
+        <ThreadView
+          conversation={conversation}
+          person={person}
+          personFor={personFor}
+          safetyHref={safetyHref}
+        />
       ) : (
         <Thread>
           <EncryptionNotice href={safetyHref} />
@@ -170,11 +192,53 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
         </Thread>
       )}
       <Composer
-        {...(messenger && conversation
-          ? { onSend: (text: string) => void messenger.sendText(conversation.id, text).catch(() => undefined) }
-          : { disabledReason: openError ? "This chat could not be opened" : "Opening the chat…" })}
+        {...(leftGroup
+          ? { disabledReason: "You are no longer a member of this group" }
+          : messenger && conversation
+            ? { onSend: (text: string) => void messenger.sendText(conversation.id, text).catch(() => undefined) }
+            : { disabledReason: openError ? "This chat could not be opened" : "Opening the chat…" })}
       />
     </>
+  );
+}
+
+function GroupConversationHeader({
+  conversation,
+  backHref,
+  infoHref,
+  connection,
+}: {
+  conversation: ConversationRecord;
+  backHref: string;
+  infoHref: string;
+  connection?: string;
+}) {
+  const subtitle =
+    connection === "connecting" || connection === "offline"
+      ? "Connecting…"
+      : connection === "replaced"
+        ? "Open in another window"
+        : conversation.left
+          ? "You left this group"
+          : `${conversation.memberIds.length} ${conversation.memberIds.length === 1 ? "member" : "members"}`;
+  return (
+    <DetailHeader backHref={backHref}>
+      <Link
+        href={infoHref}
+        data-testid="conversation-header"
+        className="flex min-w-0 flex-1 items-center gap-2 rounded-lg py-1 pr-2 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <GroupAvatar conversationId={conversation.id} photo={conversation.groupPhoto} size="sm" className="h-9 w-9" />
+        <div className="min-w-0 flex-1">
+          <h2 className="truncate text-sm font-semibold leading-5" data-testid="conversation-name">
+            {conversation.groupName || "Group"}
+          </h2>
+          <p className="truncate text-xs leading-4 text-muted-foreground" data-testid="group-subtitle">
+            {subtitle}
+          </p>
+        </div>
+      </Link>
+    </DetailHeader>
   );
 }
 
@@ -288,9 +352,20 @@ export function ThreadNotice({
 
 const NEAR_BOTTOM_PX = 120;
 
-function ThreadView({ conversation, person, safetyHref }: { conversation: ConversationRecord; person: Person; safetyHref: string }) {
+function ThreadView({
+  conversation,
+  person,
+  personFor,
+  safetyHref,
+}: {
+  conversation: ConversationRecord;
+  person: Person | null;
+  personFor: (userId: string) => Person;
+  safetyHref: string;
+}) {
   const { messenger } = useMessenger();
   const thread = useThread(conversation.id);
+  const isGroup = conversation.kind === "group";
   const ref = React.useRef<HTMLDivElement>(null);
   const atBottom = React.useRef(true);
   const [unseen, setUnseen] = React.useState(0);
@@ -353,9 +428,21 @@ function ThreadView({ conversation, person, safetyHref }: { conversation: Conver
             <EncryptionNotice href={safetyHref} />
           </div>
         )}
-        <ol className="flex flex-col" data-testid="messages" aria-label={`Messages with ${personName(person)}`}>
+        <ol
+          className="flex flex-col"
+          data-testid="messages"
+          aria-label={isGroup ? `Messages in ${conversation.groupName || "Group"}` : `Messages with ${person ? personName(person) : "chat"}`}
+        >
           {items.map((item) => (
-            <ThreadRow key={item.key} item={item} person={person} conversationId={conversation.id} onRetry={(id) => void messenger?.retry(id)} />
+            <ThreadRow
+              key={item.key}
+              item={item}
+              isGroup={isGroup}
+              person={person}
+              personFor={personFor}
+              conversationId={conversation.id}
+              onRetry={(id) => void messenger?.retry(id)}
+            />
           ))}
         </ol>
       </Thread>
@@ -376,12 +463,16 @@ function ThreadView({ conversation, person, safetyHref }: { conversation: Conver
 
 function ThreadRow({
   item,
+  isGroup,
   person,
+  personFor,
   conversationId,
   onRetry,
 }: {
   item: ThreadItem;
-  person: Person;
+  isGroup: boolean;
+  person: Person | null;
+  personFor: (userId: string) => Person;
   conversationId: string;
   onRetry: (id: string) => void;
 }) {
@@ -394,17 +485,37 @@ function ThreadRow({
   }
   const { message } = item;
   if (message.kind === "identity_changed") {
+    const subject = person ?? personFor(message.subjectUserId ?? message.senderUserId);
     return (
       <li data-testid="identity-notice">
         <ThreadNotice tone="accent" icon={<ShieldAlert className="h-3.5 w-3.5 shrink-0" aria-hidden />}>
-          {personName(person)}&apos;s security code changed
+          {personName(subject)}&apos;s security code changed
         </ThreadNotice>
       </li>
     );
   }
+  if (message.kind === "group_event") {
+    return (
+      <li data-testid="group-notice">
+        <ThreadNotice>{message.body ?? "Group updated"}</ThreadNotice>
+      </li>
+    );
+  }
+  const sender = isGroup && !message.mine ? personFor(message.senderUserId) : null;
   return (
-    <li className={cn("flex", message.mine ? "justify-end pr-2" : "justify-start pl-2", item.firstOfRun ? "mt-2" : "mt-0.5")}>
-      <Bubble message={message} tail={item.firstOfRun} conversationId={conversationId} onRetry={onRetry} />
+    <li className={cn("flex items-end gap-1.5", message.mine ? "justify-end pr-2" : "justify-start pl-2", item.firstOfRun ? "mt-2" : "mt-0.5")}>
+      {sender && (
+        <span className="w-7 shrink-0" data-testid={item.lastOfRun ? "bubble-avatar" : undefined}>
+          {item.lastOfRun && <PersonAvatar person={sender} size="sm" className="h-7 w-7 text-[10px]" />}
+        </span>
+      )}
+      <Bubble
+        message={message}
+        tail={item.firstOfRun}
+        senderLabel={sender && item.firstOfRun ? { name: personName(sender), hue: hueFor(sender.userId) } : null}
+        conversationId={conversationId}
+        onRetry={onRetry}
+      />
     </li>
   );
 }
@@ -412,11 +523,13 @@ function ThreadRow({
 function Bubble({
   message,
   tail,
+  senderLabel,
   conversationId,
   onRetry,
 }: {
   message: StoredMessage;
   tail: boolean;
+  senderLabel?: { name: string; hue: number } | null;
   conversationId: string;
   onRetry: (id: string) => void;
 }) {
@@ -455,6 +568,15 @@ function Bubble({
       }}
     >
       {tail && <Tail mine={message.mine} />}
+      {senderLabel && (
+        <p
+          className="mb-0.5 truncate text-xs font-semibold leading-4"
+          style={{ color: `hsl(${senderLabel.hue} 55% 44%)` }}
+          data-testid="bubble-sender"
+        >
+          {senderLabel.name}
+        </p>
+      )}
       {undecryptable ? (
         <p className="italic text-muted-foreground" data-testid="bubble-text">
           <LockKeyhole className="mr-1 inline h-3.5 w-3.5 align-[-2px]" aria-hidden />

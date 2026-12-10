@@ -35,8 +35,29 @@ export const WIRE_PAD_BLOCK = 64;
 export const MAX_TEXT_LENGTH = 16_000;
 /** Message ids one receipt may carry. */
 export const MAX_RECEIPT_IDS = 500;
+/** A group's encrypted name, in UTF-16 code units (UP4). */
+export const MAX_GROUP_NAME_LENGTH = 80;
+/** A group's encrypted photo, decoded bytes (UP4): fits inside one 64 KiB envelope with sender-key overhead. */
+export const MAX_GROUP_PHOTO_BYTES = 24 * 1024;
+/** libsignal's CiphertextMessageType for SenderKeyMessage (UP4). */
+export const SENDER_KEY_MESSAGE_TYPE = 7;
 
 export type ReceiptType = "delivered" | "read";
+
+export interface GroupPhoto {
+  contentType: "image/webp" | "image/jpeg";
+  /** Standard padded base64, at most `MAX_GROUP_PHOTO_BYTES` decoded. */
+  data: string;
+}
+
+export type GroupEvent =
+  | { type: "created" }
+  | { type: "renamed"; name: string }
+  | { type: "photo_changed" }
+  | { type: "photo_removed" }
+  | { type: "members_added"; userIds: string[] }
+  | { type: "members_removed"; userIds: string[] }
+  | { type: "member_left" };
 
 interface Base {
   v: typeof WIRE_VERSION;
@@ -80,13 +101,51 @@ export interface StatusViewPayload extends Base {
   statusId: string;
 }
 
-export type WirePayload = TextPayload | ReceiptPayload | StatusKeyPayload | StatusViewPayload;
+/**
+ * A device's libsignal SenderKeyDistributionMessage for a group, sent over
+ * a 1:1 pairwise session (UP4). May carry the SenderKeyMessage ciphertext
+ * of the message that triggered distribution so the recipient gets both in
+ * one envelope.
+ */
+export interface SenderKeyPayload extends Base {
+  kind: "sender-key";
+  /** Serialized SenderKeyDistributionMessage, base64. */
+  distribution: string;
+  /** Optional SenderKeyMessage ciphertext encrypted under `distribution`, base64. */
+  ciphertext?: string;
+}
+
+/**
+ * Encrypted group state (UP4): name, optional photo, and the event that
+ * produced the update. Travels encrypted like any other group message so the
+ * server never sees group names or photos.
+ */
+export interface GroupStatePayload extends Base {
+  kind: "group-state";
+  /** Monotonic revision (starts at 1). */
+  revision: number;
+  /** The group's name (1..80 characters). */
+  name: string;
+  /** The group's photo, or null when cleared/none. */
+  photo: GroupPhoto | null;
+  event?: GroupEvent;
+}
+
+export type WirePayload =
+  | TextPayload
+  | ReceiptPayload
+  | StatusKeyPayload
+  | StatusViewPayload
+  | SenderKeyPayload
+  | GroupStatePayload;
 export type DecodedPayload = WirePayload | UnknownPayload;
 
 const ID = /^[0-9a-f]{32}$/;
 const STATUS_ID = /^sts_[0-9a-f]{32}$/;
 /** 32 bytes, standard padded base64. */
 const STATUS_KEY = /^[A-Za-z0-9+/]{43}=$/;
+const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
+const MAX_GROUP_PHOTO_BASE64 = Math.ceil(MAX_GROUP_PHOTO_BYTES / 3) * 4;
 
 /** A fresh client message id: 128 random bits as hex. */
 export function newMessageId(random: (bytes: Uint8Array) => Uint8Array = (b) => crypto.getRandomValues(b)): string {
@@ -166,8 +225,68 @@ export function decodePayload(bytes: Uint8Array): DecodedPayload {
     if (typeof r.expiresAt !== "string" || Number.isNaN(Date.parse(r.expiresAt))) throw new WireError("bad expiry");
     return { ...base, kind: "status-key", statusId: r.statusId, key: r.key, expiresAt: r.expiresAt };
   }
+  if (r.kind === "sender-key") {
+    if (typeof r.distribution !== "string" || r.distribution.length === 0 || !BASE64.test(r.distribution)) {
+      throw new WireError("bad sender key distribution");
+    }
+    if (r.ciphertext !== undefined && (typeof r.ciphertext !== "string" || r.ciphertext.length === 0 || !BASE64.test(r.ciphertext))) {
+      throw new WireError("bad sender key ciphertext");
+    }
+    return {
+      ...base,
+      kind: "sender-key",
+      distribution: r.distribution,
+      ...(r.ciphertext !== undefined ? { ciphertext: r.ciphertext } : {}),
+    };
+  }
+  if (r.kind === "group-state") {
+    if (typeof r.revision !== "number" || !Number.isInteger(r.revision) || r.revision < 1) {
+      throw new WireError("bad group revision");
+    }
+    if (typeof r.name !== "string" || r.name.trim().length === 0 || r.name.length > MAX_GROUP_NAME_LENGTH) {
+      throw new WireError("bad group name");
+    }
+    let photo: GroupPhoto | null = null;
+    if (r.photo !== null && r.photo !== undefined) {
+      if (typeof r.photo !== "object" || Array.isArray(r.photo)) throw new WireError("bad group photo");
+      const p = r.photo as Record<string, unknown>;
+      if (p.contentType !== "image/webp" && p.contentType !== "image/jpeg") throw new WireError("bad group photo type");
+      if (typeof p.data !== "string" || p.data.length === 0 || p.data.length > MAX_GROUP_PHOTO_BASE64 || !BASE64.test(p.data)) {
+        throw new WireError("bad group photo data");
+      }
+      photo = { contentType: p.contentType, data: p.data };
+    }
+    const event = decodeGroupEvent(r.event);
+    return { ...base, kind: "group-state", revision: r.revision, name: r.name, photo, ...(event ? { event } : {}) };
+  }
   if (typeof r.kind === "string" && /^[a-z][a-z0-9_-]{0,31}$/.test(r.kind)) {
     return { ...base, kind: "unknown", sentKind: r.kind };
   }
   throw new WireError("bad kind");
+}
+
+function decodeGroupEvent(raw: unknown): GroupEvent | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw !== "object" || Array.isArray(raw)) throw new WireError("bad group event");
+  const e = raw as Record<string, unknown>;
+  switch (e.type) {
+    case "created":
+    case "photo_changed":
+    case "photo_removed":
+    case "member_left":
+      return { type: e.type };
+    case "renamed":
+      if (typeof e.name !== "string" || e.name.trim().length === 0 || e.name.length > MAX_GROUP_NAME_LENGTH) {
+        throw new WireError("bad group event name");
+      }
+      return { type: "renamed", name: e.name };
+    case "members_added":
+    case "members_removed":
+      if (!Array.isArray(e.userIds) || e.userIds.length === 0 || e.userIds.length > 100 || !e.userIds.every((id) => typeof id === "string" && id.length > 0)) {
+        throw new WireError("bad group event members");
+      }
+      return { type: e.type, userIds: [...e.userIds] };
+    default:
+      return undefined;
+  }
 }

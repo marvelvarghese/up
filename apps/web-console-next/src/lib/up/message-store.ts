@@ -20,7 +20,7 @@
 
 import type { DeviceListEntry, SendMessageRequest } from "@saas/contracts/messaging";
 import type { MessageBackend, SealedRecord, SealedStore } from "./message-backend";
-import type { WirePayload } from "./wire";
+import type { GroupPhoto, WirePayload } from "./wire";
 
 export type MessageStatus = "pending" | "sent" | "delivered" | "read" | "failed" | "blocked";
 
@@ -30,7 +30,9 @@ export type MessageKind =
   /** An envelope that arrived and could not be decrypted or read. */
   | "undecryptable"
   /** "Ben's security code changed": a notice in the thread. */
-  | "identity_changed";
+  | "identity_changed"
+  /** A group state/membership notice: created, renamed, photo changed, added/removed/left (UP4). */
+  | "group_event";
 
 export interface StoredMessage {
   /** The client message id (text), or the envelope id (`env_…`) / a local id for notices. */
@@ -55,6 +57,7 @@ export interface LastMessage {
   kind: MessageKind;
   preview: string;
   mine: boolean;
+  senderUserId?: string;
   status?: MessageStatus;
   at: string;
 }
@@ -65,6 +68,18 @@ export interface ConversationRecord {
   /** A direct conversation's other member. */
   peerUserId: string | null;
   memberIds: string[];
+  /** Group member roles by userId (UP4). */
+  memberRoles?: Record<string, "admin" | "member">;
+  /** Encrypted group state (UP4): never stored on the server. */
+  groupName?: string | null;
+  groupPhoto?: GroupPhoto | null;
+  groupStateRevision?: number;
+  /** This device's current libsignal sender-key distribution UUID for this group (UP4). */
+  senderKeyId?: string | null;
+  /** Device ids (`dev_…`) that have received `senderKeyId` (UP4). */
+  senderKeyDistributedTo?: string[];
+  /** True once this member left or was removed from the group (UP4). */
+  left?: boolean;
   /** The devices to encrypt to, as the server last said (409 or bundles). Null: not known yet. */
   devices: DeviceListEntry[] | null;
   last: LastMessage | null;
@@ -95,6 +110,8 @@ export interface ContactRecord {
 export interface PreparedSend {
   idempotencyKey: string;
   body: SendMessageRequest;
+  /** Group sends (UP4): sender key state to commit once the server accepts the send. */
+  senderKey?: { id: string; distributedTo: string[] };
 }
 
 export interface OutboxRecord {
@@ -362,6 +379,8 @@ export function previewOf(message: StoredMessage, names: (userId: string) => str
       return "Couldn't decrypt this message";
     case "identity_changed":
       return `${names(message.subjectUserId ?? message.senderUserId)}'s security code changed`;
+    case "group_event":
+      return (message.body ?? "Group updated").slice(0, 120);
   }
 }
 

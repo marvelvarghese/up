@@ -338,23 +338,23 @@ describe("api-edge messaging facade", () => {
       }
     });
 
-    it("allows 60 bundle fetches a minute per caller", () => {
-      expect(__rateLimitConfigForTest.prekey_bundles.identity).toEqual({ limit: 60, windowSec: 60 });
+    it("allows 120 bundle fetches a minute per caller", () => {
+      expect(__rateLimitConfigForTest.prekey_bundles.identity).toEqual({ limit: 120, windowSec: 60 });
     });
 
-    it("limits a bundle GET on the durable limiter: the 61st fetch in a minute is refused", async () => {
+    it("limits a bundle GET on the durable limiter: the 121st fetch in a minute is refused", async () => {
       const { ns, keys } = rateLimiterNamespace();
       const { env, messaging } = makeEnv({ RATE_LIMITER_DO: ns });
 
       const statuses: number[] = [];
-      for (let i = 0; i < 61; i++) {
+      for (let i = 0; i < 121; i++) {
         const res = await handleMessagingRoute(req(BUNDLES, "GET", { bearer: "tok_drainer" }), env, "req_test", BUNDLES);
         statuses.push(res.status);
       }
-      expect(statuses.slice(0, 60)).toEqual(Array.from({ length: 60 }, () => 200));
-      expect(statuses[60]).toBe(429);
+      expect(statuses.slice(0, 120)).toEqual(Array.from({ length: 120 }, () => 200));
+      expect(statuses[120]).toBe(429);
       // The refused fetch never reached the worker, so it spent no prekey.
-      expect(messaging).toHaveLength(60);
+      expect(messaging).toHaveLength(120);
       // Counted in Durable Objects (cross-isolate), under its own family.
       expect(keys.some((k) => k.startsWith("rl:v1:identity:prekey_bundles:bearer:"))).toBe(true);
       expect(keys.some((k) => k === `rl:v1:org:prekey_bundles:${ORG}`)).toBe(true);
@@ -364,7 +364,7 @@ describe("api-edge messaging facade", () => {
       const { ns } = rateLimiterNamespace();
       const { env } = makeEnv({ RATE_LIMITER_DO: ns });
       let last: Response | undefined;
-      for (let i = 0; i < 61; i++) {
+      for (let i = 0; i < 121; i++) {
         last = await handleMessagingRoute(req(BUNDLES, "GET", { bearer: "tok_envelope" }), env, "req_test", BUNDLES);
       }
       expect(last!.status).toBe(429);
@@ -377,7 +377,7 @@ describe("api-edge messaging facade", () => {
     it("gives each account its own bundle budget", async () => {
       const { ns } = rateLimiterNamespace();
       const { env } = makeEnv({ RATE_LIMITER_DO: ns, IDENTITY_WORKER: tokenNamedSessionFetcher() });
-      for (let i = 0; i < 60; i++) {
+      for (let i = 0; i < 120; i++) {
         await handleMessagingRoute(req(BUNDLES, "GET", { bearer: "usr_first.session1" }), env, "req_test", BUNDLES);
       }
       const other = await handleMessagingRoute(req(BUNDLES, "GET", { bearer: "usr_second.session1" }), env, "req_test", BUNDLES);
@@ -389,21 +389,21 @@ describe("api-edge messaging facade", () => {
       const { env, messaging } = makeEnv({ RATE_LIMITER_DO: ns, IDENTITY_WORKER: tokenNamedSessionFetcher() });
       await exhaustAcrossSessions(env);
       // The refused fetches never reached the worker, so they spent no prekey.
-      expect(messaging).toHaveLength(61);
+      expect(messaging).toHaveLength(121);
       expect(keys).toContain("rl:v1:account:prekey_bundles:usr_drainer");
     }, LOOP_TIMEOUT_MS);
 
     async function exhaustAcrossSessions(env: Env): Promise<void> {
-      // Forty fetches from one browser, twenty from another: sixty for the account.
-      for (let i = 0; i < 40; i++) {
+      // Eighty fetches from one browser, forty from another: 120 for the account.
+      for (let i = 0; i < 80; i++) {
         const res = await handleMessagingRoute(req(BUNDLES, "GET", { bearer: "usr_drainer.laptop" }), env, "req_test", BUNDLES);
         expect(res.status).toBe(200);
       }
-      for (let i = 0; i < 20; i++) {
+      for (let i = 0; i < 40; i++) {
         const res = await handleMessagingRoute(req(BUNDLES, "GET", { bearer: "usr_drainer.phone" }), env, "req_test", BUNDLES);
         expect(res.status).toBe(200);
       }
-      // Each session token is far below its own sixty. The account is not.
+      // Each session token is far below its own 120. The account is not.
       const refused = await handleMessagingRoute(req(BUNDLES, "GET", { bearer: "usr_drainer.phone" }), env, "req_test", BUNDLES);
       expect(refused.status).toBe(429);
       expect(Number(refused.headers.get("Retry-After"))).toBeGreaterThanOrEqual(1);
