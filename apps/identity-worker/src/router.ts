@@ -11,7 +11,9 @@ import { handleOAuthProviders } from "./handlers/oauth-providers.js";
 import { handleOAuthStart } from "./handlers/oauth-start.js";
 import { handleOAuthCallback } from "./handlers/oauth-callback.js";
 import { handleCreateApiKey, handleListApiKeys, handleRevokeApiKey } from "./handlers/api-key-admin.js";
-import { errorResponse, notFound, methodNotAllowed } from "./http.js";
+import { handleInternalUsersBatch } from "./handlers/internal-users-batch.js";
+import { INTERNAL_USERS_BATCH_PATH } from "@saas/contracts/people";
+import { errorResponse, notFound, methodNotAllowed, arrivedOnPublicHostname } from "./http.js";
 
 const ORG_API_KEYS_RE = /^\/v1\/organizations\/[^/]+\/api-keys$/;
 const ORG_API_KEY_ID_RE = /^\/v1\/organizations\/[^/]+\/api-keys\/[^/]+$/;
@@ -32,8 +34,21 @@ export async function route(request: Request, env: Env): Promise<Response> {
   const requestId = resolveRequestId(request);
 
   try {
+    // Reached over service bindings only. A request that arrives on a public
+    // hostname is not from the fleet, whatever its headers say (./http.ts).
+    if (arrivedOnPublicHostname(url)) {
+      return notFound(requestId, url.pathname);
+    }
+
     if (url.pathname === "/health" && request.method === "GET") {
       return handleHealth(env, requestId);
+    }
+
+    // Internal batch lookup for the workspace directory (membership-worker).
+    // Not on api-edge's list of forwarded paths: service binding only.
+    if (url.pathname === INTERNAL_USERS_BATCH_PATH) {
+      if (request.method !== "POST") return methodNotAllowed(requestId);
+      return handleInternalUsersBatch(request, env, requestId);
     }
 
     if (url.pathname === "/v1/auth/login/start") {

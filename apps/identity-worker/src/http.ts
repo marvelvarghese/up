@@ -16,6 +16,27 @@ export function withTimings(response: Response, requestId: string, route: string
   return response;
 }
 
+/**
+ * Did this request arrive on a public Cloudflare hostname?
+ *
+ * This Worker trusts what its callers tell it: `x-actor-subject-id` on the
+ * API-key routes, `x-internal-caller` on the internal ones. That is sound
+ * only while every caller is another Worker of the fleet, reaching it over a
+ * service binding. A service binding hands this Worker the URL its caller
+ * wrote (`https://identity.internal/…`); only a request from the internet
+ * carries a `workers.dev` name, and Cloudflare routes by that name, so a
+ * stranger cannot dress one up as the other.
+ *
+ * The first line of defence is that the Worker has no public address at all
+ * (`workers_dev: false`, asserted by tests/api-edge/src/fleet-exposure.test.ts).
+ * This is the second: if that flag is ever flipped back, every route here
+ * still answers a public request with 404. It needs no secret.
+ */
+export function arrivedOnPublicHostname(url: URL): boolean {
+  const host = url.hostname.toLowerCase();
+  return host === "workers.dev" || host.endsWith(".workers.dev");
+}
+
 export function successResponse<T>(data: T, requestId: string, status = 200): Response {
   return Response.json(
     {
