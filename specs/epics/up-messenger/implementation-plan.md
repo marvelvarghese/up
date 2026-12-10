@@ -48,7 +48,12 @@ sign-in.
 - a bundle fetch for a member of another workspace answers 404
 - the client tops its one-time keys back up when fewer than 20 remain
 
-## UP3 — one-to-one messages
+## UP3 — one-to-one messages ✅
+
+Built by UP-5 (server) and UP-7 (client). Every line below that can be true
+before a deploy is true; the first two speak of prod and need a live
+environment, to be checked after the merge (IMPLEMENTATION-STATUS.md has the
+table).
 
 The Mailbox Durable Object, the send route with the device-list rule, the
 WebSocket with hibernation, acks, the 30-day expiry alarm. The WhatsApp-style

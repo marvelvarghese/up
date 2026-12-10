@@ -8,7 +8,7 @@ the code departed from `design.md`.
 | UP0 — the spec | | |
 | UP1 — the crypto core | In review (UP-2). Built, tested in CI and in a browser; not yet on stage | #4 |
 | UP2 — devices and keys | Built: the server half (UP-3) and the client half (UP-4: the messenger shell and first run). Two "done when" lines can only be checked on stage, after the merge deploys | UP-3 #5, UP-4 |
-| UP3 — one-to-one messages | Server half built (UP-5): conversations, the Mailbox Durable Object, send with the device-list rule, the socket and its tickets, acks, the 30-day alarm; migrations 201 and 202. Not done until the client half lands (the WhatsApp-style shell, the retry on `device_list_mismatch`, ticks, safety numbers) and the done-when lines about prod have been seen on prod | UP-5 |
+| UP3 — one-to-one messages | Built: the server half (UP-5) and the client half (UP-7: the chat, encrypt and send with the device-list retry, live receive, ticks, safety numbers; the lab page removed). Every "done when" line that can be true before a deploy is true; the two about prod need a live environment | UP-5, UP-7 |
 | UP4 — groups and a second device | | |
 | UP5 — attachments and push | | |
 | UP6 — the chat feels finished | | |
@@ -474,6 +474,196 @@ once both have landed.
   billing pages are among the console pages nothing links to. An invitation
   over the cap shows the server's message.
 
+## UP3 — one-to-one messages: the client half (UP-7)
+
+What a member sees now is a working chat.
+
+**What shipped**
+
+- **The chat list** (`components/up/chat-list.tsx`) is this browser's
+  conversations, latest activity first: avatar, name, the last message's
+  preview (its ticks first when it is the member's own), the time on the
+  right (the time today, "Yesterday", a weekday, then a short date), the
+  unread count in an indigo pill. All / Unread / Groups work; Groups is empty
+  until UP4. Searching also finds people there is no chat with yet, under
+  "People". With no chats the list says so and offers New chat.
+- **The conversation** (`components/up/conversation.tsx`): header with avatar
+  and name (it opens contact info; its second line says "Connecting…" while
+  the socket is down, and nothing else: no presence); the encryption notice
+  first, which opens the safety number; centred date chips; own bubbles right
+  in the indigo tint, others left on the neutral surface, a tail on the first
+  of a run (same sender within five minutes), the time inside the bubble
+  bottom right with the ticks beside it. The composer: an emoji button with a
+  small built-in picker (36 emoji, no dependency), the text field growing to
+  five lines, a round send button only when there is text, Enter sends from
+  641 px and Shift+Enter is a new line; the attach button is not there until
+  UP5. A message menu on hover (a chevron) or long-press / right-click: Copy,
+  Delete for me, and Try again on a failed one. New messages scroll the
+  thread when the member is at the bottom (or sent it), otherwise a "new
+  messages" pill counts them. Sixty messages are read at a time; scrolling
+  near the top reads the page before, keeping the position.
+- **The third pane** (`components/up/contact-info.tsx`), at
+  `/c/{chat}/info` and `/c/{chat}/safety`: beside the chat from 1100 px, over
+  its right side from 641 px, its own screen with a back arrow on a phone.
+  Contact info: large avatar, name, email, the identity-change banner while
+  there is one, and the Encryption row. Safety number: sixty digits in twelve
+  groups of five and a QR code of libsignal's scannable bytes
+  (`lib/up/qr.ts`, a small dependency-free encoder: byte mode, level M,
+  versions 1–10; no QR library was in the lockfile), and "Mark as verified",
+  kept in this browser only.
+- **The message store** (`lib/up/message-store.ts`, `message-backend.ts`): its
+  own IndexedDB database per member per workspace
+  (`up-messages.{org}.{user}`) with object stores for conversations, contacts,
+  messages (indexed by conversation and sort key), the outbox, and processed
+  envelope ids. Every record is AES-256-GCM under a non-extractable key with
+  its own IV, the database, store and record key as additional data, and is
+  written on its own, so a message costs one small write, not a rewrite.
+  Conversations and contacts are read once and kept in memory. A record that
+  does not open reads as absent.
+- **The plaintext envelope** (`lib/up/wire.ts`), what the Signal Protocol
+  encrypts: UTF-8 JSON padded (0x80 then zeros) to a multiple of 64 bytes:
+
+  ```
+  { v: 1, kind: "text",    id, conversationId, sentAt, body }
+  { v: 1, kind: "receipt", id, conversationId, sentAt, receipt: { type: "delivered" | "read", ids } }
+  ```
+
+  `id` is the sender's random client message id (128 bits, hex), the same in
+  every device's copy; `conversationId` must equal the envelope's or the
+  message is refused (the server cannot move a message into another chat).
+  Any other `kind` (UP4–UP6: sender-key distribution, attachments,
+  reactions, replies, typing) is read as unknown, acked and ignored, so older
+  clients survive newer senders. The server's `type` carries libsignal's
+  message type (3 prekey, 2 normal).
+- **Sending** (`lib/up/messenger.ts`): the message and its outbox entry are
+  written together, then the outbox is pumped oldest first. Each try encrypts
+  to the conversation's device list (unknown at first: the first send names
+  no device and the 409 brings the list, at no cost in one-time keys), starts
+  a session from a bundle for any device without one (one fetch per member,
+  `excludeDevice` for the member's own other devices, the device number as
+  the libsignal device id and the member id as the name), and keeps the exact
+  request in the outbox before posting it with a fresh Idempotency-Key.
+  - `409 device_list_mismatch`: `devices` becomes the list (sessions for the
+    `missing`, the `extra` no longer encrypted to), encrypt again, NEW key.
+  - `201` with `dropped`: those devices leave the list.
+  - `502 delivery_incomplete`: the API takes only the whole list, so encrypt
+    again for everyone and send under a new key; receivers drop the repeat by
+    client message id.
+  - no answer, 5xx, 429: the same request with the SAME key, later (backoff
+    to 30 s, and when the socket reconnects); if it did land, the edge
+    replays the answer.
+  - anything else (403, 404, 422): the message is marked failed, with Try
+    again. Four refusals in a row with a reason (409/502) pause and retry.
+- **Receiving**: the socket client (`lib/up/mailbox-socket.ts`) mints a
+  ticket, opens `wss://…/devices/{dev}/socket` with `up.v1` and
+  `up.ticket.<ticket>`, pings at `hello` and every 25 s, drops a socket with
+  no pong in 10 s, and reconnects with jittered backoff (0.5–30 s) and a new
+  ticket, and at once when the browser comes back online. 4001 shows "Up
+  connected from another window" with Use here; 4002 puts the device gate in
+  its revoked state. Each envelope is handled in order: skipped if its id was
+  processed before; decrypted (a `duplicate_message` is acked with nothing
+  shown; a prekey message calls `session.maintainPreKeys()`); read; then the
+  message, the conversation's preview and unread count, the delivered receipt
+  to send back and the envelope id are committed in ONE IndexedDB
+  transaction with strict durability. Only after that commit is the id acked
+  (batched, ~30 ms). A handler that throws leaves the envelope un-acked, so
+  the Mailbox sends it again. What does not decrypt or read becomes a visible
+  "Couldn't decrypt this message" item, counted unread and acked.
+- **Ticks**: a clock while pending, one tick when the server accepted the
+  send, two when a recipient device's `delivered` receipt arrives (an
+  ordinary encrypted message, sent automatically after an incoming text is
+  stored, several coalesced per conversation). `read` is in the state model
+  and the wire format but not sent (UP6). The member's own other devices get
+  every sent message (shown as theirs, already sent) and the receipts too.
+- **Identity changes**: the app keeps the identity key last seen per person
+  (libsignal's store is per address, and a re-registered member has a new
+  device number, so libsignal alone would not notice). A new key for someone
+  known puts "Ben's security code changed" in the conversation (just before
+  the message that revealed it) and a banner in contact info until the member
+  presses OK. **Decision: the new key is trusted for sending at once, with the
+  notice always shown; but if the member had marked that person verified,
+  "verified" is cleared and their messages to that person wait (a shield
+  icon, and a banner in the chat) until the member acknowledges.** Most
+  changes in a closed group are someone starting over in a new browser
+  (UP2's "Start over"); blocking every one would strand messages for a
+  routine event, while a member who took the trouble to verify gets Signal's
+  stricter behaviour. A `untrusted_identity` from libsignal (the same address
+  with a new key) follows the same policy: the key is read from the bundle or
+  from the PreKeySignalMessage (protobuf field 3) and trusted.
+- **The lab page is gone.** `/lab/crypto`, its Playwright test and
+  `packages/crypto`'s Playwright setup are removed, and "Crypto core"
+  (`crypto.yml`) no longer has a browser job. What that test proved in a
+  browser is now in `tests/web-console-next/e2e/chat.spec.ts`: the module in
+  its worker, fetched with its integrity value (a tampered module is
+  refused), the vault's non-extractable key, sessions across a reload. The
+  round trip stays in `packages/crypto/test/roundtrip.test.mjs`.
+- **A hydration bug fixed (React #418 on stage).** Every page threw #418 on
+  stage. `appConfig()` on the server re-resolved the config from the request
+  host recorded by the root layout, but the layout runs in Next's
+  server-component module graph and client components are server-rendered in
+  a separate graph where that host was never recorded; so the SSR pass did
+  not know the environment ("target: stage") while the browser, given the
+  layout's config, did ("locked to stage"). Localhost names no environment,
+  which is why no test saw it. Client components now read on the server the
+  config `<Providers>` installed. A unit test pins it, and
+  `chat.spec.ts` serves the build under `up-web-console-next-stage.localhost`
+  (a name that resolves to this machine and names `stage`) and requires a
+  clean console through sign-in, first run, a chat and a reload. Reproduced
+  before the fix with the same build; not yet seen fixed on stage.
+
+**Tests**
+
+| Where | What | Count |
+|---|---|---|
+| `tests/web-console-next/src/up/messaging.test.ts` (Jest) | The envelope; the store (sealed at rest, a moved record refused, paging order, reopening, a failed write); sending (409 → bundles → new key, own devices with `excludeDevice`, a lost answer repeated with the same key and bytes, 502 re-encrypted under a new key, dedupe, `dropped`, 403 → failed → Try again, one tick offline then two); receiving (ack only after store, a failed write not acked and redelivered, seen envelopes skipped, undecryptable items, duplicates, unread while viewing, a plaintext naming another conversation); identity (safety numbers agree, the notice and banner, a verified contact waits); the socket (ping at hello, ack order, 4001/4002/backoff, no pong) | 31 |
+| `tests/web-console-next/src/up/qr-layout.test.ts` (Jest) | The QR encoder against the standard's Reed–Solomon example, format and version tables, and an independent reader over versions 1–6; date chips, runs and tails, list times, list order and filters | 16 |
+| `tests/web-console-next/src/app-config.test.ts` | One more: the server reads the installed config (the #418 fix) | +1 |
+| `tests/web-console-next/e2e/chat.spec.ts` (Playwright, Chromium, two browser contexts, the real crypto module, the in-process fake server `e2e/fake-up-server.ts`) | Live both ways; one tick then two; unread surviving a reload; list order; the Unread and Groups chips; history and keys sealed at rest; matching safety numbers; dark mode; offline delivery arriving once with acks emptying the mailbox; delete for me; a changed identity raising the notice and banner and holding a verified contact's messages; 390 px screens and back arrows; a tampered module refused; a stage-named host hydrating cleanly | 6 |
+| `tests/web-console-next/e2e/messenger.spec.ts` | UP2's 13, updated: the list starts empty, people come from New chat and search | 13 |
+
+The fake server (`e2e/fake-up-server.ts`) implements the contract's
+devices, prekeys, bundles (spending one-time keys), conversations, the send
+rule with its 409 details, idempotency replay, socket tickets, and frame
+protocol v1 with hello, pending envelopes, pong, acks and 4001/4002. The
+Jest tests drive it directly; the browser tests put it behind route
+interception and `routeWebSocket`.
+
+Screenshots from the browser run: `design/up3-chat/`.
+
+**The "done when" list**
+
+| Line (implementation-plan.md) | State |
+|---|---|
+| two members in two browsers exchange messages on prod, each arriving in under a second | **Needs a live environment.** True locally against the fake server (two browser contexts, real crypto, no network latency): the first message, which carries the 409 round trip, a bundle fetch and the session handshake, arrived in 82–85 ms, a reply in 33–40 ms (four runs). Check on prod after the merge |
+| a message sent while the recipient's tab is closed arrives when they reopen it, once | True against the fake server in a real browser (and redelivery after a reload shows nothing twice). **Not yet seen on prod** |
+| a test reads every D1 table and the Mailbox storage after a conversation and finds no plaintext | True (UP-5, `no-plaintext.test.ts`); the client side adds the at-rest check of the browser's own store |
+| sending with a stale device list answers `409 device_list_mismatch`, and the client retries correctly | True: unit tests and every first send in the browser test |
+| the two members' safety numbers match, and re-registering one of them raises the changed-identity banner | True in the browser test (Start over in a new browser) |
+| a sent message shows one tick when the server accepts it and two when the recipient's device has it | True in the browser test, offline and live |
+| the chat list orders by latest message and shows the right unread count after a reload | True in the browser test |
+| at 390 px wide the list and the conversation are separate screens with a working back arrow | True in the browser test |
+
+### Things the next tasks should know
+
+- **The device list is cached per conversation** in the encrypted store and
+  corrected by every 409. A new device of a peer is learned on the next send
+  (a 409), never silently skipped, which is the design's rule.
+- **Sessions with devices that left the list are not deleted.** The crypto
+  module has no "delete session" call; they are no longer encrypted to, and
+  they cost a few hundred bytes of crypto state each.
+- **A crash between decrypt and the store's commit loses that message.** The
+  ratchet state is saved by the crypto worker before it answers; if the tab
+  dies before the message store commits, the redelivered envelope is a
+  `duplicate_message` to libsignal and is acked with nothing shown. Making
+  the two atomic needs the crypto state and the history in one transaction.
+- **A conversation with nothing in it is not listed** (unless it is open), so
+  opening a chat and leaving does not add an empty row.
+- **Unread counts are per browser.** Reading on one device does not clear
+  another's until read receipts sync (UP6).
+- **The Messenger's `MessengerApi` is a port**; the provider adapts
+  `@saas/sdk`'s `MessagingClient` to it. Groups (UP4) can reuse send,
+  receipts and the outbox; the envelope has room for sender-key kinds.
+
 ## Departures from the design
 
 UP1 (UP-2):
@@ -659,3 +849,34 @@ UP2 (client half, UP-4):
 - **Still not built from the design's delivery rules**: the strict CSP.
 - **The sign-in page keeps the baseline's "Bearer token" tab**, a developer's
   way in. It was left alone.
+
+UP3 (client half, UP-7):
+
+- **History has its own database, written per record**, instead of the
+  crypto state's whole-state snapshot (which stays as it was, for keys and
+  sessions). Message ids, conversation ids and sort times rest in the clear
+  as index keys; everything else is sealed.
+- **Delivery receipts are sent to every device of the conversation**,
+  including the receiver's own other devices, because the send rule requires
+  the whole list. Those devices ignore a receipt from their own member.
+- **Received messages sort by the server's time** (`receivedAt`), own ones by
+  this browser's; the bubble shows the same times. The sender's claimed
+  `sentAt` is shown only for the member's own messages synced from another
+  device.
+- **The safety number is shown only after a message has been exchanged.**
+  Before that the app has no identity key for the person, and fetching a
+  bundle just to show it would spend a one-time key.
+- **Changed-identity policy**: trusted for sending at once with a notice,
+  except for a contact the member had verified (above). The design said only
+  "a notice and a banner until acknowledged".
+- **The third pane overlays the chat between 641 and 1099 px** rather than
+  squeezing three panes in.
+- **Emoji are a fixed set of 36** in a small picker, not a full catalogue.
+- **The chat address stays `/c/{usr_…}` for a direct chat** (UP2's choice);
+  `/c/{cnv_…}` also resolves, for UP4's groups.
+- **The header's second line says "Connecting…"** while the socket is down.
+  The design keeps that line empty in a direct chat; this is connection
+  state, not presence.
+- **`/lab/crypto` and its browser job are removed**, and its checks moved to
+  the chat's browser test (above).
+
