@@ -1,0 +1,20 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: UP-8
+  title: "UP7: the login page becomes Up's welcome screen"
+spec:
+  goal: Signing in to Up looks and feels like opening a WhatsApp-style messenger, with email codes only and no developer token tab.
+  affects:
+    - apps/web-console-next/**
+    - tests/**
+    - .github/workflows/**
+    - specs/epics/up-messenger/**
+    - tasks/**
+    - default/up/web-console-next
+    - default/up/web-console-next-tests
+  doneWhen:
+    - /login shows the Up welcome screen with email-code sign-in only, and the Bearer token tab is gone
+    - the code step accepts paste, auto-advances on six digits, and offers resend after a countdown
+    - the page works at 390 px and 1280 px in light and dark
+  gates: []

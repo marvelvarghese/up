@@ -13,6 +13,7 @@ the code departed from `design.md`.
 | UP4 — groups and a second device | | |
 | UP5 — attachments and push | | |
 | UP6 — the chat feels finished | | |
+| UP7 — the sign-in screen (UP-8) | Built: the login page is a WhatsApp-style welcome, email, six-box code and "Profile info" flow; onboarding and `/join` restyled to match; the "Bearer token" tab removed. Not live until merged | UP-8 |
 
 ## UP1 — the crypto core (UP-2)
 
@@ -660,6 +661,82 @@ pull request deploys nothing. After the merge: both identity-worker addresses
 should answer 404, sign-in through the edge should still work, and migrations
 210 and 220 should be recorded as applied.
 
+## UP7 — the sign-in screen (UP-8)
+
+The owner asked for the login page to feel like opening WhatsApp. It now
+borrows WhatsApp's first-run conventions and keeps Up's own look (indigo,
+the chevron mark, no green, no doodles, no WhatsApp icons).
+
+**What shipped** (`apps/web-console-next`)
+
+- `/login` is one flow in four screens: **Welcome** (the mark inside an
+  original illustration, "Welcome to Up", one line, "Get started" pinned
+  near the bottom on a phone) → **Enter your email** (one field, "We'll send
+  you a 6-digit code. There's no password.", inline validation) → **Verify
+  your email** (the address, "Wrong email?", six digit boxes that take a
+  paste or a one-time-code autofill, advance as you type, step back on
+  Backspace and submit on the sixth digit; "Resend code" after a 30-second
+  countdown) → **Profile info** (only when the account has no display name:
+  a placeholder avatar circle, a name field, `PATCH /v1/auth/profile`).
+- From 641 px the screens sit in a card under an indigo band, WhatsApp
+  Web's linking layout; from 1024 px a "How to use Up on this computer"
+  panel with three steps sits beside them and follows the current step.
+- The test environment's code shows as a small dismissible note, "Test
+  environment — code: …", only when the API returns one, and never when the
+  console is pointed at prod (`lib/auth/sign-in.ts`, `visibleDebugCode`).
+- OAuth buttons render only when `/v1/auth/oauth/providers` lists any; it
+  lists none today, so none show.
+- `/onboarding` and `/join` use the same frame: a workspace's initial in a
+  circle, "{inviter} invited you to {workspace}", a large Join, a quiet
+  Decline or "Not now". The `/join` link carries only the workspace id, so
+  the names come from `/v1/invitations/mine` when the account can see the
+  invitation; otherwise it says "You're invited to a workspace on Up".
+- New code lives in `src/components/auth/` and `src/lib/auth/`. The
+  messenger's own files (`components/up`, `lib/up`) were not edited; the
+  invitation card re-implements `PendingInvitations`' accept and decline
+  rather than restyle the shared component.
+
+**The Bearer token tab is gone.** The page has no way to paste a token. No
+test or tool used the tab. Developers keep their way in: `up login` in the
+CLI takes a pasted token, the API takes one in `Authorization`, and the
+e2e suite seeds a session straight into `localStorage` (`up.next.token`),
+as it already did.
+
+**Verified**
+
+- `tests/web-console-next/src/sign-in.test.ts` (Jest, 20 tests): the code
+  boxes' rules (typing, typing over a digit, paste anywhere, autofill into
+  the first box, over-long and short pastes, Backspace), the countdown and
+  its clock text, the code step rendering the countdown then the resend
+  button, the test code only when present and never on prod, the email and
+  name checks, OAuth buttons only for returned providers, the invitation
+  sentence, and the page source carrying no Bearer tab.
+- `tests/web-console-next/e2e/login.spec.ts` (Playwright, 9 tests, runs in
+  `messenger.yml` with the shell's suite): the whole flow at 390 px with a
+  pasted code and the name step, at 1280 px with a typed wrong code, Backspace
+  and a typed right code (auto-submitted), the resend countdown under a fake
+  clock, the test code absent and dismissible, the invitation on
+  `/onboarding` and `/join`, and dark mode at both widths.
+- Screenshots: `design/up7-login/` (welcome phone, light and dark; welcome
+  desktop, light and dark; email; code, phone and desktop and dark; Profile
+  info; invitation, phone and desktop; onboarding desktop).
+
+**Departures**
+
+- **The mark is the existing one.** The welcome screen draws an original
+  illustration around Up's chevron mark (`components/up/up-mark.tsx`)
+  instead of introducing a second logo, so the sign-in screen and the shell
+  carry the same mark.
+- **The camera badge on "Profile info" is shown, not working**: it is
+  `aria-disabled`, and its tooltip says profile photos are coming soon.
+  Photo upload belongs to another task.
+- **The name step runs only straight after an email-code sign-in.** An
+  OAuth sign-in (none configured today) and an account that reloads before
+  saving a name skip it; the name can still be set in Settings → Profile.
+- **The API target picker** ("Server: dev / stage / prod") stays, small,
+  under "Get started", and only on a build that is not locked to one
+  environment. Stage and prod deploys are locked, so it does not show there.
+
 ## Departures from the design
 
 UP1 (UP-2):
@@ -843,5 +920,5 @@ UP2 (client half, UP-4):
   crypto module's SHA-256. It does not show a hash of the web build's own
   files.
 - **Still not built from the design's delivery rules**: the strict CSP.
-- **The sign-in page keeps the baseline's "Bearer token" tab**, a developer's
-  way in. It was left alone.
+- **The sign-in page kept the baseline's "Bearer token" tab** until UP-8,
+  which removed it (see UP7 above).
