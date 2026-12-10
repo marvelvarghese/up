@@ -166,6 +166,71 @@ describe("sending", () => {
     expect(asha.store.outbox()).toEqual([]);
   });
 
+  it("opening a thread whose device list is unknown learns it and starts the sessions, so the first message is ONE request (UP-11)", async () => {
+    const s = server();
+    const asha = await addDevice(s, ASHA);
+    const ben = await addDevice(s, BEN);
+    const conversation = await chat(s, asha, BEN);
+    asha.messenger.setViewing(conversation.id);
+    await settle([asha, ben]);
+
+    // The probe: empty and ephemeral, so even a 201 would deliver nothing.
+    const probes = s.sends.filter((send) => send.userId === ASHA);
+    expect(probes).toHaveLength(1);
+    expect(probes[0]!.body).toMatchObject({ envelopes: [], ephemeral: true });
+    expect(asha.store.conversation(conversation.id)!.devices!.map((d) => d.deviceId)).toEqual([ben.deviceId]);
+    expect(s.bundleFetches.filter((fetch) => fetch.userId === ASHA)).toHaveLength(1);
+
+    await asha.messenger.sendText(conversation.id, "first");
+    await settle([asha, ben]);
+    const texts_ = s.sends.filter((send) => send.userId === ASHA).slice(1);
+    expect(texts_).toHaveLength(1);
+    expect(texts_[0]!.body.envelopes.map((e) => e.deviceId)).toEqual([ben.deviceId]);
+    expect(texts(await thread(ben, conversation.id))).toEqual(["first"]);
+
+    // Known now: viewing again asks nothing.
+    asha.messenger.setViewing(null);
+    asha.messenger.setViewing(conversation.id);
+    await settle([asha, ben]);
+    expect(s.sends.filter((send) => send.userId === ASHA)).toHaveLength(2);
+  });
+
+  it("a text never waits behind a receipt still on its way to the server (UP-11)", async () => {
+    const s = server();
+    const asha = await addDevice(s, ASHA);
+    const ben = await addDevice(s, BEN);
+    const conversation = await chat(s, asha, BEN);
+
+    // Ben's first send is the delivered receipt for "hi": hold its answer.
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const real = ben.api.sendMessage;
+    let first = true;
+    ben.api.sendMessage = async (...args) => {
+      if (first) {
+        first = false;
+        await held;
+      }
+      return real(...args);
+    };
+
+    await asha.messenger.sendText(conversation.id, "hi");
+    await settle([asha]);
+    await settle([asha], 10);
+    expect(texts(await thread(ben, conversation.id))).toEqual(["hi"]);
+    expect(ben.store.outbox().map((entry) => entry.payload.kind)).toEqual(["receipt"]);
+
+    await ben.messenger.sendText(conversation.id, "reply");
+    await settle([asha], 20);
+    expect(texts(await thread(asha, conversation.id))).toEqual(["hi", "reply"]);
+
+    release();
+    await settle([asha, ben]);
+    expect(ben.store.outbox()).toEqual([]);
+    const hi = (await thread(asha, conversation.id)).find((m) => m.body === "hi")!;
+    expect(hi.status).toBe("delivered");
+  });
+
   it("encrypts to the sender's own other devices too, asking for their bundles with excludeDevice", async () => {
     const s = server();
     const asha = await addDevice(s, ASHA);

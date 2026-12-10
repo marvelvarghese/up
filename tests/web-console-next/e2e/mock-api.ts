@@ -311,6 +311,13 @@ export class MockApi {
         return { data: { conversation }, status: 201 };
       }
     }
+    // Opening a chat learns its device list with an empty, ephemeral send (UP-11).
+    // Nobody else here has a device, so the list is empty and nothing is delivered.
+    const sendRoute = /^\/conversations\/(cnv_[0-9a-f]{32})\/messages$/.exec(rest);
+    if (sendRoute && method === "POST") {
+      if (!this.conversations.some((c) => c.id === sendRoute[1])) return notFound;
+      return { data: { sentAt: "2026-12-10T10:00:00.000Z", envelopes: [], dropped: [] }, status: 201 };
+    }
     if (/^\/devices\/dev_[0-9a-f]{32}\/socket-tickets$/.test(rest) && method === "POST") {
       return { data: { ticket: "t".repeat(43), expiresAt: "2026-12-10T10:00:30.000Z" }, status: 201 };
     }

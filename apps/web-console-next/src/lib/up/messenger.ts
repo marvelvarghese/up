@@ -28,6 +28,18 @@
  *        the same key, later: if it did land, the edge replays the answer.
  *      anything else (403, 404, 422): the message is marked failed.
  *
+ * LANES (UP-11). Texts and receipts drain side by side: a text never waits
+ * for a receipt's POST to come back (each is a full round trip to the
+ * server). Within a lane it is still oldest first, one at a time. Encrypting
+ * (and starting sessions) stays one at a time across both lanes; only the
+ * network calls overlap.
+ *
+ * FIRST SEND. A conversation's device list starts unknown. Rather than learn
+ * it from the first message's 409 (a whole extra round trip, then the bundle
+ * fetch, while the member waits), opening a thread whose list is unknown asks
+ * for it with an empty, ephemeral send (it delivers nothing) and starts the
+ * sessions, so the first message goes out in one request.
+ *
  * RECEIVE. For each envelope: skip it if its id was processed before;
  * decrypt; read the plaintext envelope (wire.ts); store the message, the
  * conversation's preview and unread count, the delivered receipt to send
@@ -261,8 +273,12 @@ class Blocked extends Error {}
 export class Messenger {
   private readonly listeners = new Set<(event: MessengerEvent) => void>();
   private viewing: string | null = null;
-  private pumping: Promise<void> | null = null;
-  private pumpAgain = false;
+  private pumping: Record<Lane, Promise<void> | null> = { text: null, receipt: null };
+  private pumpAgain: Record<Lane, boolean> = { text: false, receipt: false };
+  /** Encrypting and starting sessions: one at a time, whichever lane asks. */
+  private preparing: Promise<unknown> = Promise.resolve();
+  /** Conversations whose device list is being learned ahead of the first send. */
+  private priming = new Set<string>();
   private retryTimer: unknown = null;
   private failures = 0;
   private stopped = false;
@@ -307,7 +323,44 @@ export class Messenger {
   /** The conversation the member is looking at (open and visible): its messages arrive read. */
   setViewing(conversationId: string | null): void {
     this.viewing = conversationId;
-    if (conversationId) void this.markRead(conversationId);
+    if (conversationId) {
+      void this.markRead(conversationId);
+      void this.primeDevices(conversationId).catch(() => undefined);
+    }
+  }
+
+  /**
+   * Learn an unknown device list and start the sessions before the first
+   * message (see FIRST SEND above). Best effort: whatever fails here, the
+   * send's own 409 path still works.
+   */
+  async primeDevices(conversationId: string): Promise<void> {
+    const known = this.deps.store.conversation(conversationId);
+    if (!known || known.devices !== null || this.priming.has(conversationId) || this.stopped) return;
+    this.priming.add(conversationId);
+    try {
+      const body: SendMessageRequest = { senderDeviceId: this.deps.deviceId, envelopes: [], ephemeral: true };
+      try {
+        await this.deps.api.sendMessage(conversationId, body, (this.deps.newIdempotencyKey ?? randomUuid)());
+        // 201: nobody else has a device here; the list is empty.
+        await this.setDevices(conversationId, []);
+      } catch (error) {
+        if (statusOf(error) !== 409 || codeOf(error) !== "device_list_mismatch") return;
+        const details = detailsOf<DeviceListMismatchDetails>(error);
+        if (!details?.devices) return;
+        await this.setDevices(conversationId, details.devices);
+      }
+      const conversation = this.deps.store.conversation(conversationId);
+      if (conversation?.devices) await this.exclusive(() => this.startSessions(conversation));
+    } finally {
+      this.priming.delete(conversationId);
+    }
+  }
+
+  private exclusive<T>(work: () => Promise<T>): Promise<T> {
+    const run = this.preparing.then(work, work);
+    this.preparing = run.catch(() => undefined);
+    return run;
   }
 
   // -- conversations ------------------------------------------------------------
@@ -582,29 +635,39 @@ export class Messenger {
   /** Start (or continue) sending what is in the outbox. Never throws. */
   pump(): void {
     if (this.stopped) return;
-    if (this.pumping) {
-      this.pumpAgain = true;
-      return;
-    }
     if (this.retryTimer !== null) {
       (this.deps.clearTimer ?? clearTimeout)(this.retryTimer as ReturnType<typeof setTimeout>);
       this.retryTimer = null;
     }
-    this.pumping = (async () => {
+    // Each lane pumps on its own (see LANES above): a text is never held until
+    // a receipt's round trip ends, nor the other way round.
+    for (const lane of LANES) this.pumpLane(lane);
+  }
+
+  private pumpLane(lane: Lane): void {
+    if (this.pumping[lane]) {
+      this.pumpAgain[lane] = true;
+      return;
+    }
+    this.pumping[lane] = (async () => {
       do {
-        this.pumpAgain = false;
-        await this.drain();
-      } while (this.pumpAgain && !this.stopped);
+        this.pumpAgain[lane] = false;
+        await this.drain(lane);
+      } while (this.pumpAgain[lane] && !this.stopped);
     })()
       .catch(() => undefined)
       .finally(() => {
-        this.pumping = null;
+        this.pumping[lane] = null;
       });
   }
 
   /** Resolves once no pump is running. */
   async idle(): Promise<void> {
-    while (this.pumping) await this.pumping;
+    for (;;) {
+      const running = LANES.map((lane) => this.pumping[lane]).filter((run): run is Promise<void> => run !== null);
+      if (running.length === 0) break;
+      await Promise.all(running);
+    }
     await this.queue;
   }
 
@@ -618,11 +681,13 @@ export class Messenger {
     }, delay);
   }
 
-  private async drain(): Promise<void> {
+  private async drain(lane: Lane): Promise<void> {
     const done = new Set<string>();
     for (;;) {
       if (this.stopped) return;
-      const entry = this.deps.store.outbox().find((candidate) => !done.has(candidate.id));
+      const entry = this.deps.store
+        .outbox()
+        .find((candidate) => !done.has(candidate.id) && laneOf(candidate) === lane);
       if (!entry) return;
       done.add(entry.id);
       const outcome = await this.deliver(entry);
@@ -672,7 +737,8 @@ export class Messenger {
       let attempt = entry.attempt;
       if (!attempt) {
         try {
-          const body = await this.prepare(conversation, entry.payload);
+          const payload = entry.payload;
+          const body = await this.exclusive(() => this.prepare(conversation, payload));
           attempt = { idempotencyKey: (this.deps.newIdempotencyKey ?? randomUuid)(), body };
         } catch (error) {
           if (error instanceof Blocked) {
@@ -765,8 +831,20 @@ export class Messenger {
 
   /** Encrypt one copy of the payload for each device in the conversation's list. */
   private async prepare(conversation: ConversationRecord, payload: WirePayload): Promise<SendMessageRequest> {
+    const targets = await this.startSessions(conversation);
+    const plaintext = encodePayload(payload);
+    const envelopes: OutgoingEnvelope[] = [];
+    for (const device of targets) {
+      if (!(await this.deps.crypto.hasSession(address(device)))) continue;
+      const message = await this.deps.crypto.encrypt(address(device), plaintext);
+      envelopes.push({ deviceId: device.deviceId, type: message.messageType, ciphertext: toBase64(message.body) });
+    }
+    return { senderDeviceId: this.deps.deviceId, envelopes };
+  }
+
+  /** Start a session with every device in the list that has none. Returns the devices to encrypt for. */
+  private async startSessions(conversation: ConversationRecord): Promise<DeviceListEntry[]> {
     const targets = (conversation.devices ?? []).filter((device) => device.deviceId !== this.deps.deviceId);
-    const address = (device: DeviceListEntry): Address => ({ name: device.userId, deviceId: device.deviceNumber });
 
     const needed = new Map<string, DeviceListEntry[]>();
     for (const device of targets) {
@@ -794,15 +872,7 @@ export class Messenger {
         await this.startSession(userId, bundle);
       }
     }
-
-    const plaintext = encodePayload(payload);
-    const envelopes: OutgoingEnvelope[] = [];
-    for (const device of targets) {
-      if (!(await this.deps.crypto.hasSession(address(device)))) continue;
-      const message = await this.deps.crypto.encrypt(address(device), plaintext);
-      envelopes.push({ deviceId: device.deviceId, type: message.messageType, ciphertext: toBase64(message.body) });
-    }
-    return { senderDeviceId: this.deps.deviceId, envelopes };
+    return targets;
   }
 
   private async startSession(userId: string, bundle: PreKeyBundle): Promise<void> {
@@ -1127,6 +1197,18 @@ export class Messenger {
     this.retryTimer = null;
     this.listeners.clear();
   }
+}
+
+function address(device: DeviceListEntry): Address {
+  return { name: device.userId, deviceId: device.deviceNumber };
+}
+
+type Lane = "text" | "receipt";
+const LANES: readonly Lane[] = ["text", "receipt"];
+
+/** Texts have their own lane; receipts and Status keys and views (UP7), which are not chat, share the other. */
+function laneOf(entry: OutboxRecord): Lane {
+  return entry.payload.kind === "text" ? "text" : "receipt";
 }
 
 function randomUuid(): string {

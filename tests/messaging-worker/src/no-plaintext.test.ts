@@ -363,7 +363,16 @@ describe("what the server holds after a conversation", () => {
 
     for (const device of Object.values(devices)) {
       const dump = h.mailbox(device).dump();
-      expect(Object.keys(dump).sort()).toEqual(["envelopes", "mailbox_state", "tickets"]);
+      expect(Object.keys(dump).sort()).toEqual(["envelopes", "mailbox_state", "send_keys", "tickets"]);
+
+      // UP-11: a send's key, remembered for a day so a repeat stores nothing.
+      // The sending device, a random key, the envelope id and a time: no content.
+      for (const row of dump.send_keys!) {
+        expect(Object.keys(row).sort()).toEqual(["at", "envelope_id", "key"]);
+        expect(String(row.key)).toMatch(/^[0-9a-f]{32}:[\x20-\x7e]{1,255}$/);
+        expect(String(row.envelope_id)).toMatch(/^env_[0-9a-f]{32}$/);
+        expect(Number.isInteger(row.at)).toBe(true);
+      }
 
       const expected = sent.filter((s) => s.to === device.uuid && !s.ephemeral && s.id !== "acked");
       const rows = dump.envelopes!;

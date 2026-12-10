@@ -288,6 +288,20 @@ describe("delivering a Status key", () => {
     expect(views).toHaveLength(1);
   });
 
+  it("keys ride the receipt lane: a text sent after a post is not held behind them", async () => {
+    const s = server();
+    const asha = await addDevice(s, ASHA);
+    const ben = await addDevice(s, BEN);
+    const conversation = await asha.messenger.openDirect(BEN);
+    await asha.messenger.shareStatus(ownRecord(new Date(tick() + 86_400_000).toISOString()), [BEN, CHIARA]);
+    await asha.messenger.sendText(conversation.id, "after the post");
+    await settle([asha, ben]);
+    expect(ben.store.status(STS)).not.toBeNull();
+    const listed = visibleConversations(ben.store.conversations(), { filter: "all", query: "", activeId: null, nameOf: () => "" });
+    expect(listed.map((c) => c.last?.preview)).toEqual(["after the post"]);
+    expect(asha.store.outbox()).toEqual([]);
+  });
+
   it("a key for an item that has already expired is not kept; expired keys are swept", async () => {
     const s = server();
     const asha = await addDevice(s, ASHA);

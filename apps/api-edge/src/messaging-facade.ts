@@ -11,6 +11,11 @@ import {
   type RouteFamily,
 } from "./rate-limit.js";
 import { createTimings } from "@saas/contracts/timing";
+import {
+  IDEMPOTENCY_KEY_HEADER,
+  describeIdempotencyKeyParseError,
+  parseIdempotencyKey,
+} from "@saas/contracts/idempotency";
 
 // Up messenger (up-messenger UP2 and UP3), served by `apps/messaging-worker`:
 // devices, prekeys and prekey bundles; conversations; sending; the device
@@ -98,6 +103,24 @@ export async function handleMessagingRoute(
   // written to the idempotency store, whatever header the request carries:
   // replaying one would hand back a ticket that is already spent.
   if (DEVICE_SOCKET_TICKETS_RE.test(pathname)) {
+    const gate = await enforceRateLimit(request, requestId, env, family);
+    if (gate.kind === "denied") return gate.response;
+    return mergeRateLimitHeaders(await forward(), gate.headers);
+  }
+
+  // A send is made repeat-safe by the recipients' Mailboxes, not here: each
+  // Mailbox remembers the request's Idempotency-Key with the copy it stored
+  // and answers a repeat without storing it again (up-messenger UP-11). The
+  // KV lookup and write this route used to pass through cost ~0.8 s a send.
+  // The key is still checked, so a malformed one is refused the same way.
+  if (CONVERSATION_MESSAGES_RE.test(pathname)) {
+    const parsed = parseIdempotencyKey(request.headers.get(IDEMPOTENCY_KEY_HEADER));
+    if (!parsed.ok) {
+      return errorResponse("validation_failed", describeIdempotencyKeyParseError(parsed.reason), 400, requestId, {
+        header: IDEMPOTENCY_KEY_HEADER,
+        reason: parsed.reason,
+      });
+    }
     const gate = await enforceRateLimit(request, requestId, env, family);
     if (gate.kind === "denied") return gate.response;
     return mergeRateLimitHeaders(await forward(), gate.headers);

@@ -4,7 +4,7 @@
 // Asserts:
 //   - which paths the facade owns and which methods each takes
 //   - a send has its own rate-limit family, and a per-account cap on top
-//   - a 429 is never written to the idempotency store
+//   - a send keeps no edge idempotency record (the Mailboxes dedupe by key, UP-11)
 //   - a socket ticket never is either, whatever header the request carries
 //   - the socket upgrade needs no session, forwards only the subprotocol
 //     header, drops the query string, refuses a foreign Origin, and hands the
@@ -278,7 +278,7 @@ describe("api-edge messaging facade: conversations, sends, socket, acks", () => 
       expect(keys.some((k) => k.includes(":account:"))).toBe(false);
     });
 
-    it("never stores a 429 in the idempotency store: the retry goes through once the bucket refills", async () => {
+    it("keeps no idempotency record for a send (the Mailboxes dedupe by key, UP-11): every request is forwarded with its key", async () => {
       const { kv, store } = fakeKv();
       const limited = { status: 429 };
       const downstream = recordingFetcher(() =>
@@ -291,18 +291,31 @@ describe("api-edge messaging facade: conversations, sends, socket, acks", () => 
 
       const first = await handleMessagingRoute(req(MESSAGES, "POST", { body: "{}", headers }), env, "req_test", MESSAGES);
       expect(first.status).toBe(429);
-      expect([...store.keys()].filter((k) => k.startsWith("idem:"))).toEqual([]);
 
       limited.status = 201;
       const retry = await handleMessagingRoute(req(MESSAGES, "POST", { body: "{}", headers }), env, "req_test", MESSAGES);
       expect(retry.status).toBe(201);
-      expect(downstream.calls).toHaveLength(2);
+      const repeat = await handleMessagingRoute(req(MESSAGES, "POST", { body: "{}", headers }), env, "req_test", MESSAGES);
+      expect(repeat.status).toBe(201);
+      expect(repeat.headers.get("x-saas-replay-source")).toBeNull();
 
-      // A successful send IS stored: a retry of it is answered from the store, not delivered twice.
-      const replay = await handleMessagingRoute(req(MESSAGES, "POST", { body: "{}", headers }), env, "req_test", MESSAGES);
-      expect(replay.status).toBe(201);
-      expect(replay.headers.get("x-saas-replay-source")).toBe("edge-idempotency");
-      expect(downstream.calls).toHaveLength(2);
+      // Nothing in KV, every request reached the worker, each carrying the key it came with.
+      expect([...store.keys()].filter((k) => k.startsWith("idem:"))).toEqual([]);
+      expect(downstream.calls).toHaveLength(3);
+      for (const call of downstream.calls) expect(new Headers(call.init.headers).get("idempotency-key")).toBe(headers["idempotency-key"]);
+    });
+
+    it("still refuses a malformed Idempotency-Key on a send, before the worker is called", async () => {
+      const downstream = recordingFetcher(() => Response.json({ data: {} }, { status: 201 }));
+      const { env } = makeEnv({ MESSAGING_WORKER: downstream.fetcher });
+      const res = await handleMessagingRoute(
+        req(MESSAGES, "POST", { body: "{}", headers: { "idempotency-key": "x".repeat(300) } }),
+        env,
+        "req_test",
+        MESSAGES,
+      );
+      expect(res.status).toBe(400);
+      expect(downstream.calls).toHaveLength(0);
     });
   });
 

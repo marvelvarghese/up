@@ -43,6 +43,8 @@ const MAX_OUTSTANDING_TICKETS = 8;
 const RETENTION_MS = MESSAGING_LIMITS.envelopeRetentionDays * 86_400_000;
 
 const WS_OPEN = 1;
+/** How long a send's key is remembered: a client repeats an unanswered send within minutes, not days. */
+export const SEND_KEY_WINDOW_MS = 86_400_000;
 
 // ── The worker-to-mailbox protocol (JSON over the stub's fetch) ──
 
@@ -61,6 +63,14 @@ export interface DeliverRequest {
   sentAt: number;
   /** Push to an open socket and store nothing. */
   ephemeral: boolean;
+  /**
+   * The send this copy belongs to: the sending device and the request's
+   * Idempotency-Key (up-messenger UP-11). A second delivery with the same key
+   * within SEND_KEY_WINDOW_MS stores and pushes nothing and answers the first
+   * one's id, so a repeated send never hands this device a ciphertext twice.
+   * This replaces the edge's KV idempotency store on the send route.
+   */
+  sendKey?: string;
 }
 
 export interface DeliverResponse {
@@ -202,6 +212,14 @@ export class Mailbox {
     // id handed out (acked rows are deleted, ids must still never repeat or
     // go backwards) and whether the device was revoked.
     this.sql.exec("CREATE TABLE IF NOT EXISTS mailbox_state (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+    // The sends already delivered here, by key, for a day: a repeat answers the
+    // same id instead of storing a second copy (UP-11).
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS send_keys (
+      key          TEXT    PRIMARY KEY,
+      envelope_id  TEXT    NOT NULL,
+      at           INTEGER NOT NULL
+    )`);
+    this.sql.exec("CREATE INDEX IF NOT EXISTS send_keys_at_idx ON send_keys (at)");
   }
 
   private readState(key: string): string | null {
@@ -270,7 +288,18 @@ export class Mailbox {
       return json({ id: null } satisfies DeliverResponse);
     }
 
+    if (input.sendKey) {
+      this.sql.exec("DELETE FROM send_keys WHERE at <= ?", Date.now() - SEND_KEY_WINDOW_MS);
+      const seen = this.sql
+        .exec<{ envelope_id: string }>("SELECT envelope_id FROM send_keys WHERE key = ?", input.sendKey)
+        .toArray()[0];
+      if (seen) return json({ id: seen.envelope_id } satisfies DeliverResponse);
+    }
+
     const id = this.nextEnvelopeId(input.sentAt);
+    if (input.sendKey) {
+      this.sql.exec("INSERT INTO send_keys (key, envelope_id, at) VALUES (?, ?, ?)", input.sendKey, `env_${id}`, Date.now());
+    }
     this.sql.exec(
       `INSERT INTO envelopes
          (id, conversation_id, sender_user_id, sender_device_id, sender_device_number, type, ciphertext, received_at)
@@ -537,6 +566,7 @@ export class Mailbox {
     }
     const deletedEnvelopes = this.sql.exec("DELETE FROM envelopes RETURNING id").toArray().length;
     this.sql.exec("DELETE FROM tickets");
+    this.sql.exec("DELETE FROM send_keys");
     if (!this.revoked) this.writeState("revoked_at", String(Date.now()));
     await this.state.storage.deleteAlarm();
     return json({ closedSockets, deletedEnvelopes } satisfies RevokeResponse);
