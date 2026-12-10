@@ -13,7 +13,12 @@
       "@saas/contracts/*": ["../../packages/contracts/src/*.ts"],
       "@saas/db/d1": ["../../packages/db/src/d1/index.ts"],
       "@saas/db/membership": ["../../packages/db/src/membership/index.ts"],
-      "@membership-worker/*": ["../../apps/membership-worker/src/*.ts"]
+      "@saas/db/runner": ["../../packages/db/src/runner/index.ts"],
+      "@saas/policy-engine": ["../../packages/policy-engine/src/index.ts"],
+      "@membership-worker/*": ["../../apps/membership-worker/src/*.ts"],
+      "@identity-worker/*": ["../../apps/identity-worker/src/*.ts"],
+      "@billing-worker/*": ["../../apps/billing-worker/src/*.ts"],
+      "@api-edge/*": ["../../apps/api-edge/src/*.ts"]
     }
   },
   "include": ["src/**/*.ts", "../../apps/membership-worker/src/**/*.ts"],

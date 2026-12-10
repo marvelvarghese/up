@@ -100,6 +100,10 @@ export function createFakeRepository(): IdentityRepository & {
       return { ok: false, error: { kind: "not_found" } };
     },
 
+    async getUsersByIds(ids: string[]): Promise<IdentityResult<User[]>> {
+      return { ok: true, value: ids.map((id) => users.get(id)).filter((u): u is User => u !== undefined) };
+    },
+
     async updateUserProfile(userId: string, input: UpdateUserProfileInput): Promise<IdentityResult<User>> {
       const user = users.get(userId);
       if (!user) return { ok: false, error: { kind: "not_found" } };

@@ -14,13 +14,55 @@ import {
 import { successResponse, errorResponse, validationError } from "../http.js";
 import { parseOrgPublicId, orgPublicId, invitationPublicId, generateInvitationToken } from "../ids.js";
 import { enqueueNotification, buildIdempotencyKey, type EnqueueNotificationResult } from "@saas/notifications-client";
+import { buildJoinLink } from "@saas/contracts/people";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const INVITATION_EXPIRY_DAYS = 7;
 const MEMBERS_LIMIT_ENTITLEMENT_KEY = "limit.members";
 
+/**
+ * The web app's origin for this environment, or null when `CONSOLE_ORIGIN` is
+ * unset or is not a bare http(s) origin. A link is only ever built on a value
+ * the deployment configured: never on a request header, which the caller
+ * controls.
+ */
+export function consoleOrigin(env: Pick<Env, "CONSOLE_ORIGIN">): string | null {
+  const raw = env.CONSOLE_ORIGIN?.trim();
+  if (!raw) return null;
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+    if (url.username || url.password || url.search || url.hash) return null;
+    if (url.pathname !== "/" && url.pathname !== "") return null;
+    return url.origin;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * What the invitation email may render and must not keep (up-messenger UP-6):
+ * the join link, `<console origin>/join#org=<id>&token=<token>`.
+ *
+ * The link carries the invitation token, which this Worker stores only as a
+ * hash. It therefore travels as `ephemeralTemplateData`, which
+ * notifications-worker renders into the one message and never writes to its
+ * tables, its events or its logs; `templateData` (which IS stored) stays free
+ * of it. The token sits in the URL FRAGMENT, so opening the link sends it to
+ * no server: the page reads it and posts it to the accept route.
+ *
+ * No configured origin, no link: the email then says to sign in, which works
+ * without a token (`GET /v1/invitations/mine`).
+ */
+function joinLinkData(env: Env, orgPublicIdValue: string, rawToken: string): { joinUrl: string } | undefined {
+  const origin = consoleOrigin(env);
+  if (!origin) return undefined;
+  return { joinUrl: buildJoinLink(origin, orgPublicIdValue, rawToken) };
+}
+
 export interface CreateInvitationDeps {
-  repo: Pick<MembershipRepository, "listRoleAssignments" | "createInvitation" | "countBillableMembers">;
+  repo: Pick<MembershipRepository, "listRoleAssignments" | "createInvitation" | "countBillableMembers"> &
+    Partial<Pick<MembershipRepository, "getOrganizationById">>;
   eventsRepo?: Pick<EventsRepository, "appendEventWithAudit">;
   generateToken?: () => Promise<{ raw: string; hash: string }>;
   now?: () => Date;
@@ -272,12 +314,19 @@ export async function handleCreateInvitation(
       // `local_debug` provider rows during developer flows (mirrors the
       // identity-worker choice).
       //
-      // No raw token leaves the worker boundary in `templateData`. Only
-      // redaction-safe, code-controlled fields are forwarded; the raw token
-      // remains in the existing `delivery: { mode: "local_debug", token }`
-      // response-body path only.
+      // No raw token is ever placed in `templateData`, which is persisted:
+      // only redaction-safe, code-controlled fields go there. The token
+      // leaves this Worker in two places only: the debug response body
+      // (`delivery: { mode: "local_debug", token }`), and the join link of
+      // the email, which rides in `ephemeralTemplateData` and is rendered
+      // once and never stored (see `joinLinkData`).
       if (!isDebug) {
         const enqueueFn = deps?.enqueueNotification ?? enqueueNotification;
+        // The workspace's name, so the email can say where the invitation is
+        // to. Best-effort: without it the email says "a workspace".
+        const orgResult = await repo.getOrganizationById?.(orgUuid);
+        const orgName = orgResult?.ok ? orgResult.value.name : null;
+        const ephemeral = joinLinkData(env, orgPublicId(orgUuid), rawToken);
         await enqueueFn(
           env,
           {
@@ -296,7 +345,9 @@ export async function handleCreateInvitation(
               expiresAt: inv.expiresAt.toISOString(),
               invitedBy: inv.invitedBy,
               orgId: orgPublicId(orgUuid),
+              ...(orgName ? { orgName } : {}),
             },
+            ...(ephemeral ? { ephemeralTemplateData: ephemeral } : {}),
             recipient: {
               channel: "email",
               address: validEmail.toLowerCase(),
@@ -391,6 +442,9 @@ export async function handleCreateInvitation(
     // (older unit tests that predate notifications) MUST NOT attempt an
     // enqueue. DEBUG_DELIVERY short-circuit matches the real path.
     if (!isDebug && deps?.enqueueNotification) {
+      const orgResult = await repo.getOrganizationById?.(orgUuid);
+      const orgName = orgResult?.ok ? orgResult.value.name : null;
+      const ephemeral = joinLinkData(env, orgPublicId(orgUuid), rawToken);
       await deps.enqueueNotification(
         env,
         {
@@ -409,7 +463,9 @@ export async function handleCreateInvitation(
             expiresAt: inv.expiresAt.toISOString(),
             invitedBy: inv.invitedBy,
             orgId: orgPublicId(orgUuid),
+            ...(orgName ? { orgName } : {}),
           },
+          ...(ephemeral ? { ephemeralTemplateData: ephemeral } : {}),
           recipient: {
             channel: "email",
             address: validEmail.toLowerCase(),

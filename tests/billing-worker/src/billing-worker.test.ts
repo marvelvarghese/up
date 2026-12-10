@@ -682,7 +682,8 @@ describe("decideEntitlement", () => {
     for (const [key, limit] of [
       ["limit.projects", 3],
       ["limit.environments", 3],
-      ["limit.members", 5],
+      // The free plan's own member limit (Up: 100, UP-6), not a second number.
+      ["limit.members", 100],
     ] as const) {
       const repo = fakeRepo({ ok: false, error: { kind: "not_found" } });
       const outcome = await decideEntitlement(repo, {

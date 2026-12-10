@@ -51,7 +51,7 @@ export interface CreateOrganizationDeps {
    * pre-MO2 handler tests). Production always uses `checkBillingEntitlement`.
    */
   checkEntitlement?: typeof checkBillingEntitlement;
-  /** Injectable "orgs this subject belongs to" lookup for the gate (tests). */
+  /** Injectable "orgs this subject OWNS" lookup for the gate (tests). */
   listOrgsForSubject?: (subjectId: string) => Promise<MembershipResult<Organization[]>>;
   /** Injectable child entitlement fan-out seam for tests (MO3). */
   fanOut?: (parentOrgPublicId: string, childOrgPublicId: string) => Promise<FanOutResult>;
@@ -71,6 +71,13 @@ type GateOutcome =
  * parent is the account's earliest-created org (resolved through
  * `effectiveBillingOrgId`). Fails closed (503) on any service/repo error.
  *
+ * "The account's orgs" are the ones it OWNS (up-messenger UP-6). The baseline
+ * counted every org the account is a member of, which was the same thing while
+ * nobody could be invited anywhere. In a messenger people are invited into
+ * other people's workspaces all the time; counting those would spend the
+ * invitee's allowance on workspaces that are not theirs, and would make the
+ * oldest of them the billing parent of a workspace the invitee creates.
+ *
  * Under the M0/Solo profile the account is capped at its one personal org, so an
  * additional org is denied outright — before (and independent of) the billing
  * entitlement checks, since an upgraded Solo account would otherwise pass them.
@@ -85,14 +92,14 @@ async function gateAdditionalOrg(
   actor: ActorContext,
   requestId: string,
   deps: CreateOrganizationDeps | undefined,
-  gateRepo: Pick<MembershipRepository, "listOrganizationsForSubject"> | null,
+  gateRepo: Pick<MembershipRepository, "listOrganizationsOwnedBySubject"> | null,
 ): Promise<GateOutcome> {
   // Skip the gate for the legacy deps path that doesn't opt into billing.
   if (deps && !deps.checkEntitlement) return { kind: "allow" };
 
   const listFn =
     deps?.listOrgsForSubject ??
-    (gateRepo ? (sid: string) => gateRepo.listOrganizationsForSubject(sid) : null);
+    (gateRepo ? (sid: string) => gateRepo.listOrganizationsOwnedBySubject(sid) : null);
   if (!listFn) return { kind: "allow" }; // no way to read the account; bootstrap-safe
 
   const orgsRes = await listFn(actor.subjectId);
@@ -125,7 +132,7 @@ async function gateAdditionalOrg(
     return { kind: "block", response: errorResponse("internal_error", "Service unavailable", 503, requestId) };
   }
 
-  // Billing parent = the account's earliest-created org, via effectiveBillingOrgId.
+  // Billing parent = the earliest-created org the account owns, via effectiveBillingOrgId.
   const parent = existing.reduce((a, b) =>
     a.createdAt.getTime() <= b.createdAt.getTime() ? a : b,
   );

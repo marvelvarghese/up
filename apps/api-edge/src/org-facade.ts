@@ -2,6 +2,7 @@ import type { Env } from "./env.js";
 import { errorResponse, withEdgeTimings } from "./http.js";
 import { replayOrExecute } from "./idempotency.js";
 import { resolveActor } from "./resolve-actor.js";
+import type { RouteFamily } from "./rate-limit.js";
 import { createTimings } from "@saas/contracts/timing";
 
 const ORG_ROUTES: Record<string, string> = {
@@ -17,6 +18,32 @@ const ORG_INVITATION_ID_RE = /^\/v1\/organizations\/[^/]+\/invitations\/[^/]+$/;
 const ORG_API_KEYS_RE = /^\/v1\/organizations\/[^/]+\/api-keys$/;
 const ORG_API_KEY_ID_RE = /^\/v1\/organizations\/[^/]+\/api-keys\/[^/]+$/;
 
+// People (up-messenger UP-6), all served by membership-worker:
+//   GET    /v1/organizations/{org}/directory     who is in this workspace, by name
+//   DELETE /v1/organizations/{org}/members/me    leave it
+//   GET    /v1/invitations/mine                  invitations addressed to me
+//   POST   /v1/invitations/{id}/accept|decline   answer one, no token needed
+const ORG_DIRECTORY_RE = /^\/v1\/organizations\/[^/]+\/directory$/;
+const ORG_MEMBERS_ME_RE = /^\/v1\/organizations\/[^/]+\/members\/me$/;
+const MY_INVITATIONS_PATH = "/v1/invitations/mine";
+const MY_INVITATION_ACTION_RE = /^\/v1\/invitations\/[^/]+\/(?:accept|decline)$/;
+
+function isMyInvitationsRoute(pathname: string): boolean {
+  return pathname === MY_INVITATIONS_PATH || MY_INVITATION_ACTION_RE.test(pathname);
+}
+
+/**
+ * The rate-limit family of an org-facade path. The directory and the
+ * invitation-answering routes have their own, so that neither shares a budget
+ * with the admin routes: the directory is read by every member on every app
+ * start, and accept/decline are writes anyone with an account may attempt.
+ */
+export function orgRouteFamily(pathname: string): RouteFamily {
+  if (ORG_DIRECTORY_RE.test(pathname)) return "directory";
+  if (isMyInvitationsRoute(pathname)) return "invitations";
+  return "org";
+}
+
 const FORWARDED_HEADERS = [
   "content-type",
   "x-request-id",
@@ -25,7 +52,7 @@ const FORWARDED_HEADERS = [
 ];
 
 export function isOrgRoute(pathname: string): boolean {
-  return pathname in ORG_ROUTES || ORG_ID_RE.test(pathname) || ORG_MEMBERS_RE.test(pathname) || ORG_MEMBER_ID_RE.test(pathname) || ORG_INVITATIONS_ACCEPT_RE.test(pathname) || ORG_INVITATIONS_RE.test(pathname) || ORG_INVITATION_ID_RE.test(pathname) || ORG_API_KEYS_RE.test(pathname) || ORG_API_KEY_ID_RE.test(pathname);
+  return pathname in ORG_ROUTES || ORG_DIRECTORY_RE.test(pathname) || isMyInvitationsRoute(pathname) || ORG_ID_RE.test(pathname) || ORG_MEMBERS_RE.test(pathname) || ORG_MEMBER_ID_RE.test(pathname) || ORG_INVITATIONS_ACCEPT_RE.test(pathname) || ORG_INVITATIONS_RE.test(pathname) || ORG_INVITATION_ID_RE.test(pathname) || ORG_API_KEYS_RE.test(pathname) || ORG_API_KEY_ID_RE.test(pathname);
 }
 
 export async function handleOrgRoute(
@@ -40,6 +67,23 @@ export async function handleOrgRoute(
   }
 
   if (ORG_INVITATIONS_ACCEPT_RE.test(pathname) && request.method !== "POST") {
+    return errorResponse("unsupported", "Method not allowed", 405, requestId);
+  }
+
+  if (ORG_DIRECTORY_RE.test(pathname) && request.method !== "GET") {
+    return errorResponse("unsupported", "Method not allowed", 405, requestId);
+  }
+
+  if (pathname === MY_INVITATIONS_PATH && request.method !== "GET") {
+    return errorResponse("unsupported", "Method not allowed", 405, requestId);
+  }
+
+  if (MY_INVITATION_ACTION_RE.test(pathname) && request.method !== "POST") {
+    return errorResponse("unsupported", "Method not allowed", 405, requestId);
+  }
+
+  // "me" is not a member id: the only thing to do with it is leave.
+  if (ORG_MEMBERS_ME_RE.test(pathname) && request.method !== "DELETE") {
     return errorResponse("unsupported", "Method not allowed", 405, requestId);
   }
 
@@ -71,7 +115,7 @@ export async function handleOrgRoute(
     return errorResponse("unsupported", "Method not allowed", 405, requestId);
   }
 
-  return replayOrExecute(request, requestId, env, "org", async () => {
+  return replayOrExecute(request, requestId, env, orgRouteFamily(pathname), async () => {
 
     if (!env.IDENTITY_WORKER) {
       return errorResponse(
@@ -98,6 +142,10 @@ export async function handleOrgRoute(
       return sessionResult.error;
     }
 
+    // The actor headers are set here, from the resolved session, and nowhere
+    // else: a fresh Headers object, so whatever the caller sent under these
+    // names is dropped. `x-actor-email` is the account's verified email, which
+    // membership-worker matches invitations against.
     const headers = new Headers();
     headers.set("x-request-id", requestId);
     headers.set("x-actor-subject-id", sessionResult.subjectId);

@@ -15,14 +15,21 @@
     // members and invitations, and the one-org-per-account cap is the billing
     // plan's (limit.organizations), not the profile's. Must match
     // api-edge/identity-worker. "true" restores the single-user profile.
-    "SOLO_MODE": "false"
+    "SOLO_MODE": "false",
+    // The web app's origin in this environment: what the join link in an
+    // invitation email is built on (`<origin>/join#org=…&token=…`,
+    // up-messenger UP-6). It is the console's workers.dev address until the
+    // product has a domain; "Setting the domain later" in
+    // ai/context/operations.md lists it among the values to change then.
+    "CONSOLE_ORIGIN": "http://localhost:3000"
   },
   "env": {
     "dev": {
       "vars": {
         "ENVIRONMENT": "dev",
         "DEBUG_DELIVERY": "true",
-        "SOLO_MODE": "false"
+        "SOLO_MODE": "false",
+        "CONSOLE_ORIGIN": "https://up-web-console-next-dev.cookpool.workers.dev"
       }
     },
     "stage": {
@@ -30,7 +37,8 @@
       "vars": {
         "ENVIRONMENT": "stage",
         "DEBUG_DELIVERY": "true",
-        "SOLO_MODE": "false"
+        "SOLO_MODE": "false",
+        "CONSOLE_ORIGIN": "https://up-web-console-next-stage.cookpool.workers.dev"
       },
       "d1_databases": [
         {
@@ -51,6 +59,10 @@
         {
           "binding": "NOTIFICATIONS_WORKER",
           "service": "up-notifications-worker-stage"
+        },
+        {
+          "binding": "IDENTITY_WORKER",
+          "service": "up-identity-worker-stage"
         }
       ]
     },
@@ -59,7 +71,8 @@
       "vars": {
         "ENVIRONMENT": "prod",
         "DEBUG_DELIVERY": "false",
-        "SOLO_MODE": "false"
+        "SOLO_MODE": "false",
+        "CONSOLE_ORIGIN": "https://up-web-console-next-prod.cookpool.workers.dev"
       },
       "d1_databases": [
         {
@@ -80,6 +93,10 @@
         {
           "binding": "NOTIFICATIONS_WORKER",
           "service": "up-notifications-worker-prod"
+        },
+        {
+          "binding": "IDENTITY_WORKER",
+          "service": "up-identity-worker-prod"
         }
       ]
     }

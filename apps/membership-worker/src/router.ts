@@ -14,7 +14,14 @@ import { handleAuthorizationContext } from "./handlers/authorization-context.js"
 import { handleSyncAccountChildren } from "./handlers/sync-account-children.js";
 import { handleResolveBillingParent } from "./handlers/resolve-billing-parent.js";
 import { handleCreateServicePrincipalBinding, handleListServicePrincipalBindings, handleRevokeServicePrincipalBinding } from "./handlers/service-principal-bindings.js";
-import { errorResponse, notFound, methodNotAllowed } from "./http.js";
+import { handleListDirectory } from "./handlers/list-directory.js";
+import { handleLeaveOrganization } from "./handlers/leave-organization.js";
+import {
+  handleListMyInvitations,
+  handleAcceptMyInvitation,
+  handleDeclineMyInvitation,
+} from "./handlers/my-invitations.js";
+import { errorResponse, notFound, methodNotAllowed, arrivedOnPublicHostname } from "./http.js";
 import { generateRequestId } from "./ids.js";
 
 const REQUEST_ID_RE = /^[\w-]{1,128}$/;
@@ -43,6 +50,11 @@ const ORG_MEMBER_ID_RE = /^\/v1\/organizations\/([^/]+)\/members\/([^/]+)$/;
 const ORG_INVITATIONS_ACCEPT_RE = /^\/v1\/organizations\/([^/]+)\/invitations\/accept$/;
 const ORG_INVITATIONS_RE = /^\/v1\/organizations\/([^/]+)\/invitations$/;
 const ORG_INVITATION_ID_RE = /^\/v1\/organizations\/([^/]+)\/invitations\/([^/]+)$/;
+// People (up-messenger UP-6): the directory, leaving, and "my" invitations.
+const ORG_DIRECTORY_RE = /^\/v1\/organizations\/([^/]+)\/directory$/;
+const ORG_MEMBERS_ME_RE = /^\/v1\/organizations\/([^/]+)\/members\/me$/;
+const MY_INVITATIONS_PATH = "/v1/invitations/mine";
+const MY_INVITATION_ACTION_RE = /^\/v1\/invitations\/([^/]+)\/(accept|decline)$/;
 const SP_BINDINGS_PATH = "/v1/internal/membership/service-principal-bindings";
 const SP_BINDING_ID_RE = /^\/v1\/internal\/membership\/service-principal-bindings\/([^/]+)$/;
 
@@ -51,6 +63,12 @@ export async function route(request: Request, env: Env): Promise<Response> {
   const requestId = resolveRequestId(request);
 
   try {
+    // Reached over service bindings only. A request that arrives on a public
+    // hostname is not from the fleet, whatever its headers say (./http.ts).
+    if (arrivedOnPublicHostname(url)) {
+      return notFound(requestId, url.pathname);
+    }
+
     if (url.pathname === "/health" && request.method === "GET") {
       return handleHealth(env, requestId);
     }
@@ -116,6 +134,52 @@ export async function route(request: Request, env: Env): Promise<Response> {
         return handleListOrganizations(env, requestId, actor, url);
       }
       return methodNotAllowed(requestId);
+    }
+
+    // ── People (UP-6) ───────────────────────────────────────
+    // Invitations addressed to the signed-in account. No workspace in the
+    // path: the caller does not belong to one yet.
+    if (url.pathname === MY_INVITATIONS_PATH) {
+      if (request.method !== "GET") return methodNotAllowed(requestId);
+      const actor = resolveActor(request);
+      if (!actor) {
+        return errorResponse("unauthenticated", "Authentication required", 401, requestId);
+      }
+      return handleListMyInvitations(env, requestId, { ...actor, email: request.headers.get("x-actor-email") ?? "" });
+    }
+
+    const myInvitationMatch = url.pathname.match(MY_INVITATION_ACTION_RE);
+    if (myInvitationMatch) {
+      if (request.method !== "POST") return methodNotAllowed(requestId);
+      const actor = resolveActor(request);
+      if (!actor) {
+        return errorResponse("unauthenticated", "Authentication required", 401, requestId);
+      }
+      const person = { ...actor, email: request.headers.get("x-actor-email") ?? "" };
+      return myInvitationMatch[2] === "accept"
+        ? handleAcceptMyInvitation(env, requestId, person, myInvitationMatch[1]!)
+        : handleDeclineMyInvitation(env, requestId, person, myInvitationMatch[1]!);
+    }
+
+    const directoryMatch = url.pathname.match(ORG_DIRECTORY_RE);
+    if (directoryMatch) {
+      if (request.method !== "GET") return methodNotAllowed(requestId);
+      const actor = resolveActor(request);
+      if (!actor) {
+        return errorResponse("unauthenticated", "Authentication required", 401, requestId);
+      }
+      return handleListDirectory(env, requestId, actor, directoryMatch[1]!, url);
+    }
+
+    // Before the member-by-id routes below: "me" is not a member id.
+    const leaveMatch = url.pathname.match(ORG_MEMBERS_ME_RE);
+    if (leaveMatch) {
+      if (request.method !== "DELETE") return methodNotAllowed(requestId);
+      const actor = resolveActor(request);
+      if (!actor) {
+        return errorResponse("unauthenticated", "Authentication required", 401, requestId);
+      }
+      return handleLeaveOrganization(env, requestId, actor, leaveMatch[1]!);
     }
 
     const acceptMatch = url.pathname.match(ORG_INVITATIONS_ACCEPT_RE);

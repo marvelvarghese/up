@@ -40,6 +40,13 @@
       }
     },
     "stage": {
+      // Never public. This Worker takes the caller's word for who is acting
+      // (x-actor-* on the API-key routes), so its only callers may be the
+      // fleet's own Workers over service bindings. Sign-in, OAuth callbacks
+      // included, reaches it through api-edge (OAUTH_REDIRECT_BASE_URL below).
+      // Asserted by tests/api-edge/src/fleet-exposure.test.ts.
+      "workers_dev": false,
+      "preview_urls": false,
       "vars": {
         "ENVIRONMENT": "stage",
         "DEBUG_DELIVERY": "true",
@@ -72,6 +79,9 @@
       ]
     },
     "prod": {
+      // Never public: see stage.
+      "workers_dev": false,
+      "preview_urls": false,
       "vars": {
         "ENVIRONMENT": "prod",
         "DEBUG_DELIVERY": "false",

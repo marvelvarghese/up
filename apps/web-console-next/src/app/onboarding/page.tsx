@@ -4,11 +4,11 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { LogOut } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { AuthFrame } from "@/components/auth/auth-frame";
+import { InvitationCards, WorkspaceAvatar } from "@/components/auth/invitation-card";
+import { PillButton } from "@/components/auth/steps";
 import { pickAccountBillingOrg } from "@/components/billing/account-org";
-import { PendingInvitations, useMyInvitations } from "@/components/up/invitations";
+import { useMyInvitations } from "@/components/up/invitations";
 import { UpMark } from "@/components/up/up-mark";
 import { useSession } from "@/lib/session";
 import { useRequireAuth } from "@/lib/use-async";
@@ -78,77 +78,101 @@ export default function OnboardingPage() {
   const hasInvitations = (invitations.data?.length ?? 0) > 0;
 
   return (
-    <div className="min-h-dvh bg-up-thread" data-testid="onboarding">
-      <header className="mx-auto flex h-14 w-full max-w-md items-center justify-between px-4">
-        <div className="flex items-center gap-2.5">
-          <UpMark className="h-7 w-7" />
-          <span className="text-sm font-semibold tracking-tight">{brandName()}</span>
+    <AuthFrame brand={brandName()} testId="onboarding">
+      <div className="flex flex-1 flex-col px-5 pb-[max(env(safe-area-inset-bottom),1.5rem)] pt-[max(env(safe-area-inset-top),0.5rem)] wide:p-0">
+        <div className="flex h-12 items-center justify-between wide:h-8">
+          <span className="flex items-center gap-2 wide:invisible">
+            <UpMark className="h-7 w-7" title="" />
+            <span className="text-sm font-semibold tracking-tight">{brandName()}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setToken(null);
+              router.replace("/login");
+            }}
+            className="-mr-2 inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-up-accent"
+          >
+            <LogOut className="h-4 w-4" aria-hidden />
+            Sign out
+          </button>
         </div>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => {
-            setToken(null);
-            router.replace("/login");
-          }}
-        >
-          <LogOut className="h-4 w-4" />
-          Sign out
-        </Button>
-      </header>
 
-      <main className="mx-auto w-full max-w-md space-y-6 px-4 pb-16 pt-6">
-        {loading ? (
-          <p className="pt-10 text-center text-sm text-muted-foreground" role="status">
-            Opening {brandName()}…
-          </p>
-        ) : orgs.error ? (
-          <div className="rounded-2xl border bg-card p-6">
-            <h1 className="text-lg font-semibold tracking-tight">Couldn&apos;t load your account</h1>
-            <p className="mt-2 text-sm text-muted-foreground">{orgs.error.message}</p>
-            <Button className="mt-4" onClick={orgs.reload}>
-              Try again
-            </Button>
-          </div>
-        ) : (
-          <>
-            {hasInvitations && (
-              <div className="rounded-2xl border bg-card p-6">
-                <PendingInvitations heading="You've been invited" />
-              </div>
-            )}
-            <form onSubmit={(event) => void create(event)} className="rounded-2xl border bg-card p-6" noValidate>
-              <h1 className="text-lg font-semibold tracking-tight">
-                {hasInvitations ? "Or start your own workspace" : "Start a workspace"}
-              </h1>
-              <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-                A workspace is a closed group: only people you invite can join it, and only they can read what is said
-                in it. You can invite them next.
-              </p>
-              <div className="mt-4 space-y-1.5">
-                <Label htmlFor="workspace-name">Workspace name</Label>
-                <Input
-                  id="workspace-name"
-                  value={name}
-                  maxLength={64}
-                  onChange={(event) => setName(event.target.value)}
-                  placeholder="Family, a team, a club…"
-                  data-testid="workspace-name-input"
-                  autoFocus={!hasInvitations}
-                />
-              </div>
-              {error && (
-                <p role="alert" className="mt-3 text-sm text-destructive" data-testid="onboarding-error">
-                  {error}
-                </p>
+        <div className="mx-auto w-full max-w-md flex-1 pt-4">
+          {loading ? (
+            <p className="pt-16 text-center text-sm text-muted-foreground" role="status">
+              Opening {brandName()}…
+            </p>
+          ) : orgs.error ? (
+            <div className="pt-10 text-center">
+              <h1 className="text-xl font-semibold tracking-tight">Couldn&apos;t load your account</h1>
+              <p className="mt-2 text-sm text-muted-foreground">{orgs.error.message}</p>
+              <PillButton type="button" className="mt-6" onClick={orgs.reload}>
+                Try again
+              </PillButton>
+            </div>
+          ) : (
+            <>
+              {hasInvitations && (
+                <>
+                  <h1 className="mb-2 text-center text-xl font-semibold tracking-tight">You&apos;ve been invited</h1>
+                  <p className="mb-6 text-balance text-center text-sm text-muted-foreground">
+                    Join to message the people there. Everything you say is end-to-end encrypted.
+                  </p>
+                  <InvitationCards />
+                </>
               )}
-              <Button type="submit" className="mt-4" loading={busy} disabled={!valid} data-testid="create-workspace">
-                Create workspace
-              </Button>
-            </form>
-          </>
-        )}
-      </main>
-    </div>
+              <form
+                onSubmit={(event) => void create(event)}
+                className={hasInvitations ? "mt-8 border-t pt-8" : "flex flex-col items-center pt-6"}
+                noValidate
+                aria-labelledby="start-title"
+              >
+                {!hasInvitations && <WorkspaceAvatar name={trimmed || null} />}
+                {hasInvitations ? (
+                  <h2 id="start-title" className="text-center text-base font-semibold tracking-tight">
+                    Or start your own workspace
+                  </h2>
+                ) : (
+                  <h1 id="start-title" className="mt-5 text-center text-xl font-semibold tracking-tight">
+                    Start a workspace
+                  </h1>
+                )}
+                <p className="mx-auto mt-2 max-w-[21rem] text-balance text-center text-sm leading-relaxed text-muted-foreground" id="workspace-help">
+                  A workspace is a closed group: only people you invite can join, and only they can read what is said
+                  in it. You can invite them next.
+                </p>
+                <div className="mx-auto mt-6 w-full max-w-[19rem]">
+                  <label htmlFor="workspace-name" className="block text-xs font-medium text-up-accent">
+                    Workspace name
+                  </label>
+                  <input
+                    id="workspace-name"
+                    value={name}
+                    maxLength={64}
+                    onChange={(event) => setName(event.target.value)}
+                    placeholder="Family, a team, a club…"
+                    data-testid="workspace-name-input"
+                    aria-describedby="workspace-help"
+                    autoFocus={!hasInvitations}
+                    className="mt-1 h-11 w-full rounded-none border-0 border-b-2 border-up-accent bg-transparent px-0.5 text-base text-foreground placeholder:text-muted-foreground/70 focus:outline-none"
+                  />
+                </div>
+                {error && (
+                  <p role="alert" className="mt-3 text-center text-sm text-destructive" data-testid="onboarding-error">
+                    {error}
+                  </p>
+                )}
+                <div className="mt-8 flex justify-center">
+                  <PillButton type="submit" loading={busy} disabled={!valid} data-testid="create-workspace">
+                    Create workspace
+                  </PillButton>
+                </div>
+              </form>
+            </>
+          )}
+        </div>
+      </div>
+    </AuthFrame>
   );
 }

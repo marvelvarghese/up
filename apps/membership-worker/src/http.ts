@@ -15,6 +15,22 @@ export function withTimings(response: Response, requestId: string, route: string
   return response;
 }
 
+/**
+ * Did this request arrive on a public Cloudflare hostname?
+ *
+ * Every route here takes the actor from `x-actor-*` headers, which is sound
+ * only while the caller is another Worker of the fleet over a service binding.
+ * A service binding hands this Worker the URL its caller wrote
+ * (`https://membership.internal/…`); only a request from the internet carries a
+ * `workers.dev` name. The Worker has no public address (`workers_dev: false`,
+ * asserted by tests/api-edge/src/fleet-exposure.test.ts); this is the second
+ * line, for the day that flag is flipped by mistake. It needs no secret.
+ */
+export function arrivedOnPublicHostname(url: URL): boolean {
+  const host = url.hostname.toLowerCase();
+  return host === "workers.dev" || host.endsWith(".workers.dev");
+}
+
 export function successResponse<T>(data: T, requestId: string, status = 200, cursor: string | null = null): Response {
   return Response.json(
     {

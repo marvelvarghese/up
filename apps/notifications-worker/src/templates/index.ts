@@ -107,22 +107,42 @@ const renderMagicLink: TemplateRenderer = (data, opts) => {
   return { subject, html, text };
 };
 
+/**
+ * A link is rendered only if it is an absolute http(s) URL. The join link is
+ * built by membership-worker on its configured console origin; this is the
+ * template refusing to turn anything else into an `href`.
+ */
+function safeLink(raw: string): string | null {
+  return /^https?:\/\/[^\s"'<>]+$/.test(raw) ? raw : null;
+}
+
 const renderInvitationCreated: TemplateRenderer = (data, opts) => {
-  const role = str(data, "role");
+  // Up calls the baseline's `viewer` role a member; the others keep their names.
+  const rawRole = str(data, "role");
+  const role = rawRole === "viewer" ? "member" : rawRole;
   const expires = formatTimestamp(str(data, "expiresAt"));
   const brand = opts.brandName ?? "";
-  const subject = brand
-    ? `You have been invited to an organization on ${brand}`
-    : "You have been invited to an organization";
+  const orgName = str(data, "orgName").trim();
+  // `joinUrl` arrives as ephemeral data: rendered into this one message and
+  // stored nowhere, because it carries the invitation token (in its fragment).
+  const joinUrl = safeLink(str(data, "joinUrl"));
+
+  const where = orgName || "an organization";
+  const subject = brand ? `You have been invited to ${where} on ${brand}` : `You have been invited to ${where}`;
   const roleLineText = role
-    ? `You have been invited to join an organization as ${role}.`
-    : "You have been invited to join an organization.";
+    ? `You have been invited to join ${where} as ${role}.`
+    : `You have been invited to join ${where}.`;
   const expiryLineText = expires ? `The invitation expires at ${expires}.` : "";
+  const signInLineText = joinUrl
+    ? "Or sign in with this email address: the invitation will be waiting for you."
+    : "Sign in with this email address to view and accept the invitation.";
 
   const text = [
     roleLineText,
+    joinUrl ? `Open this link to join:\n${joinUrl}` : "",
+    joinUrl ? "The link is yours alone. Do not forward it." : "",
+    signInLineText,
     expiryLineText,
-    "Sign in with this email address to view and accept the invitation.",
     "If you were not expecting this invitation, you can safely ignore this email.",
   ]
     .filter((line) => line.length > 0)
@@ -132,10 +152,16 @@ const renderInvitationCreated: TemplateRenderer = (data, opts) => {
     "You have been invited",
     [
       `<p style="margin:0 0 16px;font-size:14px;">${escapeHtml(roleLineText)}</p>`,
+      joinUrl
+        ? `<p style="margin:0 0 16px;"><a href="${escapeHtml(joinUrl)}" style="display:inline-block;padding:10px 18px;border-radius:6px;background:#4f46e5;color:#ffffff;font-size:14px;font-weight:600;text-decoration:none;">Join ${escapeHtml(orgName || "the workspace")}</a></p>`
+        : "",
+      joinUrl
+        ? '<p style="margin:0 0 16px;font-size:13px;color:#6b6b80;">The link is yours alone. Do not forward it.</p>'
+        : "",
+      `<p style="margin:0 0 8px;font-size:14px;">${escapeHtml(signInLineText)}</p>`,
       expiryLineText
         ? `<p style="margin:0 0 16px;font-size:13px;color:#6b6b80;">${escapeHtml(expiryLineText)}</p>`
         : "",
-      '<p style="margin:0 0 8px;font-size:14px;">Sign in with this email address to view and accept the invitation.</p>',
       '<p style="margin:0;font-size:13px;color:#6b6b80;">If you were not expecting this invitation, you can safely ignore this email.</p>',
     ].join(""),
     escapeHtml(brand ? `Sent by ${brand}` : "This is an automated email."),
