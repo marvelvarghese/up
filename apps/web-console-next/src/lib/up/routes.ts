@@ -5,6 +5,8 @@
  *
  *   /w/{workspace}                    the chat list        (and the empty state beside it)
  *   /w/{workspace}/c/{chat}           a conversation
+ *   /w/{workspace}/c/{chat}/info      …with the contact's info beside it (a third pane)
+ *   /w/{workspace}/c/{chat}/safety    …with the safety number in that pane
  *   /w/{workspace}/settings           the settings menu    (and Profile beside it)
  *   /w/{workspace}/settings/{section} one settings section
  *
@@ -37,6 +39,12 @@ export function chatPath(orgSlug: string, chatId: string): string {
   return `/w/${enc(orgSlug)}/c/${enc(chatId)}`;
 }
 
+export type ChatPanel = "info" | "safety";
+
+export function chatPanelPath(orgSlug: string, chatId: string, panel: ChatPanel): string {
+  return `${chatPath(orgSlug, chatId)}/${panel}`;
+}
+
 export function settingsPath(orgSlug: string, section?: SettingsSection): string {
   return section ? `/w/${enc(orgSlug)}/settings/${section}` : `/w/${enc(orgSlug)}/settings`;
 }
@@ -56,8 +64,11 @@ export interface ShellView {
   detail: DetailPane;
   /**
    * Which single pane a phone shows. A wide screen shows both and ignores it.
+   * "panel": the contact info or safety number, over the conversation.
    */
-  phonePane: "list" | "detail";
+  phonePane: "list" | "detail" | "panel";
+  /** The third pane beside an open chat (design §3.1), when one is open. */
+  panel?: ChatPanel;
   /** Where the detail pane's back arrow goes (phones only). */
   backHref: string;
 }
@@ -67,7 +78,17 @@ export interface ShellView {
  * Next's `useSelectedLayoutSegments` gives the workspace layout).
  */
 export function shellView(orgSlug: string, segments: readonly string[]): ShellView {
-  const [first, second] = segments;
+  const [first, second, third] = segments;
+  if (first === "c" && second && (third === "info" || third === "safety")) {
+    const chatId = decodeURIComponent(second);
+    return {
+      list: "chats",
+      detail: { kind: "chat", chatId },
+      phonePane: "panel",
+      panel: third,
+      backHref: third === "safety" ? chatPanelPath(orgSlug, chatId, "info") : chatPath(orgSlug, chatId),
+    };
+  }
   if (first === "c" && second) {
     return {
       list: "chats",
@@ -104,7 +125,7 @@ export const PHONE_MAX_WIDTH = 640;
  * always laid out; the other appears from the `wide` breakpoint (641 px,
  * tailwind.config.mjs), which is where the second pane fits.
  */
-export function paneVisibility(pane: "list" | "detail", phonePane: "list" | "detail"): string {
+export function paneVisibility(pane: "list" | "detail", phonePane: "list" | "detail" | "panel"): string {
   return pane === phonePane ? "flex" : "hidden wide:flex";
 }
 

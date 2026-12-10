@@ -1,0 +1,1020 @@
+/**
+ * One-to-one messaging for this device (up-messenger UP3): open a direct
+ * conversation, encrypt a message to every device that must have it, send it,
+ * retry what the server refuses for a reason it names, and turn what arrives
+ * down the socket into stored messages, receipts and ticks.
+ *
+ * Everything is injected (the crypto store, the API, the message store, the
+ * clock), so the whole machine runs under Node in the tests. It imports no
+ * React. Plaintext exists here only in memory on its way between the crypto
+ * worker and the encrypted message store; nothing in this file logs.
+ *
+ * SEND. A message is written to the store and to the outbox in one
+ * transaction, then the outbox is pumped, oldest first:
+ *   1. encrypt one copy per device in the conversation's device list (the
+ *      list starts unknown; the server's 409 names it), starting a session
+ *      from a prekey bundle where there is none;
+ *   2. POST it with a fresh Idempotency-Key, keeping that exact request in
+ *      the outbox first;
+ *   3. 201: one tick. Devices in `dropped` leave the list.
+ *      409 device_list_mismatch: take `devices` as the list (the `missing`
+ *        ones get sessions on the next encrypt, the `extra` ones are no longer
+ *        encrypted to), encrypt again, send with a NEW key: the edge stored
+ *        the 409 under the old one.
+ *      502 delivery_incomplete: the API takes only the whole device list, so
+ *        encrypt again for everyone and send with a new key; a device that had
+ *        the first copy drops the second by its client message id.
+ *      no answer, 5xx, 429: keep the request and repeat it unchanged, with
+ *        the same key, later: if it did land, the edge replays the answer.
+ *      anything else (403, 404, 422): the message is marked failed.
+ *
+ * RECEIVE. For each envelope: skip it if its id was processed before;
+ * decrypt; read the plaintext envelope (wire.ts); store the message, the
+ * conversation's preview and unread count, the delivered receipt to send
+ * back, and the envelope id, all in one transaction. Only after that does the
+ * caller ack (mailbox-socket.ts). A message that does not decrypt or read is
+ * stored as a visible "couldn't decrypt" item and acked too.
+ *
+ * IDENTITY CHANGES. A new identity key for someone already known puts a
+ * notice in the conversation and a banner in their contact info until the
+ * member acknowledges it. The new key is trusted for sending at once (most
+ * changes in a closed group are someone starting over in a new browser),
+ * EXCEPT when the member had marked that person verified: then sending to
+ * them waits until the member has looked and acknowledged.
+ */
+
+import type {
+  ConversationResponse,
+  CreateConversationRequest,
+  DeliveryIncompleteDetails,
+  DeviceListEntry,
+  DeviceListMismatchDetails,
+  ListConversationsResponse,
+  OutgoingEnvelope,
+  PreKeyBundle,
+  PreKeyBundlesResponse,
+  PublicConversation,
+  ReceivedEnvelope,
+  SendMessageRequest,
+  SendMessageResponse,
+} from "@saas/contracts/messaging";
+import { fromBase64, toBase64 } from "./base64";
+import {
+  previewOf,
+  statusRank,
+  type ContactRecord,
+  type ConversationRecord,
+  type MessageStatus,
+  type MessageStore,
+  type OutboxRecord,
+  type StoreChanges,
+  type StoredMessage,
+} from "./message-store";
+import {
+  MAX_RECEIPT_IDS,
+  MAX_TEXT_LENGTH,
+  WireError,
+  decodePayload,
+  encodePayload,
+  newMessageId,
+  type ReceiptPayload,
+  type TextPayload,
+  type WirePayload,
+} from "./wire";
+
+// ---------------------------------------------------------------------------
+// Ports
+// ---------------------------------------------------------------------------
+
+export interface Address {
+  name: string;
+  deviceId: number;
+}
+
+/** The part of `@saas/crypto`'s `CryptoClient` messaging drives. */
+export interface MessengerCrypto {
+  readonly info: { identityKey: Uint8Array };
+  processPreKeyBundle(bundle: {
+    address: Address;
+    registrationId: number;
+    identityKey: Uint8Array;
+    signedPreKey: { keyId: number; publicKey: Uint8Array; signature: Uint8Array };
+    kyberPreKey: { keyId: number; publicKey: Uint8Array; signature: Uint8Array };
+    preKey?: { keyId: number; publicKey: Uint8Array };
+  }): Promise<void>;
+  hasSession(remote: Address): Promise<boolean>;
+  encrypt(remote: Address, plaintext: Uint8Array): Promise<{ messageType: number; body: Uint8Array }>;
+  decrypt(remote: Address, message: { messageType: number; body: Uint8Array }): Promise<Uint8Array>;
+  remoteIdentity(remote: Address): Promise<Uint8Array | null>;
+  trustIdentity(remote: Address, identityKey: Uint8Array): Promise<boolean>;
+  fingerprint(
+    localId: Uint8Array,
+    remoteId: Uint8Array,
+    remoteIdentityKey: Uint8Array,
+  ): Promise<{ display: string; scannable: Uint8Array }>;
+}
+
+/** The messaging API, bound to the workspace. */
+export interface MessengerApi {
+  createConversation(body: CreateConversationRequest): Promise<ConversationResponse>;
+  getConversation(conversationId: string): Promise<ConversationResponse>;
+  listConversations(cursor: string | null): Promise<ListConversationsResponse & { cursor: string | null }>;
+  fetchPreKeyBundles(userId: string, excludeDevice?: string): Promise<PreKeyBundlesResponse>;
+  sendMessage(conversationId: string, body: SendMessageRequest, idempotencyKey: string): Promise<SendMessageResponse>;
+}
+
+export interface MessengerDeps {
+  /** The member (`usr_…`): the name half of every address of theirs. */
+  userId: string;
+  /** This device: the server's id and its libsignal device number. */
+  deviceId: string;
+  deviceNumber: number;
+  crypto: MessengerCrypto;
+  api: MessengerApi;
+  store: MessageStore;
+  now(): number;
+  /** A fresh client message id. Default: 128 random bits. */
+  newId?: () => string;
+  /** A fresh Idempotency-Key. Default: a random UUID. */
+  newIdempotencyKey?: () => string;
+  /** After a prekey message is decrypted: someone spent one of this device's one-time keys. */
+  onPreKeyMessage?: () => void;
+  /** A name for a notice ("Ben's security code changed"). */
+  nameOf?: (userId: string) => string;
+  /** Wait before the outbox tries again after a failure it can retry. */
+  retryDelayMs?: (tries: number) => number;
+  setTimer?: (callback: () => void, ms: number) => unknown;
+  clearTimer?: (handle: unknown) => void;
+}
+
+export type MessengerEvent =
+  | { type: "conversations" }
+  | { type: "contacts" }
+  /** Messages added or changed in a conversation. */
+  | { type: "messages"; conversationId: string; messages: StoredMessage[] }
+  | { type: "removed"; conversationId: string; ids: string[] };
+
+/** libsignal's CiphertextMessageType. */
+export const PREKEY_MESSAGE_TYPE = 3;
+/** Sending stops after this many tries in a row that the server refused with a reason (409, 502). */
+const MAX_PREPARED_TRIES = 4;
+
+/** The stable code of a thrown error (an API error's or a crypto error's). */
+function codeOf(error: unknown): string {
+  if (error && typeof error === "object" && "code" in error) {
+    const code = (error as { code: unknown }).code;
+    if (typeof code === "string") return code;
+  }
+  return "";
+}
+
+function statusOf(error: unknown): number {
+  if (error && typeof error === "object" && "status" in error) {
+    const status = (error as { status: unknown }).status;
+    if (typeof status === "number") return status;
+  }
+  return 0;
+}
+
+function detailsOf<T>(error: unknown): T | null {
+  if (error && typeof error === "object" && "details" in error) {
+    const details = (error as { details: unknown }).details;
+    if (details && typeof details === "object") return details as T;
+  }
+  return null;
+}
+
+const utf8 = (text: string) => new TextEncoder().encode(text);
+
+function sameDevices(a: DeviceListEntry[] | null, b: DeviceListEntry[] | null): boolean {
+  if (a === null || b === null) return a === b;
+  if (a.length !== b.length) return false;
+  const ids = new Set(a.map((device) => `${device.deviceId}:${device.deviceNumber}`));
+  return b.every((device) => ids.has(`${device.deviceId}:${device.deviceNumber}`));
+}
+
+/**
+ * The identity key a PreKeySignalMessage carries: a version byte, then
+ * protobuf field 3 (bytes). Only needed when a known address presents a new
+ * key (libsignal's `untrusted_identity` on decrypt).
+ */
+export function preKeyMessageIdentity(body: Uint8Array): Uint8Array | null {
+  let i = 1;
+  const varint = (): number | null => {
+    let value = 0;
+    let shift = 0;
+    while (i < body.length) {
+      const byte = body[i++]!;
+      value += (byte & 0x7f) * 2 ** shift;
+      if ((byte & 0x80) === 0) return value;
+      shift += 7;
+      if (shift > 49) return null;
+    }
+    return null;
+  };
+  while (i < body.length) {
+    const tag = varint();
+    if (tag === null) return null;
+    const field = Math.floor(tag / 8);
+    const wire = tag % 8;
+    if (wire === 0) {
+      if (varint() === null) return null;
+    } else if (wire === 2) {
+      const length = varint();
+      if (length === null || i + length > body.length) return null;
+      if (field === 3) return body.slice(i, i + length);
+      i += length;
+    } else {
+      return null;
+    }
+  }
+  return null;
+}
+
+export function conversationFromServer(conversation: PublicConversation, selfId: string, existing: ConversationRecord | null): ConversationRecord {
+  const memberIds = conversation.members.map((member) => member.userId);
+  const peer = conversation.kind === "direct" ? (memberIds.find((id) => id !== selfId) ?? null) : null;
+  return {
+    id: conversation.id,
+    kind: conversation.kind,
+    peerUserId: peer,
+    memberIds,
+    devices: existing?.devices ?? null,
+    last: existing?.last ?? null,
+    lastActivityAt: existing?.lastActivityAt ?? conversation.createdAt,
+    unread: existing?.unread ?? 0,
+    createdAt: conversation.createdAt,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// The messenger
+// ---------------------------------------------------------------------------
+
+class Blocked extends Error {}
+
+export class Messenger {
+  private readonly listeners = new Set<(event: MessengerEvent) => void>();
+  private viewing: string | null = null;
+  private pumping: Promise<void> | null = null;
+  private pumpAgain = false;
+  private retryTimer: unknown = null;
+  private failures = 0;
+  private stopped = false;
+  /** Writes and receives go one at a time: a check and its write never interleave with another. */
+  private queue: Promise<unknown> = Promise.resolve();
+
+  constructor(private readonly deps: MessengerDeps) {}
+
+  // -- observation ------------------------------------------------------------
+
+  subscribe(listener: (event: MessengerEvent) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  private emit(event: MessengerEvent): void {
+    for (const listener of [...this.listeners]) listener(event);
+  }
+
+  get store(): MessageStore {
+    return this.deps.store;
+  }
+
+  get selfId(): string {
+    return this.deps.userId;
+  }
+
+  private iso(): string {
+    return new Date(this.deps.now()).toISOString();
+  }
+
+  private name(userId: string): string {
+    return this.deps.nameOf?.(userId) ?? "This person";
+  }
+
+  private serial<T>(work: () => Promise<T>): Promise<T> {
+    const run = this.queue.then(work, work);
+    this.queue = run.catch(() => undefined);
+    return run;
+  }
+
+  /** The conversation the member is looking at (open and visible): its messages arrive read. */
+  setViewing(conversationId: string | null): void {
+    this.viewing = conversationId;
+    if (conversationId) void this.markRead(conversationId);
+  }
+
+  // -- conversations ------------------------------------------------------------
+
+  /** Learn the conversations the server has that this browser does not (another device's, or the peer's). */
+  async syncConversations(): Promise<void> {
+    let cursor: string | null = null;
+    const changed: ConversationRecord[] = [];
+    for (let page = 0; page < 20; page++) {
+      const response = await this.deps.api.listConversations(cursor);
+      for (const conversation of response.conversations) {
+        const existing = this.deps.store.conversation(conversation.id);
+        const next = conversationFromServer(conversation, this.deps.userId, existing);
+        if (!existing || existing.memberIds.join() !== next.memberIds.join()) changed.push(next);
+      }
+      cursor = response.cursor;
+      if (!cursor) break;
+    }
+    if (changed.length === 0) return;
+    await this.serial(() => this.deps.store.commit({ conversations: changed }));
+    this.emit({ type: "conversations" });
+  }
+
+  /** Open (or create: the server's call is idempotent) the direct conversation with someone. */
+  async openDirect(userId: string): Promise<ConversationRecord> {
+    const known = this.deps.store.directConversationWith(userId);
+    if (known) return known;
+    const { conversation } = await this.deps.api.createConversation({ kind: "direct", userId });
+    return this.serial(async () => {
+      const record = conversationFromServer(conversation, this.deps.userId, this.deps.store.conversation(conversation.id));
+      await this.deps.store.commit({ conversations: [record] });
+      this.emit({ type: "conversations" });
+      return record;
+    });
+  }
+
+  private async ensureConversation(conversationId: string, sender: string): Promise<ConversationRecord> {
+    const known = this.deps.store.conversation(conversationId);
+    if (known) return known;
+    try {
+      const { conversation } = await this.deps.api.getConversation(conversationId);
+      return conversationFromServer(conversation, this.deps.userId, null);
+    } catch {
+      // Not reachable now: a provisional record; the next sync corrects it.
+      const peer = sender !== this.deps.userId ? sender : null;
+      const at = this.iso();
+      return {
+        id: conversationId,
+        kind: "direct",
+        peerUserId: peer,
+        memberIds: peer ? [this.deps.userId, peer] : [this.deps.userId],
+        devices: null,
+        last: null,
+        lastActivityAt: at,
+        unread: 0,
+        createdAt: at,
+      };
+    }
+  }
+
+  async markRead(conversationId: string): Promise<void> {
+    await this.serial(async () => {
+      const conversation = this.deps.store.conversation(conversationId);
+      if (!conversation || conversation.unread === 0) return;
+      await this.deps.store.commit({ conversations: [{ ...conversation, unread: 0 }] });
+    });
+    this.emit({ type: "conversations" });
+  }
+
+  // -- contacts and safety numbers ------------------------------------------------
+
+  /** The sixty-digit safety number and the QR bytes, or null before any key of theirs is known. */
+  async safetyNumber(userId: string): Promise<{ display: string; scannable: Uint8Array } | null> {
+    const contact = this.deps.store.contact(userId);
+    if (!contact?.identityKey) return null;
+    return this.deps.crypto.fingerprint(utf8(this.deps.userId), utf8(userId), fromBase64(contact.identityKey));
+  }
+
+  async setVerified(userId: string, verified: boolean): Promise<void> {
+    await this.serial(async () => {
+      const contact = this.deps.store.contact(userId) ?? { userId, identityKey: null, verified: false, change: null };
+      await this.deps.store.commit({ contacts: [{ ...contact, verified }] });
+    });
+    this.emit({ type: "contacts" });
+  }
+
+  /** The member has seen the change: clear the banner, and send what was waiting. */
+  async acknowledgeIdentityChange(userId: string): Promise<void> {
+    const unblocked: StoredMessage[] = [];
+    await this.serial(async () => {
+      const contact = this.deps.store.contact(userId);
+      if (!contact?.change) return;
+      const changes: StoreChanges = { contacts: [{ ...contact, change: null }], messages: [] };
+      for (const entry of this.deps.store.outbox()) {
+        if (entry.payload.kind !== "text") continue;
+        const message = await this.deps.store.message(entry.id);
+        if (message?.status === "blocked") {
+          const next = { ...message, status: "pending" as const };
+          changes.messages!.push(next);
+          unblocked.push(next);
+        }
+      }
+      await this.deps.store.commit(changes);
+    });
+    this.emit({ type: "contacts" });
+    this.emitMessages(unblocked);
+    this.pump();
+  }
+
+  private emitMessages(messages: StoredMessage[]): void {
+    const byConversation = new Map<string, StoredMessage[]>();
+    for (const message of messages) {
+      const list = byConversation.get(message.conversationId) ?? [];
+      list.push(message);
+      byConversation.set(message.conversationId, list);
+    }
+    for (const [conversationId, list] of byConversation) this.emit({ type: "messages", conversationId, messages: list });
+  }
+
+  /**
+   * Note the identity key seen for someone. Returns the contact to write and,
+   * when the key changed, the notice for their direct conversation.
+   */
+  private observeIdentity(userId: string, identityKey: string): { contact: ContactRecord | null; notice: StoredMessage | null } {
+    if (userId === this.deps.userId) return { contact: null, notice: null };
+    const contact = this.deps.store.contact(userId);
+    if (!contact || contact.identityKey === null) {
+      return { contact: { userId, identityKey, verified: contact?.verified ?? false, change: null }, notice: null };
+    }
+    if (contact.identityKey === identityKey) return { contact: null, notice: null };
+    const at = this.iso();
+    const next: ContactRecord = {
+      userId,
+      identityKey,
+      verified: false,
+      change: {
+        previousKey: contact.change?.previousKey ?? contact.identityKey,
+        at,
+        wasVerified: contact.verified || (contact.change?.wasVerified ?? false),
+      },
+    };
+    const conversation = this.deps.store.directConversationWith(userId);
+    const notice: StoredMessage | null = conversation
+      ? {
+          id: `idc_${(this.deps.newId ?? newMessageId)()}`,
+          conversationId: conversation.id,
+          sortAt: at,
+          kind: "identity_changed",
+          senderUserId: userId,
+          subjectUserId: userId,
+          mine: false,
+          sentAt: at,
+        }
+      : null;
+    return { contact: next, notice };
+  }
+
+  private blockedBy(conversation: ConversationRecord): string | null {
+    for (const member of conversation.memberIds) {
+      if (member === this.deps.userId) continue;
+      if (this.deps.store.contact(member)?.change?.wasVerified) return member;
+    }
+    return null;
+  }
+
+  // -- sending ----------------------------------------------------------------
+
+  /** Write a text message and start sending it. Resolves once it is stored (one clock icon). */
+  async sendText(conversationId: string, text: string): Promise<StoredMessage> {
+    const body = text.trim();
+    if (!body) throw new Error("A message needs some text.");
+    if (body.length > MAX_TEXT_LENGTH) throw new Error("That message is too long.");
+    const message = await this.serial(async () => {
+      const conversation = this.deps.store.conversation(conversationId);
+      if (!conversation) throw new Error("That conversation is not open in this browser.");
+      const now = this.iso();
+      const id = (this.deps.newId ?? newMessageId)();
+      const payload: TextPayload = { v: 1, kind: "text", id, conversationId, sentAt: now, body };
+      const stored: StoredMessage = {
+        id,
+        conversationId,
+        sortAt: now,
+        kind: "text",
+        senderUserId: this.deps.userId,
+        mine: true,
+        body,
+        sentAt: now,
+        status: this.blockedBy(conversation) ? "blocked" : "pending",
+      };
+      await this.deps.store.commit({
+        messages: [stored],
+        conversations: [this.withLast(conversation, stored, 0)],
+        outbox: [{ id, conversationId, createdAt: now, payload, attempt: null, tries: 0 }],
+      });
+      return stored;
+    });
+    this.emit({ type: "messages", conversationId, messages: [message] });
+    this.emit({ type: "conversations" });
+    this.pump();
+    return message;
+  }
+
+  /** Send a failed message again. */
+  async retry(messageId: string): Promise<void> {
+    const message = await this.serial(async () => {
+      const stored = await this.deps.store.message(messageId);
+      if (!stored || !stored.mine || stored.kind !== "text" || stored.status !== "failed") return null;
+      const next: StoredMessage = { ...stored, status: "pending" };
+      const payload: TextPayload = {
+        v: 1,
+        kind: "text",
+        id: stored.id,
+        conversationId: stored.conversationId,
+        sentAt: stored.sentAt,
+        body: stored.body ?? "",
+      };
+      await this.deps.store.commit({
+        messages: [next],
+        outbox: [{ id: stored.id, conversationId: stored.conversationId, createdAt: this.iso(), payload, attempt: null, tries: 0 }],
+      });
+      return next;
+    });
+    if (message) {
+      this.emitMessages([message]);
+      this.pump();
+    }
+  }
+
+  /** Delete a message from this browser only. */
+  async deleteForMe(conversationId: string, messageId: string): Promise<void> {
+    await this.serial(async () => {
+      const conversation = this.deps.store.conversation(conversationId);
+      const changes: StoreChanges = { deleteMessages: [messageId] };
+      if (conversation?.last?.id === messageId) {
+        const [previous] = await this.deps.store.page(conversationId, null, 2).then((page) =>
+          page.filter((message) => message.id !== messageId).slice(-1),
+        );
+        changes.conversations = [
+          {
+            ...conversation,
+            last: previous ? this.lastOf(previous) : null,
+          },
+        ];
+      }
+      await this.deps.store.commit(changes);
+    });
+    this.emit({ type: "removed", conversationId, ids: [messageId] });
+    this.emit({ type: "conversations" });
+  }
+
+  private lastOf(message: StoredMessage): ConversationRecord["last"] {
+    return {
+      id: message.id,
+      kind: message.kind,
+      preview: previewOf(message, (id) => this.name(id)),
+      mine: message.mine,
+      ...(message.status ? { status: message.status } : {}),
+      at: message.sentAt,
+    };
+  }
+
+  private withLast(conversation: ConversationRecord, message: StoredMessage, unreadDelta: number): ConversationRecord {
+    const newer = !conversation.last || message.sortAt >= conversation.lastActivityAt;
+    return {
+      ...conversation,
+      last: newer ? this.lastOf(message) : conversation.last,
+      lastActivityAt: newer ? message.sortAt : conversation.lastActivityAt,
+      unread: conversation.unread + unreadDelta,
+    };
+  }
+
+  /** Start (or continue) sending what is in the outbox. Never throws. */
+  pump(): void {
+    if (this.stopped) return;
+    if (this.pumping) {
+      this.pumpAgain = true;
+      return;
+    }
+    if (this.retryTimer !== null) {
+      (this.deps.clearTimer ?? clearTimeout)(this.retryTimer as ReturnType<typeof setTimeout>);
+      this.retryTimer = null;
+    }
+    this.pumping = (async () => {
+      do {
+        this.pumpAgain = false;
+        await this.drain();
+      } while (this.pumpAgain && !this.stopped);
+    })()
+      .catch(() => undefined)
+      .finally(() => {
+        this.pumping = null;
+      });
+  }
+
+  /** Resolves once no pump is running. */
+  async idle(): Promise<void> {
+    while (this.pumping) await this.pumping;
+    await this.queue;
+  }
+
+  private scheduleRetry(): void {
+    if (this.stopped || this.retryTimer !== null) return;
+    this.failures++;
+    const delay = this.deps.retryDelayMs?.(this.failures) ?? Math.min(30_000, 1000 * 2 ** Math.min(this.failures - 1, 5));
+    this.retryTimer = (this.deps.setTimer ?? setTimeout)(() => {
+      this.retryTimer = null;
+      this.pump();
+    }, delay);
+  }
+
+  private async drain(): Promise<void> {
+    const done = new Set<string>();
+    for (;;) {
+      if (this.stopped) return;
+      const entry = this.deps.store.outbox().find((candidate) => !done.has(candidate.id));
+      if (!entry) return;
+      done.add(entry.id);
+      const outcome = await this.deliver(entry);
+      if (outcome === "later") {
+        this.scheduleRetry();
+        return;
+      }
+      this.failures = 0;
+    }
+  }
+
+  /**
+   * Try one outbox entry (receipts of one conversation travel together).
+   * "done": sent, failed for good, or waiting on the member. "later": try again after a pause.
+   */
+  private async deliver(first: OutboxRecord): Promise<"done" | "later"> {
+    let entry = first;
+    let merged: string[] = [entry.id];
+    // Receipts not yet tried, for the same conversation, go as one message.
+    if (entry.payload.kind === "receipt" && !entry.attempt) {
+      const group = this.deps.store
+        .outbox()
+        .filter(
+          (other) =>
+            other.payload.kind === "receipt" &&
+            !other.attempt &&
+            other.conversationId === entry.conversationId &&
+            other.payload.receipt.type === (entry.payload as ReceiptPayload).receipt.type,
+        );
+      const ids = [...new Set(group.flatMap((other) => (other.payload as ReceiptPayload).receipt.ids))].slice(0, MAX_RECEIPT_IDS);
+      merged = group.map((other) => other.id);
+      entry = { ...entry, payload: { ...(entry.payload as ReceiptPayload), receipt: { ...(entry.payload as ReceiptPayload).receipt, ids } } };
+    }
+
+    for (let tries = 0; tries < MAX_PREPARED_TRIES; tries++) {
+      if (this.stopped) return "later";
+      const conversation = this.deps.store.conversation(entry.conversationId);
+      if (!conversation) {
+        await this.finish(merged, entry, "failed");
+        return "done";
+      }
+      if (entry.payload.kind === "text" && this.blockedBy(conversation)) {
+        await this.setStatus(entry, "blocked");
+        return "done";
+      }
+
+      let attempt = entry.attempt;
+      if (!attempt) {
+        try {
+          const body = await this.prepare(conversation, entry.payload);
+          attempt = { idempotencyKey: (this.deps.newIdempotencyKey ?? randomUuid)(), body };
+        } catch (error) {
+          if (error instanceof Blocked) {
+            if (entry.payload.kind === "text") await this.setStatus(entry, "blocked");
+            return "done";
+          }
+          return "later";
+        }
+        // Kept before it is sent: if the answer is lost, the same request goes again.
+        entry = { ...entry, attempt, tries: entry.tries + 1 };
+        const toWrite = entry;
+        await this.serial(() => this.deps.store.commit({ outbox: [toWrite] }));
+      }
+
+      let response: SendMessageResponse;
+      try {
+        response = await this.deps.api.sendMessage(entry.conversationId, attempt.body, attempt.idempotencyKey);
+      } catch (error) {
+        const status = statusOf(error);
+        const code = codeOf(error);
+        if (status === 409 && code === "device_list_mismatch") {
+          const details = detailsOf<DeviceListMismatchDetails>(error);
+          if (details?.devices) await this.setDevices(conversation.id, details.devices);
+          entry = await this.clearAttempt(entry);
+          continue;
+        }
+        if (status === 502 && code === "delivery_incomplete") {
+          // Everyone again, freshly encrypted, under a new key. `failed` says who missed it;
+          // the API has no way to send to them alone.
+          void detailsOf<DeliveryIncompleteDetails>(error);
+          entry = await this.clearAttempt(entry);
+          continue;
+        }
+        if (status === 0 || status >= 500 || status === 429) return "later";
+        await this.finish(merged, entry, "failed");
+        return "done";
+      }
+
+      if (response.dropped.length > 0 && conversation.devices) {
+        const dropped = new Set(response.dropped);
+        await this.setDevices(
+          conversation.id,
+          conversation.devices.filter((device) => !dropped.has(device.deviceId)),
+        );
+      }
+      await this.finish(merged, entry, "sent");
+      return "done";
+    }
+    // The server kept refusing with reasons; pause and come back.
+    return "later";
+  }
+
+  private async clearAttempt(entry: OutboxRecord): Promise<OutboxRecord> {
+    const next = { ...entry, attempt: null };
+    await this.serial(() => this.deps.store.commit({ outbox: [next] }));
+    return next;
+  }
+
+  private async setDevices(conversationId: string, devices: DeviceListEntry[]): Promise<void> {
+    await this.serial(async () => {
+      const conversation = this.deps.store.conversation(conversationId);
+      if (!conversation || sameDevices(conversation.devices, devices)) return;
+      await this.deps.store.commit({ conversations: [{ ...conversation, devices }] });
+    });
+  }
+
+  private async setStatus(entry: OutboxRecord, status: MessageStatus): Promise<void> {
+    const changed = await this.serial(async () => {
+      const message = await this.deps.store.message(entry.id);
+      if (!message || message.status === status) return null;
+      if (status !== "failed" && status !== "blocked" && statusRank(message.status) >= statusRank(status)) return null;
+      const next = { ...message, status };
+      const conversation = this.deps.store.conversation(entry.conversationId);
+      const changes: StoreChanges = { messages: [next] };
+      if (conversation?.last?.id === next.id) changes.conversations = [{ ...conversation, last: { ...conversation.last, status } }];
+      await this.deps.store.commit(changes);
+      return next;
+    });
+    if (changed) {
+      this.emitMessages([changed]);
+      this.emit({ type: "conversations" });
+    }
+  }
+
+  /** The outbox entries are done with; a text message moves to `status`. */
+  private async finish(ids: string[], entry: OutboxRecord, status: "sent" | "failed"): Promise<void> {
+    await this.serial(() => this.deps.store.commit({ deleteOutbox: ids }));
+    if (entry.payload.kind === "text") await this.setStatus(entry, status);
+  }
+
+  /** Encrypt one copy of the payload for each device in the conversation's list. */
+  private async prepare(conversation: ConversationRecord, payload: WirePayload): Promise<SendMessageRequest> {
+    const targets = (conversation.devices ?? []).filter((device) => device.deviceId !== this.deps.deviceId);
+    const address = (device: DeviceListEntry): Address => ({ name: device.userId, deviceId: device.deviceNumber });
+
+    const needed = new Map<string, DeviceListEntry[]>();
+    for (const device of targets) {
+      if (await this.deps.crypto.hasSession(address(device))) continue;
+      const list = needed.get(device.userId) ?? [];
+      list.push(device);
+      needed.set(device.userId, list);
+    }
+
+    for (const [userId, devices] of needed) {
+      let response: PreKeyBundlesResponse;
+      try {
+        response = await this.deps.api.fetchPreKeyBundles(
+          userId,
+          userId === this.deps.userId ? this.deps.deviceId : undefined,
+        );
+      } catch (error) {
+        // Someone who left has no bundles: the send's 409 will say so.
+        if (statusOf(error) === 404) continue;
+        throw error;
+      }
+      const wanted = new Set(devices.map((device) => device.deviceId));
+      for (const bundle of response.bundles) {
+        if (!wanted.has(bundle.deviceId)) continue;
+        await this.startSession(userId, bundle);
+      }
+    }
+
+    const plaintext = encodePayload(payload);
+    const envelopes: OutgoingEnvelope[] = [];
+    for (const device of targets) {
+      if (!(await this.deps.crypto.hasSession(address(device)))) continue;
+      const message = await this.deps.crypto.encrypt(address(device), plaintext);
+      envelopes.push({ deviceId: device.deviceId, type: message.messageType, ciphertext: toBase64(message.body) });
+    }
+    return { senderDeviceId: this.deps.deviceId, envelopes };
+  }
+
+  private async startSession(userId: string, bundle: PreKeyBundle): Promise<void> {
+    const observed = await this.serial(async () => {
+      const { contact, notice } = this.observeIdentity(userId, bundle.identityKey);
+      if (contact || notice) {
+        await this.deps.store.commit({
+          ...(contact ? { contacts: [contact] } : {}),
+          ...(notice ? { messages: [notice], conversations: [this.withLast(this.deps.store.conversation(notice.conversationId)!, notice, 0)] } : {}),
+        });
+      }
+      return { contact, notice };
+    });
+    if (observed.contact) this.emit({ type: "contacts" });
+    if (observed.notice) {
+      this.emitMessages([observed.notice]);
+      this.emit({ type: "conversations" });
+    }
+    if (observed.contact?.change?.wasVerified) throw new Blocked();
+
+    const address = { name: userId, deviceId: bundle.deviceNumber };
+    const identityKey = fromBase64(bundle.identityKey);
+    const crypto = {
+      address,
+      registrationId: bundle.registrationId,
+      identityKey,
+      signedPreKey: {
+        keyId: bundle.signedPreKey.keyId,
+        publicKey: fromBase64(bundle.signedPreKey.publicKey),
+        signature: fromBase64(bundle.signedPreKey.signature),
+      },
+      kyberPreKey: {
+        keyId: bundle.kyberPreKey.keyId,
+        publicKey: fromBase64(bundle.kyberPreKey.publicKey),
+        signature: fromBase64(bundle.kyberPreKey.signature),
+      },
+      ...(bundle.oneTimePreKey
+        ? { preKey: { keyId: bundle.oneTimePreKey.keyId, publicKey: fromBase64(bundle.oneTimePreKey.publicKey) } }
+        : {}),
+    };
+    try {
+      await this.deps.crypto.processPreKeyBundle(crypto);
+    } catch (error) {
+      if (codeOf(error) !== "untrusted_identity") throw error;
+      // The same address with a new key: the policy above has already decided and noted it.
+      await this.deps.crypto.trustIdentity(address, identityKey);
+      await this.deps.crypto.processPreKeyBundle(crypto);
+    }
+  }
+
+  // -- receiving ----------------------------------------------------------------
+
+  /**
+   * Process one envelope from the socket. Resolves once everything it
+   * produced is durably stored: the caller acks it then, and not before.
+   * Rejects (and the caller does not ack) only when storing failed.
+   */
+  receive(envelope: ReceivedEnvelope): Promise<void> {
+    return this.serial(() => this.receiveOne(envelope));
+  }
+
+  private async receiveOne(envelope: ReceivedEnvelope): Promise<void> {
+    const store = this.deps.store;
+    if (await store.hasEnvelope(envelope.id)) return;
+    const sender: Address = { name: envelope.senderUserId, deviceId: envelope.senderDeviceNumber };
+    const fromSelf = envelope.senderUserId === this.deps.userId;
+    const ciphertext = { messageType: envelope.type, body: fromBase64(envelope.ciphertext) };
+
+    let plaintext: Uint8Array | null = null;
+    try {
+      plaintext = await this.deps.crypto.decrypt(sender, ciphertext);
+    } catch (error) {
+      const code = codeOf(error);
+      if (code === "duplicate_message") {
+        // This device decrypted it before (its answer to the server was lost): nothing new.
+        await store.commit({ envelopes: [envelope.id] });
+        return;
+      }
+      if (code === "untrusted_identity" && envelope.type === PREKEY_MESSAGE_TYPE) {
+        const identity = preKeyMessageIdentity(ciphertext.body);
+        if (identity) {
+          try {
+            await this.deps.crypto.trustIdentity(sender, identity);
+            plaintext = await this.deps.crypto.decrypt(sender, ciphertext);
+          } catch {
+            plaintext = null;
+          }
+        }
+      }
+    }
+    if (plaintext && envelope.type === PREKEY_MESSAGE_TYPE) this.deps.onPreKeyMessage?.();
+
+    const conversation = await this.ensureConversation(envelope.conversationId, envelope.senderUserId);
+    if (!plaintext) return this.storeUndecryptable(envelope, conversation);
+
+    // Whose key was that? A change for someone already known is a notice.
+    const changes: StoreChanges = { envelopes: [envelope.id], conversations: [], messages: [], contacts: [] };
+    let current = conversation;
+    const remoteKey = await this.deps.crypto.remoteIdentity(sender).catch(() => null);
+    if (remoteKey && !fromSelf) {
+      const observed = this.observeIdentity(envelope.senderUserId, toBase64(remoteKey));
+      const contact = observed.contact;
+      // The notice goes just before the message that revealed the new key.
+      const before = new Date(Date.parse(envelope.receivedAt) - 1).toISOString();
+      const notice = observed.notice ? { ...observed.notice, sortAt: before, sentAt: before } : null;
+      if (contact) changes.contacts!.push(contact);
+      if (notice && notice.conversationId === current.id) {
+        changes.messages!.push(notice);
+        current = this.withLast(current, notice, 0);
+      } else if (notice) {
+        const other = store.conversation(notice.conversationId);
+        if (other) {
+          changes.messages!.push(notice);
+          changes.conversations!.push(this.withLast(other, notice, 0));
+        }
+      }
+    }
+
+    let payload;
+    try {
+      payload = decodePayload(plaintext);
+      if (payload.conversationId !== envelope.conversationId) throw new WireError("conversation mismatch");
+    } catch {
+      return this.storeUndecryptable(envelope, current, changes);
+    }
+
+    const emitted: StoredMessage[] = [...changes.messages!];
+    if (payload.kind === "text") {
+      const existing = await store.message(payload.id);
+      if (!existing) {
+        const message: StoredMessage = {
+          id: payload.id,
+          conversationId: current.id,
+          sortAt: envelope.receivedAt,
+          kind: "text",
+          senderUserId: envelope.senderUserId,
+          mine: fromSelf,
+          body: payload.body,
+          sentAt: fromSelf ? payload.sentAt : envelope.receivedAt,
+          ...(fromSelf ? { status: "sent" as const } : {}),
+        };
+        const unread = !fromSelf && this.viewing !== current.id ? 1 : 0;
+        current = this.withLast(current, message, unread);
+        changes.messages!.push(message);
+        emitted.push(message);
+        if (!fromSelf) {
+          // Two ticks for the sender: an ordinary encrypted message, written with this one.
+          const id = (this.deps.newId ?? newMessageId)();
+          const receipt: ReceiptPayload = {
+            v: 1,
+            kind: "receipt",
+            id,
+            conversationId: current.id,
+            sentAt: this.iso(),
+            receipt: { type: "delivered", ids: [payload.id] },
+          };
+          changes.outbox = [{ id, conversationId: current.id, createdAt: this.iso(), payload: receipt, attempt: null, tries: 0 }];
+        }
+      }
+    } else if (payload.kind === "receipt" && !fromSelf) {
+      const status: MessageStatus = payload.receipt.type === "read" ? "read" : "delivered";
+      for (const id of payload.receipt.ids) {
+        const message = await store.message(id);
+        if (!message || !message.mine || message.conversationId !== current.id) continue;
+        if (statusRank(message.status) >= statusRank(status) && message.status !== "failed") continue;
+        if (message.status === "blocked") continue;
+        const next = { ...message, status };
+        changes.messages!.push(next);
+        emitted.push(next);
+        if (current.last?.id === id) current = { ...current, last: { ...current.last, status } };
+      }
+    }
+    // Other kinds (a newer client's): acked and ignored.
+
+    changes.conversations!.unshift(current);
+    await store.commit(changes);
+    if (changes.contacts!.length) this.emit({ type: "contacts" });
+    this.emitMessages(emitted);
+    this.emit({ type: "conversations" });
+    if (changes.outbox) this.pump();
+  }
+
+  private async storeUndecryptable(
+    envelope: ReceivedEnvelope,
+    conversation: ConversationRecord,
+    changes: StoreChanges = { envelopes: [envelope.id], conversations: [], messages: [], contacts: [] },
+  ): Promise<void> {
+    const message: StoredMessage = {
+      id: envelope.id,
+      conversationId: conversation.id,
+      sortAt: envelope.receivedAt,
+      kind: "undecryptable",
+      senderUserId: envelope.senderUserId,
+      mine: envelope.senderUserId === this.deps.userId,
+      sentAt: envelope.receivedAt,
+    };
+    const unread = !message.mine && this.viewing !== conversation.id ? 1 : 0;
+    const next = this.withLast(conversation, message, unread);
+    await this.deps.store.commit({
+      ...changes,
+      envelopes: [envelope.id],
+      messages: [...(changes.messages ?? []), message],
+      conversations: [next, ...(changes.conversations ?? []).filter((c) => c.id !== next.id)],
+    });
+    if (changes.contacts?.length) this.emit({ type: "contacts" });
+    this.emitMessages([...(changes.messages ?? []), message]);
+    this.emit({ type: "conversations" });
+  }
+
+  stop(): void {
+    this.stopped = true;
+    if (this.retryTimer !== null) (this.deps.clearTimer ?? clearTimeout)(this.retryTimer as ReturnType<typeof setTimeout>);
+    this.retryTimer = null;
+    this.listeners.clear();
+  }
+}
+
+function randomUuid(): string {
+  return crypto.randomUUID();
+}

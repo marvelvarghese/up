@@ -2,9 +2,11 @@ import {
   DEFAULT_APP_CONFIG,
   RUNTIME_KEYS,
   apiEdgeWorkersDevUrl,
+  appConfig,
   appTitle,
   environmentFromHost,
   resolveAppConfig,
+  setAppConfig,
   type AppConfig,
 } from "@web-console-next/lib/app-config";
 import { apiTargets, deployEnv, isLocked } from "@web-console-next/lib/api";
@@ -95,5 +97,21 @@ describe("environmentFromHost", () => {
     expect(resolveAppConfig({}, { ...unbuilt, deployEnv: "stage" }, host).deployEnv).toBe("stage");
     expect(isLocked(resolveAppConfig({}, unbuilt, host))).toBe(true);
     expect(isLocked(resolveAppConfig({}, unbuilt, "console.acme.dev"))).toBe(false);
+  });
+});
+
+describe("server rendering of client components (React #418 on stage)", () => {
+  it("reads the config <Providers> installed, not a re-resolution that cannot see the request's host", () => {
+    // Under Jest there is no window: this is the server. The SSR module graph never
+    // saw the host the root layout recorded, so before the fix it resolved no
+    // environment and rendered "target: stage" while the browser, given the
+    // layout's config, rendered "locked to stage".
+    const fromLayout = resolveAppConfig({}, { ...DEFAULT_APP_CONFIG, deployEnv: undefined }, "up-web-console-next-stage.cookpool.workers.dev");
+    expect(fromLayout.deployEnv).toBe("stage");
+    setAppConfig(fromLayout);
+    expect(appConfig()).toBe(fromLayout);
+    expect(isLocked()).toBe(true);
+    expect(apiTargets().map((target) => target.name)).toEqual(["stage"]);
+    setAppConfig(DEFAULT_APP_CONFIG);
   });
 });

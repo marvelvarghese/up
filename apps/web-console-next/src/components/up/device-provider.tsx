@@ -1,17 +1,18 @@
 "use client";
 
 import * as React from "react";
-import { openCryptoStore } from "@saas/crypto";
+import { openCryptoStore, type CryptoClient } from "@saas/crypto";
 import { useSession } from "@/lib/session";
 import { DeviceSession, type DeviceState } from "@/lib/up/device-session";
 import { cryptoStoreName } from "@/lib/up/device-record";
+import { messageDatabaseName } from "@/lib/up/message-backend";
 import { thisDeviceName } from "@/lib/up/device-name";
 import { openTabChannel, probeIndexedDb } from "./browser-ports";
 
 interface DeviceCtx {
   state: DeviceState;
   /** Null for the moment before the session exists (first render, SSR). */
-  session: DeviceSession | null;
+  session: DeviceSession<CryptoClient> | null;
 }
 
 const STARTING: DeviceState = { status: "starting", step: "opening" };
@@ -41,11 +42,11 @@ export function DeviceProvider({
   const clientRef = React.useRef(client);
   clientRef.current = client;
 
-  const [session, setSession] = React.useState<DeviceSession | null>(null);
+  const [session, setSession] = React.useState<DeviceSession<CryptoClient> | null>(null);
 
   React.useEffect(() => {
     const messaging = () => clientRef.current.messaging;
-    const created = new DeviceSession({
+    const created = new DeviceSession<CryptoClient>({
       orgId,
       userId,
       openStore: (options) => openCryptoStore(options),
@@ -74,6 +75,16 @@ export function DeviceProvider({
     () => (session ? session.state : STARTING),
     () => STARTING,
   );
+
+  // Signing this device out deletes its keys; its message history goes with them.
+  React.useEffect(() => {
+    if (state.status !== "signed_out" || typeof indexedDB === "undefined") return;
+    try {
+      indexedDB.deleteDatabase(messageDatabaseName(orgId, userId));
+    } catch {
+      /* nothing to delete */
+    }
+  }, [state.status, orgId, userId]);
 
   const value = React.useMemo(() => ({ state, session }), [state, session]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

@@ -15,10 +15,14 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { useSession } from "@/lib/session";
+import type { ConversationRecord } from "@/lib/up/message-store";
 import { CHAT_FILTERS, personIsNamed, personName, roleLabel, visiblePeople, type ChatFilter, type Person } from "@/lib/up/people";
+import { listTime, unreadLabel, visibleConversations } from "@/lib/up/thread-layout";
 import { chatPath, settingsPath } from "@/lib/up/routes";
 import { PersonAvatar } from "./avatar";
 import { InviteDialog } from "./invite-dialog";
+import { useConversations, useMessenger } from "./messenger-provider";
+import { Ticks } from "./ticks";
 import { NewChatDialog } from "./new-chat-dialog";
 import { WorkspacesDialog } from "./workspaces-dialog";
 import { usePeople, useWorkspace } from "./workspace-context";
@@ -27,28 +31,60 @@ import { usePeople, useWorkspace } from "./workspace-context";
  * The left pane (design §3.2): the member's avatar, the workspace's name, new
  * chat and the overflow menu; search; the filter chips; the list.
  *
- * Conversations do not exist on the server yet, so the list is the
- * workspace's other people: each row opens the conversation pane for that
- * person. UP3 turns the rows into conversations with previews, times and
- * unread counts.
+ * The list is this browser's conversations, latest activity first, from the
+ * encrypted message store: the server has no previews, times or unread
+ * counts to give. People there is no chat with yet are reached from New chat,
+ * or by searching.
  */
 export function ChatListPane({ activeChatId }: { activeChatId: string | null }) {
   const { org, user } = useWorkspace();
   const { setToken } = useSession();
   const router = useRouter();
   const people = usePeople(org.id);
+  const conversations = useConversations();
+  const { connection, reconnect, failed } = useMessenger();
   const [query, setQuery] = React.useState("");
   const [filter, setFilter] = React.useState<ChatFilter>("all");
   const [inviteOpen, setInviteOpen] = React.useState(false);
   const [newChatOpen, setNewChatOpen] = React.useState(false);
   const [workspacesOpen, setWorkspacesOpen] = React.useState(false);
+  const [now, setNow] = React.useState(() => new Date());
+  React.useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
 
-  const rows = React.useMemo(
-    () => visiblePeople(people.data?.people ?? [], { selfId: user.id, query, filter }),
-    [people.data, user.id, query, filter],
+  const everyone = people.data?.people ?? [];
+  const others = everyone.filter((person) => person.userId !== user.id);
+  const byId = React.useMemo(() => new Map(everyone.map((person) => [person.userId, person])), [everyone]);
+  const personFor = React.useCallback(
+    (userId: string | null): Person =>
+      (userId ? byId.get(userId) : undefined) ?? {
+        userId: userId ?? "usr_unknown",
+        displayName: null,
+        email: null,
+        role: "viewer",
+        joinedAt: "",
+      },
+    [byId],
   );
-  const others = (people.data?.people ?? []).filter((person) => person.userId !== user.id);
+  const nameOf = React.useCallback((conversation: ConversationRecord) => personName(personFor(conversation.peerUserId)), [personFor]);
+
+  // The open chat's conversation, so it stays listed while it is still empty.
+  const activeConversation =
+    conversations?.find((conversation) => conversation.id === activeChatId || (conversation.kind === "direct" && conversation.peerUserId === activeChatId)) ?? null;
+  const rows = React.useMemo(
+    () => visibleConversations(conversations ?? [], { filter, query, activeId: activeConversation?.id ?? null, nameOf }),
+    [conversations, filter, query, activeConversation?.id, nameOf],
+  );
+  // Searching also finds people there is no chat with yet.
+  const talkedTo = new Set((conversations ?? []).filter((conversation) => conversation.last).map((conversation) => conversation.peerUserId));
+  const peopleMatches =
+    query.trim() && filter === "all"
+      ? visiblePeople(others, { selfId: user.id, query, filter: "all" }).filter((person) => !talkedTo.has(person.userId))
+      : [];
   const self = { userId: user.id, displayName: user.displayName, email: user.email };
+  const loading = people.loading || conversations === null;
 
   return (
     <>
@@ -97,6 +133,20 @@ export function ChatListPane({ activeChatId }: { activeChatId: string | null }) 
         </DropdownMenu>
       </header>
 
+      {connection === "replaced" && (
+        <div className="mx-3 mb-2 flex items-center gap-2 rounded-lg bg-up-accent-soft px-3 py-2 text-xs" data-testid="connection-replaced" role="status">
+          <span className="flex-1">Up connected from another window, so this one stopped receiving messages.</span>
+          <Button size="sm" variant="outline" className="h-7" onClick={reconnect}>
+            Use here
+          </Button>
+        </div>
+      )}
+      {failed && (
+        <div className="mx-3 mb-2 rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive" data-testid="messages-unavailable" role="alert">
+          Your messages could not be opened in this browser: {failed}
+        </div>
+      )}
+
       <div className="shrink-0 px-3 pb-2">
         <label className="relative block">
           <span className="sr-only">Search</span>
@@ -133,7 +183,7 @@ export function ChatListPane({ activeChatId }: { activeChatId: string | null }) 
       </div>
 
       <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto" data-testid="chat-list">
-        {people.loading ? (
+        {loading ? (
           <div className="space-y-1 px-3 py-1" aria-hidden>
             {[0, 1, 2, 3].map((i) => (
               <div key={i} className="flex items-center gap-3 py-2">
@@ -145,7 +195,7 @@ export function ChatListPane({ activeChatId }: { activeChatId: string | null }) 
               </div>
             ))}
           </div>
-        ) : people.error ? (
+        ) : people.error && (conversations ?? []).length === 0 ? (
           <ListNote testid="people-error" title="Couldn't load the people here">
             <p>
               {people.error.code === "not_found" || people.error.code === "forbidden"
@@ -156,32 +206,60 @@ export function ChatListPane({ activeChatId }: { activeChatId: string | null }) 
               Try again
             </Button>
           </ListNote>
-        ) : filter === "unread" ? (
-          <ListNote testid="list-empty" title="No unread chats">
-            <p>Messages arrive with the next milestone. There is nothing to catch up on yet.</p>
-          </ListNote>
-        ) : filter === "groups" ? (
-          <ListNote testid="list-empty" title="No groups yet">
-            <p>Group chats come in a later milestone.</p>
-          </ListNote>
-        ) : others.length === 0 ? (
-          <ListNote testid="list-empty" title="Nobody else is here yet">
-            <p>Invite the people you want to talk to. They appear here once they join.</p>
-            <Button size="sm" className="mt-3" onClick={() => setInviteOpen(true)}>
-              <UserPlus /> Invite people
-            </Button>
-          </ListNote>
-        ) : rows.length === 0 ? (
-          <ListNote testid="list-empty" title="No one matches">
-            <p>Nobody here is called “{query.trim()}”.</p>
-          </ListNote>
+        ) : rows.length === 0 && peopleMatches.length === 0 ? (
+          query.trim() ? (
+            <ListNote testid="list-empty" title="No one matches">
+              <p>Nobody here is called “{query.trim()}”.</p>
+            </ListNote>
+          ) : filter === "unread" ? (
+            <ListNote testid="list-empty" title="No unread chats">
+              <p>You&apos;re all caught up.</p>
+            </ListNote>
+          ) : filter === "groups" ? (
+            <ListNote testid="list-empty" title="No groups yet">
+              <p>Group chats come in a later milestone.</p>
+            </ListNote>
+          ) : others.length === 0 ? (
+            <ListNote testid="list-empty" title="Nobody else is here yet">
+              <p>Invite the people you want to talk to. They appear here once they join.</p>
+              <Button size="sm" className="mt-3" onClick={() => setInviteOpen(true)}>
+                <UserPlus /> Invite people
+              </Button>
+            </ListNote>
+          ) : (
+            <ListNote testid="list-empty" title="No chats yet">
+              <p>Start one with someone in {org.name}.</p>
+              <Button size="sm" className="mt-3" data-testid="start-chat" onClick={() => setNewChatOpen(true)}>
+                <MessageSquarePlus /> New chat
+              </Button>
+            </ListNote>
+          )
         ) : (
           <ul className="px-1.5 pb-20 wide:pb-2">
-            {rows.map((person) => (
-              <li key={person.userId}>
-                <PersonRow person={person} href={chatPath(org.slug, person.userId)} active={person.userId === activeChatId} />
-              </li>
-            ))}
+            {rows.map((conversation) => {
+              const person = personFor(conversation.peerUserId);
+              return (
+                <li key={conversation.id}>
+                  <ConversationRow
+                    conversation={conversation}
+                    person={person}
+                    now={now}
+                    href={chatPath(org.slug, conversation.peerUserId ?? conversation.id)}
+                    active={conversation.id === activeConversation?.id}
+                  />
+                </li>
+              );
+            })}
+            {peopleMatches.length > 0 && (
+              <>
+                <li className="px-2.5 pb-1 pt-3 text-xs font-medium text-muted-foreground">People</li>
+                {peopleMatches.map((person) => (
+                  <li key={person.userId}>
+                    <PersonRow person={person} href={chatPath(org.slug, person.userId)} active={person.userId === activeChatId} />
+                  </li>
+                ))}
+              </>
+            )}
           </ul>
         )}
       </div>
@@ -209,6 +287,68 @@ export function ChatListPane({ activeChatId }: { activeChatId: string | null }) 
       />
       <WorkspacesDialog open={workspacesOpen} onOpenChange={setWorkspacesOpen} />
     </>
+  );
+}
+
+/** One chat in the list (design §3.2): avatar, name, time, ticks and preview, unread pill. */
+export function ConversationRow({
+  conversation,
+  person,
+  href,
+  active,
+  now,
+}: {
+  conversation: ConversationRecord;
+  person: Person;
+  href: string;
+  active: boolean;
+  now: Date;
+}) {
+  const last = conversation.last;
+  const unread = conversation.unread > 0;
+  return (
+    <Link
+      href={href}
+      data-testid="chat-row"
+      data-conversation-id={conversation.id}
+      data-user-id={person.userId}
+      aria-current={active ? "page" : undefined}
+      className={cn(
+        "flex items-center gap-3 rounded-lg px-2.5 py-2 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+        active ? "bg-up-accent-soft" : "hover:bg-up-row",
+      )}
+    >
+      <PersonAvatar person={person} size="lg" />
+      <span className="min-w-0 flex-1">
+        <span className="flex items-baseline gap-2">
+          <span className="min-w-0 flex-1 truncate text-[15px] font-medium leading-5" data-testid="chat-row-name">
+            {personName(person)}
+          </span>
+          {last && (
+            <span className={cn("shrink-0 text-[11px] leading-4", unread ? "font-medium text-up-accent" : "text-muted-foreground")} data-testid="chat-row-time">
+              {listTime(last.at, now)}
+            </span>
+          )}
+        </span>
+        <span className="mt-0.5 flex items-center gap-2">
+          <span className="flex min-w-0 flex-1 items-center gap-1 text-[13px] leading-5 text-muted-foreground">
+            {last?.mine && last.status && <Ticks status={last.status} className="shrink-0" />}
+            <span className={cn("truncate", last?.kind !== "text" && "italic")} data-testid="chat-row-preview">
+              {last ? last.preview : ""}
+            </span>
+          </span>
+          {unread && (
+            <span
+              className="grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-up-accent px-1.5 text-[11px] font-semibold leading-none text-up-accent-foreground"
+              data-testid="chat-row-unread"
+              aria-label={`${conversation.unread} unread`}
+            >
+              {unreadLabel(conversation.unread)}
+            </span>
+          )}
+        </span>
+      </span>
+    </Link>
   );
 }
 

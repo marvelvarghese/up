@@ -102,6 +102,7 @@ export function resolveAppConfig(
 }
 
 let current: AppConfig = DEFAULT_APP_CONFIG;
+let installed: AppConfig | null = null;
 let serverHost: string | null = null;
 
 /**
@@ -121,14 +122,29 @@ export function rememberRequestHost(host: string | null): void {
  */
 export function appConfig(): AppConfig {
   if (typeof window === "undefined" && typeof process !== "undefined") {
-    return resolveAppConfig(process.env, DEFAULT_APP_CONFIG, serverHost);
+    // Client components rendered on the server read what <Providers> installed:
+    // the very config the browser will hydrate with. Next keeps the server-
+    // component graph (where the root layout records the host) and the SSR
+    // graph of client components as SEPARATE module instances, so `serverHost`
+    // is never set here; re-resolving would miss the environment the host
+    // names, render "target: stage" where the browser renders "locked to
+    // stage", and fail hydration (React #418, seen on stage). Server
+    // components, which <Providers> does not reach, still resolve per request.
+    return installed ?? resolveAppConfig(process.env, DEFAULT_APP_CONFIG, serverHost);
   }
   return current;
 }
 
-/** Install the resolved config in the browser. Idempotent; called by <Providers> on render. */
+/**
+ * Install the config the root layout resolved. Idempotent; called by
+ * <Providers> on every render, on the server (SSR of client components) and in
+ * the browser alike, so both render from the same values. Every console Worker
+ * serves one environment, so concurrent requests in one isolate install the
+ * same config.
+ */
 export function setAppConfig(config: AppConfig): void {
   current = config;
+  if (typeof window === "undefined") installed = config;
 }
 
 /**

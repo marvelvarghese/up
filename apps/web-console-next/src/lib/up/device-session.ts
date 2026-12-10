@@ -95,10 +95,10 @@ export interface TabChannel {
   close(): void;
 }
 
-export interface DeviceSessionDeps {
+export interface DeviceSessionDeps<C extends CryptoPort = CryptoPort> {
   orgId: string;
   userId: string;
-  openStore(options: OpenStoreOptions): Promise<CryptoPort>;
+  openStore(options: OpenStoreOptions): Promise<C>;
   api: MessagingPort;
   /** "Chrome on macOS". */
   deviceName(): string;
@@ -194,10 +194,10 @@ function randomTabId(): string {
 // The machine
 // ---------------------------------------------------------------------------
 
-export class DeviceSession {
+export class DeviceSession<C extends CryptoPort = CryptoPort> {
   private current: DeviceState = { status: "starting", step: "opening" };
   private readonly listeners = new Set<() => void>();
-  private crypto: CryptoPort | null = null;
+  private crypto: C | null = null;
   /** The record as last written to the store; `undefined` until a store is open. */
   private record: DeviceRecord | null | undefined;
   /** Bumped by every action that restarts the flow: stale continuations stop. */
@@ -209,7 +209,7 @@ export class DeviceSession {
   private topUpAgain = false;
   private disposed = false;
 
-  constructor(private readonly deps: DeviceSessionDeps) {
+  constructor(private readonly deps: DeviceSessionDeps<C>) {
     this.tabId = deps.tabId ?? randomTabId();
     if (deps.channel) this.unsubscribe = deps.channel.subscribe((message) => void this.onTabMessage(message));
   }
@@ -218,6 +218,24 @@ export class DeviceSession {
 
   get state(): DeviceState {
     return this.current;
+  }
+
+  /**
+   * The open crypto store, while this tab holds it: what messaging encrypts
+   * and decrypts with (UP3). Null in every state but a held store.
+   */
+  get store(): C | null {
+    return this.crypto;
+  }
+
+  /**
+   * The server said this device is revoked (the socket closed with 4002, or
+   * a device route answered 404 while ready): show the revoked screen.
+   */
+  markRevoked(): void {
+    if (this.current.status !== "ready" || !this.crypto) return;
+    ++this.generation;
+    this.set({ status: "revoked" });
   }
 
   subscribe = (listener: () => void): (() => void) => {
@@ -252,7 +270,7 @@ export class DeviceSession {
       if (run !== this.generation) return;
       if (!available) return this.set({ status: "no_storage" });
 
-      let crypto: CryptoPort;
+      let crypto: C;
       try {
         crypto = await this.deps.openStore({
           storeName: cryptoStoreName(this.deps.orgId, this.deps.userId),

@@ -16,11 +16,9 @@
     "lint": "eslint src",
     "test": "node --test test/roundtrip.test.mjs",
     "build:wasm": "bash scripts/build-in-docker.sh",
-    "verify:wasm": "node scripts/verify-pkg.mjs",
-    "test:browser": "playwright test"
+    "verify:wasm": "node scripts/verify-pkg.mjs"
   },
   "devDependencies": {
-    "@playwright/test": "^1.65.2",
     "@saas/eslint-config": "workspace:*",
     "@saas/tsconfig": "workspace:*",
     "typescript": "^5.8.3"

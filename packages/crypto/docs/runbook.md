@@ -47,8 +47,10 @@ One pull request, on purpose (risk UP-B: its API changes without notice):
 
 - `pnpm --filter @saas/crypto test` — PQXDH, 20 messages each way, export →
   import, the safety number, last-resort keys, sender keys.
-- `/lab/crypto` in the console — the same exchange in a browser; reload and
-  the session continues.
+- In a browser, through the real messenger: `pnpm --filter @saas/web-console-next-tests test:e2e`
+  (`e2e/chat.spec.ts`: two members, live and offline delivery, a reload, the
+  vault's non-extractable key, a tampered module refused). The `/lab/crypto`
+  page went with UP3.
 - The gzipped module must stay under 1.5 MB; the workflow fails above it.
 
 ## Rollback

@@ -3,7 +3,12 @@ name: Messenger shell
 # Up in a real browser, against a mocked API (tests/web-console-next/e2e):
 # the sign-in screen at 390 px and 1280 px, light and dark (login.spec.ts);
 # sign-in state → first run (the real crypto module, in its worker, with its
-# IndexedDB vault) → the messenger shell at 1280 px and at 390 px.
+# IndexedDB vault) → the messenger shell at 1280 px and at 390 px; and the
+# chat (UP3): two members in two browser contexts exchanging end-to-end
+# encrypted messages through an in-process fake of the messaging API and the
+# Mailbox socket (e2e/fake-up-server.ts), live and offline, with ticks,
+# unread counts, safety numbers and a changed identity. This is also where the
+# crypto module is tested in a browser since /lab/crypto went.
 #
 # Plain Actions, not an Orun lane: it deploys nothing, needs no workspace and
 # no secret, and reaches no deployed environment: every API request is
@@ -40,7 +45,7 @@ permissions:
 
 jobs:
   e2e:
-    name: First run and the shell in a headless browser
+    name: First run, the shell and the chat in a headless browser
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -64,7 +69,7 @@ jobs:
       - name: Install Chromium
         run: pnpm --filter @saas/web-console-next-tests exec playwright install --with-deps chromium
 
-      - name: Sign-in, first run, the shell at 1280 px and 390 px, against a mocked API
+      - name: Sign-in, first run, the shell, and two members chatting, against a mocked API
         run: pnpm --filter @saas/web-console-next-tests test:e2e
 
       - uses: actions/upload-artifact@v7

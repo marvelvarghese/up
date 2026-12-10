@@ -62,6 +62,7 @@ export class MockApi {
     { userId: "usr_000000000000000000000000000000e4", displayName: null, email: "elif.kaya@example.com", role: "viewer" },
   ];
   devices: MockDevice[] = [];
+  conversations: { id: string; kind: string; createdBy: string; createdAt: string; members: { userId: string; role: string; joinedAt: string }[] }[] = [];
   invitations: { id: string; email: string; role: string; status: string; invitedBy: string; expiresAt: string; createdAt: string; acceptedAt: null; revokedAt: null }[] = [];
   private serial = 0;
 
@@ -74,13 +75,21 @@ export class MockApi {
   /** Answer the API from here, and refuse everything else that is not this machine. */
   async install(context: BrowserContext): Promise<void> {
     await context.route(
-      (url) => !["localhost", "127.0.0.1"].includes(url.hostname),
+      (url) => !["localhost", "127.0.0.1"].includes(url.hostname) && !url.hostname.endsWith(".localhost"),
       (route) => {
         this.blocked.push(route.request().url());
         return route.abort();
       },
     );
     await context.route(/^https:\/\/up-api-edge-[a-z]+\.[a-z0-9-]+\.workers\.dev\//, (route) => this.handle(route));
+    // The device socket (UP3): an empty mailbox that answers pings.
+    await context.routeWebSocket(/\/devices\/dev_[0-9a-f]{32}\/socket$/, (ws) => {
+      const deviceId = /\/devices\/(dev_[0-9a-f]{32})\/socket$/.exec(ws.url())![1];
+      ws.send(JSON.stringify({ v: 1, type: "hello", deviceId, pending: 0 }));
+      ws.onMessage((message) => {
+        if (message === '{"v":1,"type":"ping"}') ws.send('{"v":1,"type":"pong"}');
+      });
+    });
   }
 
   /** A session that exists only in this browser profile's localStorage. */
@@ -281,6 +290,28 @@ export class MockApi {
           status: 201,
         };
       }
+    }
+
+    // Conversations (UP3): direct ones, enough for opening a chat.
+    if (rest === "/conversations") {
+      if (method === "GET") return { data: { conversations: this.conversations } };
+      if (method === "POST") {
+        const other = String((body as { userId?: unknown }).userId ?? "");
+        const existing = this.conversations.find((c) => c.members.some((m) => m.userId === other));
+        if (existing) return { data: { conversation: existing } };
+        const conversation = {
+          id: `cnv_${String(++this.serial).padStart(32, "0")}`,
+          kind: "direct",
+          createdBy: SELF_ID,
+          createdAt: "2026-12-10T10:00:00.000Z",
+          members: [SELF_ID, other].map((userId) => ({ userId, role: "member", joinedAt: "2026-12-10T10:00:00.000Z" })),
+        };
+        this.conversations.push(conversation);
+        return { data: { conversation }, status: 201 };
+      }
+    }
+    if (/^\/devices\/dev_[0-9a-f]{32}\/socket-tickets$/.test(rest) && method === "POST") {
+      return { data: { ticket: "t".repeat(43), expiresAt: "2026-12-10T10:00:30.000Z" }, status: 201 };
     }
 
     const deviceRoute = /^\/devices\/(dev_[0-9a-f]{32})(\/prekeys(\/count)?)?$/.exec(rest);
