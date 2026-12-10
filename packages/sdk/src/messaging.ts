@@ -2,6 +2,11 @@ import {
   MAILBOX_SUBPROTOCOL,
   MAILBOX_TICKET_SUBPROTOCOL_PREFIX,
   type AckEnvelopesResponse,
+  type CreateStatusRequest,
+  type CreateStatusResponse,
+  type DeleteStatusResponse,
+  type ListStatusResponse,
+  type StatusItemResponse,
   type ConversationResponse,
   type CreateConversationRequest,
   type ListConversationsResponse,
@@ -37,6 +42,46 @@ import type { RequestOptions, Transport } from "./transport.js";
  */
 export class MessagingClient {
   constructor(private readonly transport: Transport) {}
+
+  // ── Status (UP7): end-to-end encrypted, gone after 24 hours ──
+  //
+  // The server stores and serves ciphertext only. Encrypt the item under a
+  // fresh random key, post the ciphertext here, then send the key to every
+  // member device as an ordinary envelope with `sendMessage`. The server
+  // never sees the key and keeps no record of who viewed what.
+
+  /**
+   * POST /v1/organizations/:orgId/status — post one item. `409
+   * status_limit_reached` at 30 live items; `403 author_device_invalid` when
+   * `authorDeviceId` is not one of the caller's active devices here.
+   */
+  postStatus(orgId: string, body: CreateStatusRequest, opts: RequestOptions = {}): Promise<CreateStatusResponse> {
+    return this.transport.request<CreateStatusResponse>(
+      { method: "POST", path: `${base(orgId)}/status`, body },
+      opts,
+    );
+  }
+
+  /** GET /v1/organizations/:orgId/status — every live item of every active member, newest first, without ciphertext. */
+  listStatus(orgId: string, opts: RequestOptions = {}): Promise<ListStatusResponse> {
+    return this.transport.request<ListStatusResponse>({ method: "GET", path: `${base(orgId)}/status` }, opts);
+  }
+
+  /** GET /v1/organizations/:orgId/status/:statusId — one live item with its ciphertext. */
+  getStatus(orgId: string, statusId: string, opts: RequestOptions = {}): Promise<StatusItemResponse> {
+    return this.transport.request<StatusItemResponse>(
+      { method: "GET", path: `${base(orgId)}/status/${encodeURIComponent(statusId)}` },
+      opts,
+    );
+  }
+
+  /** DELETE /v1/organizations/:orgId/status/:statusId — the author only (403 for anyone else). */
+  deleteStatus(orgId: string, statusId: string, opts: RequestOptions = {}): Promise<DeleteStatusResponse> {
+    return this.transport.request<DeleteStatusResponse>(
+      { method: "DELETE", path: `${base(orgId)}/status/${encodeURIComponent(statusId)}` },
+      opts,
+    );
+  }
 
   /**
    * POST /v1/organizations/:orgId/devices

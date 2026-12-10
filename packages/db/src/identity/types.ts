@@ -19,6 +19,8 @@ export interface User {
   displayName: string | null;
   /** Slug of the org the user last worked in; a soft UI hint (see migration 160). */
   lastOrgSlug: string | null;
+  /** The person's about line: plain text, at most 140 characters, "" when unset (migration 230). */
+  about: string;
   status: string;
   createdAt: Date;
   updatedAt: Date;
@@ -210,7 +212,55 @@ export interface UpdateUserProfileInput {
   displayName?: string | null;
   /** Provide to change; omit to leave unchanged (partial update). */
   lastOrgSlug?: string | null;
+  /** Provide to change; omit to leave unchanged (partial update). "" clears it. */
+  about?: string;
   updatedAt: Date;
+}
+
+/**
+ * A user as the workspace directory shows them: the account, and the version
+ * of their profile photo (null when they have none). Read by the batch lookup
+ * in one statement.
+ */
+export type UserWithPhoto = User & { photoVersion: string | null };
+
+/** The profile photo types the server accepts (migration 230). */
+export type ProfilePhotoContentType = "image/webp" | "image/jpeg";
+
+/** A stored profile photo: the bytes (base64) and what describes them. */
+export interface ProfilePhoto {
+  userId: string;
+  contentType: ProfilePhotoContentType;
+  /** Standard padded base64 of the image bytes. */
+  data: string;
+  size: number;
+  /** 32 hex characters of the SHA-256 of the bytes. */
+  version: string;
+  updatedAt: Date;
+}
+
+export interface PutProfilePhotoInput {
+  userId: string;
+  contentType: ProfilePhotoContentType;
+  data: string;
+  size: number;
+  version: string;
+  updatedAt: Date;
+}
+
+/**
+ * identity_profile_photos (migration 230). Kept apart from IdentityRepository
+ * so the photo bytes are only ever read by the routes that serve them.
+ */
+export interface ProfilePhotoRepository {
+  /** The photo of `userId`, or not_found. */
+  getPhoto(userId: string): Promise<IdentityResult<ProfilePhoto>>;
+  /** Only the version of `userId`'s photo, or null when they have none. */
+  getPhotoVersion(userId: string): Promise<IdentityResult<string | null>>;
+  /** Insert or replace, in one statement. Not found when the account does not exist. */
+  putPhoto(input: PutProfilePhotoInput): Promise<IdentityResult<{ version: string; updatedAt: Date }>>;
+  /** Delete; `deleted` is false when there was nothing to delete. */
+  deletePhoto(userId: string): Promise<IdentityResult<{ deleted: boolean }>>;
 }
 
 export interface IdentityRepository {
@@ -223,7 +273,7 @@ export interface IdentityRepository {
    * never applies). Ids that name nobody are simply absent from the answer.
    * The workspace directory resolves names with this (up-messenger UP-6).
    */
-  getUsersByIds(ids: string[]): Promise<IdentityResult<User[]>>;
+  getUsersByIds(ids: string[]): Promise<IdentityResult<UserWithPhoto[]>>;
   updateUserProfile(userId: string, input: UpdateUserProfileInput): Promise<IdentityResult<User>>;
 
   createAuthIdentity(input: CreateAuthIdentityInput): Promise<IdentityResult<AuthIdentity>>;

@@ -154,8 +154,9 @@ export async function handleListDirectory(
     }
 
     // Every name and email in one call.
+    // The workspace goes along: each photo's URL is per workspace (UP7).
     const fetchUsers =
-      deps?.fetchUsers ?? ((ids: string[]) => fetchUsersByIds(env.IDENTITY_WORKER, ids, requestId));
+      deps?.fetchUsers ?? ((ids: string[]) => fetchUsersByIds(env.IDENTITY_WORKER, ids, requestId, orgIdParam));
     const usersResult = await fetchUsers(entries.map((entry) => entry.subjectId));
     if (!usersResult.ok) {
       return errorResponse("internal_error", "Directory unavailable", 503, requestId);
@@ -173,6 +174,8 @@ export async function handleListDirectory(
         email: user.email,
         role: highestOrganizationRole(entry.roles) ?? "none",
         joinedAt: entry.joinedAt.toISOString(),
+        about: user.about,
+        photo: user.photo,
       });
     }
     members.sort(byDisplayName);

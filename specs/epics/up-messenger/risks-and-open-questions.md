@@ -149,3 +149,25 @@ not examined in this task. The fix is live only once the merge has deployed;
 the check is that both addresses answer 404. Left open: the other ten private
 Workers rely on `workers_dev: false` alone (IMPLEMENTATION-STATUS.md has the
 table).
+
+## UP-N — profile photos and about lines are visible to the server (ACCEPTED)
+
+Added with UP7 (task UP-9). A member's profile photo and about line are NOT
+end-to-end encrypted. The server stores them in D1 and serves them to every
+member of a workspace the person belongs to, as WhatsApp does with profile
+photos for contacts. Whoever runs the server, or reads its database, can see
+every member's picture and about line.
+
+Why we carry it: encrypting a photo to every member device and re-encrypting
+it whenever someone joins is the same machinery as a group key, for a picture
+the person chose to show their whole workspace anyway. Messages and Status
+stay end-to-end encrypted; this is the only content the server can read.
+
+Limits on it: a photo is at most 64 KiB, a WebP or JPEG whose magic bytes the
+server checks; it is served only to someone who shares the workspace named in
+the URL with its owner (404 to anyone else), with `Cache-Control: private`;
+it goes when the person deletes it or their account. The about line is at most
+140 characters of plain text. The client should say plainly, where a person
+sets either, that other members can see it and the server stores it. A person
+who has left a workspace may keep, for up to a day, a copy of a photo their
+browser had already fetched.

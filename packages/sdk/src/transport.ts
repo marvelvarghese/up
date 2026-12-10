@@ -60,6 +60,16 @@ interface PerformInput {
   path: string;
   query?: Record<string, string | number | undefined> | undefined;
   body?: unknown;
+  /** A body sent as it is (an image), with its own content type, instead of JSON. */
+  rawBody?: { bytes: Uint8Array | ArrayBuffer | Blob; contentType: string } | undefined;
+}
+
+/** A binary answer: the bytes and what describes them. `bytes` is null on a 304. */
+export interface BinaryResponse {
+  status: number;
+  bytes: ArrayBuffer | null;
+  contentType: string | null;
+  etag: string | null;
 }
 
 /**
@@ -106,6 +116,39 @@ export class Transport {
    * paginated reads (security events, future feeds) can adopt the same
    * pattern.
    */
+  /**
+   * GET a binary resource (a profile photo). A 304 (when `opts.headers`
+   * carries `if-none-match`) comes back with `bytes: null`; any other non-2xx
+   * throws the decoded error, as `request` does.
+   */
+  async requestBinary(
+    input: { path: string; query?: Record<string, string | number | undefined> },
+    opts: RequestOptions = {},
+  ): Promise<BinaryResponse> {
+    const url = this.buildUrl(input.path, input.query);
+    const requestId = opts.requestId ?? generateRequestId();
+    const headers = new Headers();
+    for (const [k, v] of Object.entries(this.defaultHeaders)) headers.set(k, v);
+    if (this.auth) applyAuth(headers, this.auth);
+    headers.set("x-request-id", requestId);
+    if (opts.headers) {
+      for (const [k, v] of Object.entries(opts.headers)) headers.set(k, v);
+    }
+    const init: RequestInit = { method: "GET", headers };
+    if (opts.signal !== undefined) init.signal = opts.signal;
+    const response = await this.fetchImpl(url, init);
+    if (response.status === 304) {
+      return { status: 304, bytes: null, contentType: null, etag: response.headers.get("etag") };
+    }
+    if (!response.ok) throw await decodeError(response, requestId);
+    return {
+      status: response.status,
+      bytes: await response.arrayBuffer(),
+      contentType: response.headers.get("content-type"),
+      etag: response.headers.get("etag"),
+    };
+  }
+
   async requestWithEnvelope<T>(
     input: PerformInput,
     opts: RequestOptions = {},
@@ -125,7 +168,10 @@ export class Transport {
     if (this.auth) applyAuth(headers, this.auth);
 
     let body: BodyInit | undefined;
-    if (input.body !== undefined) {
+    if (input.rawBody !== undefined) {
+      headers.set("content-type", input.rawBody.contentType);
+      body = input.rawBody.bytes as BodyInit;
+    } else if (input.body !== undefined) {
       headers.set("content-type", "application/json");
       body = JSON.stringify(input.body);
     }

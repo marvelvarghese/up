@@ -544,6 +544,47 @@ export function createMembershipRepository(executor: SqlExecutor): MembershipRep
       }
     },
 
+    async listActiveMembersAmong(
+      orgId: string,
+      subjectIds: string[],
+    ): Promise<MembershipResult<Map<string, RoleAssignment[]>>> {
+      const map = new Map<string, RoleAssignment[]>();
+      if (subjectIds.length === 0) return { ok: true, value: map };
+      try {
+        // ONE statement for any number of subjects (the ids are one JSON
+        // parameter: D1 refuses more than a hundred bound ones). A subject is
+        // an active member when their member row is active AND they hold a
+        // live organization-scoped role; removing and leaving change both in
+        // one batch, so the two agree. Every live role of an active member
+        // comes back, project roles too, as the authorization context does.
+        const result = await executor.execute<Record<string, unknown>>(
+          `SELECT ra.*
+           FROM membership_role_assignments ra
+           JOIN membership_organization_members m
+             ON m.org_id = ra.org_id AND m.subject_id = ra.subject_id AND m.status = 'active'
+           WHERE ra.org_id = $1
+             AND ra.revoked_at IS NULL
+             AND ra.subject_id IN (SELECT value FROM json_each($2))
+             AND EXISTS (
+               SELECT 1 FROM membership_role_assignments o
+               WHERE o.org_id = ra.org_id AND o.subject_id = ra.subject_id
+                 AND o.scope_kind = 'organization' AND o.revoked_at IS NULL
+             )
+           ORDER BY ra.subject_id, ra.created_at, ra.id`,
+          [orgId, JSON.stringify([...new Set(subjectIds)])],
+        );
+        for (const row of result.rows) {
+          const ra = mapRoleAssignment(row);
+          const bucket = map.get(ra.subjectId);
+          if (bucket) bucket.push(ra);
+          else map.set(ra.subjectId, [ra]);
+        }
+        return { ok: true, value: map };
+      } catch (err) {
+        return safeError("Failed to list active members", err);
+      }
+    },
+
     async listDirectory(orgId: string): Promise<MembershipResult<DirectoryEntry[]>> {
       try {
         // Members and their roles in ONE statement. A member with two roles
@@ -976,17 +1017,15 @@ export function createMembershipRepository(executor: SqlExecutor): MembershipRep
       if (subjectIds.length === 0) return { ok: true, value: map };
       try {
         // PERF3 (task 0132): one batched query instead of N per-member queries.
-        // NOTE: use a parameterized IN (...) list of scalar text params rather
-        // than `= ANY($2)` with a JS array. The pg driver runs with
-        // `fetch_types: false` (executor.ts), which leaves array parameters
-        // without a resolvable element-type OID and makes `ANY($array)` throw
-        // at bind time — that surfaced as a hard 500 on the members list. A
-        // scalar IN list avoids array serialization entirely.
-        const placeholders = subjectIds.map((_, i) => `$${i + 2}`).join(", ");
+        // The ids travel as ONE JSON parameter that SQLite unpacks with
+        // json_each. The old `IN ($2, $3, …)` list bound one parameter per id
+        // plus the workspace, and D1 refuses a statement with more than a
+        // hundred: a full page of 100 members bound 101 and failed
+        // (up-messenger UP-9).
         const result = await executor.execute<Record<string, unknown>>(
           `SELECT * FROM membership_role_assignments
-           WHERE org_id = $1 AND subject_id IN (${placeholders}) AND revoked_at IS NULL`,
-          [orgId, ...subjectIds],
+           WHERE org_id = $1 AND subject_id IN (SELECT value FROM json_each($2)) AND revoked_at IS NULL`,
+          [orgId, JSON.stringify(subjectIds)],
         );
         for (const id of subjectIds) map.set(id, []);
         for (const row of result.rows) {

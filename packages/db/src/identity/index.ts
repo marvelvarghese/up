@@ -23,6 +23,12 @@ export type {
   ApiKeyPageQueryParams,
   ApiKeyPagedResult,
   UpdateUserProfileInput,
+  UserWithPhoto,
+  ProfilePhoto,
+  ProfilePhotoContentType,
+  ProfilePhotoRepository,
+  PutProfilePhotoInput,
 } from "./types.js";
 
 export { createIdentityRepository } from "./repository.js";
+export { createProfilePhotoRepository } from "./photos.js";

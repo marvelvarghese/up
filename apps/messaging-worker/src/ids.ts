@@ -37,6 +37,17 @@ export function conversationPublicId(uuid: string): string {
   return `cnv_${uuidToHex(uuid)}`;
 }
 
+/** `sts_<32 hex>` → the Status item's UUID, or null when it is not one. */
+export function parseStatusPublicId(publicId: string): string | null {
+  if (!publicId.startsWith("sts_")) return null;
+  return hexToUuid(publicId.slice(4));
+}
+
+/** A Status item's UUID → its public id, `sts_<32 hex>`. */
+export function statusPublicId(uuid: string): string {
+  return `sts_${uuidToHex(uuid)}`;
+}
+
 const ENVELOPE_ID_RE = /^env_[0-9a-f]{32}$/;
 
 /** `env_<32 hex>`: the only spelling of an envelope id (lowercase, so ids sort as text). */

@@ -9,8 +9,13 @@ import type {
   SessionResponse,
   UpdateProfileRequest,
 } from "@saas/contracts/auth";
+import type {
+  DeleteProfilePhotoResponse,
+  ProfilePhotoContentType,
+  PutProfilePhotoResponse,
+} from "@saas/contracts/people";
 
-import type { RequestOptions, Transport } from "./transport.js";
+import type { BinaryResponse, RequestOptions, Transport } from "./transport.js";
 
 /**
  * Auth resource client (Task 0103).
@@ -127,7 +132,7 @@ export class AuthClient {
     );
   }
 
-  /** PATCH /v1/auth/profile */
+  /** PATCH /v1/auth/profile — display name, about line (UP7), last workspace. */
   updateProfile(
     input: UpdateProfileRequest,
     opts: RequestOptions = {},
@@ -138,6 +143,44 @@ export class AuthClient {
         path: "/v1/auth/profile",
         body: input,
       },
+      opts,
+    );
+  }
+
+  /**
+   * PUT /v1/auth/profile/photo — set the profile photo (up-messenger UP7).
+   *
+   * `bytes` is a square WebP or JPEG of at most 64 KiB; the server checks the
+   * magic bytes against `contentType` (415 when they disagree, 413 when it is
+   * too large). NOT end-to-end encrypted: every member of the person's
+   * workspaces can see it.
+   */
+  setProfilePhoto(
+    bytes: Uint8Array | ArrayBuffer | Blob,
+    contentType: ProfilePhotoContentType,
+    opts: RequestOptions = {},
+  ): Promise<PutProfilePhotoResponse> {
+    return this.transport.request<PutProfilePhotoResponse>(
+      { method: "PUT", path: "/v1/auth/profile/photo", rawBody: { bytes, contentType } },
+      opts,
+    );
+  }
+
+  /** DELETE /v1/auth/profile/photo */
+  deleteProfilePhoto(opts: RequestOptions = {}): Promise<DeleteProfilePhotoResponse> {
+    return this.transport.request<DeleteProfilePhotoResponse>(
+      { method: "DELETE", path: "/v1/auth/profile/photo" },
+      opts,
+    );
+  }
+
+  /**
+   * GET /v1/auth/profile/photo — the signed-in person's own photo, as bytes.
+   * Pass the version from `getProfile().user.photo` so the browser may cache it.
+   */
+  getProfilePhoto(version?: string, opts: RequestOptions = {}): Promise<BinaryResponse> {
+    return this.transport.requestBinary(
+      { path: "/v1/auth/profile/photo", ...(version ? { query: { v: version } } : {}) },
       opts,
     );
   }

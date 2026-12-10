@@ -184,6 +184,22 @@ describe("messaging-worker deployment config", () => {
       }
     });
   });
+
+  describe("the Status sweep (UP7)", () => {
+    const withTriggers = template as unknown as { triggers?: { crons?: string[] } };
+    const renderedTriggers = rendered as unknown as { triggers?: { crons?: string[] }; env: Record<string, { triggers?: unknown }> };
+
+    it("runs every ten minutes, inherited by every environment, and survives rendering", () => {
+      expect(withTriggers.triggers).toEqual({ crons: ["*/10 * * * *"] });
+      expect(renderedTriggers.triggers).toEqual({ crons: ["*/10 * * * *"] });
+      // No environment overrides it (wrangler inherits `triggers`).
+      for (const env of ["dev", "stage", "prod"]) expect(renderedTriggers.env[env]!.triggers).toBeUndefined();
+    });
+
+    it("has a scheduled handler on the Worker's entry module", () => {
+      expect(read("apps/messaging-worker/src/index.ts")).toMatch(/async scheduled\(/);
+    });
+  });
 });
 
 describe("api-edge reaches the messaging worker", () => {

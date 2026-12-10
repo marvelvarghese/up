@@ -104,3 +104,15 @@ exercised by hand under `wrangler dev` (see
   10,000.
 - **`409 device_numbers_exhausted`**: the member has registered 127 devices in
   that workspace. Numbers are never reused; there is no way to free one.
+- **`POST /status` answers `409 status_limit_reached`**: the member has 30
+  live Status items in this workspace. One expires 24 hours after it was
+  posted, or the member deletes one.
+- **`POST /status` answers `403 author_device_invalid`**: `authorDeviceId` is
+  not one of the caller's active devices in this workspace (revoked, another
+  member's, another workspace's).
+- **A Status item answers 404 to a member**: it has expired (24 hours), its
+  author deleted it, or its author has left the workspace. Expired items are
+  never served, whether or not the cron has deleted them yet.
+- **Expired Status rows linger**: the Cron Trigger (`*/10 * * * *`) is not
+  running. Check the Worker's triggers in the dashboard; posting and listing
+  also delete their own workspace's expired rows.

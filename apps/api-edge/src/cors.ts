@@ -25,10 +25,14 @@ const ALLOWED_HEADERS = [
   "x-request-id",
   "traceparent",
   "idempotency-key",
+  // Profile photos (UP7) answer a conditional request with 304.
+  "if-none-match",
 ].join(", ");
 
 const EXPOSED_HEADERS = [
   "x-request-id",
+  // A profile photo's version (UP7).
+  "etag",
 ].join(", ");
 
 const ALLOWED_METHODS = "GET, POST, PUT, PATCH, DELETE, OPTIONS";

@@ -35,4 +35,13 @@ export type {
 
 export { createMessagingRepository, CONSUME_ONE_TIME_PREKEYS_SQL } from "./repository.js";
 export { createConversationRepository } from "./conversations.js";
+export { createStatusRepository } from "./status.js";
+export type {
+  StatusRepository,
+  StatusRepositoryError,
+  StatusResult,
+  StatusItem,
+  StatusItemMeta,
+  CreateStatusItemInput,
+} from "./status.js";
 export type { SqlExecutor, SqlExecutorResult, SqlRow } from "../d1/executor.js";

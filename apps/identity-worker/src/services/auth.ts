@@ -78,7 +78,7 @@ export interface LoginWithOAuthError {
 
 export interface GetSessionResult {
   session: { id: string; expiresAt: Date; createdAt: Date };
-  user: { id: string; email: string; displayName: string | null; lastOrgSlug: string | null };
+  user: { id: string; email: string; displayName: string | null; lastOrgSlug: string | null; about: string };
 }
 
 export interface GetSessionError {
@@ -108,7 +108,7 @@ export interface ResolveBearerError {
 }
 
 export interface UpdateProfileResult {
-  user: { id: string; email: string; displayName: string | null; lastOrgSlug: string | null };
+  user: { id: string; email: string; displayName: string | null; lastOrgSlug: string | null; about: string };
 }
 
 export interface UpdateProfileError {
@@ -197,6 +197,7 @@ export function createAuthService(deps: AuthServiceDeps) {
         email: user.email,
         displayName: user.displayName,
         lastOrgSlug: user.lastOrgSlug,
+        about: user.about,
       },
     };
   }
@@ -472,7 +473,7 @@ export function createAuthService(deps: AuthServiceDeps) {
 
     async updateProfile(
       token: string,
-      input: { displayName?: string | null; lastOrgSlug?: string | null },
+      input: { displayName?: string | null; lastOrgSlug?: string | null; about?: string },
     ): Promise<UpdateProfileResult | UpdateProfileError> {
       // Validate session
       const sessionResult = await getSession(token);
@@ -494,13 +495,17 @@ export function createAuthService(deps: AuthServiceDeps) {
       }
 
       // Partial update: forward only the fields the caller provided.
-      const patch: { displayName?: string | null; lastOrgSlug?: string | null; updatedAt: Date } = {
+      const patch: { displayName?: string | null; lastOrgSlug?: string | null; about?: string; updatedAt: Date } = {
         updatedAt: now(),
       };
       const changedFields: string[] = [];
       if (input.displayName !== undefined) {
         patch.displayName = input.displayName;
         changedFields.push("displayName");
+      }
+      if (input.about !== undefined) {
+        patch.about = input.about;
+        changedFields.push("about");
       }
       if (input.lastOrgSlug !== undefined) {
         patch.lastOrgSlug = input.lastOrgSlug;
@@ -533,6 +538,7 @@ export function createAuthService(deps: AuthServiceDeps) {
           email: user.email,
           displayName: user.displayName,
           lastOrgSlug: user.lastOrgSlug,
+          about: user.about,
         },
       };
     },

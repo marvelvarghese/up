@@ -11,6 +11,8 @@ import { handleListInvitations } from "./handlers/list-invitations.js";
 import { handleRevokeInvitation } from "./handlers/revoke-invitation.js";
 import { handleAcceptInvitation } from "./handlers/accept-invitation.js";
 import { handleAuthorizationContext } from "./handlers/authorization-context.js";
+import { handleActiveMembers } from "./handlers/active-members.js";
+import { INTERNAL_ACTIVE_MEMBERS_PATH } from "@saas/contracts/people";
 import { handleSyncAccountChildren } from "./handlers/sync-account-children.js";
 import { handleResolveBillingParent } from "./handlers/resolve-billing-parent.js";
 import { handleCreateServicePrincipalBinding, handleListServicePrincipalBindings, handleRevokeServicePrincipalBinding } from "./handlers/service-principal-bindings.js";
@@ -76,6 +78,17 @@ export async function route(request: Request, env: Env): Promise<Response> {
     if (url.pathname === "/v1/internal/membership/authorization-context") {
       if (request.method === "POST") {
         return handleAuthorizationContext(request, env, requestId);
+      }
+      return methodNotAllowed(requestId);
+    }
+
+    // Internal batch membership check (up-messenger UP-9): which of these
+    // subjects are active members of a workspace, in one call. Used by
+    // messaging-worker's sends and identity-worker's photo route.
+    // Service-binding only — not routed by api-edge.
+    if (url.pathname === INTERNAL_ACTIVE_MEMBERS_PATH) {
+      if (request.method === "POST") {
+        return handleActiveMembers(request, env, requestId);
       }
       return methodNotAllowed(requestId);
     }

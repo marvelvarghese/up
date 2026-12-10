@@ -7,6 +7,7 @@
 // id. These answer every member, by name.
 
 import type { PublicMember } from "./membership.js";
+import type { MembershipFact } from "./policy.js";
 
 // ── The directory ───────────────────────────────────────────
 
@@ -20,6 +21,10 @@ export interface DirectoryMember {
   /** Their organization role; the highest one if they hold several. */
   role: string;
   joinedAt: string;
+  /** Their about line, "" when they have not written one. Plain text, at most 140 characters. */
+  about: string;
+  /** Their profile photo in this workspace, or null when they have none. */
+  photo: ProfilePhotoRef | null;
 }
 
 /** `GET /v1/organizations/{org}/directory`, sorted by display name. */
@@ -146,14 +151,105 @@ export const INTERNAL_USERS_BATCH_MAX = 500;
 export interface BatchUsersRequest {
   /** Public user ids (`usr_…`). Ids that name nobody are left out of the answer. */
   userIds: string[];
+  /**
+   * The workspace (`org_…`) the answer is for. A photo's URL is per
+   * workspace, so `photo` is filled in only when this is given; without it
+   * every `photo` is null.
+   */
+  orgId?: string;
 }
 
 export interface BatchUser {
   id: string;
   email: string;
   displayName: string | null;
+  /** "" when unset. */
+  about: string;
+  photo: ProfilePhotoRef | null;
 }
 
 export interface BatchUsersResponse {
   users: BatchUser[];
+}
+
+// ── Profiles: the about line and the photo (up-messenger UP7) ─
+//
+// NEITHER IS END-TO-END ENCRYPTED, exactly as on WhatsApp. The server stores
+// them and shows them to every member of a workspace the person belongs to.
+
+export const PROFILE_LIMITS = {
+  /** The about line, in characters (Unicode code points), after trimming. */
+  aboutMaxLength: 140,
+  /** A profile photo, in bytes. The client uploads a square image this small. */
+  photoMaxBytes: 65_536,
+  /** The only photo types accepted, checked against the bytes' magic numbers. */
+  photoContentTypes: ["image/webp", "image/jpeg"] as const,
+  /**
+   * How long a browser may keep a photo it fetched with the version in the
+   * URL. The URL changes whenever the picture does, so this only bounds how
+   * long someone who left a workspace keeps the copy they already had.
+   */
+  photoMaxAgeSeconds: 86_400,
+} as const;
+
+export type ProfilePhotoContentType = (typeof PROFILE_LIMITS.photoContentTypes)[number];
+
+/** Where a person's photo is, and which picture it is. */
+export interface ProfilePhotoRef {
+  /**
+   * A path on the edge (`/v1/organizations/{org}/members/{user}/photo?v=…`).
+   * Fetch it with the session's `Authorization` header: it is served only to
+   * members of that workspace. The `v` changes when the picture does.
+   */
+  url: string;
+  /** Opaque; changes whenever the picture changes. Also the ETag. */
+  version: string;
+}
+
+/** The path a member's photo is served on, in one workspace. */
+export function memberPhotoPath(orgPublicId: string, userId: string, version: string): string {
+  return `/v1/organizations/${encodeURIComponent(orgPublicId)}/members/${encodeURIComponent(userId)}/photo?v=${encodeURIComponent(version)}`;
+}
+
+/** The path the signed-in person's own photo is served on. */
+export function ownPhotoPath(version: string): string {
+  return `/v1/auth/profile/photo?v=${encodeURIComponent(version)}`;
+}
+
+/** `PUT /v1/auth/profile/photo` (raw image body) */
+export interface PutProfilePhotoResponse {
+  photo: ProfilePhotoRef & { contentType: ProfilePhotoContentType; size: number };
+}
+
+/** `DELETE /v1/auth/profile/photo` */
+export interface DeleteProfilePhotoResponse {
+  photo: null;
+  /** False when there was no photo to delete. */
+  deleted: boolean;
+}
+
+// ── membership-worker's internal batch membership check ─────
+// Service binding only: api-edge routes no path under /v1/internal/.
+
+export const INTERNAL_ACTIVE_MEMBERS_PATH = "/v1/internal/membership/active-members";
+
+/** The most subject ids one check accepts. */
+export const INTERNAL_ACTIVE_MEMBERS_MAX = 500;
+
+export interface ActiveMembersRequest {
+  /** The workspace's UUID (as the authorization-context route takes it). */
+  orgId: string;
+  /** Subject ids (`usr_…`). Duplicates are answered once. */
+  subjectIds: string[];
+}
+
+export interface ActiveMember {
+  subjectId: string;
+  /** Every live role they hold in the workspace, as policy facts. */
+  memberships: MembershipFact[];
+}
+
+/** Only the subjects that are active members of the workspace appear. */
+export interface ActiveMembersResponse {
+  members: ActiveMember[];
 }

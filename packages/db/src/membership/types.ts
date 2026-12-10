@@ -264,6 +264,16 @@ export interface MembershipRepository {
    * per-subject `listRoleAssignments`; the live repository always implements it.
    */
   listRoleAssignmentsForSubjects?(orgId: Uuid, subjectIds: string[]): Promise<MembershipResult<Map<string, RoleAssignment[]>>>;
+  /**
+   * Which of `subjectIds` are ACTIVE members of the workspace (an active
+   * member row and a live organization-scoped role), each with every live
+   * role they hold in it. Subjects that are not active members are absent from
+   * the map. One statement for any number of ids (up-messenger UP-9: the
+   * internal batch route messaging-worker's sends and identity-worker's photo
+   * route ask). Optional so the older unit-test fakes need not implement it;
+   * the live repository always does.
+   */
+  listActiveMembersAmong?(orgId: Uuid, subjectIds: string[]): Promise<MembershipResult<Map<string, RoleAssignment[]>>>;
   revokeRoleAssignment(orgId: Uuid, assignmentId: string, revokedAt: Date): Promise<MembershipResult<RoleAssignment>>;
   revokeAllRoleAssignments(orgId: Uuid, subjectId: string, revokedAt: Date): Promise<MembershipResult<RoleAssignment[]>>;
   countActiveOwners(orgId: Uuid): Promise<MembershipResult<number>>;

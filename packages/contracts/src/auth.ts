@@ -18,6 +18,13 @@ export interface AuthUser {
    * hint. Optional: only the profile/session read populates it.
    */
   lastOrgSlug?: string | null;
+  /** The about line (up-messenger UP7): plain text, at most 140 characters, "" when unset. */
+  about?: string;
+  /**
+   * The person's own profile photo, on `GET /v1/auth/profile` only: where to
+   * fetch it (`/v1/auth/profile/photo?v=…`) and its version; null when none.
+   */
+  photo?: { url: string; version: string } | null;
 }
 
 export interface LoginStartResponse {
@@ -104,6 +111,12 @@ export interface UpdateProfileRequest {
   displayName?: string | null;
   /** Omit to leave unchanged (partial update). */
   lastOrgSlug?: string | null;
+  /**
+   * The about line (up-messenger UP7). Omit to leave unchanged; "" or null
+   * clears it. Plain text on one line, at most 140 characters after trimming.
+   * Not end-to-end encrypted: every member of your workspaces can read it.
+   */
+  about?: string | null;
 }
 
 export interface ApiSuccessEnvelope<T> {

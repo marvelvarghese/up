@@ -27,7 +27,7 @@ spec:
     # advisory: they are runtime calls, not deploy order. A pull request deploys
     # nothing, so nothing on one waits.
     - component: membership-worker
-    # Its tables come from packages/db migrations 200 to 202. Advisory, like
+    # Its tables come from packages/db migrations 200 to 202 and 231. Advisory, like
     # every peer edge: until they have applied, its routes answer 503.
     - component: db-migrate
     - component: policy-worker

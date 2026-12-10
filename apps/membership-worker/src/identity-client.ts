@@ -27,6 +27,8 @@ export async function fetchUsersByIds(
   identityWorker: Fetcher | undefined,
   userIds: string[],
   requestId: string,
+  /** The workspace (`org_…`) the answer is for; photo URLs are per workspace. */
+  orgId?: string,
 ): Promise<UsersByIdResult> {
   const unique = [...new Set(userIds)];
   if (unique.length === 0) return { ok: true, users: new Map() };
@@ -42,7 +44,7 @@ export async function fetchUsersByIds(
         "x-request-id": requestId,
         "x-internal-caller": INTERNAL_CALLER,
       },
-      body: JSON.stringify({ userIds: unique }),
+      body: JSON.stringify(orgId ? { userIds: unique, orgId } : { userIds: unique }),
     });
   } catch {
     return { ok: false };
@@ -61,10 +63,16 @@ export async function fetchUsersByIds(
   const users = new Map<string, BatchUser>();
   for (const user of data.users) {
     if (!user || typeof user.id !== "string" || typeof user.email !== "string") continue;
+    const photo = user.photo;
     users.set(user.id, {
       id: user.id,
       email: user.email,
       displayName: typeof user.displayName === "string" ? user.displayName : null,
+      about: typeof user.about === "string" ? user.about : "",
+      photo:
+        photo && typeof photo.url === "string" && typeof photo.version === "string"
+          ? { url: photo.url, version: photo.version }
+          : null,
     });
   }
   return { ok: true, users };

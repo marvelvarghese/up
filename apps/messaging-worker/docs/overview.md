@@ -4,7 +4,7 @@ Cloudflare Worker for the Up messenger key directory (devices, public prekeys, p
 
 Part of the up runtime: a Cloudflare Worker deployed per environment (`stage`, `prod`; `dev` is verify-only). Not publicly routable — reached only through `api-edge` service bindings.
 
-It is the server half of end-to-end encryption, and it is deliberately small. It stores each member's devices and their **public** prekeys, and hands a sender the bundle it needs to start a Signal session with a device. It knows which conversations exist and who is in them. It takes ciphertext envelopes from a sender, checks they cover exactly the devices they must, and hands each to the recipient device's Mailbox, which keeps it until that device acknowledges it. It does not link libsignal. A key is opaque bytes of a checked length and a message is opaque bytes of a bounded length; private keys, sessions and plaintext never reach it.
+It is the server half of end-to-end encryption, and it is deliberately small. It stores each member's devices and their **public** prekeys, and hands a sender the bundle it needs to start a Signal session with a device. It knows which conversations exist and who is in them. It takes ciphertext envelopes from a sender, checks they cover exactly the devices they must, and hands each to the recipient device's Mailbox, which keeps it until that device acknowledges it. It also keeps Status (UP7): end-to-end encrypted updates, stored as ciphertext and served to the workspace for 24 hours, then deleted. It does not link libsignal. A key is opaque bytes of a checked length and a message is opaque bytes of a bounded length; private keys, sessions and plaintext never reach it.
 
 ## Routes
 
@@ -26,6 +26,16 @@ All under `/v1/organizations/{org}`, answered in the `{ data, meta }` envelope. 
 | `POST` | `/devices/{dev}/socket-tickets` | A single-use ticket, good for 30 seconds, to open the device's socket |
 | `GET` | `/devices/{dev}/socket` | WebSocket upgrade to the device's Mailbox. No session: the ticket, in `Sec-WebSocket-Protocol`, is the credential |
 | `POST` | `/devices/{dev}/acks` | `{ ids }`: delete envelopes the device has processed (also a socket frame) |
+| `POST` | `/status` | `{ authorDeviceId, ciphertext }`: post one encrypted Status item (UP7). Answers `{ id: sts_…, createdAt, expiresAt }`; expires 24 hours later. 30 live items per member per workspace (`409 status_limit_reached`); `authorDeviceId` must be one of the caller's active devices here (`403 author_device_invalid`) |
+| `GET` | `/status` | Every live item of every active member, newest first, as metadata (`id, authorUserId, authorDeviceId, createdAt, expiresAt, size`); no ciphertext |
+| `GET` | `/status/{id}` | One live item with its ciphertext. Expired, deleted, another workspace's, or by someone who has left: 404 |
+| `DELETE` | `/status/{id}` | The author takes it down. Another member: 403 |
+
+The Status key is not sent to these routes. The author's client sends it to
+every member device as an ordinary envelope through
+`POST /conversations/{cnv}/messages`, which treats every envelope `type` as
+opaque bytes and needed no change. Who has viewed an item travels back to its
+author the same way. The server stores no key and no view.
 
 Wire types, limits and the socket's frame protocol: `packages/contracts/src/messaging.ts`. Client: `packages/sdk/src/messaging.ts`.
 
@@ -47,6 +57,10 @@ Wire types, limits and the socket's frame protocol: `packages/contracts/src/mess
 | A frame a device sends | 64 KiB of text |
 | Sends | 300 a minute per session, 600 a minute per account, 6000 a minute per workspace |
 | Bundle fetches | 60 a minute per session and per account |
+| Status ciphertext | 1 byte to 700 KiB, canonical padded base64; the body 1 MiB |
+| Live Status items | 30 per member per workspace |
+| A Status item is served for | 24 hours, then deleted by the cron (every 10 minutes) |
+| Status routes | 240 a minute per session, 2400 a minute per workspace |
 
 ## Depends on
 

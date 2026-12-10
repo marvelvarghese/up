@@ -12,6 +12,8 @@ import { handleOAuthStart } from "./handlers/oauth-start.js";
 import { handleOAuthCallback } from "./handlers/oauth-callback.js";
 import { handleCreateApiKey, handleListApiKeys, handleRevokeApiKey } from "./handlers/api-key-admin.js";
 import { handleInternalUsersBatch } from "./handlers/internal-users-batch.js";
+import { handleProfilePhoto } from "./handlers/profile-photo.js";
+import { handleMemberPhoto } from "./handlers/member-photo.js";
 import { INTERNAL_USERS_BATCH_PATH } from "@saas/contracts/people";
 import { errorResponse, notFound, methodNotAllowed, arrivedOnPublicHostname } from "./http.js";
 
@@ -19,6 +21,8 @@ const ORG_API_KEYS_RE = /^\/v1\/organizations\/[^/]+\/api-keys$/;
 const ORG_API_KEY_ID_RE = /^\/v1\/organizations\/[^/]+\/api-keys\/[^/]+$/;
 const OAUTH_START_RE = /^\/v1\/auth\/oauth\/[^/]+\/start$/;
 const OAUTH_CALLBACK_RE = /^\/v1\/auth\/oauth\/[^/]+\/callback$/;
+// Profile photos (up-messenger UP7): a member's, read through a workspace.
+const MEMBER_PHOTO_RE = /^\/v1\/organizations\/([^/]+)\/members\/([^/]+)\/photo$/;
 import { generateRequestId } from "./ids.js";
 
 const REQUEST_ID_RE = /^[\w-]{1,128}$/;
@@ -84,6 +88,19 @@ export async function route(request: Request, env: Env): Promise<Response> {
     if (url.pathname === "/v1/auth/profile") {
       if (request.method !== "GET" && request.method !== "PATCH") return methodNotAllowed(requestId);
       return handleProfile(request, env, requestId);
+    }
+
+    if (url.pathname === "/v1/auth/profile/photo") {
+      if (request.method !== "GET" && request.method !== "PUT" && request.method !== "DELETE") {
+        return methodNotAllowed(requestId);
+      }
+      return handleProfilePhoto(request, env, requestId);
+    }
+
+    const memberPhoto = url.pathname.match(MEMBER_PHOTO_RE);
+    if (memberPhoto) {
+      if (request.method !== "GET") return methodNotAllowed(requestId);
+      return handleMemberPhoto(request, env, requestId, memberPhoto[1]!, memberPhoto[2]!);
     }
 
     // OAuth sign-in (pre-organization, identity-owned). Browser-redirect flow.

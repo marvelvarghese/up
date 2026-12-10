@@ -63,7 +63,10 @@ export type RouteFamily =
   | "messaging"
   | "prekey_bundles"
   | "messaging_send"
-  | "messaging_socket";
+  | "messaging_socket"
+  | "profile_photo"
+  | "photos"
+  | "status";
 
 interface BucketLimits {
   /** Bucket capacity (max tokens). */
@@ -172,6 +175,27 @@ const LIMITS: Record<RouteFamily, FamilyConfig> = {
   messaging_socket: {
     identity: { limit: 300, windowSec: 60 },
     org: { limit: 3000, windowSec: 60 },
+  },
+  // Up messenger UP7: the signed-in person's own profile photo (upload,
+  // delete, read). No workspace in the path, so only the caller's bucket
+  // applies. An upload is at most 64 KiB; thirty a minute is far more than a
+  // person changing their picture needs.
+  profile_photo: {
+    identity: { limit: 30, windowSec: 60 },
+    org: { limit: 300, windowSec: 60 },
+  },
+  // Up messenger UP7: members' photos, read through a workspace. Opening the
+  // app fetches one per member the first time (a hundred at most), then the
+  // browser's cache answers: the URL carries the version.
+  photos: {
+    identity: { limit: 600, windowSec: 60 },
+    org: { limit: 6000, windowSec: 60 },
+  },
+  // Up messenger UP7: Status (post, list, fetch an item, delete). Viewing
+  // fetches one item at a time; posting is capped at 30 live items anyway.
+  status: {
+    identity: { limit: 240, windowSec: 60 },
+    org: { limit: 2400, windowSec: 60 },
   },
 };
 

@@ -15,6 +15,7 @@ import {
   type RegisteredDevice,
 } from "./helpers";
 import type { FakeSocket } from "./mailbox-runtime";
+import { sweepExpiredStatus } from "@messaging-worker/scheduled";
 
 // The promise this product makes, checked against storage itself.
 //
@@ -35,9 +36,15 @@ import type { FakeSocket } from "./mailbox-runtime";
 // The server never sees plaintext, so what stands in for it here is the
 // ciphertext: random bytes around a marker no other value contains. If those
 // bytes show up anywhere they should not be, in any encoding, this fails.
+//
+// Status (UP7) is in the exchange too: Alice posts an encrypted Status item
+// and sends its key to every member device as an ordinary message. The item's
+// ciphertext may be in exactly one place, `messaging_status_items.ciphertext`
+// of its own row, until it expires; its key travels like any message.
 
 const DAVE = `usr_${"da7e".padStart(32, "0")}`;
 const MARKER = "PLAINTEXT-WOULD-BE-HERE";
+const STATUS_MARKER = "STATUS-PLAINTEXT-WOULD-BE-HERE";
 
 interface Sent {
   bytes: Buffer;
@@ -66,6 +73,8 @@ describe("what the server holds after a conversation", () => {
   let devices: { alicePhone: RegisteredDevice; aliceLaptop: RegisteredDevice; bobPhone: RegisteredDevice; davePhone: RegisteredDevice };
   let direct: string;
   let group: string;
+  /** The Status item Alice posted: its ciphertext and its id. */
+  let status: { bytes: Buffer; id: string };
 
   async function register(user: string, key: string, identity: number): Promise<RegisteredDevice> {
     const request = registration({ identity, name: `${key} browser`, oneTime: 3, kyberOneTime: 3 });
@@ -126,6 +135,20 @@ describe("what the server holds after a conversation", () => {
     // A typing indicator.
     await post(ALICE, direct, alicePhone, [bobPhone, aliceLaptop], true);
 
+    // Alice posts a Status item, then sends its key to every member device as
+    // an ordinary message (the server cannot tell the two kinds apart).
+    const statusBytes = Buffer.concat([randomBytes(64), Buffer.from(STATUS_MARKER), randomBytes(64)]);
+    const posted = await h.call("POST", `/v1/organizations/${ORG_A_PUBLIC}/status`, ALICE, {
+      authorDeviceId: alicePhone.id,
+      ciphertext: statusBytes.toString("base64"),
+    });
+    expect(posted.status).toBe(201);
+    status = { bytes: statusBytes, id: (await json<{ data: { status: { id: string } } }>(posted)).data.status.id };
+    await post(ALICE, group, alicePhone, [aliceLaptop, bobPhone, davePhone]);
+    // Bob views it, and tells Alice so with another ordinary message.
+    expect((await h.call("GET", `/v1/organizations/${ORG_A_PUBLIC}/status/${status.id}`, BOB)).status).toBe(200);
+    await post(BOB, direct, bobPhone, [alicePhone, aliceLaptop]);
+
     // Membership changes, which are audited.
     await h.call("PUT", `/v1/organizations/${ORG_A_PUBLIC}/conversations/${group}/members`, ALICE, { remove: [DAVE] });
     await post(ALICE, group, alicePhone, [aliceLaptop, bobPhone]);
@@ -177,6 +200,32 @@ describe("what the server holds after a conversation", () => {
     return { found, cells, tables: tables.length };
   }
 
+  it("the Status item's ciphertext is in exactly one cell, its own row's ciphertext, exactly as posted", () => {
+    const needles = [STATUS_MARKER, Buffer.from(STATUS_MARKER).toString("hex"), status.bytes.toString("hex")];
+    const exact = status.bytes.toString("base64");
+    const tables = (
+      h.database.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all() as Array<{ name: string }>
+    ).map((t) => t.name);
+    const found: string[] = [];
+    for (const table of tables) {
+      for (const row of h.database.db.prepare(`SELECT * FROM "${table}"`).all() as Array<Record<string, unknown>>) {
+        for (const [column, value] of Object.entries(row)) {
+          if (value === null) continue;
+          if (forms(value).some((form) => form.includes(exact) || needles.some((needle) => form.includes(needle)))) {
+            found.push(`${table}.${column}${value === exact ? " (exact)" : ""}`);
+          }
+        }
+      }
+    }
+    expect(found).toEqual(["messaging_status_items.ciphertext (exact)"]);
+    // And no Mailbox holds it: only its key travelled there, inside an envelope.
+    for (const device of Object.values(devices)) {
+      const everything = JSON.stringify(Object.values(h.mailbox(device).dump()).flatMap((t) => t.map((r) => Object.values(r).flatMap(forms))));
+      expect(everything).not.toContain(STATUS_MARKER);
+      expect(everything).not.toContain(exact);
+    }
+  });
+
   it("no table in the database holds any message bytes, in any encoding", () => {
     const result = leaks();
     expect(result.tables).toBeGreaterThan(20);
@@ -203,7 +252,8 @@ describe("what the server holds after a conversation", () => {
       h.database.db.prepare("SELECT DISTINCT type FROM events_event_log ORDER BY type").all() as Array<{ type: string }>
     ).map((r) => r.type);
     expect(types).toEqual(["conversation.created", "conversation.member_removed", "device.registered"]);
-    // 7 stored sends and one ephemeral happened. None left a row.
+    // 9 stored sends, one ephemeral, a Status post and a Status view happened.
+    // None left a row.
     expect(h.database.count("events_event_log")).toBe(4 + 2 + 1);
   });
 
@@ -219,9 +269,11 @@ describe("what the server holds after a conversation", () => {
       "messaging_conversations",
       "messaging_devices",
       "messaging_prekeys",
+      "messaging_status_items",
     ]);
 
     const users = new Set([ALICE, BOB, DAVE]);
+    const deviceUuids = new Set(Object.values(devices).map((d) => d.uuid));
     const uploadedKeys = new Set<string>();
     const uploadedNames = new Set<string>();
     for (const request of registrations.values()) {
@@ -276,6 +328,18 @@ describe("what the server holds after a conversation", () => {
         signature: nullable((v) => uploadedKeys.has(v as string)),
         consumed_at: nullable(isTimestamp),
         created_at: isTimestamp,
+      },
+      // A Status item: ids, a size, two timestamps, and the ciphertext the
+      // author posted, byte for byte. No key, no kind, no caption, no views.
+      messaging_status_items: {
+        id: isUuid,
+        org_id: (v) => v === ORG_A,
+        author_user_id: (v) => v === ALICE,
+        author_device_id: (v) => deviceUuids.has(v as string),
+        ciphertext: (v) => v === status.bytes.toString("base64"),
+        size: (v) => v === status.bytes.length,
+        created_at: isTimestamp,
+        expires_at: isTimestamp,
       },
     };
 
@@ -350,6 +414,27 @@ describe("what the server holds after a conversation", () => {
         expect(String(row.value)).toMatch(/^[0-9a-f]{32}$|^\d+$/);
       }
     }
+  });
+
+  it("a Status item expires 24 hours after it was posted, and then the sweep leaves no trace of it", async () => {
+    const row = h.database.db.prepare("SELECT created_at, expires_at FROM messaging_status_items").get() as {
+      created_at: string;
+      expires_at: string;
+    };
+    expect(Date.parse(row.expires_at) - Date.parse(row.created_at)).toBe(24 * 3_600_000);
+
+    // The cron, a second after expiry.
+    expect(await sweepExpiredStatus(h.env, new Date(Date.parse(row.expires_at) + 1000))).toBe(1);
+    const everything = (
+      h.database.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{ name: string }>
+    )
+      .flatMap(({ name }) => h.database.db.prepare(`SELECT * FROM "${name}"`).all() as Array<Record<string, unknown>>)
+      .flatMap((r) => Object.values(r).flatMap((v) => (v === null ? [] : forms(v))))
+      .join("\n");
+    expect(everything).not.toContain(STATUS_MARKER);
+    expect(everything).not.toContain(status.bytes.toString("base64"));
+    expect(everything).not.toContain(status.bytes.toString("hex"));
+    expect((await h.call("GET", `/v1/organizations/${ORG_A_PUBLIC}/status/${status.id}`, BOB)).status).toBe(404);
   });
 
   it("once everything is acked, no message bytes remain anywhere at all", async () => {

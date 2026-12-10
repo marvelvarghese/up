@@ -14,6 +14,11 @@
 // is in this Worker's own script, so its first deploy needs no placeholder.
 // A migration tag is applied once per deployed Worker and never edited: the
 // next change to the class list is a new entry with tag "v2".
+//
+// The Cron Trigger (UP7) deletes Status items more than 24 hours old, every
+// ten minutes. Reads never depend on it: every read filters expired items
+// out. `triggers` is inherited by every environment, as in metering-worker
+// and webhooks-worker.
 {
   "name": "up-messaging-worker",
   "compatibility_date": "2025-05-01",
@@ -31,6 +36,9 @@
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["Mailbox"] }
   ],
+  "triggers": {
+    "crons": ["*/10 * * * *"]
+  },
   "env": {
     "dev": {
       "vars": {

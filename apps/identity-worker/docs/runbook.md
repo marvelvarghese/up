@@ -21,6 +21,14 @@ exercised through `api-edge` (this Worker has no public URL).
 
 ## Common failures
 
+- **A profile photo upload answers 415**: the bytes are not the WebP or JPEG
+  the `Content-Type` says (a PNG renamed `.webp` is the usual case). 413: it is
+  over 64 KiB; the client resizes before uploading.
+- **A member's photo answers 404 to a member who should see it**: check that
+  both people are active members of the workspace in the URL (the directory
+  hands out one URL per workspace); a 503 means membership-worker could not be
+  asked.
+
 - **Missing `WIRING_*` secret at deploy**: the infrastructure terraform
   upstream has not applied — check that lane first; within one
   convergence run the DAG guarantees order.

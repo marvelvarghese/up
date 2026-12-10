@@ -171,17 +171,40 @@ function fetcher(handle: (url: string, init: RequestInit) => Response | Promise<
   } as unknown as Fetcher;
 }
 
-/** membership-worker's `POST /v1/internal/membership/authorization-context`. */
-export function membershipFetcher(directory: Directory): Fetcher {
+/** Every call the Worker made to membership-worker, by route, in order. */
+export interface MembershipCalls {
+  authorizationContext: string[];
+  activeMembers: string[][];
+}
+
+/**
+ * membership-worker's two internal routes the Worker uses:
+ * `POST /v1/internal/membership/authorization-context` (one subject) and
+ * `POST /v1/internal/membership/active-members` (a set, UP-9). Each call is
+ * recorded in `calls`.
+ */
+export function membershipFetcher(
+  directory: Directory,
+  calls: MembershipCalls = { authorizationContext: [], activeMembers: [] },
+): Fetcher {
   return fetcher((url, init) => {
-    if (!url.endsWith("/v1/internal/membership/authorization-context")) {
-      return new Response("not found", { status: 404 });
+    if (url.endsWith("/v1/internal/membership/authorization-context")) {
+      const body = JSON.parse(String(init.body)) as { subject: { id: string }; orgId: string };
+      calls.authorizationContext.push(body.subject.id);
+      return Response.json({
+        data: { memberships: directory.facts(body.orgId, body.subject.id) },
+        meta: { requestId: "req_membership", cursor: null },
+      });
     }
-    const body = JSON.parse(String(init.body)) as { subject: { id: string }; orgId: string };
-    return Response.json({
-      data: { memberships: directory.facts(body.orgId, body.subject.id) },
-      meta: { requestId: "req_membership", cursor: null },
-    });
+    if (url.endsWith("/v1/internal/membership/active-members")) {
+      const body = JSON.parse(String(init.body)) as { orgId: string; subjectIds: string[] };
+      calls.activeMembers.push(body.subjectIds);
+      const members = body.subjectIds
+        .map((subjectId) => ({ subjectId, memberships: directory.facts(body.orgId, subjectId) }))
+        .filter((member) => member.memberships.length > 0);
+      return Response.json({ data: { members }, meta: { requestId: "req_membership", cursor: null } });
+    }
+    return new Response("not found", { status: 404 });
   });
 }
 
@@ -206,6 +229,8 @@ export interface Harness {
   directory: Directory;
   /** The Mailbox Durable Objects: one per device that has been addressed. */
   mailboxes: MailboxRuntime;
+  /** Every call made to membership-worker. */
+  membershipCalls: MembershipCalls;
   /** The Mailbox of a device in workspace A (or the workspace given). */
   mailbox(device: RegisteredDevice | string, orgId?: string): FakeObject;
   /** Call the Worker as `subjectId`, the way api-edge forwards a request. */
@@ -221,9 +246,10 @@ export function createHarness(options: TestDatabaseOptions = {}): Harness {
     .add(ORG_A, BOB, "builder")
     .add(ORG_B, CAROL, "owner");
   const mailboxes = new MailboxRuntime();
+  const membershipCalls: MembershipCalls = { authorizationContext: [], activeMembers: [] };
   const env: Env = {
     PLATFORM_DB: database.binding,
-    MEMBERSHIP_WORKER: membershipFetcher(directory),
+    MEMBERSHIP_WORKER: membershipFetcher(directory, membershipCalls),
     POLICY_WORKER: policyFetcher(),
     MAILBOX: mailboxes.namespace,
     ENVIRONMENT: "test",
@@ -233,6 +259,7 @@ export function createHarness(options: TestDatabaseOptions = {}): Harness {
     database,
     directory,
     mailboxes,
+    membershipCalls,
     mailbox(device, orgId = ORG_A) {
       return mailboxes.object(`${orgId}/${typeof device === "string" ? device : device.uuid}`);
     },

@@ -116,6 +116,7 @@ export {
   type ClientOptions,
   type RequestOptions,
   type SuccessEnvelope,
+  type BinaryResponse,
 } from "./transport.js";
 
 // Typed error hierarchy.
@@ -170,9 +171,16 @@ export type {
   DeclineMyInvitationResponse,
   InvitationUnavailableReason,
   LeaveOrganizationResponse,
+  ProfilePhotoRef,
+  ProfilePhotoContentType,
+  PutProfilePhotoResponse,
+  DeleteProfilePhotoResponse,
 } from "@saas/contracts/people";
 
 export {
+  PROFILE_LIMITS,
+  memberPhotoPath,
+  ownPhotoPath,
   DIRECTORY_PAGE_MAX,
   directoryDisplayName,
   buildJoinLink,
@@ -367,11 +375,19 @@ export type {
   EphemeralEnvelope,
   MailboxServerFrame,
   MailboxClientFrame,
+  CreateStatusRequest,
+  CreateStatusResponse,
+  StatusItemSummary,
+  ListStatusResponse,
+  StatusItemResponse,
+  DeleteStatusResponse,
 } from "@saas/contracts/messaging";
 
 export {
   MESSAGING_LIMITS,
   MESSAGING_ERROR_CODES,
+  STATUS_LIMITS,
+  STATUS_ERROR_CODES,
   MAILBOX_SUBPROTOCOL,
   MAILBOX_TICKET_SUBPROTOCOL_PREFIX,
   MAILBOX_FRAME_VERSION,
