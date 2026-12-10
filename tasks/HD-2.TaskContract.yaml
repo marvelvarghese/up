@@ -1,0 +1,30 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: HD-2
+  title: "Hardening: Firefox, Safari and mobile browsers"
+spec:
+  goal: "Up works in current Chrome, Firefox, Safari and mobile Safari and Chrome, proven by CI."
+  affects:
+    - ".github/workflows/**"
+    - "AGENTS.md"
+    - "README.md"
+    - "ai/context/operations.md"
+    - "apps/web-console-next/**"
+    - "packages/contracts/**"
+    - "packages/crypto/**"
+    - "packages/sdk/**"
+    - "pnpm-lock.yaml"
+    - "specs/epics/**"
+    - "tasks/**"
+    - "tests/**"
+    - "default/up/contracts"
+    - "default/up/contracts-tests"
+    - "default/up/crypto"
+    - "default/up/sdk"
+    - "default/up/web-console-next"
+    - "default/up/web-console-next-tests"
+  doneWhen:
+    - "the end-to-end suite runs green in Chromium, Firefox and WebKit in CI"
+    - "a two-browser chat works between Safari on iOS and Chrome on Android on stage"
+  gates: []
