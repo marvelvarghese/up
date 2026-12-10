@@ -15,6 +15,7 @@ the code departed from `design.md`.
 | UP6 — the chat feels finished | | |
 | UP7 — the sign-in screen (UP-8) | Built: the login page is a WhatsApp-style welcome, email, six-box code and "Profile info" flow; onboarding and `/join` restyled to match; the "Bearer token" tab removed. Not live until merged | UP-8 |
 | UP7 — profiles and Status | Server half built (UP-9): profile photos and the about line, end-to-end encrypted Status that expires after 24 hours, the membership batch check, and the members-list fix. Migrations 230 and 231. Not live until merged; the client half (uploading a photo, encrypting Status, sending its key) is a separate task | UP-9 |
+| UP3 — delivery latency (UP-11) | Causes of the ~4 s live delivery measured on stage and fixed in code (send route, Mailbox, client outbox). The "under a second on stage" line needs the deploy and a re-run of the live measurement | UP-11 |
 
 ## UP1 — the crypto core (UP-2)
 
@@ -1140,6 +1141,87 @@ lookups already did.
   answer is the same in practice; the old path read roles only.
 - **The send route was not touched for Status**: confirmed by test, not by
   change.
+
+## UP3 — delivery latency (UP-11)
+
+A live check on stage (two browser contexts, both signed in, the sender
+pressing send, the receiver waiting for the text) took 3.8–4.3 s; the same
+check against the e2e fake server took 33–85 ms. So the time was in the real
+path. It was measured, not guessed: a probe wrapped `fetch` and `WebSocket` in
+both pages (times only, no bodies) and read each response's `Server-Timing`.
+
+### What one message cost on stage (2026-12-10, before the fix)
+
+| | first message of a chat | every later message |
+|---|---|---|
+| send click → text on the other screen | 4.3 s | 1.3–1.8 s (median ~1.5 s) |
+| `POST …/messages`, time to first byte | 1.7–1.8 s, twice | 1.4–1.7 s |
+| of which: edge rate limit (`edge_ratelimit`) | 0.37–0.41 s (cold) | ~0.04 s |
+| edge idempotency lookup (`edge_idem`, Cache API + KV get) | ~0.2 s | ~0.2 s |
+| edge auth + per-account limit | ~0.05 s | ~0.05 s |
+| messaging-worker (`edge_downstream`) | ~0.75 s | 0.75–0.8 s |
+| after `edge_total`, untimed: the idempotency KV **put** | ~0.6 s | ~0.6 s |
+| envelope on the receiver's socket → stored → drawn | — | 0.02–0.4 s |
+
+The receiver's socket was open and the Mailbox pushed at once: frames
+arrived ~50–100 ms after the Mailbox call ended. No poll, no hibernation
+problem, no render debounce. The delay was in the send.
+
+### The causes, their share, and the fix
+
+1. **The first message of a chat paid for the device list twice (≈2.5 s of
+   the 4.3 s).** The list starts unknown; the first send went out with no
+   envelopes, came back 409 (a full send round trip, 1.8 s), then the bundle
+   fetch, then the real send. *Fix:* opening a thread whose list is unknown
+   (`setViewing`) sends an empty **ephemeral** request (it can deliver nothing
+   even when it succeeds), takes the list from the 409 and starts the
+   sessions, while the member is still typing. The first message is then one
+   request. The 409 path is unchanged and still covers a list that changes.
+2. **Edge idempotency on the send route (≈0.8 s of every send: ~0.2 s before
+   delivery, ~0.6 s after).** The KV get ran before the worker was called;
+   the KV put ran after it, before the answer went back. *Fix:* the send route
+   no longer goes through the edge store (the key is still checked and
+   forwarded). Each Mailbox remembers `sendKey` = sending device + key for a
+   day (`send_keys`) and answers a repeat with the first copy's id, storing
+   and pushing nothing. A repeated send therefore still lands once, which is
+   what the edge store was for, at a cost of one SQLite read in an object that
+   is already being called. Tested: same key → one copy and the same ids; new
+   key or no key → a new copy; the key is scoped to the device; a 409 under a
+   key does not burn it.
+3. **Five calls in a row inside messaging-worker (≈0.75 s).** membership-worker,
+   policy-worker, the D1 snapshot, membership-worker again (active members),
+   then the Mailboxes. *Fix:* the workspace check runs beside the D1 snapshot
+   and the active-member check; the answers keep their order (a caller who
+   fails the workspace check gets that 404 whatever the reads found) and no
+   Mailbox is called before every check has passed. The route now reports
+   `msg_authz`, `msg_load`, `msg_members` and `msg_deliver` in
+   `Server-Timing`, so the next measurement shows the split this one could
+   not.
+4. **A text waited behind a receipt (up to one whole send, ~1.5 s, on
+   messages sent soon after receiving one).** The outbox drained one entry at
+   a time, and the delivered receipt for the last incoming message is usually
+   ahead of the reply. Seen live: a text's POST started 5 ms after a receipt's
+   POST ended. *Fix:* two lanes, texts and receipts, each oldest first and
+   each with its own pump; encrypting and starting sessions stay one at a
+   time across both (the crypto worker serialises anyway), only the network
+   calls overlap.
+
+### What is left, and what to expect
+
+- Expected after deploy, for a warm chat: about 0.6–0.9 s from send to the
+  other screen (edge ~0.1 s, the worker's slowest read chain plus one Mailbox
+  call, the push, the receiver's decrypt and IndexedDB commit), and the
+  sender's tick ~0.6 s sooner than the message used to arrive. Not measured
+  yet: the deploy is the owner's.
+- Not changed: the receiver commits with `durability: "strict"` before it
+  shows and acks a message (0.02–0.4 s measured). The ack-after-durable rule
+  depends on it.
+- Not changed: the first request after an idle spell pays the rate limiter's
+  cold Durable Object (~0.4 s) and a socket ticket costs ~0.9 s downstream on
+  a reconnect. Neither is on a warm send's path.
+- If the D1 reads alone keep a send near a second, the next levers are D1
+  read replicas (a setting, not changed here) or a short in-isolate cache of
+  the membership answer (a choice about how fast removal must bite).
 
 ## Departures from the design
 

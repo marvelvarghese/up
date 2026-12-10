@@ -6,6 +6,8 @@ import type {
   SentEnvelope,
 } from "@saas/contracts/messaging";
 import { MESSAGING_ERROR_CODES } from "@saas/contracts/messaging";
+import { parseIdempotencyKey } from "@saas/contracts/idempotency";
+import { createTimings } from "@saas/contracts/timing";
 import { createSqlExecutor } from "@saas/db/d1";
 import { createConversationRepository } from "@saas/db/messaging";
 import type { Env } from "../env.js";
@@ -39,6 +41,19 @@ import { bodyError, conversationError, mailboxMissing, unavailable } from "./sha
  *      device. If not: 409 with the list, and nothing has been written.
  *   7. only now is any Mailbox called. Nothing above this line writes.
  *
+ * LATENCY (UP-11). Steps 2 and 3 to 5 are reads that do not depend on each
+ * other, so they run AT THE SAME TIME: the workspace check (membership-worker,
+ * then policy-worker) beside the D1 snapshot followed by the active-member
+ * check. The order of the ANSWERS is unchanged: a caller who fails step 2 gets
+ * that refusal whatever the reads found, and no Mailbox is called before every
+ * check has passed. Each phase is reported in `Server-Timing` (msg_*).
+ *
+ * REPEATS. The request's Idempotency-Key goes to every Mailbox with its copy
+ * (as `sendKey`, scoped to the sending device). A Mailbox that has seen the
+ * key answers the first copy's id and stores nothing, so a send repeated after
+ * a lost answer delivers once. The edge keeps no idempotency record for this
+ * route: its KV read and write cost ~0.8 s on every send.
+ *
  * BETWEEN 6 AND 7 the world can move, because D1 and the Mailboxes share no
  * transaction:
  *   - a device REVOKED in that window refuses the envelope itself (its
@@ -66,41 +81,63 @@ export async function handleSendMessage(
   const input = valid.value;
 
   if (mailboxMissing(env)) return unavailable(requestId);
-  const authorized = await authorizeMember(env, actor, orgId, requestId);
-  if (!authorized.ok) return authorized.response;
-
   const me = actor.subjectId;
-  const executor = createSqlExecutor(env.PLATFORM_DB!);
-  let context;
-  try {
-    const loaded = await createConversationRepository(executor).loadSendContext(orgId, conversationId);
-    if (!loaded.ok) return conversationError(loaded.error, requestId);
-    context = loaded.value;
-  } finally {
-    await executor.dispose();
-  }
+  const timings = createTimings();
+  const timed = (response: Response): Response => {
+    const header = timings.header();
+    if (header) response.headers.set("Server-Timing", header);
+    return response;
+  };
+
+  // The reads, side by side (see LATENCY above). Nothing here writes.
+  const authorizing = timings.measure("msg_authz", () => authorizeMember(env, actor, orgId, requestId));
+  const reading = (async () => {
+    const executor = createSqlExecutor(env.PLATFORM_DB!);
+    let loaded;
+    try {
+      loaded = await timings.measure("msg_load", () =>
+        createConversationRepository(executor).loadSendContext(orgId, conversationId),
+      );
+    } finally {
+      await executor.dispose();
+    }
+    if (!loaded.ok || !loaded.value.members.some((member) => member.userId === me)) {
+      return { loaded, activeOthers: null };
+    }
+    const others = loaded.value.members.map((member) => member.userId).filter((userId) => userId !== me);
+    const activeOthers = await timings.measure("msg_members", () => activeMembersAmong(env, others, orgId, requestId));
+    return { loaded, activeOthers };
+  })();
+  // Settle both before answering, so a refusal never races a read still in flight.
+  const [authorized, read] = await Promise.allSettled([authorizing, reading]);
+  if (authorized.status === "rejected") throw authorized.reason;
+  if (!authorized.value.ok) return timed(authorized.value.response);
+  if (read.status === "rejected") throw read.reason;
+  const { loaded, activeOthers: activeOrNull } = read.value;
+  if (!loaded.ok) return timed(conversationError(loaded.error, requestId));
+  const context = loaded.value;
 
   if (!context.members.some((member) => member.userId === me)) {
-    return errorResponse("not_found", "Not found", 404, requestId);
+    return timed(errorResponse("not_found", "Not found", 404, requestId));
   }
   const senderDevice = context.devices.find(
     (device) => device.id === input.senderDeviceId && device.userId === me,
   );
   if (!senderDevice) {
-    return errorResponse(
-      MESSAGING_ERROR_CODES.SENDER_DEVICE_INVALID,
-      "senderDeviceId is not one of your active devices in this workspace.",
-      403,
-      requestId,
+    return timed(
+      errorResponse(
+        MESSAGING_ERROR_CODES.SENDER_DEVICE_INVALID,
+        "senderDeviceId is not one of your active devices in this workspace.",
+        403,
+        requestId,
+      ),
     );
   }
 
-  // The caller's own membership was just established by authorizeMember.
-  const others = context.members.map((member) => member.userId).filter((userId) => userId !== me);
-  const activeOthers = await activeMembersAmong(env, others, orgId, requestId);
   // Not knowing is not "no": guessing either way would change who this
   // message is encrypted to. The client retries.
-  if (!activeOthers) return unavailable(requestId);
+  const activeOthers = activeOrNull;
+  if (!activeOthers) return timed(unavailable(requestId));
 
   const expected: DeviceListEntry[] = [];
   const expectedIds = new Set<string>();
@@ -124,18 +161,20 @@ export async function handleSendMessage(
       missing: missing.map(devicePublicId),
       extra: extra.map(devicePublicId),
     };
-    return errorResponse(
+    return timed(errorResponse(
       MESSAGING_ERROR_CODES.DEVICE_LIST_MISMATCH,
       "The envelopes do not match the conversation's devices. Nothing was stored. Encrypt for exactly the devices listed and send again.",
       409,
       requestId,
       { ...details },
-    );
+    ));
   }
 
   // ── Delivery. Everything above was a read. ──
   const sentAt = Date.now();
-  const outcomes = await Promise.all(
+  const key = parseIdempotencyKey(request.headers.get("idempotency-key"));
+  const sendKey = key.ok && key.key ? `${input.senderDeviceId}:${key.key}` : undefined;
+  const outcomes = await timings.measure("msg_deliver", () => Promise.all(
     input.envelopes.map((envelope) =>
       deliverEnvelope(env, orgId, envelope.deviceId, {
         conversationId: conversationPublicId(conversationId),
@@ -146,9 +185,10 @@ export async function handleSendMessage(
         ciphertext: envelope.ciphertext,
         sentAt,
         ephemeral: input.ephemeral,
+        ...(sendKey ? { sendKey } : {}),
       }),
     ),
-  );
+  ));
 
   const stored: SentEnvelope[] = [];
   const dropped: string[] = [];
@@ -165,17 +205,17 @@ export async function handleSendMessage(
   // someone will not get, and the sender has to know.
   if (failed.length > 0 && !input.ephemeral) {
     const details: DeliveryIncompleteDetails = { delivered: stored, failed };
-    return errorResponse(
+    return timed(errorResponse(
       MESSAGING_ERROR_CODES.DELIVERY_INCOMPLETE,
       "Some devices' mailboxes could not be reached. Send again: a device that already has this message ignores the repeat.",
       502,
       requestId,
       { ...details },
-    );
+    ));
   }
 
   // The answer never says whether a recipient's socket was open: that would
   // be presence, and the server has none to give.
   const body: SendMessageResponse = { sentAt: new Date(sentAt).toISOString(), envelopes: stored, dropped };
-  return successResponse(body, requestId, 201);
+  return timed(successResponse(body, requestId, 201));
 }
