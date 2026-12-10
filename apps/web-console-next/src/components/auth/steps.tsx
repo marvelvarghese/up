@@ -3,7 +3,6 @@
 import * as React from "react";
 import { Camera, Loader2, User, X } from "lucide-react";
 import type { OAuthProviderInfo } from "@saas/contracts/auth";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/cn";
 import { formatCountdown, type CodeDigits } from "@/lib/auth/sign-in";
 import { StepScreen } from "./auth-frame";
@@ -326,12 +325,17 @@ export function NameStep({
   onSubmit,
   busy,
   error,
+  photoUrl = null,
+  onPickPhoto,
 }: {
   name: string;
   onNameChange: (value: string) => void;
   onSubmit: () => void;
   busy: boolean;
   error: string | null;
+  /** The cropped photo to upload with the name (UP7), as a preview URL. */
+  photoUrl?: string | null;
+  onPickPhoto: () => void;
 }) {
   return (
     <form
@@ -357,24 +361,28 @@ export function NameStep({
         </p>
         <div className="mx-auto mt-8 grid place-items-center">
           <div className="relative">
-            <span className="grid h-28 w-28 place-items-center rounded-full bg-muted text-muted-foreground" aria-hidden>
-              <User className="h-14 w-14" strokeWidth={1.5} />
-            </span>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <button
-                  type="button"
-                  aria-disabled="true"
-                  aria-label="Add a profile photo (coming soon)"
-                  data-testid="photo-soon"
-                  onClick={(e) => e.preventDefault()}
-                  className="absolute bottom-0.5 right-0.5 grid h-9 w-9 cursor-not-allowed place-items-center rounded-full border-2 border-background bg-up-accent/60 text-up-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-up-accent"
-                >
-                  <Camera className="h-4 w-4" aria-hidden />
-                </button>
-              </TooltipTrigger>
-              <TooltipContent>Profile photos are coming soon</TooltipContent>
-            </Tooltip>
+            <button
+              type="button"
+              onClick={onPickPhoto}
+              aria-label={photoUrl ? "Change your profile photo" : "Add a profile photo"}
+              className="grid h-28 w-28 place-items-center overflow-hidden rounded-full bg-muted text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-up-accent"
+              data-testid="name-photo"
+            >
+              {photoUrl ? (
+                <img src={photoUrl} alt="" className="h-full w-full object-cover" data-testid="name-photo-preview" />
+              ) : (
+                <User className="h-14 w-14" strokeWidth={1.5} aria-hidden />
+              )}
+            </button>
+            <button
+              type="button"
+              aria-label={photoUrl ? "Change your profile photo" : "Add a profile photo"}
+              data-testid="photo-add"
+              onClick={onPickPhoto}
+              className="absolute bottom-0.5 right-0.5 grid h-9 w-9 place-items-center rounded-full border-2 border-background bg-up-accent text-up-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-up-accent"
+            >
+              <Camera className="h-4 w-4" aria-hidden />
+            </button>
           </div>
         </div>
         <div className="mx-auto mt-8 w-full max-w-[19rem]">

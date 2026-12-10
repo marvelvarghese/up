@@ -7,6 +7,7 @@
  *   /w/{workspace}/c/{chat}           a conversation
  *   /w/{workspace}/c/{chat}/info      …with the contact's info beside it (a third pane)
  *   /w/{workspace}/c/{chat}/safety    …with the safety number in that pane
+ *   /w/{workspace}/status             the Status tab       (UP7; the viewer opens over it)
  *   /w/{workspace}/settings           the settings menu    (and Profile beside it)
  *   /w/{workspace}/settings/{section} one settings section
  *
@@ -16,7 +17,7 @@
  */
 
 export const SETTINGS_SECTIONS = [
-  { id: "profile", label: "Profile", hint: "Your name and email" },
+  { id: "profile", label: "Profile", hint: "Name, photo and about" },
   { id: "devices", label: "Devices", hint: "Browsers signed in as you" },
   { id: "workspace", label: "Workspace", hint: "People and invitations" },
   { id: "appearance", label: "Appearance", hint: "Light, dark or system" },
@@ -45,16 +46,22 @@ export function chatPanelPath(orgSlug: string, chatId: string, panel: ChatPanel)
   return `${chatPath(orgSlug, chatId)}/${panel}`;
 }
 
+export function statusPath(orgSlug: string): string {
+  return `/w/${enc(orgSlug)}/status`;
+}
+
 export function settingsPath(orgSlug: string, section?: SettingsSection): string {
   return section ? `/w/${enc(orgSlug)}/settings/${section}` : `/w/${enc(orgSlug)}/settings`;
 }
 
-export type ListPane = "chats" | "settings";
+export type ListPane = "chats" | "status" | "settings";
 
 export type DetailPane =
   /** Nothing open: the lock mark and the line about encryption. */
   | { kind: "empty" }
   | { kind: "chat"; chatId: string }
+  /** The Status tab on a wide screen: a hint beside the list (the viewer is full screen). */
+  | { kind: "status" }
   | { kind: "settings"; section: SettingsSection };
 
 export interface ShellView {
@@ -97,6 +104,9 @@ export function shellView(orgSlug: string, segments: readonly string[]): ShellVi
       backHref: workspacePath(orgSlug),
     };
   }
+  if (first === "status") {
+    return { list: "status", detail: { kind: "status" }, phonePane: "list", backHref: workspacePath(orgSlug) };
+  }
   if (first === "settings") {
     if (isSettingsSection(second)) {
       return {
@@ -115,6 +125,11 @@ export function shellView(orgSlug: string, segments: readonly string[]): ShellVi
     };
   }
   return { list: "chats", detail: { kind: "empty" }, phonePane: "list", backHref: workspacePath(orgSlug) };
+}
+
+/** The phone's bottom tab bar (UP7) shows on the chat list and the Status list, nowhere else. */
+export function showsTabBar(view: ShellView): boolean {
+  return view.phonePane === "list" && (view.list === "chats" || view.list === "status");
 }
 
 /** The widest viewport that is laid out as a phone (one pane). */

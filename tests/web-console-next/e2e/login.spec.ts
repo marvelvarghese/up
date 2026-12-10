@@ -168,7 +168,7 @@ test.describe("sign-in at 390 px", () => {
 
     // No name yet: "Profile info" asks for one.
     await expect(page.getByTestId("name-input")).toBeFocused();
-    await expect(page.getByTestId("photo-soon")).toHaveAttribute("aria-disabled", "true");
+    await expect(page.getByTestId("photo-add")).toBeEnabled();
     await page.getByTestId("name-next").click();
     await expect(page.getByTestId("name-error")).toHaveText("Enter your name.");
     await page.getByTestId("name-input").fill("Asha Rao");

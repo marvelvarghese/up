@@ -10,13 +10,17 @@ import { clearLastOrgSlug, readLastOrgSlug } from "@/lib/last-org";
 import { qk, useApiQuery } from "@/lib/query";
 import { useSession } from "@/lib/session";
 import { useRequireAuth } from "@/lib/use-async";
-import { paneVisibility, shellView, workspacePath } from "@/lib/up/routes";
+import { paneVisibility, shellView, showsTabBar, workspacePath } from "@/lib/up/routes";
 import { ChatListPane } from "./chat-list";
 import { ChatPanel } from "./contact-info";
 import { ConversationPane, EmptyDetail, Splash } from "./conversation";
 import { DeviceGate } from "./device-gate";
 import { DeviceProvider } from "./device-provider";
 import { MessengerProvider } from "./messenger-provider";
+import { NavRail, TabBar } from "./nav";
+import { PhotoProvider } from "./photos";
+import { StatusDetail, StatusListPane } from "./status-pane";
+import { StatusProvider } from "./status-provider";
 import { SettingsDetail, SettingsMenuPane } from "./settings";
 import { UpMark } from "./up-mark";
 import { WorkspaceProvider } from "./workspace-context";
@@ -94,15 +98,19 @@ export function WorkspaceShell({ orgSlug }: { orgSlug: string }) {
 
   return (
     <WorkspaceProvider value={{ org, user: profile.data }}>
+      <PhotoProvider key={org.id} orgId={org.id}>
       <LastOrgRecorder />
       {/* Keyed: another workspace or member is another device and another store. */}
       <DeviceProvider key={`${org.id}:${profile.data.id}`} orgId={org.id} userId={profile.data.id}>
         <DeviceGate>
           <MessengerProvider>
-            <Panes orgSlug={org.slug} />
+            <StatusProvider>
+              <Panes orgSlug={org.slug} />
+            </StatusProvider>
           </MessengerProvider>
         </DeviceGate>
       </DeviceProvider>
+      </PhotoProvider>
     </WorkspaceProvider>
   );
 }
@@ -114,6 +122,7 @@ function Panes({ orgSlug }: { orgSlug: string }) {
 
   return (
     <div className="relative flex h-dvh overflow-hidden bg-up-thread text-foreground" data-testid="messenger-shell">
+      <NavRail active={view.list} />
       <aside
         data-testid="list-pane"
         className={cn(
@@ -123,13 +132,18 @@ function Panes({ orgSlug }: { orgSlug: string }) {
       >
         {view.list === "chats" ? (
           <ChatListPane activeChatId={view.detail.kind === "chat" ? view.detail.chatId : null} />
+        ) : view.list === "status" ? (
+          <StatusListPane />
         ) : (
           <SettingsMenuPane active={activeSection ?? (view.detail.kind === "settings" ? view.detail.section : null)} />
         )}
+        {showsTabBar(view) && <TabBar active={view.list} />}
       </aside>
       <main data-testid="detail-pane" className={cn(paneVisibility("detail", view.phonePane), "relative min-w-0 flex-1 flex-col")}>
         {view.detail.kind === "chat" ? (
           <ConversationPane key={view.detail.chatId} chatId={view.detail.chatId} backHref={workspacePath(orgSlug)} />
+        ) : view.detail.kind === "status" ? (
+          <StatusDetail />
         ) : view.detail.kind === "settings" ? (
           <SettingsDetail section={view.detail.section} backHref={view.backHref} />
         ) : (

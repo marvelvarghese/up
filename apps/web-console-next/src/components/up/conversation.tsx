@@ -249,7 +249,7 @@ export const Thread = React.forwardRef<HTMLDivElement, { children: React.ReactNo
     <div
       ref={ref}
       onScroll={onScroll}
-      className="scrollbar-thin min-h-0 flex-1 overflow-y-auto bg-up-thread px-3 py-4 wide:px-[6%]"
+      className="scrollbar-thin up-pattern min-h-0 flex-1 overflow-y-auto px-3 py-4 wide:px-[6%]"
       data-testid="thread"
     >
       {children}
