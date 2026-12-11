@@ -142,7 +142,7 @@ test("two members chat live both ways; ticks go one to two; unread survives a re
   const replyArrival = Date.now() - replyAt;
   await expect(bubble(asha.page, "Hi Asha, got it")).toHaveAttribute("data-mine", "false");
   await expect(row(asha.page, "Ben Okafor").getByTestId("chat-row-unread")).toHaveCount(0);
-  await expect(bubble(ben.page, "Hi Asha, got it").getByTestId("ticks")).toHaveAttribute("data-status", "delivered");
+  await expect(bubble(ben.page, "Hi Asha, got it").getByTestId("ticks")).toHaveAttribute("data-status", "read");
   test.info().annotations.push({ type: "arrival", description: `first ${firstArrival} ms, reply ${replyArrival} ms (local, includes the session handshake)` });
   expect(firstArrival).toBeLessThan(5_000);
   expect(replyArrival).toBeLessThan(2_000);
@@ -158,7 +158,7 @@ test("two members chat live both ways; ticks go one to two; unread survives a re
   await expect(asha.page.getByTestId("composer-input")).toHaveValue("I'll bring the board game🎉\nand snacks");
   await asha.page.getByTestId("composer-input").press("Enter");
   await expect(bubble(ben.page, "and snacks")).toBeVisible();
-  await expect(bubble(asha.page, "and snacks").getByTestId("ticks")).toHaveAttribute("data-status", "delivered");
+  await expect(bubble(asha.page, "and snacks").getByTestId("ticks")).toHaveAttribute("data-status", "read");
   await expect(asha.page.getByTestId("date-chip").first()).toHaveText("Today");
   await shot(asha.page, "desktop-light");
 
