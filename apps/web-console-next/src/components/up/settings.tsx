@@ -50,6 +50,7 @@ import { qk, useApiQuery } from "@/lib/query";
 import { useSession } from "@/lib/session";
 import { isNotFound, leaveWorkspace } from "@/lib/up/api";
 import { buildInfo, integrityToHex, LICENCE_NAME, LICENCE_SPDX, SOURCE_REPOSITORY_URL } from "@/lib/up/build-info";
+import { checkRunningBuild, loadedAssets, type BuildCheck } from "@/lib/up/build-check";
 import { ABOUT_MAX, ABOUT_PRESETS, canAdminister, personName, roleLabel, validateAbout } from "@/lib/up/people";
 import type { Encoded } from "@/lib/up/image";
 import { SETTINGS_SECTIONS, settingsPath, workspacePath, type SettingsSection } from "@/lib/up/routes";
@@ -822,6 +823,52 @@ function AppearanceSection() {
 // About
 // ---------------------------------------------------------------------------
 
+/** Check the scripts this page loaded against the hashes the deploy published (HD-1). */
+function BuildIntegrity({ commit }: { commit: string | null }) {
+  const [state, setState] = React.useState<{ check: BuildCheck } | { error: string } | "checking" | null>(null);
+  const run = () => {
+    setState("checking");
+    checkRunningBuild(loadedAssets()).then(
+      (check) => setState({ check }),
+      (error: unknown) => setState({ error: error instanceof Error ? error.message : "The check failed." }),
+    );
+  };
+  if (state === null || state === "checking") {
+    return (
+      <button type="button" onClick={run} disabled={state === "checking"} data-testid="build-check" className="text-up-accent underline-offset-4 hover:underline disabled:opacity-60">
+        {state === "checking" ? "Checking…" : "Check this build"}
+      </button>
+    );
+  }
+  if ("error" in state) {
+    return (
+      <span className="text-destructive" data-testid="build-check-result">
+        {state.error}
+      </span>
+    );
+  }
+  const { manifest, matched, mismatched } = state.check;
+  const commitAgrees = !commit || !manifest.commit || manifest.commit === commit;
+  const ok = mismatched.length === 0 && matched.length > 0 && commitAgrees;
+  return (
+    <div className="space-y-1" data-testid="build-check-result" data-ok={ok ? "true" : "false"}>
+      <p className={ok ? "text-foreground" : "text-destructive"}>
+        {ok
+          ? `${matched.length} files this page loaded match the published hashes.`
+          : mismatched.length > 0
+            ? `${mismatched.length} files this page loaded do not match the published hashes.`
+            : !commitAgrees
+              ? "The published hashes are for a different commit."
+              : "This page loaded no files the list names."}
+      </p>
+      <p className="break-all text-xs text-muted-foreground">
+        Digest <code className="font-mono" data-testid="build-digest">sha256:{manifest.digest}</code>. Compare it with the deploy run for this
+        commit on GitHub, or rebuild the commit.
+      </p>
+    </div>
+  );
+}
+
 function AboutSection() {
   const info = buildInfo();
   const { state } = useDevice();
@@ -883,6 +930,9 @@ function AboutSection() {
             >
               {info.commit ? `${SOURCE_REPOSITORY_URL.replace("https://", "")} at ${info.shortCommit}` : SOURCE_REPOSITORY_URL.replace("https://", "")}
             </a>
+          </Row>
+          <Row label="Integrity">
+            <BuildIntegrity commit={info.commit} />
           </Row>
           <Row label="Licence">
             <a

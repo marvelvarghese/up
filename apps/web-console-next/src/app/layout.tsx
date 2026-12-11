@@ -56,6 +56,8 @@ export const dynamic = "force-dynamic";
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const config = await requestConfig();
+  // The per-request nonce the middleware put in the policy (HD-1).
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
     <html lang="en" suppressHydrationWarning>
       <body className="min-h-screen bg-background text-foreground antialiased">
@@ -67,11 +69,12 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           hydration. Define a no-op (returning the target) ahead of that script.
         */}
         <script
+          nonce={nonce}
           dangerouslySetInnerHTML={{
             __html: "globalThis.__name=globalThis.__name||function(t){return t};",
           }}
         />
-        <Providers config={config}>{children}</Providers>
+        <Providers config={config} {...(nonce ? { nonce } : {})}>{children}</Providers>
       </body>
     </html>
   );
