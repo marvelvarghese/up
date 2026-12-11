@@ -263,7 +263,7 @@ export function ChatListPane({ activeChatId }: { activeChatId: string | null }) 
           </ListNote>
         ) : rows.length === 0 && peopleMatches.length === 0 && messageResults.length === 0 ? (
           query.trim() ? (
-            <ListNote testid="list-empty" title="No matches">
+            <ListNote testid="list-empty" title="No one matches">
               <p>Nothing in your chats matches “{query.trim()}”.</p>
             </ListNote>
           ) : filter === "unread" ? (
