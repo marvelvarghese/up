@@ -333,6 +333,7 @@ export function connect(server: FakeUpServer, device: TestDevice): MailboxSocket
       return socket;
     },
     onEnvelope: (envelope) => device.messenger.receive(envelope),
+    onEphemeral: (envelope) => void device.messenger.receiveEphemeral(envelope),
     onConnected: () => device.messenger.pump(),
     ackDelayMs: 0,
     random: () => 0,

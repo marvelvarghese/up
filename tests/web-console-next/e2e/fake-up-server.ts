@@ -398,6 +398,25 @@ export class FakeUpServer {
       });
     }
     const at = this.iso();
+    if ((request as { ephemeral?: boolean }).ephemeral) {
+      for (const envelope of request.envelopes) {
+        const frame = {
+          v: 1,
+          type: "ephemeral",
+          envelope: {
+            conversationId,
+            senderUserId: caller,
+            senderDeviceId: sender.id,
+            senderDeviceNumber: sender.deviceNumber,
+            type: envelope.type,
+            ciphertext: envelope.ciphertext,
+            sentAt: at,
+          },
+        };
+        this.sockets.get(envelope.deviceId)?.send(JSON.stringify(frame));
+      }
+      return ok({ sentAt: at, envelopes: [], dropped: [] }, 201);
+    }
     const sent = request.envelopes.map((envelope) => {
       const stored: StoredEnvelope = {
         id: `env_${String(++this.envelopeSerial).padStart(32, "0")}`,

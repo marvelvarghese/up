@@ -2,16 +2,17 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowDown, ArrowLeft, ChevronDown, Copy, LockKeyhole, RotateCw, SendHorizontal, ShieldAlert, Smile, Trash2 } from "lucide-react";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { ArrowDown, ArrowLeft, ChevronDown, Copy, LockKeyhole, Reply, RotateCw, SendHorizontal, ShieldAlert, Smile, Trash2, X } from "lucide-react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/cn";
 import type { ConversationRecord, StoredMessage } from "@/lib/up/message-store";
 import { hueFor, personName, type Person } from "@/lib/up/people";
 import { chatPanelPath } from "@/lib/up/routes";
 import { bubbleTime, layoutThread, type ThreadItem } from "@/lib/up/thread-layout";
+import { MAX_REPLY_EXCERPT_LENGTH, type ReplyQuote } from "@/lib/up/wire";
 import { GroupAvatar, PersonAvatar } from "./avatar";
-import { useContact, useConversations, useMessenger, useThread } from "./messenger-provider";
+import { useContact, useConversations, useMessenger, useThread, useTyping } from "./messenger-provider";
 import { Ticks } from "./ticks";
 import { UpMark } from "./up-mark";
 import { usePeople, useWorkspace } from "./workspace-context";
@@ -85,8 +86,15 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
   const { messenger, connection } = useMessenger();
   const { loading, person, conversation } = useChatTarget(chatId);
   const [openError, setOpenError] = React.useState<string | null>(null);
+  const [replyTo, setReplyTo] = React.useState<ReplyQuote | null>(null);
   const contact = useContact(person?.userId ?? null);
   const isGroup = conversation?.kind === "group";
+  const conversationId = conversation?.id ?? null;
+  const typingIds = useTyping(conversationId);
+
+  React.useEffect(() => {
+    setReplyTo(null);
+  }, [conversationId]);
 
   const everyone = people.data?.people ?? [];
   const byId = React.useMemo(() => new Map(everyone.map((candidate) => [candidate.userId, candidate])), [everyone]);
@@ -112,7 +120,6 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
   }, [messenger, peerId, known]);
 
   // What is open and visible arrives read.
-  const conversationId = conversation?.id ?? null;
   React.useEffect(() => {
     if (!messenger || !conversationId) return;
     const update = () => messenger.setViewing(document.visibilityState === "visible" ? conversationId : null);
@@ -155,13 +162,33 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
   const safetyHref = isGroup ? infoHref : chatPanelPath(org.slug, chatId, "safety");
   const waiting = !isGroup && (contact?.change?.wasVerified ?? false);
   const leftGroup = Boolean(conversation?.left);
+  const typingText =
+    typingIds.length === 0
+      ? null
+      : !isGroup
+        ? "typing…"
+        : typingIds.length === 1
+          ? `${personName(personFor(typingIds[0]!))} is typing…`
+          : `${typingIds.slice(0, 2).map((id) => personName(personFor(id))).join(" and ")} are typing…`;
 
   return (
     <>
       {isGroup && conversation ? (
-        <GroupConversationHeader conversation={conversation} backHref={backHref} infoHref={infoHref} connection={connection} />
+        <GroupConversationHeader
+          conversation={conversation}
+          backHref={backHref}
+          infoHref={infoHref}
+          connection={connection}
+          typingText={typingText}
+        />
       ) : person ? (
-        <ConversationHeader person={person} backHref={backHref} infoHref={infoHref} connection={connection} />
+        <ConversationHeader
+          person={person}
+          backHref={backHref}
+          infoHref={infoHref}
+          connection={connection}
+          typingText={typingText}
+        />
       ) : null}
       {waiting && person && (
         <div className="flex shrink-0 items-center gap-2 border-b bg-destructive/10 px-4 py-2 text-xs" role="alert" data-testid="verified-changed-banner">
@@ -180,6 +207,13 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
           person={person}
           personFor={personFor}
           safetyHref={safetyHref}
+          onReply={(message) =>
+            setReplyTo({
+              messageId: message.id,
+              senderUserId: message.senderUserId,
+              excerpt: (message.body ?? "").slice(0, MAX_REPLY_EXCERPT_LENGTH),
+            })
+          }
         />
       ) : (
         <Thread>
@@ -192,10 +226,22 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
         </Thread>
       )}
       <Composer
+        replyTo={replyTo ? { quote: replyTo, senderName: personName(personFor(replyTo.senderUserId)) } : null}
+        onCancelReply={() => setReplyTo(null)}
         {...(leftGroup
           ? { disabledReason: "You are no longer a member of this group" }
           : messenger && conversation
-            ? { onSend: (text: string) => void messenger.sendText(conversation.id, text).catch(() => undefined) }
+            ? {
+                onSend: (text: string) => {
+                  const quote = replyTo;
+                  setReplyTo(null);
+                  void messenger.sendTyping(conversation.id, "stopped");
+                  void messenger.sendText(conversation.id, text, quote ? { replyTo: quote } : undefined).catch(() => undefined);
+                },
+                onTyping: (action: "started" | "stopped") => {
+                  void messenger.sendTyping(conversation.id, action);
+                },
+              }
             : { disabledReason: openError ? "This chat could not be opened" : "Opening the chat…" })}
       />
     </>
@@ -207,20 +253,24 @@ function GroupConversationHeader({
   backHref,
   infoHref,
   connection,
+  typingText,
 }: {
   conversation: ConversationRecord;
   backHref: string;
   infoHref: string;
   connection?: string;
+  typingText?: string | null;
 }) {
   const subtitle =
     connection === "connecting" || connection === "offline"
       ? "Connecting…"
       : connection === "replaced"
         ? "Open in another window"
-        : conversation.left
-          ? "You left this group"
-          : `${conversation.memberIds.length} ${conversation.memberIds.length === 1 ? "member" : "members"}`;
+        : typingText
+          ? typingText
+          : conversation.left
+            ? "You left this group"
+            : `${conversation.memberIds.length} ${conversation.memberIds.length === 1 ? "member" : "members"}`;
   return (
     <DetailHeader backHref={backHref}>
       <Link
@@ -233,7 +283,10 @@ function GroupConversationHeader({
           <h2 className="truncate text-sm font-semibold leading-5" data-testid="conversation-name">
             {conversation.groupName || "Group"}
           </h2>
-          <p className="truncate text-xs leading-4 text-muted-foreground" data-testid="group-subtitle">
+          <p
+            className={cn("truncate text-xs leading-4", typingText ? "font-medium text-up-accent" : "text-muted-foreground")}
+            data-testid={typingText ? "typing-indicator" : "group-subtitle"}
+          >
             {subtitle}
           </p>
         </div>
@@ -247,11 +300,13 @@ export function ConversationHeader({
   backHref,
   infoHref,
   connection,
+  typingText,
 }: {
   person: Person;
   backHref: string;
   infoHref?: string;
   connection?: string;
+  typingText?: string | null;
 }) {
   const status =
     connection === "connecting" || connection === "offline"
@@ -266,12 +321,15 @@ export function ConversationHeader({
         <h2 className="truncate text-sm font-semibold leading-5" data-testid="conversation-name">
           {personName(person)}
         </h2>
-        {/* No presence (design §3.5): the second line only says when this browser is not connected. */}
-        {status && (
+        {status ? (
           <p className="truncate text-xs leading-4 text-muted-foreground" data-testid="connection-status">
             {status}
           </p>
-        )}
+        ) : typingText ? (
+          <p className="truncate text-xs font-medium leading-4 text-up-accent" data-testid="typing-indicator">
+            {typingText}
+          </p>
+        ) : null}
       </div>
     </>
   );
@@ -357,11 +415,13 @@ function ThreadView({
   person,
   personFor,
   safetyHref,
+  onReply,
 }: {
   conversation: ConversationRecord;
   person: Person | null;
   personFor: (userId: string) => Person;
   safetyHref: string;
+  onReply: (message: StoredMessage) => void;
 }) {
   const { messenger } = useMessenger();
   const thread = useThread(conversation.id);
@@ -369,12 +429,28 @@ function ThreadView({
   const ref = React.useRef<HTMLDivElement>(null);
   const atBottom = React.useRef(true);
   const [unseen, setUnseen] = React.useState(0);
+  const [highlightedId, setHighlightedId] = React.useState<string | null>(null);
+  const highlightTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastId = React.useRef<string | null>(null);
   const restore = React.useRef<number | null>(null);
   const [now, setNow] = React.useState(() => new Date());
   React.useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 60_000);
     return () => clearInterval(timer);
+  }, []);
+  React.useEffect(() => {
+    return () => {
+      if (highlightTimer.current) clearTimeout(highlightTimer.current);
+    };
+  }, []);
+
+  const jumpToMessage = React.useCallback((messageId: string) => {
+    const el = ref.current?.querySelector(`[data-message-id="${messageId}"]`) as HTMLElement | null;
+    if (!el) return;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    setHighlightedId(messageId);
+    if (highlightTimer.current) clearTimeout(highlightTimer.current);
+    highlightTimer.current = setTimeout(() => setHighlightedId(null), 1500);
   }, []);
 
   const items = React.useMemo(() => layoutThread(thread.messages, now), [thread.messages, now]);
@@ -441,7 +517,11 @@ function ThreadView({
               person={person}
               personFor={personFor}
               conversationId={conversation.id}
+              highlightedId={highlightedId}
               onRetry={(id) => void messenger?.retry(id)}
+              onReply={onReply}
+              onReact={(id, emoji) => void messenger?.sendReaction(conversation.id, id, emoji)}
+              onJumpToMessage={jumpToMessage}
             />
           ))}
         </ol>
@@ -461,20 +541,30 @@ function ThreadView({
   );
 }
 
+const QUICK_REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🙏"] as const;
+
 function ThreadRow({
   item,
   isGroup,
   person,
   personFor,
   conversationId,
+  highlightedId,
   onRetry,
+  onReply,
+  onReact,
+  onJumpToMessage,
 }: {
   item: ThreadItem;
   isGroup: boolean;
   person: Person | null;
   personFor: (userId: string) => Person;
   conversationId: string;
+  highlightedId: string | null;
   onRetry: (id: string) => void;
+  onReply: (message: StoredMessage) => void;
+  onReact: (id: string, emoji: string) => void;
+  onJumpToMessage: (messageId: string) => void;
 }) {
   if (item.type === "date") {
     return (
@@ -502,6 +592,7 @@ function ThreadRow({
     );
   }
   const sender = isGroup && !message.mine ? personFor(message.senderUserId) : null;
+  const quoteSender = message.replyTo ? personName(personFor(message.replyTo.senderUserId)) : null;
   return (
     <li className={cn("flex items-end gap-1.5", message.mine ? "justify-end pr-2" : "justify-start pl-2", item.firstOfRun ? "mt-2" : "mt-0.5")}>
       {sender && (
@@ -513,8 +604,13 @@ function ThreadRow({
         message={message}
         tail={item.firstOfRun}
         senderLabel={sender && item.firstOfRun ? { name: personName(sender), hue: hueFor(sender.userId) } : null}
+        quoteSenderName={quoteSender}
+        highlighted={highlightedId === message.id}
         conversationId={conversationId}
         onRetry={onRetry}
+        onReply={onReply}
+        onReact={onReact}
+        onJumpToMessage={onJumpToMessage}
       />
     </li>
   );
@@ -524,20 +620,47 @@ function Bubble({
   message,
   tail,
   senderLabel,
+  quoteSenderName,
+  highlighted,
   conversationId,
   onRetry,
+  onReply,
+  onReact,
+  onJumpToMessage,
 }: {
   message: StoredMessage;
   tail: boolean;
   senderLabel?: { name: string; hue: number } | null;
+  quoteSenderName?: string | null;
+  highlighted?: boolean;
   conversationId: string;
   onRetry: (id: string) => void;
+  onReply: (message: StoredMessage) => void;
+  onReact: (id: string, emoji: string) => void;
+  onJumpToMessage: (messageId: string) => void;
 }) {
   const { messenger } = useMessenger();
   const [menuOpen, setMenuOpen] = React.useState(false);
   const press = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const undecryptable = message.kind === "undecryptable";
   const time = bubbleTime(message.sentAt);
+  const selfId = messenger?.selfId ?? "";
+
+  const reactionSummary = React.useMemo(() => {
+    const entries = Object.entries(message.reactions ?? {});
+    if (entries.length === 0) return [];
+    const grouped = new Map<string, { emoji: string; count: number; mine: boolean }>();
+    for (const [uid, emoji] of entries) {
+      const existing = grouped.get(emoji);
+      if (existing) {
+        existing.count += 1;
+        if (uid === selfId) existing.mine = true;
+      } else {
+        grouped.set(emoji, { emoji, count: 1, mine: uid === selfId });
+      }
+    }
+    return [...grouped.values()];
+  }, [message.reactions, selfId]);
 
   const startPress = (event: React.PointerEvent) => {
     if (event.pointerType !== "touch") return;
@@ -549,91 +672,148 @@ function Bubble({
   };
 
   return (
-    <div
-      className={cn(
-        "group relative max-w-[min(80%,34rem)] rounded-lg px-2.5 pb-1.5 pt-1.5 text-[14.5px] leading-[1.35] shadow-[0_1px_0.5px_rgba(0,0,0,0.08)]",
-        message.mine ? "bg-up-bubble-own text-up-bubble-own-foreground" : "bg-up-bubble-other text-foreground",
-        tail && (message.mine ? "rounded-tr-none" : "rounded-tl-none"),
-      )}
-      data-testid="bubble"
-      data-mine={message.mine ? "true" : "false"}
-      data-message-id={message.id}
-      data-kind={message.kind}
-      onPointerDown={startPress}
-      onPointerUp={endPress}
-      onPointerLeave={endPress}
-      onContextMenu={(event) => {
-        event.preventDefault();
-        setMenuOpen(true);
-      }}
-    >
-      {tail && <Tail mine={message.mine} />}
-      {senderLabel && (
-        <p
-          className="mb-0.5 truncate text-xs font-semibold leading-4"
-          style={{ color: `hsl(${senderLabel.hue} 55% 44%)` }}
-          data-testid="bubble-sender"
-        >
-          {senderLabel.name}
-        </p>
-      )}
-      {undecryptable ? (
-        <p className="italic text-muted-foreground" data-testid="bubble-text">
-          <LockKeyhole className="mr-1 inline h-3.5 w-3.5 align-[-2px]" aria-hidden />
-          Couldn&apos;t decrypt this message
-          <MetaSpacer time={time} mine={false} />
-        </p>
-      ) : (
-        <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]" data-testid="bubble-text">
-          {message.body}
-          <MetaSpacer time={time} mine={message.mine} />
-        </p>
-      )}
-      <span className="absolute bottom-1 right-2 flex items-center gap-0.5 text-[11px] leading-none text-muted-foreground">
-        <time dateTime={message.sentAt} data-testid="bubble-time">
-          {time}
-        </time>
-        {message.mine &&
-          message.status &&
-          (message.status === "failed" ? (
-            <button type="button" onClick={() => onRetry(message.id)} aria-label="Not sent. Try again" data-testid="retry" className="text-destructive">
-              <Ticks status="failed" />
-            </button>
-          ) : (
-            <Ticks status={message.status} />
-          ))}
-      </span>
-
-      <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
-        <DropdownMenuTrigger asChild>
+    <div className={cn("flex max-w-[min(80%,34rem)] flex-col", message.mine ? "items-end" : "items-start")}>
+      <div
+        className={cn(
+          "group relative w-full rounded-lg px-2.5 pb-1.5 pt-1.5 text-[14.5px] leading-[1.35] shadow-[0_1px_0.5px_rgba(0,0,0,0.08)] transition-shadow",
+          message.mine ? "bg-up-bubble-own text-up-bubble-own-foreground" : "bg-up-bubble-other text-foreground",
+          tail && (message.mine ? "rounded-tr-none" : "rounded-tl-none"),
+          highlighted && "ring-2 ring-up-accent ring-offset-1",
+        )}
+        data-testid="bubble"
+        data-mine={message.mine ? "true" : "false"}
+        data-message-id={message.id}
+        data-kind={message.kind}
+        onPointerDown={startPress}
+        onPointerUp={endPress}
+        onPointerLeave={endPress}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          setMenuOpen(true);
+        }}
+      >
+        {tail && <Tail mine={message.mine} />}
+        {senderLabel && (
+          <p
+            className="mb-0.5 truncate text-xs font-semibold leading-4"
+            style={{ color: `hsl(${senderLabel.hue} 55% 44%)` }}
+            data-testid="bubble-sender"
+          >
+            {senderLabel.name}
+          </p>
+        )}
+        {message.replyTo && (
           <button
             type="button"
-            aria-label="Message menu"
-            data-testid="bubble-menu"
-            className={cn(
-              "absolute right-1 top-1 grid h-5 w-5 place-items-center rounded-full text-muted-foreground opacity-0 outline-none transition-opacity focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100 data-[state=open]:opacity-100",
-              message.mine ? "bg-up-bubble-own" : "bg-up-bubble-other",
-            )}
+            data-testid="bubble-quote"
+            onClick={() => onJumpToMessage(message.replyTo!.messageId)}
+            className="mb-1.5 block w-full rounded-md border-l-2 border-up-accent bg-black/5 px-2 py-1 text-left text-xs outline-none hover:bg-black/10 focus-visible:ring-2 focus-visible:ring-ring dark:bg-white/10 dark:hover:bg-white/15"
           >
-            <ChevronDown className="h-4 w-4" />
+            <span className="block truncate font-semibold text-up-accent">{quoteSenderName ?? "Reply"}</span>
+            <span className="block truncate text-muted-foreground">{message.replyTo.excerpt}</span>
           </button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align={message.mine ? "end" : "start"} className="min-w-[160px]">
-          {!undecryptable && (
-            <DropdownMenuItem data-testid="menu-copy" onSelect={() => void navigator.clipboard?.writeText(message.body ?? "").catch(() => undefined)}>
-              <Copy className="h-4 w-4 opacity-70" /> Copy
+        )}
+        {undecryptable ? (
+          <p className="italic text-muted-foreground" data-testid="bubble-text">
+            <LockKeyhole className="mr-1 inline h-3.5 w-3.5 align-[-2px]" aria-hidden />
+            Couldn&apos;t decrypt this message
+            <MetaSpacer time={time} mine={false} />
+          </p>
+        ) : (
+          <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]" data-testid="bubble-text">
+            {message.body}
+            <MetaSpacer time={time} mine={message.mine} />
+          </p>
+        )}
+        <span className="absolute bottom-1 right-2 flex items-center gap-0.5 text-[11px] leading-none text-muted-foreground">
+          <time dateTime={message.sentAt} data-testid="bubble-time">
+            {time}
+          </time>
+          {message.mine &&
+            message.status &&
+            (message.status === "failed" ? (
+              <button type="button" onClick={() => onRetry(message.id)} aria-label="Not sent. Try again" data-testid="retry" className="text-destructive">
+                <Ticks status="failed" />
+              </button>
+            ) : (
+              <Ticks status={message.status} />
+            ))}
+        </span>
+
+        <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              aria-label="Message menu"
+              data-testid="bubble-menu"
+              className={cn(
+                "absolute right-1 top-1 grid h-5 w-5 place-items-center rounded-full text-muted-foreground opacity-0 outline-none transition-opacity focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100 data-[state=open]:opacity-100",
+                message.mine ? "bg-up-bubble-own" : "bg-up-bubble-other",
+              )}
+            >
+              <ChevronDown className="h-4 w-4" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align={message.mine ? "end" : "start"} className="min-w-[180px]">
+            {!undecryptable && (
+              <>
+                <div className="flex items-center justify-between gap-0.5 px-1.5 py-1" data-testid="reaction-picker">
+                  {QUICK_REACTIONS.map((emoji) => (
+                    <button
+                      key={emoji}
+                      type="button"
+                      data-testid="reaction-option"
+                      aria-label={`React with ${emoji}`}
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onReact(message.id, emoji);
+                      }}
+                      className="grid h-7 w-7 place-items-center rounded-full text-base transition-transform hover:scale-110 hover:bg-up-row"
+                    >
+                      {emoji}
+                    </button>
+                  ))}
+                </div>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem data-testid="menu-reply" onSelect={() => onReply(message)}>
+                  <Reply className="h-4 w-4 opacity-70" /> Reply
+                </DropdownMenuItem>
+                <DropdownMenuItem data-testid="menu-copy" onSelect={() => void navigator.clipboard?.writeText(message.body ?? "").catch(() => undefined)}>
+                  <Copy className="h-4 w-4 opacity-70" /> Copy
+                </DropdownMenuItem>
+              </>
+            )}
+            {message.mine && message.status === "failed" && (
+              <DropdownMenuItem onSelect={() => onRetry(message.id)}>
+                <RotateCw className="h-4 w-4 opacity-70" /> Try again
+              </DropdownMenuItem>
+            )}
+            <DropdownMenuItem data-testid="menu-delete" onSelect={() => void messenger?.deleteForMe(conversationId, message.id)}>
+              <Trash2 className="h-4 w-4 opacity-70" /> Delete for me
             </DropdownMenuItem>
-          )}
-          {message.mine && message.status === "failed" && (
-            <DropdownMenuItem onSelect={() => onRetry(message.id)}>
-              <RotateCw className="h-4 w-4 opacity-70" /> Try again
-            </DropdownMenuItem>
-          )}
-          <DropdownMenuItem data-testid="menu-delete" onSelect={() => void messenger?.deleteForMe(conversationId, message.id)}>
-            <Trash2 className="h-4 w-4 opacity-70" /> Delete for me
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+      {reactionSummary.length > 0 && (
+        <div className="mt-0.5 flex flex-wrap gap-1 px-1" data-testid="bubble-reactions">
+          {reactionSummary.map((r) => (
+            <button
+              key={r.emoji}
+              type="button"
+              data-testid="reaction-pill"
+              data-mine={r.mine ? "true" : "false"}
+              onClick={() => onReact(message.id, r.emoji)}
+              className={cn(
+                "inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-xs leading-none shadow-sm transition-colors",
+                r.mine ? "border-up-accent bg-up-accent-soft text-foreground" : "border-border bg-up-pane text-foreground hover:bg-up-row",
+              )}
+            >
+              <span>{r.emoji}</span>
+              {r.count > 1 && <span className="text-[11px] tabular-nums text-muted-foreground">{r.count}</span>}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -678,9 +858,15 @@ const EMOJI = [
  */
 export function Composer({
   onSend,
+  onTyping,
+  replyTo,
+  onCancelReply,
   disabledReason,
 }: {
   onSend?: (text: string) => void;
+  onTyping?: (action: "started" | "stopped") => void;
+  replyTo?: { quote: ReplyQuote; senderName: string } | null;
+  onCancelReply?: () => void;
   disabledReason?: string;
 }) {
   const [text, setText] = React.useState("");
@@ -688,7 +874,27 @@ export function Composer({
   const pickerRef = React.useRef<HTMLDivElement>(null);
   const emojiButton = React.useRef<HTMLButtonElement>(null);
   const caret = React.useRef<number | null>(null);
+  const typingStopTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const disabled = !onSend;
+
+  React.useEffect(() => {
+    return () => {
+      if (typingStopTimer.current) clearTimeout(typingStopTimer.current);
+    };
+  }, []);
+
+  const notifyTyping = (nextValue: string) => {
+    if (!onTyping) return;
+    if (typingStopTimer.current) clearTimeout(typingStopTimer.current);
+    if (nextValue.trim() !== "") {
+      onTyping("started");
+      typingStopTimer.current = setTimeout(() => {
+        onTyping("stopped");
+      }, 4_000);
+    } else {
+      onTyping("stopped");
+    }
+  };
 
   // The picker closes on a press anywhere else (and on send), without a backdrop that eats the press.
   React.useEffect(() => {
@@ -739,10 +945,31 @@ export function Composer({
   }, [text]);
 
   return (
-    <footer
-      className="relative flex shrink-0 items-end gap-2 border-t bg-up-pane px-2 py-2 pb-[calc(env(safe-area-inset-bottom)+0.5rem)] wide:px-4"
-      data-testid="composer"
-    >
+    <div className="shrink-0 border-t bg-up-pane">
+      {replyTo && (
+        <div
+          className="flex items-center gap-2 border-b bg-up-row/60 px-3 py-1.5 text-xs wide:px-4"
+          data-testid="reply-preview"
+        >
+          <div className="min-w-0 flex-1 border-l-2 border-up-accent pl-2">
+            <p className="truncate font-semibold text-up-accent">{replyTo.senderName}</p>
+            <p className="truncate text-muted-foreground">{replyTo.quote.excerpt}</p>
+          </div>
+          <button
+            type="button"
+            aria-label="Cancel reply"
+            data-testid="reply-cancel"
+            onClick={onCancelReply}
+            className="grid h-6 w-6 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-up-row hover:text-foreground"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+      <footer
+        className="relative flex items-end gap-2 px-2 py-2 pb-[calc(env(safe-area-inset-bottom)+0.5rem)] wide:px-4"
+        data-testid="composer"
+      >
       {picker && (
         <>
           <div
@@ -785,7 +1012,10 @@ export function Composer({
         rows={1}
         value={text}
         disabled={disabled}
-        onChange={(event) => setText(event.target.value)}
+        onChange={(event) => {
+          setText(event.target.value);
+          notifyTyping(event.target.value);
+        }}
         onKeyDown={(event) => {
           // Enter sends on wide screens; a phone's Enter makes a new line.
           if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && window.matchMedia("(min-width: 641px)").matches) {
@@ -809,7 +1039,8 @@ export function Composer({
           <SendHorizontal className="h-5 w-5" />
         </button>
       )}
-    </footer>
+      </footer>
+    </div>
   );
 }
 

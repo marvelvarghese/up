@@ -39,10 +39,22 @@ export const MAX_RECEIPT_IDS = 500;
 export const MAX_GROUP_NAME_LENGTH = 80;
 /** A group's encrypted photo, decoded bytes (UP4): fits inside one 64 KiB envelope with sender-key overhead. */
 export const MAX_GROUP_PHOTO_BYTES = 24 * 1024;
+/** Reply quote excerpt cap (UP6). */
+export const MAX_REPLY_EXCERPT_LENGTH = 160;
+/** Reaction emoji cap in UTF-16 code units (UP6). */
+export const MAX_REACTION_EMOJI_LENGTH = 16;
 /** libsignal's CiphertextMessageType for SenderKeyMessage (UP4). */
 export const SENDER_KEY_MESSAGE_TYPE = 7;
 
 export type ReceiptType = "delivered" | "read";
+
+export interface ReplyQuote {
+  /** Client message id of the quoted message (32 lowercase hex). */
+  messageId: string;
+  senderUserId: string;
+  /** Short excerpt of the original message (up to 160 code units). */
+  excerpt: string;
+}
 
 export interface GroupPhoto {
   contentType: "image/webp" | "image/jpeg";
@@ -72,6 +84,21 @@ interface Base {
 export interface TextPayload extends Base {
   kind: "text";
   body: string;
+  /** Optional reply quote (UP6). */
+  replyTo?: ReplyQuote;
+}
+
+export interface ReactionPayload extends Base {
+  kind: "reaction";
+  /** Client message id being reacted to. */
+  targetId: string;
+  /** Emoji string, or empty string `""` to remove the sender's reaction. */
+  emoji: string;
+}
+
+export interface TypingPayload extends Base {
+  kind: "typing";
+  action: "started" | "stopped";
 }
 
 export interface ReceiptPayload extends Base {
@@ -133,6 +160,8 @@ export interface GroupStatePayload extends Base {
 
 export type WirePayload =
   | TextPayload
+  | ReactionPayload
+  | TypingPayload
   | ReceiptPayload
   | StatusKeyPayload
   | StatusViewPayload
@@ -207,7 +236,29 @@ export function decodePayload(bytes: Uint8Array): DecodedPayload {
     if (typeof r.body !== "string" || r.body.length === 0 || r.body.length > MAX_TEXT_LENGTH) {
       throw new WireError("bad body");
     }
-    return { ...base, kind: "text", body: r.body };
+    let replyTo: ReplyQuote | undefined;
+    if (r.replyTo !== undefined && r.replyTo !== null) {
+      if (typeof r.replyTo !== "object" || Array.isArray(r.replyTo)) throw new WireError("bad replyTo");
+      const q = r.replyTo as Record<string, unknown>;
+      if (!isMessageId(q.messageId)) throw new WireError("bad replyTo messageId");
+      if (typeof q.senderUserId !== "string" || q.senderUserId.length === 0) throw new WireError("bad replyTo sender");
+      if (typeof q.excerpt !== "string" || q.excerpt.length > MAX_REPLY_EXCERPT_LENGTH) {
+        throw new WireError("bad replyTo excerpt");
+      }
+      replyTo = { messageId: q.messageId, senderUserId: q.senderUserId, excerpt: q.excerpt };
+    }
+    return { ...base, kind: "text", body: r.body, ...(replyTo ? { replyTo } : {}) };
+  }
+  if (r.kind === "reaction") {
+    if (!isMessageId(r.targetId)) throw new WireError("bad reaction targetId");
+    if (typeof r.emoji !== "string" || r.emoji.length > MAX_REACTION_EMOJI_LENGTH) {
+      throw new WireError("bad reaction emoji");
+    }
+    return { ...base, kind: "reaction", targetId: r.targetId, emoji: r.emoji };
+  }
+  if (r.kind === "typing") {
+    if (r.action !== "started" && r.action !== "stopped") throw new WireError("bad typing action");
+    return { ...base, kind: "typing", action: r.action };
   }
   if (r.kind === "receipt") {
     const receipt = r.receipt as Record<string, unknown> | undefined;
