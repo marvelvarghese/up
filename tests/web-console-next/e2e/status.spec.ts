@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { ASHA, BEN, FakeUpNetwork } from "./fake-up-routes";
 import type { FakePerson } from "./fake-up-server";
+import { isCancelledByNavigation, isScreenshotNoise, screenshot } from "./engine-noise";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SHOTS = path.join(here, "..", "..", "..", "specs", "epics", "up-messenger", "design", "up7-status");
@@ -22,9 +23,12 @@ const HOME = "/w/harbour-street";
 
 function watch(page: Page): string[] {
   const problems: string[] = [];
-  page.on("pageerror", (error) => problems.push(`pageerror: ${error.message}`));
+  page.on("pageerror", (error) => {
+    if (!isCancelledByNavigation(error.message)) problems.push(`pageerror: ${error.message}`);
+  });
   page.on("console", (message) => {
     if (message.type() !== "error") return;
+    if (isScreenshotNoise(page, message.text())) return;
     const url = message.location().url;
     if (/\/v1\/invitations\/mine$/.test(url)) return;
     if (/\/conversations\/cnv_[0-9a-f]{32}\/messages$/.test(url) && message.text().includes("409")) return;
@@ -35,7 +39,7 @@ function watch(page: Page): string[] {
 
 async function shot(page: Page, name: string): Promise<void> {
   await page.waitForTimeout(400);
-  await page.screenshot({ path: path.join(SHOTS, `${name}.png`), animations: "disabled" });
+  await screenshot(page, { path: path.join(SHOTS, `${name}.png`), animations: "disabled" });
 }
 
 async function member(browser: Browser, network: FakeUpNetwork, person: FakePerson, viewport: { width: number; height: number }) {
@@ -155,7 +159,12 @@ test("photos and about reach others; Status posts encrypted, rings, views and 'V
   await expect(ben.page.getByTestId("chat-row").filter({ hasText: "Asha Rao" }).getByTestId("avatar")).toHaveAttribute("data-photo", "true", {
     timeout: 30_000,
   });
-  expect(network.photoFetches.filter((f) => f === `${BEN.userId}->${ASHA.userId}`)).toHaveLength(1);
+  // Not in WebKit under Playwright: its contexts are ephemeral and lose Cache
+  // API contents on navigation (Chromium keeps them), so the reload fetches
+  // again. Safari with a real profile keeps them; that is not tested here.
+  if (test.info().project.name !== "webkit" && test.info().project.name !== "mobile-safari") {
+    expect(network.photoFetches.filter((f) => f === `${BEN.userId}->${ASHA.userId}`)).toHaveLength(1);
+  }
 
   // Asha's chat list with photos, light and dark.
   await asha.page.goto(HOME);

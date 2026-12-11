@@ -10,6 +10,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test, type BrowserContext, type Page, type Route } from "@playwright/test";
 import { MockApi, ORG_ID, type MockOptions } from "./mock-api";
+import { isCancelledByNavigation, isScreenshotNoise, screenshot } from "./engine-noise";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SHOTS = path.join(here, ".screenshots", "login");
@@ -23,7 +24,7 @@ const SESSION = "e2e-mock-session";
 
 async function shot(page: Page, name: string): Promise<void> {
   await page.waitForTimeout(250);
-  await page.screenshot({ path: path.join(SHOTS, `${name}.png`), animations: "disabled" });
+  await screenshot(page, { path: path.join(SHOTS, `${name}.png`), animations: "disabled" });
 }
 
 interface SignInMock {
@@ -86,9 +87,12 @@ async function signInMock(
 
 function watch(page: Page): string[] {
   const problems: string[] = [];
-  page.on("pageerror", (error) => problems.push(`pageerror: ${error.message}`));
+  page.on("pageerror", (error) => {
+    if (!isCancelledByNavigation(error.message)) problems.push(`pageerror: ${error.message}`);
+  });
   page.on("console", (message) => {
     if (message.type() !== "error") return;
+    if (isScreenshotNoise(page, message.text())) return;
     const url = message.location().url;
     // Expected failed fetches: a wrong code (401) and routes the mock leaves at 404.
     if (/\/v1\/(auth\/login\/complete|invitations\/mine|organizations\/[^/]+\/directory)$/.test(url)) return;
@@ -116,7 +120,11 @@ async function pasteInto(page: Page, n: number, text: string): Promise<void> {
   await digit(page, n).evaluate((el, value) => {
     const data = new DataTransfer();
     data.setData("text", value);
-    el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+    const event = new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true });
+    // Firefox drops clipboardData given to a script-made ClipboardEvent (a
+    // real paste carries it); set it on the event so every engine sees it.
+    if (!event.clipboardData?.getData("text")) Object.defineProperty(event, "clipboardData", { value: data });
+    el.dispatchEvent(event);
   }, text);
 }
 
@@ -247,10 +255,12 @@ test.describe("sign-in at 1280 px", () => {
     await page.clock.install();
     const mock = await signInMock(context);
     await toCode(page);
-    await expect(page.getByTestId("resend-countdown")).toContainText("0:30");
+    // Stop the clock so a slow engine (WebKit) does not drift between looks.
+    await page.clock.pauseAt(Date.now() + 500);
+    await expect(page.getByTestId("resend-countdown")).toContainText(/0:(30|29)/);
     await expect(page.getByTestId("resend-code")).toHaveCount(0);
     await page.clock.fastForward(12_000);
-    await expect(page.getByTestId("resend-countdown")).toContainText("0:18");
+    await expect(page.getByTestId("resend-countdown")).toContainText(/0:(18|17)/);
     await page.clock.fastForward(19_000);
     await expect(page.getByTestId("resend-code")).toBeVisible();
     await page.getByTestId("resend-code").click();

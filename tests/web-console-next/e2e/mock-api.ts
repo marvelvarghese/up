@@ -75,7 +75,9 @@ export class MockApi {
   /** Answer the API from here, and refuse everything else that is not this machine. */
   async install(context: BrowserContext): Promise<void> {
     await context.route(
-      (url) => !["localhost", "127.0.0.1"].includes(url.hostname) && !url.hostname.endsWith(".localhost"),
+      // Network URLs only: WebKit also routes blob: URLs, whose hostname is empty.
+      (url) =>
+        /^(https?|wss?):$/.test(url.protocol) && !["localhost", "127.0.0.1"].includes(url.hostname) && !url.hostname.endsWith(".localhost"),
       (route) => {
         this.blocked.push(route.request().url());
         return route.abort();
@@ -156,7 +158,7 @@ export class MockApi {
     const fail = (status: number, code: string, message: string) =>
       send(status, { error: { code, message, details: {}, requestId: "req_e2e" } });
 
-    if (request.headers()["authorization"] !== "Bearer e2e-mock-session" && !url.pathname.startsWith("/v1/auth/oauth")) {
+    if ((await request.headerValue("authorization")) !== "Bearer e2e-mock-session" && !url.pathname.startsWith("/v1/auth/oauth")) {
       return fail(401, "unauthenticated", "Authentication required");
     }
 

@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { ASHA, BEN, FakeUpNetwork } from "./fake-up-routes";
 import type { FakePerson } from "./fake-up-server";
+import { isCancelledByNavigation, isScreenshotNoise, screenshot } from "./engine-noise";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SHOTS = path.join(here, ".screenshots", "up3-chat");
@@ -25,9 +26,12 @@ const HOME = "/w/harbour-street";
 /** Console errors and uncaught exceptions, React's hydration errors among them. */
 function watch(page: Page): string[] {
   const problems: string[] = [];
-  page.on("pageerror", (error) => problems.push(`pageerror: ${error.message}`));
+  page.on("pageerror", (error) => {
+    if (!isCancelledByNavigation(error.message)) problems.push(`pageerror: ${error.message}`);
+  });
   page.on("console", (message) => {
     if (message.type() !== "error") return;
+    if (isScreenshotNoise(page, message.text())) return;
     const url = message.location().url;
     if (/\/v1\/invitations\/mine$/.test(url)) return;
     // The device-list rule at work: a send to an unknown or stale list is refused with 409 and retried.
@@ -39,7 +43,7 @@ function watch(page: Page): string[] {
 
 async function shot(page: Page, name: string): Promise<void> {
   await page.waitForTimeout(300);
-  await page.screenshot({ path: path.join(SHOTS, `${name}.png`), animations: "disabled" });
+  await screenshot(page, { path: path.join(SHOTS, `${name}.png`), animations: "disabled" });
 }
 
 interface Member {
@@ -482,6 +486,13 @@ test("served under a host that names an environment, every page hydrates without
   await asha.page.reload();
   await expect(asha.page.getByTestId("composer-input")).toBeEnabled({ timeout: 15_000 });
   await asha.page.waitForTimeout(500);
-  expect(asha.problems).toEqual([]);
+  // HD-2: this test moves between pages with goto/reload while Next prefetches
+  // and the app has API calls in flight. Chromium drops those silently;
+  // WebKit and Firefox report Next's handled fallback ("Falling back to
+  // browser navigation") and, in WebKit, a cancelled cross-origin fetch ("due
+  // to access control checks"). The composer working after each navigation
+  // above is what shows nothing really failed.
+  const cancelledByNavigation = /Falling back to browser navigation|due to access control checks\.$/;
+  expect(asha.problems.filter((problem) => !cancelledByNavigation.test(problem))).toEqual([]);
   await asha.context.close();
 });

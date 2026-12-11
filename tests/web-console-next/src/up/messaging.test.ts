@@ -377,14 +377,41 @@ describe("receiving", () => {
     const acks = ben.sockets.flatMap((socket) => socket.sent).filter((frame) => frame.includes('"ack"'));
     expect(acks).toEqual([]);
 
-    // Next connection: delivered again; ratchet says duplicate... the fake keeps no state for a failed message, so it decrypts.
+    // Next connection: delivered again. The ratchet already moved past this
+    // message (libsignal persisted that before the page's write failed), so it
+    // is a duplicate to libsignal; the plaintext held with that state is what
+    // the crypto store answers with.
+    expect(ben.crypto.held.size).toBe(1);
     ben.socket!.stop();
-    ben.crypto.sessions.clear();
-    ben.crypto.trusted.clear();
     connect(s, ben);
     await settle([ben, asha]);
     expect(texts(await thread(ben, conversation.id))).toEqual(["keep this"]);
     expect(s.mailboxes.get(ben.deviceId)).toEqual([]);
+    // Stored, so released: nothing held any more.
+    expect(ben.crypto.held.size).toBe(0);
+  });
+
+  it("HD-2: a message decrypted just before the tab closed is not lost when it is delivered again", async () => {
+    const s = server();
+    const asha = await addDevice(s, ASHA);
+    const ben = await addDevice(s, BEN);
+    const conversation = await chat(s, asha, BEN);
+    await asha.messenger.sendText(conversation.id, "first");
+    await settle([asha, ben]);
+
+    // Ben's tab closes after decrypting "second" and before storing it.
+    ben.backend.failNextWrite = true;
+    await asha.messenger.sendText(conversation.id, "second");
+    await settle([asha, ben]);
+    expect(texts(await thread(ben, conversation.id))).toEqual(["first"]);
+
+    // Reopened: the Mailbox delivers it again; it was decrypted once already.
+    ben.socket!.stop();
+    connect(s, ben);
+    await settle([asha, ben]);
+    expect(texts(await thread(ben, conversation.id))).toEqual(["first", "second"]);
+    expect(ben.store.conversation(conversation.id)?.unread).toBe(2);
+    expect(ben.crypto.held.size).toBe(0);
   });
 
   it("an envelope seen before is acked and skipped without decrypting", async () => {

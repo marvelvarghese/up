@@ -23,7 +23,21 @@ export default defineConfig({
     baseURL: `http://localhost:${PORT}`,
     trace: "retain-on-failure",
   },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+  // HD-2: every engine Up supports. UP_E2E_BROWSERS picks some (CI runs one
+  // job per engine); by default, all of them.
+  projects: [
+    { name: "chromium", use: { ...devices["Desktop Chrome"] } },
+    { name: "firefox", use: { ...devices["Desktop Firefox"] } },
+    // In WebKit, once the app's service worker is registered, the page's
+    // requests go past Playwright's request routing to the real network (the
+    // stage API answers 401 to the fake session). Up's worker only handles
+    // push, which no test uses, so the WebKit projects run without it.
+    { name: "webkit", use: { ...devices["Desktop Safari"], serviceWorkers: "block" as const } },
+    // Phones: the same suites at phone size, with touch, on Android Chrome's
+    // and iOS Safari's engines. Specs that set their own viewport keep it.
+    { name: "mobile-chrome", use: { ...devices["Pixel 7"] } },
+    { name: "mobile-safari", use: { ...devices["iPhone 14"], serviceWorkers: "block" as const } },
+  ].filter((p) => !process.env.UP_E2E_BROWSERS || process.env.UP_E2E_BROWSERS.split(",").includes(p.name)),
   webServer: {
     command: `pnpm --filter @saas/web-console-next exec next start -p ${PORT}`,
     url: `http://localhost:${PORT}/login`,

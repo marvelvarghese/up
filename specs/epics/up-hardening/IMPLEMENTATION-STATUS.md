@@ -6,9 +6,9 @@ the code departed from the epic's README.
 | Task | State | PR |
 |---|---|---|
 | HD-1 — strict CSP, integrity, build provenance | Merged | #23 |
-| HD-2 — Firefox, Safari, mobile browsers | | |
-| HD-3 — threat model, review, abuse limits | Built; tests only, no runtime change | #25 |
-| HD-4 — observability and runbooks | Built; live once merged and deployed | HD-4 |
+| HD-2 — Firefox, Safari, mobile browsers | Built; CI runs the suite on five engines | HD-2 |
+| HD-3 — threat model, review, abuse limits | Merged; tests only, no runtime change | #25 |
+| HD-4 — observability and runbooks | Merged | #26 |
 
 ## HD-1 — strict CSP, integrity and build provenance
 
@@ -81,7 +81,83 @@ the code departed from the epic's README.
 - The CI job summary on the deploy run, and "Check this build" on stage:
   need the merge.
 
-## HD-3 — threat model, route review and abuse limits
+## HD-2 — Firefox, Safari and phone browsers
+
+**What shipped**
+
+- **Five engines in CI.** `tests/web-console-next/playwright.config.ts` adds
+  firefox, webkit, mobile-chrome (Pixel 7) and mobile-safari (iPhone 14)
+  next to chromium, chosen with `UP_E2E_BROWSERS`. The messenger workflow
+  runs one job per engine, each with its own trace artifact; the Chromium
+  job keeps its old name.
+- **A Firefox bug, fixed in the product.** Opening the keys waited for
+  `navigator.storage.persist()`. Firefox asks the person before granting
+  persistent storage and settles that promise only when they answer, so
+  anyone who ignored the prompt stayed on "Opening your keys…".
+  `requestPersistentStorage` now waits at most 1.5 s and otherwise carries on
+  as "not persisted"; the first-run notice already has wording for that.
+- **A lost message, fixed in the crypto core.** Decrypting advances the
+  ratchet, and the crypto worker writes that state before it answers. A tab
+  closed (or a store write that failed) between that and the page storing
+  the message left it unacknowledged; the server delivered it again,
+  libsignal called it a duplicate, and the client dropped it without a trace.
+  `decrypt` and `groupDecrypt` now take `holdAs` (the envelope id): the
+  worker seals the plaintext into a new `held` object store in the same
+  IndexedDB transaction as the advanced state (`up-crypto` database v2), and
+  a redelivered duplicate answers with it. The messenger releases it once the
+  message is stored; anything never released is pruned after 30 days, the
+  Mailbox's own limit. The sender-key message inside a group's first envelope
+  is held as `<envelope>:inner`. Found by the WebKit run of the
+  device-linking test, which reloads right after a send; it happens in every
+  browser. `messaging.test.ts` reproduces it (fails on the old code); the
+  older test that wiped the fake's sessions to get past the duplicate now
+  keeps them. Not covered by a test: the worker's IndexedDB write itself
+  (there is no IndexedDB in the unit tests; the e2e suites run it).
+- **A lost unread count, fixed in the product.** Opening Up with messages
+  waiting, the conversation list could come back while a message was being
+  stored. `syncConversations` had read the conversation before the fetch and
+  wrote its copy back afterwards, wiping that message's unread count and
+  preview. It now merges inside the queue that stores messages
+  (`tests/web-console-next/src/up/sync-race.test.ts` fails on the old code).
+  It happened about 1 run in 10 on WebKit; any slow device could hit it.
+- **Uploads send bytes, not a Blob.** The server receives the same thing, but
+  Playwright's WebKit does not expose a `Blob` request body, so the e2e fake
+  received an empty upload.
+- **A WebKit refusal under HD-1's policy.** next-themes'
+  `disableTransitionOnChange` injects a `<style>` on every theme change.
+  WebKit refused it even with the nonce on it, so the option is gone: a
+  theme switch now shows a short colour transition.
+- **Test fixes, not product changes** (Playwright's WebKit, not Safari):
+  - The WebKit projects run with service workers blocked. Once the app's
+    worker is registered, WebKit sends the page's requests past Playwright's
+    routing, to the real stage API. Up's worker only handles push.
+  - The fakes let `blob:` URLs through; WebKit routes them, and with an empty
+    hostname they were aborted, so pictures never loaded.
+  - `e2e/engine-noise.ts` ignores two kinds of message, and only those:
+    Playwright's own screenshot style, which WebKit refuses under the policy,
+    during a screenshot; and a load cancelled by navigation ("… due to access
+    control checks"). Real CORS failures read the same, so this relies on
+    every spec going on to show the page working.
+  - The resend countdown pauses the test clock; the prekey top-up polls the
+    mock's count.
+  - The profile-photo cache check is skipped on WebKit: Playwright's WebKit
+    contexts are ephemeral and lose Cache API contents on navigation. Safari
+    with a real profile keeps them; not tested here.
+  - The fakes read `Authorization` with `headerValue()`. In WebKit
+    `request.headers()` can leave it out, so they answered 401 and the app
+    signed out.
+  - The device-name check accepts "Chrome on Android" and "Safari on
+    iPhone".
+  - The settings menu's profile line had the About page's test id.
+
+**Departures**
+
+- No real devices: phones are Playwright's emulation, i.e. Chromium and
+  WebKit at phone size with touch. Push on iOS needs the PWA added to the
+  home screen and was not tried on a phone.
+- Theme switches animate (see above).
+
+, route review and abuse limits
 
 **What shipped**
 

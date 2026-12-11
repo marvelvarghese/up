@@ -96,7 +96,7 @@ export function SettingsMenuPane({ active }: { active: SettingsSection | null })
           <PersonAvatar person={self} size="lg" />
           <div className="min-w-0">
             <div className="truncate text-sm font-semibold">{personName(self)}</div>
-            <div className="truncate text-xs text-muted-foreground" data-testid="settings-about">{user.about?.trim() || user.email}</div>
+            <div className="truncate text-xs text-muted-foreground" data-testid="settings-menu-about">{user.about?.trim() || user.email}</div>
           </div>
         </div>
         <nav aria-label="Settings sections">

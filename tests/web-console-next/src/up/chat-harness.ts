@@ -60,6 +60,9 @@ export class FakeCrypto implements MessengerCrypto {
   groupEncryptCalls = 0;
   /** Make the next decrypts throw this code. */
   failDecrypt: string[] = [];
+  /** Plaintexts held with the session state, as the worker keeps them (`holdAs`). */
+  readonly held = new Map<string, Uint8Array>();
+  releases: string[][] = [];
 
   constructor(
     readonly name: string,
@@ -89,7 +92,29 @@ export class FakeCrypto implements MessengerCrypto {
     return { messageType: session.prekey ? 3 : 2, body };
   }
 
-  async decrypt(remote: Address, message: { messageType: number; body: Uint8Array }): Promise<Uint8Array> {
+  async decrypt(remote: Address, message: { messageType: number; body: Uint8Array }, holdAs?: string): Promise<Uint8Array> {
+    return this.holding(holdAs, () => this.decryptNow(remote, message));
+  }
+
+  async release(ids: string[]): Promise<void> {
+    this.releases.push(ids);
+    for (const id of ids) this.held.delete(id);
+  }
+
+  /** The worker's rule: a duplicate whose plaintext is still held answers with it. */
+  private async holding(holdAs: string | undefined, decrypt: () => Promise<Uint8Array>): Promise<Uint8Array> {
+    try {
+      const plaintext = await decrypt();
+      if (holdAs !== undefined) this.held.set(holdAs, plaintext);
+      return plaintext;
+    } catch (error) {
+      const held = holdAs === undefined ? undefined : this.held.get(holdAs);
+      if (held && error instanceof CryptoFailure && error.code === "duplicate_message") return held;
+      throw error;
+    }
+  }
+
+  private async decryptNow(remote: Address, message: { messageType: number; body: Uint8Array }): Promise<Uint8Array> {
     this.decryptCalls++;
     const forced = this.failDecrypt.shift();
     if (forced) throw new CryptoFailure(forced);
@@ -158,7 +183,11 @@ export class FakeCrypto implements MessengerCrypto {
     return new TextEncoder().encode(JSON.stringify({ distributionId, iter, pt: toBase64(plaintext) }));
   }
 
-  async groupDecrypt(sender: Address, ciphertext: Uint8Array): Promise<Uint8Array> {
+  async groupDecrypt(sender: Address, ciphertext: Uint8Array, holdAs?: string): Promise<Uint8Array> {
+    return this.holding(holdAs, () => this.groupDecryptNow(sender, ciphertext));
+  }
+
+  private async groupDecryptNow(sender: Address, ciphertext: Uint8Array): Promise<Uint8Array> {
     this.decryptCalls++;
     const forced = this.failDecrypt.shift();
     if (forced) throw new CryptoFailure(forced);

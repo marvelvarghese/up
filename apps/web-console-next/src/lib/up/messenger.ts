@@ -143,7 +143,11 @@ export interface MessengerCrypto {
   }): Promise<void>;
   hasSession(remote: Address): Promise<boolean>;
   encrypt(remote: Address, plaintext: Uint8Array): Promise<{ messageType: number; body: Uint8Array }>;
-  decrypt(remote: Address, message: { messageType: number; body: Uint8Array }): Promise<Uint8Array>;
+  /**
+   * `holdAs`: keep the plaintext with the advanced session until `release`,
+   * so a redelivery after the tab closed mid-receive yields it again.
+   */
+  decrypt(remote: Address, message: { messageType: number; body: Uint8Array }, holdAs?: string): Promise<Uint8Array>;
   remoteIdentity(remote: Address): Promise<Uint8Array | null>;
   trustIdentity(remote: Address, identityKey: Uint8Array): Promise<boolean>;
   fingerprint(
@@ -154,7 +158,9 @@ export interface MessengerCrypto {
   createSenderKeyDistributionMessage(distributionId: string): Promise<Uint8Array>;
   processSenderKeyDistributionMessage(sender: Address, message: Uint8Array): Promise<void>;
   groupEncrypt(distributionId: string, plaintext: Uint8Array): Promise<Uint8Array>;
-  groupDecrypt(sender: Address, ciphertext: Uint8Array): Promise<Uint8Array>;
+  groupDecrypt(sender: Address, ciphertext: Uint8Array, holdAs?: string): Promise<Uint8Array>;
+  /** Forget held plaintexts once what they carried is stored. */
+  release?(ids: string[]): Promise<void>;
 }
 
 /** The messaging API, bound to the workspace. */
@@ -484,12 +490,25 @@ export class Messenger {
   /** Learn the conversations the server has that this browser does not (another device's, or the peer's). */
   async syncConversations(): Promise<void> {
     let cursor: string | null = null;
-    const changed: ConversationRecord[] = [];
-    const seen = new Set<string>();
+    const fromServer: PublicConversation[] = [];
     let complete = false;
     for (let page = 0; page < 20; page++) {
       const response = await this.deps.api.listConversations(cursor);
-      for (const conversation of response.conversations) {
+      fromServer.push(...response.conversations);
+      cursor = response.cursor;
+      if (!cursor) {
+        complete = true;
+        break;
+      }
+    }
+    // Merge against the store inside the queue envelopes are handled in: a
+    // message that arrived while the list was loading has changed the stored
+    // conversation (its unread count, its preview), and a copy read before
+    // the fetch would overwrite that (HD-2: a lost unread on WebKit).
+    const changed = await this.serial(async () => {
+      const merged: ConversationRecord[] = [];
+      const seen = new Set<string>();
+      for (const conversation of fromServer) {
         seen.add(conversation.id);
         const existing = this.deps.store.conversation(conversation.id);
         const next = conversationFromServer(conversation, this.deps.userId, existing);
@@ -497,24 +516,20 @@ export class Messenger {
           conversation.kind === "group" &&
           JSON.stringify(existing?.memberRoles ?? {}) !== JSON.stringify(next.memberRoles ?? {});
         if (!existing || existing.memberIds.join() !== next.memberIds.join() || rolesChanged || existing.left) {
-          changed.push(next);
+          merged.push(next);
         }
       }
-      cursor = response.cursor;
-      if (!cursor) {
-        complete = true;
-        break;
-      }
-    }
-    if (complete) {
-      for (const existing of this.deps.store.conversations()) {
-        if (existing.kind === "group" && !existing.left && !seen.has(existing.id)) {
-          changed.push({ ...existing, left: true, senderKeyId: null, senderKeyDistributedTo: [] });
+      if (complete) {
+        for (const existing of this.deps.store.conversations()) {
+          if (existing.kind === "group" && !existing.left && !seen.has(existing.id)) {
+            merged.push({ ...existing, left: true, senderKeyId: null, senderKeyDistributedTo: [] });
+          }
         }
       }
-    }
+      if (merged.length > 0) await this.deps.store.commit({ conversations: merged });
+      return merged;
+    });
     if (changed.length === 0) return;
-    await this.serial(() => this.deps.store.commit({ conversations: changed }));
     this.emit({ type: "conversations" });
   }
 
@@ -1843,8 +1858,22 @@ export class Messenger {
   }
 
   private async receiveOne(envelope: ReceivedEnvelope): Promise<void> {
+    const held = [envelope.id, innerHold(envelope.id)];
+    if (await this.deps.store.hasEnvelope(envelope.id)) {
+      this.releaseHeld(held);
+      return;
+    }
+    // Throws when storing failed: the plaintext stays held for the redelivery.
+    await this.receiveNew(envelope);
+    this.releaseHeld(held);
+  }
+
+  private releaseHeld(ids: string[]): void {
+    void this.deps.crypto.release?.(ids).catch(() => undefined);
+  }
+
+  private async receiveNew(envelope: ReceivedEnvelope): Promise<void> {
     const store = this.deps.store;
-    if (await store.hasEnvelope(envelope.id)) return;
     const sender: Address = { name: envelope.senderUserId, deviceId: envelope.senderDeviceNumber };
     const fromSelf = envelope.senderUserId === this.deps.userId;
     const ciphertext = { messageType: envelope.type, body: fromBase64(envelope.ciphertext) };
@@ -1852,14 +1881,15 @@ export class Messenger {
     let plaintext: Uint8Array | null = null;
     try {
       if (envelope.type === SENDER_KEY_MESSAGE_TYPE) {
-        plaintext = await this.deps.crypto.groupDecrypt(sender, ciphertext.body);
+        plaintext = await this.deps.crypto.groupDecrypt(sender, ciphertext.body, envelope.id);
       } else {
-        plaintext = await this.deps.crypto.decrypt(sender, ciphertext);
+        plaintext = await this.deps.crypto.decrypt(sender, ciphertext, envelope.id);
       }
     } catch (error) {
       const code = codeOf(error);
       if (code === "duplicate_message") {
-        // This device decrypted it before (its answer to the server was lost): nothing new.
+        // Decrypted before, and nothing is held for it: it was stored, and only
+        // the answer to the server was lost. Nothing new.
         await store.commit({ envelopes: [envelope.id] });
         return;
       }
@@ -1868,7 +1898,7 @@ export class Messenger {
         if (identity) {
           try {
             await this.deps.crypto.trustIdentity(sender, identity);
-            plaintext = await this.deps.crypto.decrypt(sender, ciphertext);
+            plaintext = await this.deps.crypto.decrypt(sender, ciphertext, envelope.id);
           } catch {
             plaintext = null;
           }
@@ -1910,7 +1940,7 @@ export class Messenger {
       if (payload.kind === "sender-key") {
         await this.deps.crypto.processSenderKeyDistributionMessage(sender, fromBase64(payload.distribution));
         if (payload.ciphertext) {
-          const inner = await this.deps.crypto.groupDecrypt(sender, fromBase64(payload.ciphertext));
+          const inner = await this.deps.crypto.groupDecrypt(sender, fromBase64(payload.ciphertext), innerHold(envelope.id));
           payload = decodePayload(inner);
           if (payload.conversationId !== envelope.conversationId) throw new WireError("conversation mismatch");
         }
@@ -2157,6 +2187,11 @@ export class Messenger {
     this.typingByConversation.clear();
     this.listeners.clear();
   }
+}
+
+/** Where the group message inside a sender-key envelope is held. */
+function innerHold(envelopeId: string): string {
+  return `${envelopeId}:inner`;
 }
 
 function address(device: DeviceListEntry): Address {

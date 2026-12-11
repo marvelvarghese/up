@@ -40,7 +40,8 @@ export class FakeUpNetwork {
   async install(context: BrowserContext, person: FakePerson): Promise<void> {
     const token = `e2e-${person.userId}`;
     await context.route(
-      (url) => !isLocal(url.hostname) && !API.test(url.href),
+      // Network URLs only: WebKit also routes blob: URLs, whose hostname is empty.
+      (url) => /^(https?|wss?):$/.test(url.protocol) && !isLocal(url.hostname) && !API.test(url.href),
       (route) => {
         this.blocked.push(route.request().url());
         return route.abort();
@@ -98,7 +99,7 @@ export class FakeUpNetwork {
       send(status, { error: { code, message, details, requestId: "req_e2e" } });
 
     if (url.pathname === "/v1/auth/oauth/providers") return send(200, { data: { providers: [] }, meta: { requestId: "req_e2e" } });
-    if (request.headers()["authorization"] !== `Bearer ${token}`) return fail(401, "unauthenticated", "Authentication required");
+    if ((await request.headerValue("authorization")) !== `Bearer ${token}`) return fail(401, "unauthenticated", "Authentication required");
 
     let body: unknown = null;
     const raw = url.pathname === "/v1/auth/profile/photo" && request.method() === "PUT";
@@ -140,7 +141,7 @@ export class FakeUpNetwork {
     }
     if (url.pathname === "/v1/auth/profile/photo") {
       if (request.method() === "PUT") {
-        const result = server.setPhoto(person.userId, request.postDataBuffer() ?? Buffer.alloc(0), request.headers()["content-type"] ?? "");
+        const result = server.setPhoto(person.userId, request.postDataBuffer() ?? Buffer.alloc(0), (await request.headerValue("content-type")) ?? "");
         if ("error" in result) return fail(result.status, result.error.code, result.error.message);
         return data(result.data);
       }
@@ -181,7 +182,7 @@ export class FakeUpNetwork {
     }
     if (rest === "/invitations" && request.method() === "GET") return data({ invitations: [] });
 
-    const result = this.server.route(person.userId, request.method(), rest, url.searchParams, body, request.headers()["idempotency-key"] ?? null);
+    const result = this.server.route(person.userId, request.method(), rest, url.searchParams, body, (await request.headerValue("idempotency-key")) ?? null);
     if (result === "network") return route.abort("connectionreset");
     if (!result) {
       this.unhandled.push(`${request.method()} ${url.pathname}`);
