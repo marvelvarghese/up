@@ -102,6 +102,7 @@ export function MessengerProvider({ children }: { children: React.ReactNode }) {
             messaging().fetchPreKeyBundles(orgId, userId, exclude ? { excludeDevice: exclude } : {}),
           sendMessage: (conversationId, body, idempotencyKey) =>
             messaging().sendMessage(orgId, conversationId, body, { idempotencyKey }),
+          uploadAttachment: (ciphertext) => messaging().uploadAttachment(orgId, ciphertext),
         },
       });
       const socket = new MailboxSocket({

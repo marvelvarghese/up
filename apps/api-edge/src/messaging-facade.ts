@@ -10,6 +10,7 @@ import {
   mergeRateLimitHeaders,
   type RouteFamily,
 } from "./rate-limit.js";
+import { ATTACHMENT_ERROR_CODES, ATTACHMENT_LIMITS } from "@saas/contracts/messaging";
 import { createTimings } from "@saas/contracts/timing";
 import {
   IDEMPOTENCY_KEY_HEADER,
@@ -47,6 +48,9 @@ const CONVERSATION_MESSAGES_RE = new RegExp(`^${ORG}\\/conversations\\/[^/]+\\/m
 // Status (UP7): end-to-end encrypted updates that expire after 24 hours.
 const STATUS_RE = new RegExp(`^${ORG}\\/status$`);
 const STATUS_ITEM_RE = new RegExp(`^${ORG}\\/status\\/[^/]+$`);
+// Up messenger UP5: encrypted attachments.
+const ATTACHMENTS_RE = new RegExp(`^${ORG}\\/attachments$`);
+const ATTACHMENT_RE = new RegExp(`^${ORG}\\/attachments\\/[^/]+$`);
 
 const FORWARDED_HEADERS = ["content-type", "traceparent", "idempotency-key"];
 
@@ -71,6 +75,8 @@ function allowedMethods(pathname: string): readonly string[] | null {
   if (CONVERSATION_RE.test(pathname)) return ["GET"];
   if (STATUS_RE.test(pathname)) return ["GET", "POST"];
   if (STATUS_ITEM_RE.test(pathname)) return ["GET", "DELETE"];
+  if (ATTACHMENTS_RE.test(pathname)) return ["POST"];
+  if (ATTACHMENT_RE.test(pathname)) return ["GET"];
   return null;
 }
 
@@ -90,6 +96,7 @@ export function messagingRouteFamily(pathname: string): RouteFamily {
   if (CONVERSATION_MESSAGES_RE.test(pathname)) return "messaging_send";
   if (DEVICE_SOCKET_RE.test(pathname)) return "messaging_socket";
   if (STATUS_RE.test(pathname) || STATUS_ITEM_RE.test(pathname)) return "status";
+  if (ATTACHMENTS_RE.test(pathname) || ATTACHMENT_RE.test(pathname)) return "attachments";
   return "messaging";
 }
 
@@ -113,6 +120,37 @@ export async function handleMessagingRoute(
   // written to the idempotency store, whatever header the request carries:
   // replaying one would hand back a ticket that is already spent.
   if (DEVICE_SOCKET_TICKETS_RE.test(pathname)) {
+    const gate = await enforceRateLimit(request, requestId, env, family);
+    if (gate.kind === "denied") return gate.response;
+    return mergeRateLimitHeaders(await forward(), gate.headers);
+  }
+
+  // An attachment is up to 25 MB of ciphertext: it never goes through the
+  // idempotency store (which would buffer and keep the body), and an
+  // oversized one is refused here from its Content-Length, before the body
+  // is read. A repeated upload stores a second copy under a new id; the
+  // client sends the id it got, so nothing refers to the extra one.
+  if (ATTACHMENTS_RE.test(pathname) || ATTACHMENT_RE.test(pathname)) {
+    if (request.method === "POST") {
+      const declared = request.headers.get("content-length");
+      if (declared === null || !/^\d{1,12}$/.test(declared)) {
+        return errorResponse(
+          ATTACHMENT_ERROR_CODES.ATTACHMENT_LENGTH_REQUIRED,
+          "An attachment upload must state its Content-Length.",
+          411,
+          requestId,
+        );
+      }
+      if (Number(declared) > ATTACHMENT_LIMITS.maxCiphertextBytes) {
+        return errorResponse(
+          ATTACHMENT_ERROR_CODES.ATTACHMENT_TOO_LARGE,
+          `An attachment can be at most ${ATTACHMENT_LIMITS.maxPlaintextBytes / (1024 * 1024)} MB.`,
+          413,
+          requestId,
+          { limit: ATTACHMENT_LIMITS.maxPlaintextBytes },
+        );
+      }
+    }
     const gate = await enforceRateLimit(request, requestId, env, family);
     if (gate.kind === "denied") return gate.response;
     return mergeRateLimitHeaders(await forward(), gate.headers);
@@ -186,7 +224,24 @@ async function forwardAuthenticated(
 
   const init: RequestInit = { method: request.method, headers };
   if (request.method === "POST" || request.method === "PUT") {
-    init.body = request.body;
+    // An attachment is streamed at the length it declared (at most 25 MB,
+    // checked above), so the messaging worker receives its Content-Length and
+    // a body longer or shorter than that fails the stream. Every other body is
+    // handed on as the stream it arrived as. Neither is read here.
+    const declared = Number(request.headers.get("content-length"));
+    if (
+      family === "attachments" &&
+      request.body &&
+      Number.isSafeInteger(declared) &&
+      declared > 0 &&
+      typeof FixedLengthStream !== "undefined"
+    ) {
+      const sized = new FixedLengthStream(declared);
+      void request.body.pipeTo(sized.writable).catch(() => undefined);
+      init.body = sized.readable;
+    } else {
+      init.body = request.body;
+    }
   }
 
   try {

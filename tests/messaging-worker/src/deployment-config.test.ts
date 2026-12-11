@@ -90,6 +90,16 @@ describe("messaging-worker deployment config", () => {
     ]);
   });
 
+  it.each(["stage", "prod"])("binds the %s attachments bucket on one line the pre-deploy can drop (UP5)", (env) => {
+    const raw = read("apps/messaging-worker/wrangler.template.jsonc");
+    const line = `"r2_buckets": [{ "binding": "ATTACHMENTS", "bucket_name": "up-attachments-${env}" }],`;
+    expect(raw.split("\n").filter((l) => l.trim() === line)).toHaveLength(1);
+    expect((rendered.env[env] as unknown as { r2_buckets: unknown }).r2_buckets).toEqual([
+      { binding: "ATTACHMENTS", bucket_name: `up-attachments-${env}` },
+    ]);
+    expect(read("apps/messaging-worker/component.yaml")).toContain("tooling/deploy/r2-attachments.mjs");
+  });
+
   it.each(["stage", "prod"])("is not publicly routable in %s", (env) => {
     expect(template.env[env]!.workers_dev).toBe(false);
   });

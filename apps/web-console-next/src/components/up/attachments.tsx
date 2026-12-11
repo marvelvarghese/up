@@ -1,0 +1,195 @@
+"use client";
+
+import * as React from "react";
+import { FileText, Download, Loader2, AlertTriangle } from "lucide-react";
+import { useSession } from "@/lib/session";
+import { AttachmentCache, formatBytes, formatDuration, type AttachmentRef } from "@/lib/up/attachments";
+
+const Ctx = React.createContext<AttachmentCache | null>(null);
+
+/**
+ * Encrypted attachments for one workspace (UP5): downloaded with the session
+ * as ciphertext, checked against the digest in the message, decrypted here,
+ * and shown from object URLs kept for the page's life.
+ */
+export function AttachmentProvider({ orgId, children }: { orgId: string; children: React.ReactNode }) {
+  const { client } = useSession();
+  const clientRef = React.useRef(client);
+  clientRef.current = client;
+  const cache = React.useMemo(
+    () =>
+      new AttachmentCache(async (id) => {
+        const response = await clientRef.current.messaging.getAttachment(orgId, id);
+        if (!response.bytes) throw new Error("not found");
+        return new Uint8Array(response.bytes);
+      }),
+    [orgId],
+  );
+  return <Ctx.Provider value={cache}>{children}</Ctx.Provider>;
+}
+
+export function useAttachmentCache(): AttachmentCache | null {
+  return React.useContext(Ctx);
+}
+
+type State = { url: string } | { error: true } | null;
+
+function useAttachmentUrl(ref: AttachmentRef): State {
+  const cache = React.useContext(Ctx);
+  const [state, setState] = React.useState<State>(null);
+  React.useEffect(() => {
+    if (!cache) return;
+    let live = true;
+    setState(null);
+    cache.url(ref).then(
+      (url) => live && setState({ url }),
+      () => live && setState({ error: true }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [cache, ref]);
+  return state;
+}
+
+/** The attachment part of a bubble: an image, a voice note player, or a file row. */
+export function AttachmentView({ attachment, onOpenImage }: { attachment: AttachmentRef; onOpenImage?: (url: string) => void }) {
+  const state = useAttachmentUrl(attachment);
+  const failed = state !== null && "error" in state;
+  const url = state !== null && "url" in state ? state.url : null;
+
+  if (attachment.kind === "image") {
+    const w = attachment.width ?? 320;
+    const h = attachment.height ?? 240;
+    const scale = Math.min(1, 280 / w, 320 / h);
+    const box = { width: Math.round(w * scale), height: Math.round(h * scale) };
+    return (
+      <div className="mb-1 overflow-hidden rounded-md bg-black/5 dark:bg-white/10" style={box} data-testid="bubble-image">
+        {url ? (
+          <button type="button" className="block h-full w-full" onClick={() => onOpenImage?.(url)} aria-label="Open photo">
+            <img src={url} alt="Photo" className="h-full w-full object-cover" />
+          </button>
+        ) : (
+          <div className="grid h-full w-full place-items-center text-muted-foreground">
+            {failed ? <AlertTriangle className="h-5 w-5" aria-label="Couldn't open this photo" /> : <Loader2 className="h-5 w-5 animate-spin" aria-label="Loading" />}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  if (attachment.kind === "voice") {
+    return (
+      <div className="mb-1 flex min-w-[220px] items-center gap-2" data-testid="bubble-voice">
+        {url ? (
+          <audio controls preload="metadata" src={url} className="h-9 w-full max-w-[260px]" />
+        ) : (
+          <span className="flex items-center gap-2 text-sm text-muted-foreground">
+            {failed ? <AlertTriangle className="h-4 w-4" /> : <Loader2 className="h-4 w-4 animate-spin" />}
+            Voice message{attachment.durationMs ? ` · ${formatDuration(attachment.durationMs)}` : ""}
+          </span>
+        )}
+      </div>
+    );
+  }
+
+  const name = attachment.name ?? "File";
+  return (
+    <div className="mb-1 flex min-w-[220px] items-center gap-2 rounded-md bg-black/5 p-2 dark:bg-white/10" data-testid="bubble-file">
+      <FileText className="h-8 w-8 shrink-0 text-up-accent" aria-hidden />
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm font-medium">{name}</p>
+        <p className="text-xs text-muted-foreground">{formatBytes(attachment.size)}</p>
+      </div>
+      {url ? (
+        <a href={url} download={name} aria-label={`Download ${name}`} data-testid="bubble-file-download" className="grid h-8 w-8 place-items-center rounded-full hover:bg-black/10 dark:hover:bg-white/15">
+          <Download className="h-4 w-4" />
+        </a>
+      ) : failed ? (
+        <AlertTriangle className="h-4 w-4 text-muted-foreground" aria-label="Couldn't open this file" />
+      ) : (
+        <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-label="Loading" />
+      )}
+    </div>
+  );
+}
+
+/** A full-screen view of an opened photo. */
+export function ImageLightbox({ url, onClose }: { url: string; onClose: () => void }) {
+  React.useEffect(() => {
+    const onKey = (event: KeyboardEvent) => event.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <div role="dialog" aria-label="Photo" className="fixed inset-0 z-50 grid place-items-center bg-black/90 p-4" onClick={onClose} data-testid="image-lightbox">
+      <img src={url} alt="Photo" className="max-h-full max-w-full object-contain" />
+    </div>
+  );
+}
+
+/**
+ * Record a voice note with MediaRecorder. `start` asks for the microphone;
+ * `stop` resolves with the recording, `cancel` throws it away.
+ */
+export function useVoiceRecorder(): {
+  recording: boolean;
+  elapsedMs: number;
+  supported: boolean;
+  start: () => Promise<void>;
+  stop: () => Promise<{ blob: Blob; durationMs: number } | null>;
+  cancel: () => void;
+} {
+  const [recording, setRecording] = React.useState(false);
+  const [elapsedMs, setElapsed] = React.useState(0);
+  const recorder = React.useRef<MediaRecorder | null>(null);
+  const chunks = React.useRef<Blob[]>([]);
+  const startedAt = React.useRef(0);
+  const timer = React.useRef<ReturnType<typeof setInterval> | null>(null);
+  const supported = typeof window !== "undefined" && typeof window.MediaRecorder !== "undefined" && !!navigator.mediaDevices?.getUserMedia;
+
+  const cleanup = React.useCallback(() => {
+    if (timer.current) clearInterval(timer.current);
+    timer.current = null;
+    recorder.current?.stream.getTracks().forEach((track) => track.stop());
+    recorder.current = null;
+    setRecording(false);
+    setElapsed(0);
+  }, []);
+
+  React.useEffect(() => cleanup, [cleanup]);
+
+  const start = React.useCallback(async () => {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const mime = ["audio/webm;codecs=opus", "audio/ogg;codecs=opus", "audio/mp4"].find((m) => MediaRecorder.isTypeSupported?.(m));
+    const next = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+    chunks.current = [];
+    next.ondataavailable = (event) => event.data.size > 0 && chunks.current.push(event.data);
+    next.start(250);
+    recorder.current = next;
+    startedAt.current = Date.now();
+    setRecording(true);
+    timer.current = setInterval(() => setElapsed(Date.now() - startedAt.current), 250);
+  }, []);
+
+  const stop = React.useCallback(async () => {
+    const active = recorder.current;
+    if (!active) return null;
+    const durationMs = Date.now() - startedAt.current;
+    const done = new Promise<void>((resolve) => (active.onstop = () => resolve()));
+    active.stop();
+    await done;
+    const type = (active.mimeType || "audio/webm").split(";")[0]!;
+    const blob = new Blob(chunks.current, { type });
+    cleanup();
+    return blob.size > 0 ? { blob, durationMs } : null;
+  }, [cleanup]);
+
+  const cancel = React.useCallback(() => {
+    const active = recorder.current;
+    if (active && active.state !== "inactive") active.stop();
+    cleanup();
+  }, [cleanup]);
+
+  return { recording, elapsedMs, supported, start, stop, cancel };
+}

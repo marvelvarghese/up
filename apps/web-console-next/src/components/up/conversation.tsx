@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowDown, ArrowLeft, ChevronDown, Copy, LockKeyhole, Reply, RotateCw, SendHorizontal, ShieldAlert, Smile, Timer, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, ChevronDown, Copy, LockKeyhole, Mic, Paperclip, Reply, RotateCw, SendHorizontal, ShieldAlert, Smile, Timer, Trash2, X } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/cn";
@@ -12,6 +12,9 @@ import { chatPanelPath } from "@/lib/up/routes";
 import { bubbleTime, layoutThread, type ThreadItem } from "@/lib/up/thread-layout";
 import { MAX_REPLY_EXCERPT_LENGTH, type ReplyQuote } from "@/lib/up/wire";
 import { GroupAvatar, PersonAvatar } from "./avatar";
+import { AttachmentView, ImageLightbox, useAttachmentCache, useVoiceRecorder } from "./attachments";
+import { ATTACHMENT_MAX_BYTES, attachmentLabel, cleanMime, cleanName, formatDuration, kindOf } from "@/lib/up/attachments";
+import { loadImage } from "@/lib/up/image";
 import { useContact, useConversations, useMessenger, useThread, useTyping } from "./messenger-provider";
 import { Ticks } from "./ticks";
 import { UpMark } from "./up-mark";
@@ -84,6 +87,7 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
   const { org } = useWorkspace();
   const people = usePeople(org.id);
   const { messenger, connection } = useMessenger();
+  const attachmentCache = useAttachmentCache();
   const { loading, person, conversation } = useChatTarget(chatId);
   const [openError, setOpenError] = React.useState<string | null>(null);
   const [replyTo, setReplyTo] = React.useState<ReplyQuote | null>(null);
@@ -237,6 +241,17 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
                   setReplyTo(null);
                   void messenger.sendTyping(conversation.id, "stopped");
                   void messenger.sendText(conversation.id, text, quote ? { replyTo: quote } : undefined).catch(() => undefined);
+                },
+                onAttach: async (file: AttachInput, caption?: string) => {
+                  const quote = replyTo;
+                  setReplyTo(null);
+                  const { attachment } = await messenger.sendAttachment(
+                    conversation.id,
+                    file,
+                    { ...(caption ? { caption } : {}), ...(quote ? { replyTo: quote } : {}) },
+                  );
+                  // The sender's own copy shows from what it already has, without a download.
+                  attachmentCache?.seed(attachment.id, new Blob([file.bytes as BlobPart], { type: attachment.mime }));
                 },
                 onTyping: (action: "started" | "stopped") => {
                   void messenger.sendTyping(conversation.id, action);
@@ -648,6 +663,7 @@ function Bubble({
   onReact: (id: string, emoji: string) => void;
   onJumpToMessage: (messageId: string) => void;
 }) {
+  const [lightbox, setLightbox] = React.useState<string | null>(null);
   const { messenger } = useMessenger();
   const [menuOpen, setMenuOpen] = React.useState(false);
   const press = React.useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -729,10 +745,22 @@ function Bubble({
             <MetaSpacer time={time} mine={false} />
           </p>
         ) : (
-          <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]" data-testid="bubble-text">
-            {message.body}
-            <MetaSpacer time={time} mine={message.mine} />
-          </p>
+          <>
+            {message.attachment && (
+              <AttachmentView attachment={message.attachment} onOpenImage={(url) => setLightbox(url)} />
+            )}
+            {!message.attachment || (message.body && message.body !== attachmentLabel(message.attachment)) ? (
+              <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]" data-testid="bubble-text">
+                {message.body}
+                <MetaSpacer time={time} mine={message.mine} />
+              </p>
+            ) : (
+              <p className="h-3" aria-hidden>
+                <MetaSpacer time={time} mine={message.mine} />
+              </p>
+            )}
+            {lightbox && <ImageLightbox url={lightbox} onClose={() => setLightbox(null)} />}
+          </>
         )}
         <span className="absolute bottom-1 right-2 flex items-center gap-0.5 text-[11px] leading-none text-muted-foreground">
           <time dateTime={message.sentAt} data-testid="bubble-time">
@@ -865,14 +893,47 @@ const EMOJI = [
  * lines, and a round send button that appears when there is text. Enter sends
  * on wide screens; Shift+Enter is a new line. Attach arrives with UP5.
  */
+/** A picked file or a recording, ready to seal and send (UP5). */
+export interface AttachInput {
+  bytes: Uint8Array;
+  kind: "image" | "file" | "voice";
+  mime: string;
+  name?: string;
+  width?: number;
+  height?: number;
+  durationMs?: number;
+}
+
+async function readPicked(file: File): Promise<AttachInput> {
+  if (file.size > ATTACHMENT_MAX_BYTES) throw new Error("Files can be at most 25 MB.");
+  if (file.size === 0) throw new Error("That file is empty.");
+  const kind = kindOf(file.type);
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const name = cleanName(file.name);
+  const input: AttachInput = { bytes, kind, mime: cleanMime(file.type, kind), ...(name ? { name } : {}) };
+  if (kind === "image") {
+    try {
+      const image = await loadImage(file);
+      input.width = image.naturalWidth;
+      input.height = image.naturalHeight;
+    } catch {
+      // Not decodable here: send it as a file instead.
+      return { ...input, kind: "file", mime: cleanMime(file.type, "file") };
+    }
+  }
+  return input;
+}
+
 export function Composer({
   onSend,
+  onAttach,
   onTyping,
   replyTo,
   onCancelReply,
   disabledReason,
 }: {
   onSend?: (text: string) => void;
+  onAttach?: (file: AttachInput, caption?: string) => Promise<void>;
   onTyping?: (action: "started" | "stopped") => void;
   replyTo?: { quote: ReplyQuote; senderName: string } | null;
   onCancelReply?: () => void;
@@ -885,6 +946,49 @@ export function Composer({
   const caret = React.useRef<number | null>(null);
   const typingStopTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const disabled = !onSend;
+  const fileInput = React.useRef<HTMLInputElement>(null);
+  const [sending, setSending] = React.useState(false);
+  const [attachError, setAttachError] = React.useState<string | null>(null);
+  const voice = useVoiceRecorder();
+
+  const attach = async (input: AttachInput, caption?: string) => {
+    if (!onAttach) return;
+    setAttachError(null);
+    setSending(true);
+    try {
+      await onAttach(input, caption);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "";
+      setAttachError(/25 MB|too large|413/i.test(message) ? "Files can be at most 25 MB." : message || "Couldn't send that file.");
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const onPicked = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    try {
+      const input = await readPicked(file);
+      const caption = text.trim();
+      if (caption) setText("");
+      await attach(input, caption || undefined);
+    } catch (error) {
+      setAttachError(error instanceof Error ? error.message : "Couldn't read that file.");
+    }
+  };
+
+  const finishVoice = async () => {
+    const recorded = await voice.stop();
+    if (!recorded) return;
+    await attach({
+      bytes: new Uint8Array(await recorded.blob.arrayBuffer()),
+      kind: "voice",
+      mime: cleanMime(recorded.blob.type, "voice"),
+      durationMs: recorded.durationMs,
+    });
+  };
 
   React.useEffect(() => {
     return () => {
@@ -975,6 +1079,11 @@ export function Composer({
           </button>
         </div>
       )}
+      {attachError && (
+        <p role="alert" className="border-b bg-destructive/10 px-3 py-1.5 text-xs text-destructive wide:px-4" data-testid="attach-error">
+          {attachError}
+        </p>
+      )}
       <footer
         className="relative flex items-end gap-2 px-2 py-2 pb-[calc(env(safe-area-inset-bottom)+0.5rem)] wide:px-4"
         data-testid="composer"
@@ -1016,6 +1125,30 @@ export function Composer({
       >
         <Smile className="h-5 w-5" />
       </button>
+      {onAttach && (
+        <>
+          <input ref={fileInput} type="file" className="hidden" onChange={onPicked} data-testid="attach-input" />
+          <button
+            type="button"
+            aria-label="Attach a photo or file"
+            disabled={disabled || sending || voice.recording}
+            data-testid="attach-button"
+            onClick={() => fileInput.current?.click()}
+            className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-muted-foreground outline-none hover:bg-up-row hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+          >
+            <Paperclip className="h-5 w-5" />
+          </button>
+        </>
+      )}
+      {voice.recording ? (
+        <div className="flex min-h-10 flex-1 items-center gap-3 rounded-[1.25rem] bg-up-row px-3.5 text-sm" data-testid="voice-recording">
+          <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-destructive" aria-hidden />
+          <span className="tabular-nums">{formatDuration(voice.elapsedMs)}</span>
+          <button type="button" onClick={voice.cancel} className="ml-auto text-muted-foreground hover:text-foreground" data-testid="voice-cancel">
+            Cancel
+          </button>
+        </div>
+      ) : (
       <textarea
         ref={ref}
         rows={1}
@@ -1037,6 +1170,23 @@ export function Composer({
         data-testid="composer-input"
         className="max-h-[120px] min-h-10 flex-1 resize-none rounded-[1.25rem] border border-transparent bg-up-row px-3.5 py-2.5 text-[14.5px] leading-5 outline-none placeholder:text-muted-foreground focus-visible:border-up-accent disabled:cursor-not-allowed disabled:opacity-70"
       />
+      )}
+      {sending && <span className="grid h-10 w-6 shrink-0 place-items-center text-xs text-muted-foreground" data-testid="attach-sending" aria-label="Sending file">…</span>}
+      {!hasText && !disabled && onAttach && voice.supported && (
+        <button
+          type="button"
+          aria-label={voice.recording ? "Send voice message" : "Record a voice message"}
+          data-testid={voice.recording ? "voice-send" : "voice-record"}
+          disabled={sending}
+          onClick={() => {
+            if (voice.recording) void finishVoice();
+            else void voice.start().catch(() => setAttachError("Up can't use the microphone. Allow it in the browser's site settings."));
+          }}
+          className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-up-accent text-up-accent-foreground outline-none transition-transform focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 active:scale-95 disabled:opacity-50"
+        >
+          {voice.recording ? <SendHorizontal className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
+        </button>
+      )}
       {hasText && !disabled && (
         <button
           type="button"

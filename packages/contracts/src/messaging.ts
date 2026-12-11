@@ -704,3 +704,36 @@ export interface PutPushSubscriptionResponse {
 export interface DeletePushSubscriptionResponse {
   deleted: boolean;
 }
+
+// ── Attachments (up-messenger UP5) ──────────────────────────
+//
+// END-TO-END ENCRYPTED. The sender's browser seals a file (image, document,
+// voice note) under a fresh AES-256-GCM key and uploads only the ciphertext,
+// as the raw request body. The key, the file's name, type and size travel
+// inside the Signal-encrypted message, never to this API. The server stores
+// opaque bytes in R2 under an unguessable id and serves them back to any
+// active member of the workspace.
+
+export const ATTACHMENT_LIMITS = {
+  /** The largest file a member may send: 25 MiB of plaintext. */
+  maxPlaintextBytes: 25 * 1024 * 1024,
+  /** The largest ciphertext the server stores: the file, a 12-byte IV, a 16-byte tag, and padding to 4 KiB. */
+  maxCiphertextBytes: 25 * 1024 * 1024 + 4096 + 28,
+} as const;
+
+export const ATTACHMENT_ERROR_CODES = {
+  /** 413: the upload is larger than `ATTACHMENT_LIMITS.maxCiphertextBytes`. Nothing was stored. */
+  ATTACHMENT_TOO_LARGE: "attachment_too_large",
+  /** 411: the upload did not state its Content-Length. Nothing was stored. */
+  ATTACHMENT_LENGTH_REQUIRED: "attachment_length_required",
+  /** 503: this environment has no attachment storage (no R2 bucket bound). */
+  ATTACHMENTS_UNAVAILABLE: "attachments_unavailable",
+} as const;
+
+/** `POST /v1/organizations/{org}/attachments` — body: the ciphertext, `application/octet-stream`. */
+export interface CreateAttachmentResponse {
+  /** `att_<32 hex>`. */
+  id: string;
+  /** Stored bytes. */
+  size: number;
+}

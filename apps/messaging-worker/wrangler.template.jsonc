@@ -15,6 +15,12 @@
 // A migration tag is applied once per deployed Worker and never edited: the
 // next change to the class list is a new entry with tag "v2".
 //
+// ATTACHMENTS (UP5) is the R2 bucket of encrypted attachments, one per
+// environment. tooling/deploy/r2-attachments.mjs creates it before the deploy;
+// if this account cannot have R2 it removes the binding line instead, and the
+// attachment routes answer 503 attachments_unavailable (the documented
+// fallback). Keep each binding on ONE line: that script edits by line.
+//
 // The Cron Trigger (UP7) deletes Status items more than 24 hours old, every
 // ten minutes. Reads never depend on it: every read filters expired items
 // out. `triggers` is inherited by every environment, as in metering-worker
@@ -65,6 +71,7 @@
           "database_id": "@@wiring(cloudflare-d1/stage:d1_database_id)@@"
         }
       ],
+      "r2_buckets": [{ "binding": "ATTACHMENTS", "bucket_name": "up-attachments-stage" }],
       "services": [
         {
           "binding": "MEMBERSHIP_WORKER",
@@ -96,6 +103,7 @@
           "database_id": "@@wiring(cloudflare-d1/prod:d1_database_id)@@"
         }
       ],
+      "r2_buckets": [{ "binding": "ATTACHMENTS", "bucket_name": "up-attachments-prod" }],
       "services": [
         {
           "binding": "MEMBERSHIP_WORKER",

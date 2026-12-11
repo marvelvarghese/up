@@ -3,7 +3,7 @@
  * the Signal Protocol, one per recipient device. The server never sees it; it
  * sees `type` (libsignal's message type, prekey or normal) and the bytes.
  *
- *   { v: 1, kind: "text",    id, conversationId, sentAt, body }
+ *   { v: 1, kind: "text",    id, conversationId, sentAt, body, attachment? }   (attachment: UP5)
  *   { v: 1, kind: "receipt", id, conversationId, sentAt, receipt: { type: "delivered" | "read", ids } }
  *   { v: 1, kind: "status-key",  id, conversationId, sentAt, statusId, key, expiresAt }   (UP7)
  *   { v: 1, kind: "status-view", id, conversationId, sentAt, statusId }                   (UP7)
@@ -27,6 +27,8 @@
  * then zeros) to a multiple of 64 bytes, so the ciphertext's length says less
  * about the text's. Dependency-free.
  */
+
+import { AttachmentError, validateAttachmentRef, type AttachmentRef } from "./attachments";
 
 export const WIRE_VERSION = 1;
 /** Plaintext is padded to a multiple of this many bytes. */
@@ -90,6 +92,11 @@ export interface TextPayload extends Base {
   replyTo?: ReplyQuote;
   /** Optional disappearing-message TTL in seconds (UP6). */
   expiresInSeconds?: number;
+  /**
+   * An encrypted image, file or voice note (UP5). `body` is then its caption,
+   * or a label ("📷 Photo") so a client older than UP5 still shows something.
+   */
+  attachment?: AttachmentRef;
 }
 
 export interface DisappearingPayload extends Base {
@@ -270,12 +277,22 @@ export function decodePayload(bytes: Uint8Array): DecodedPayload {
       }
       expiresInSeconds = r.expiresInSeconds;
     }
+    let attachment: AttachmentRef | undefined;
+    if (r.attachment !== undefined && r.attachment !== null) {
+      try {
+        attachment = validateAttachmentRef(r.attachment);
+      } catch (error) {
+        if (error instanceof AttachmentError) throw new WireError(`bad attachment: ${error.message}`);
+        throw error;
+      }
+    }
     return {
       ...base,
       kind: "text",
       body: r.body,
       ...(replyTo ? { replyTo } : {}),
       ...(expiresInSeconds !== undefined ? { expiresInSeconds } : {}),
+      ...(attachment ? { attachment } : {}),
     };
   }
   if (r.kind === "disappearing") {

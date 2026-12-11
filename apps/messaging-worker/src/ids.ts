@@ -48,6 +48,19 @@ export function statusPublicId(uuid: string): string {
   return `sts_${uuidToHex(uuid)}`;
 }
 
+const ATTACHMENT_ID_RE = /^att_[0-9a-f]{32}$/;
+
+/** `att_<32 hex>`: an attachment's id. Random, never derived from its content. */
+export function isAttachmentPublicId(value: string): boolean {
+  return ATTACHMENT_ID_RE.test(value);
+}
+
+/** A fresh attachment id: 128 random bits. */
+export function newAttachmentPublicId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return `att_${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")}`;
+}
+
 const ENVELOPE_ID_RE = /^env_[0-9a-f]{32}$/;
 
 /** `env_<32 hex>`: the only spelling of an envelope id (lowercase, so ids sort as text). */

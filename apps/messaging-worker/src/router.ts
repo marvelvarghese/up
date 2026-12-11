@@ -26,9 +26,11 @@ import {
   handleGetPushConfig,
   handlePutPushSubscription,
 } from "./handlers/push.js";
+import { handleCreateAttachment, handleGetAttachment } from "./handlers/attachments.js";
 import { errorResponse, notFound, methodNotAllowed } from "./http.js";
 import {
   generateRequestId,
+  isAttachmentPublicId,
   isSubjectId,
   parseConversationPublicId,
   parseDevicePublicId,
@@ -76,6 +78,9 @@ const CONVERSATION_SUB_RE = /^\/v1\/organizations\/([^/]+)\/conversations\/([^/]
 // Status (UP7): updates that disappear after 24 hours.
 const STATUS_RE = /^\/v1\/organizations\/([^/]+)\/status$/;
 const STATUS_ITEM_RE = /^\/v1\/organizations\/([^/]+)\/status\/([^/]+)$/;
+// Attachments (UP5): encrypted images, files and voice notes in R2.
+const ATTACHMENTS_RE = /^\/v1\/organizations\/([^/]+)\/attachments$/;
+const ATTACHMENT_RE = /^\/v1\/organizations\/([^/]+)\/attachments\/([^/]+)$/;
 
 type Matched =
   | { route: "devices"; orgId: string }
@@ -92,7 +97,9 @@ type Matched =
   | { route: "conversation"; orgId: string; conversationId: string }
   | { route: "conversation-members" | "conversation-messages"; orgId: string; conversationId: string }
   | { route: "status"; orgId: string }
-  | { route: "status-item"; orgId: string; statusId: string };
+  | { route: "status-item"; orgId: string; statusId: string }
+  | { route: "attachments"; orgId: string }
+  | { route: "attachment"; orgId: string; attachmentId: string };
 
 /** `undefined`: no messaging route has this shape. `null`: the shape matched
  *  but an id in it is not one, which is a 404 like any unknown resource. */
@@ -188,6 +195,18 @@ function matchRoute(pathname: string): Matched | null | undefined {
     const orgId = parseOrgPublicId(m[1]!);
     const statusId = parseStatusPublicId(m[2]!);
     return orgId && statusId ? { route: "status-item", orgId, statusId } : null;
+  }
+
+  m = pathname.match(ATTACHMENTS_RE);
+  if (m) {
+    const orgId = parseOrgPublicId(m[1]!);
+    return orgId ? { route: "attachments", orgId } : null;
+  }
+
+  m = pathname.match(ATTACHMENT_RE);
+  if (m) {
+    const orgId = parseOrgPublicId(m[1]!);
+    return orgId && isAttachmentPublicId(m[2]!) ? { route: "attachment", orgId, attachmentId: m[2]! } : null;
   }
 
   m = pathname.match(MEMBER_BUNDLES_RE);
@@ -323,6 +342,12 @@ export async function route(request: Request, env: Env, ctx?: ExecutionContext):
         if (request.method === "DELETE") {
           return handleDeleteStatus(env, requestId, actor, matched.orgId, matched.statusId);
         }
+        return methodNotAllowed(requestId);
+      case "attachments":
+        if (request.method === "POST") return handleCreateAttachment(request, env, requestId, actor, matched.orgId);
+        return methodNotAllowed(requestId);
+      case "attachment":
+        if (request.method === "GET") return handleGetAttachment(env, requestId, actor, matched.orgId, matched.attachmentId);
         return methodNotAllowed(requestId);
     }
   } catch {
