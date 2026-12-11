@@ -86,7 +86,8 @@ test.describe("at 1280 px", () => {
     expect(b64len(body.identityKey)).toBe(33);
     expect(body.registrationId).toBeGreaterThanOrEqual(1);
     expect(body.registrationId).toBeLessThanOrEqual(16380);
-    expect(body.name).toMatch(/^Chrome on (macOS|Linux|Windows)$/);
+    // Whichever engine runs the suite (HD-2), the name is "<browser> on <system>".
+    expect(body.name).toMatch(/^(Chrome|Firefox|Safari|Edge) on (macOS|Linux|Windows|Android|iPhone|iPad)$/);
     expect(body.replaceIdentity).toBeUndefined();
     const ids = [...body.oneTimePreKeys, ...body.kyberOneTimePreKeys].map((key) => key.keyId);
     expect(new Set(body.oneTimePreKeys.map((key) => key.keyId)).size).toBe(100);
