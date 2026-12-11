@@ -22,3 +22,6 @@ export type {
 
 export { createMembershipRepository } from "./repository.js";
 export { effectiveBillingOrgId } from "./billing-scope.js";
+
+export { createMembershipAccountRepository } from "./account.js";
+export type { MembershipAccountRepository, MembershipPurgeCounts, WorkspaceRef } from "./account.js";

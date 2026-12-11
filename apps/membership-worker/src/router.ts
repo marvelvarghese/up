@@ -23,6 +23,7 @@ import {
   handleAcceptMyInvitation,
   handleDeclineMyInvitation,
 } from "./handlers/my-invitations.js";
+import { handleDeleteMyMemberships } from "./handlers/delete-my-memberships.js";
 import { errorResponse, notFound, methodNotAllowed, arrivedOnPublicHostname } from "./http.js";
 import { generateRequestId } from "./ids.js";
 
@@ -147,6 +148,21 @@ export async function route(request: Request, env: Env): Promise<Response> {
         return handleListOrganizations(env, requestId, actor, url);
       }
       return methodNotAllowed(requestId);
+    }
+
+    // ── Account deletion (LN-4) ─────────────────────────────
+    if (url.pathname === "/v1/me/memberships") {
+      if (request.method !== "DELETE") return methodNotAllowed(requestId);
+      const actor = resolveActor(request);
+      if (!actor) {
+        return errorResponse("unauthenticated", "Authentication required", 401, requestId);
+      }
+      return handleDeleteMyMemberships(
+        env,
+        requestId,
+        { ...actor, email: request.headers.get("x-actor-email") ?? "" },
+        url.searchParams.get("dry_run") === "1",
+      );
     }
 
     // ── People (UP-6) ───────────────────────────────────────

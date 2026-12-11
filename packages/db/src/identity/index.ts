@@ -32,3 +32,6 @@ export type {
 
 export { createIdentityRepository } from "./repository.js";
 export { createProfilePhotoRepository } from "./photos.js";
+
+export { createIdentityAccountRepository } from "./account.js";
+export type { IdentityPurgeCounts } from "./account.js";

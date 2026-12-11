@@ -166,6 +166,16 @@ export class AuthClient {
     );
   }
 
+  /**
+   * DELETE /v1/auth/account — delete the signed-in person's account and
+   * everything the server holds about them (up-launch LN-4). `confirmEmail`
+   * must be the account's email. 422 `precondition_failed` (reason
+   * `last_owner`) names the workspaces that need another owner first.
+   */
+  deleteAccount(confirmEmail: string, opts: RequestOptions = {}): Promise<void> {
+    return this.transport.request<void>({ method: "DELETE", path: "/v1/auth/account", body: { confirmEmail } }, opts);
+  }
+
   /** DELETE /v1/auth/profile/photo */
   deleteProfilePhoto(opts: RequestOptions = {}): Promise<DeleteProfilePhotoResponse> {
     return this.transport.request<DeleteProfilePhotoResponse>(
