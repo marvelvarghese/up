@@ -6,6 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { MockApi, ORG_ID, b64len, keySizes } from "./mock-api";
+import { isCancelledByNavigation, isScreenshotNoise, screenshot } from "./engine-noise";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SHOTS = path.join(here, ".screenshots");
@@ -28,9 +29,12 @@ interface RegisterBody {
 
 function watch(page: Page): string[] {
   const problems: string[] = [];
-  page.on("pageerror", (error) => problems.push(`pageerror: ${error.message}`));
+  page.on("pageerror", (error) => {
+    if (!isCancelledByNavigation(error.message)) problems.push(`pageerror: ${error.message}`);
+  });
   page.on("console", (message) => {
     if (message.type() !== "error") return;
+    if (isScreenshotNoise(page, message.text())) return;
     const url = message.location().url;
     // A route the server does not have yet answers 404 and the page falls
     // back; the browser still logs the failed fetch. Those two are expected.
@@ -43,7 +47,7 @@ function watch(page: Page): string[] {
 async function shot(page: Page, name: string): Promise<void> {
   // Let fonts and the last transition settle so the picture is the resting state.
   await page.waitForTimeout(250);
-  await page.screenshot({ path: path.join(SHOTS, `${name}.png`), animations: "disabled" });
+  await screenshot(page, { path: path.join(SHOTS, `${name}.png`), animations: "disabled" });
 }
 
 async function signedIn(context: BrowserContext, api: MockApi): Promise<void> {
@@ -224,7 +228,7 @@ test.describe("at 1280 px", () => {
     expect(keySizes(upload.oneTimePreKeys).publicKey).toEqual([33]);
     expect(keySizes(upload.kyberOneTimePreKeys)).toEqual({ publicKey: [1569], signature: [64] });
     expect(upload.signedPreKey).toBeUndefined();
-    expect(api.devices[0]).toMatchObject({ oneTime: 100, kyberOneTime: 100 });
+    await expect.poll(() => api.devices[0]).toMatchObject({ oneTime: 100, kyberOneTime: 100 });
 
     // At 20 of each nothing is uploaded: the mark is "fewer than 20".
     api.devices[0]!.oneTime = 20;

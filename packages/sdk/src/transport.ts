@@ -170,7 +170,11 @@ export class Transport {
     let body: BodyInit | undefined;
     if (input.rawBody !== undefined) {
       headers.set("content-type", input.rawBody.contentType);
-      body = input.rawBody.bytes as BodyInit;
+      // A Blob is sent as its bytes. The server sees the same thing, but some
+      // engines do not expose a Blob body to request interception (WebKit
+      // under Playwright), so the e2e fakes would see an empty upload.
+      const raw = input.rawBody.bytes;
+      body = (typeof Blob !== "undefined" && raw instanceof Blob ? await raw.arrayBuffer() : raw) as BodyInit;
     } else if (input.body !== undefined) {
       headers.set("content-type", "application/json");
       body = JSON.stringify(input.body);

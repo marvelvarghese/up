@@ -40,7 +40,8 @@ export class FakeUpNetwork {
   async install(context: BrowserContext, person: FakePerson): Promise<void> {
     const token = `e2e-${person.userId}`;
     await context.route(
-      (url) => !isLocal(url.hostname) && !API.test(url.href),
+      // Network URLs only: WebKit also routes blob: URLs, whose hostname is empty.
+      (url) => /^(https?|wss?):$/.test(url.protocol) && !isLocal(url.hostname) && !API.test(url.href),
       (route) => {
         this.blocked.push(route.request().url());
         return route.abort();

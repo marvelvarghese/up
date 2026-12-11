@@ -75,7 +75,9 @@ export class MockApi {
   /** Answer the API from here, and refuse everything else that is not this machine. */
   async install(context: BrowserContext): Promise<void> {
     await context.route(
-      (url) => !["localhost", "127.0.0.1"].includes(url.hostname) && !url.hostname.endsWith(".localhost"),
+      // Network URLs only: WebKit also routes blob: URLs, whose hostname is empty.
+      (url) =>
+        /^(https?|wss?):$/.test(url.protocol) && !["localhost", "127.0.0.1"].includes(url.hostname) && !url.hostname.endsWith(".localhost"),
       (route) => {
         this.blocked.push(route.request().url());
         return route.abort();

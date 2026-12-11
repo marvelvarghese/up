@@ -8,7 +8,7 @@ the code departed from the epic's README.
 | LN-1 — real mail domain, prod sign-in | Not started: needs a domain verified in Cloudflare Email Service | |
 | LN-2 — custom domain | Not started: needs the domain's zone in the Cloudflare account | |
 | LN-3 — landing page, privacy policy, terms | Not started: needs the legal entity named in the terms | |
-| LN-4 — account deletion, data retention | Built; live once merged and deployed | LN-4 |
+| LN-4 — account deletion, data retention | Merged | #27 |
 
 ## LN-4 — account deletion and data retention
 

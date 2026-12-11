@@ -484,12 +484,25 @@ export class Messenger {
   /** Learn the conversations the server has that this browser does not (another device's, or the peer's). */
   async syncConversations(): Promise<void> {
     let cursor: string | null = null;
-    const changed: ConversationRecord[] = [];
-    const seen = new Set<string>();
+    const fromServer: PublicConversation[] = [];
     let complete = false;
     for (let page = 0; page < 20; page++) {
       const response = await this.deps.api.listConversations(cursor);
-      for (const conversation of response.conversations) {
+      fromServer.push(...response.conversations);
+      cursor = response.cursor;
+      if (!cursor) {
+        complete = true;
+        break;
+      }
+    }
+    // Merge against the store inside the queue envelopes are handled in: a
+    // message that arrived while the list was loading has changed the stored
+    // conversation (its unread count, its preview), and a copy read before
+    // the fetch would overwrite that (HD-2: a lost unread on WebKit).
+    const changed = await this.serial(async () => {
+      const merged: ConversationRecord[] = [];
+      const seen = new Set<string>();
+      for (const conversation of fromServer) {
         seen.add(conversation.id);
         const existing = this.deps.store.conversation(conversation.id);
         const next = conversationFromServer(conversation, this.deps.userId, existing);
@@ -497,24 +510,20 @@ export class Messenger {
           conversation.kind === "group" &&
           JSON.stringify(existing?.memberRoles ?? {}) !== JSON.stringify(next.memberRoles ?? {});
         if (!existing || existing.memberIds.join() !== next.memberIds.join() || rolesChanged || existing.left) {
-          changed.push(next);
+          merged.push(next);
         }
       }
-      cursor = response.cursor;
-      if (!cursor) {
-        complete = true;
-        break;
-      }
-    }
-    if (complete) {
-      for (const existing of this.deps.store.conversations()) {
-        if (existing.kind === "group" && !existing.left && !seen.has(existing.id)) {
-          changed.push({ ...existing, left: true, senderKeyId: null, senderKeyDistributedTo: [] });
+      if (complete) {
+        for (const existing of this.deps.store.conversations()) {
+          if (existing.kind === "group" && !existing.left && !seen.has(existing.id)) {
+            merged.push({ ...existing, left: true, senderKeyId: null, senderKeyDistributedTo: [] });
+          }
         }
       }
-    }
+      if (merged.length > 0) await this.deps.store.commit({ conversations: merged });
+      return merged;
+    });
     if (changed.length === 0) return;
-    await this.serial(() => this.deps.store.commit({ conversations: changed }));
     this.emit({ type: "conversations" });
   }
 
