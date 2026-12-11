@@ -32,6 +32,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { writeBuildHashes } from "./build-hashes.mjs";
 
 const APP = "apps/web-console-next";
 const RELEASE = "console-artifacts";
@@ -220,7 +221,11 @@ const command = process.argv[2];
 if (command === "hash") console.log(sourceHash(repoRoot()));
 else if (command === "pack") pack();
 else if (command === "pin") await pin();
-else if (command === "build") await build();
+else if (command === "build") {
+  await build();
+  // HD-1: publish the hashes of what will be served, whichever way it was made.
+  writeBuildHashes(path.join(repoRoot(), APP));
+}
 else {
   console.error("usage: console-artifact.mjs hash|pack|pin|build [--root <repo>] …  (see the header)");
   process.exit(2);

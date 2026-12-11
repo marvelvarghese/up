@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { ThemeProvider as NextThemesProvider } from "next-themes";
+import { setNonce } from "get-nonce";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { SessionProvider, useSession } from "@/lib/session";
 import { ToastProvider } from "@/components/ui/toast";
@@ -43,18 +44,22 @@ function CacheResetOnAuthChange() {
 
 const QueryClientCtx = React.createContext<QueryClient | null>(null);
 
-export function Providers({ config, children }: { config: AppConfig; children: React.ReactNode }) {
+export function Providers({ config, nonce, children }: { config: AppConfig; nonce?: string; children: React.ReactNode }) {
   // Install the runtime config the root layout resolved on the server
   // (saas-console-artifact CA1) before anything below reads it: the session's
   // state initializers pick the API target and storage keys from it on this
   // very render. Idempotent, so re-renders are harmless.
   setAppConfig(config);
+  // HD-1: the scroll lock behind every dialog (react-remove-scroll) inserts a
+  // <style> element and takes its nonce from get-nonce; without it the strict
+  // policy refuses that style. Set before any dialog can open.
+  if (nonce) setNonce(nonce);
 
   // One QueryClient for the app lifetime (survives re-renders, not re-created).
   const [queryClient] = React.useState(makeQueryClient);
 
   return (
-    <NextThemesProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
+    <NextThemesProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange {...(nonce ? { nonce } : {})}>
       <QueryClientProvider client={queryClient}>
         <QueryClientCtx.Provider value={queryClient}>
           <SessionProvider>
