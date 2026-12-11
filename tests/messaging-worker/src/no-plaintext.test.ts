@@ -107,7 +107,23 @@ describe("what the server holds after a conversation", () => {
     }
   }
 
+  /** Every line the Worker and its Mailboxes logged during the exchange (HD-4). */
+  const logged: string[] = [];
+  const restoreConsole: Array<() => void> = [];
+
   beforeAll(async () => {
+    for (const level of ["log", "info", "warn", "error"] as const) {
+      // eslint-disable-next-line no-console -- capturing the Worker's own log lines (HD-4)
+      const original = console[level];
+      // eslint-disable-next-line no-console -- see above
+      console[level] = (...args: unknown[]) => {
+        logged.push(args.map((a) => (typeof a === "string" ? a : JSON.stringify(a))).join(" "));
+      };
+      restoreConsole.push(() => {
+        // eslint-disable-next-line no-console -- see above
+        console[level] = original;
+      });
+    }
     h = createHarness();
     h.directory.add(ORG_A, DAVE);
     devices = {
@@ -165,7 +181,29 @@ describe("what the server holds after a conversation", () => {
   });
 
   afterAll(() => {
+    for (const restore of restoreConsole) restore();
     h.close();
+  });
+
+  it("the logs carry no message bytes, and metric lines carry no id of anyone or anything (HD-4)", () => {
+    const metrics = logged.filter((line) => line.includes('"msg":"metric"'));
+    // The exchange produced sends, deliveries, socket opens and backlogs.
+    const names = new Set(metrics.map((line) => (JSON.parse(line) as { metric: string }).metric));
+    for (const name of ["send", "delivery", "socket", "backlog"]) expect(names).toContain(name);
+    for (const line of logged) {
+      expect(line).not.toContain(MARKER);
+      expect(line).not.toContain(STATUS_MARKER);
+      for (const s of sent) {
+        expect(line).not.toContain(s.bytes.toString("base64"));
+      }
+    }
+    for (const line of metrics) {
+      expect(line).not.toMatch(/(usr|dev|org|cnv|env|sts|att)_[0-9a-z]{8,}/);
+      expect(line).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/);
+      for (const value of Object.values(JSON.parse(line) as Record<string, unknown>)) {
+        expect(typeof value === "number" || /^[a-z_]+$/.test(String(value))).toBe(true);
+      }
+    }
   });
 
   it("the exchange happened: messages were stored, pushed and acked", () => {

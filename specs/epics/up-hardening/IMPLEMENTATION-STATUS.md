@@ -8,7 +8,7 @@ the code departed from the epic's README.
 | HD-1 — strict CSP, integrity, build provenance | Built; live once merged and deployed | HD-1 |
 | HD-2 — Firefox, Safari, mobile browsers | | |
 | HD-3 — threat model, review, abuse limits | | |
-| HD-4 — observability and runbooks | | |
+| HD-4 — observability and runbooks | Built; live once merged and deployed | HD-4 |
 
 ## HD-1 — strict CSP, integrity and build provenance
 
@@ -80,3 +80,43 @@ the code departed from the epic's README.
 - Safari and Firefox under the policy: HD-2 adds those browsers to CI.
 - The CI job summary on the deploy run, and "Check this build" on stage:
   need the merge.
+
+## HD-4 — observability and runbooks
+
+**What shipped**
+
+- `apps/messaging-worker/src/metrics.ts`: one content-free JSON line per
+  event (`msg: "metric"`): `send` (outcome, kind, envelopes, live, fan-out
+  ms), `delivery` (acked, latency from send to acknowledgement), `socket`
+  (open, refused, close with code, error), `backlog` (pending and oldest age
+  when a device connects) and `prekeys_exhausted`. Labels come from closed
+  lists and anything else is dropped, so no id and no ciphertext can be
+  logged.
+- Emitted from the send handler and router, the Mailbox (acks, socket
+  life, backlog) and the bundle fetch.
+- Workers Logs on, unsampled, for the messaging worker in every environment
+  (`wrangler.template.jsonc`).
+- `apps/messaging-worker/docs/observability.md`: what each line holds, a live
+  summary per environment (`wrangler tail … | tooling/ops/messaging-health.mjs`),
+  and the Query Builder queries for send success rate, delivery latency,
+  socket errors, backlog and key exhaustion over time.
+- `apps/messaging-worker/docs/runbook.md`: new sections on mailbox backlog,
+  key exhaustion, and rolling back a bad deploy (dashboard or
+  `wrangler rollback`, then a revert on `main`).
+
+**Verified**: messaging-worker tests pass, including a check that, across the
+whole message exchange in `no-plaintext.test.ts`, no log line carries message
+bytes and no metric line carries an id. Also covered: unit tests of the
+line filter and of the summary script, and a config test that Workers Logs
+stays on.
+
+**Departures**
+
+- "Dashboards" are saved Query Builder queries plus a terminal summary, not a
+  hosted dashboard. Workers Logs is what the account has, and nothing else
+  reads it.
+- Sends the edge refuses (no session, 429) never reach this Worker and are
+  not in `send`; the edge's existing rate-limit warnings cover 429s.
+
+**Not yet verified**: metric lines in the stage and prod logs, and the Query
+Builder queries against real data. Both need the merge to deploy.

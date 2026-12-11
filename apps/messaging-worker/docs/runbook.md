@@ -23,6 +23,32 @@ service bindings only).
 
 ## Rollback
 
+### A bad deploy
+
+Signs: right after a merge deploys, the send success rate drops, socket
+`error` or `abnormal` closes jump, or `/health` degrades
+([observability.md](observability.md) has the queries).
+
+1. Confirm it is this deploy and not the network: compare the window before
+   and after the deploy's time in the Query Builder, or run
+   `wrangler tail … | node tooling/ops/messaging-health.mjs` on both
+   environments (stage got the same commit first).
+2. Fastest relief, no git involved: roll the Worker back to its previous
+   version in the dashboard (Workers & Pages → `up-messaging-worker-<env>` →
+   Deployments → the previous version → Rollback), or with
+   `pnpm --filter @saas/messaging-worker exec wrangler rollback --name up-messaging-worker-<env>`
+   from a machine with the account's credentials. Envelopes and Mailboxes are
+   untouched by a rollback: they live in Durable Object storage, not in the
+   script.
+3. Then make `main` match: revert the offending commit in a pull request. The
+   next convergence redeploys the previous desired state; until it does, the
+   next merge would redeploy the bad code.
+4. Not a fix: a rollback past a change that added a Mailbox migration tag or a
+   D1 migration. The class stays (Cloudflare refuses a script that drops it,
+   see below), and applied migrations stay applied. Fix forward.
+
+### By revert
+
 Revert the offending commit on `main`; the next convergence applies the
 previous desired state. There is no out-of-band mutation to undo — the
 repo is the source of truth. Reverting does not drop the tables: a
@@ -57,6 +83,48 @@ and runs the real `Mailbox` class over a real SQLite database with a new
 instance for every event. It does not run workerd: the socket path was also
 exercised by hand under `wrangler dev` (see
 `specs/epics/up-messenger/IMPLEMENTATION-STATUS.md`).
+
+## Mailbox backlog
+
+Signs: `backlog` lines with a large `pending` or `oldest_seconds`, or a member
+saying messages arrive only after a long delay.
+
+- **One device, large backlog, old envelopes**: the device has been offline.
+  Normal: it drains when the device connects. Envelopes older than 30 days
+  are dropped by the Mailbox's alarm, and past 10,000 the oldest go first.
+  Nothing to do on the server; the member opens Up on that device.
+- **Many devices, backlogs growing, deliveries (`delivery` lines) falling**:
+  devices are connecting but not acknowledging. Likely a client release that
+  cannot decrypt or does not ack: check socket `close` reasons and the
+  console's last deploy; roll the console back (its own runbook) if it
+  matches.
+- **Backlogs growing and sockets not opening** (`socket` `open` falling,
+  `refused` rising): look at the refusal reason. `invalid_ticket` in bulk
+  means tickets are being minted but not accepted: the edge, this Worker and
+  the Mailbox disagree after a partial deploy. Converge all three.
+- **A specific device must be cleared** (lost device, a member asks): revoke
+  it (`DELETE /devices/{dev}` from another of the member's devices, or the
+  console's Linked devices). Revocation deletes that Mailbox's contents.
+  There is no tool to read a Mailbox, by design.
+
+## Key exhaustion
+
+Signs: `prekeys_exhausted` lines.
+
+- A session still starts without a one-time prekey: libsignal uses the signed
+  prekey and the Kyber last-resort key. Exhaustion weakens forward secrecy
+  for the first message of a new session; nothing fails.
+- **A few, now and then**: a member's device has been offline while several
+  people started chats with them. It tops up below 20 when it next runs.
+- **Steady, or in bursts**: someone may be draining keys. Bundle fetches are
+  limited to 120 a minute per caller and per account, and 1,200 per
+  workspace (`apps/api-edge/src/rate-limit.ts`); look for edge
+  `rate limit exceeded` warnings for the `prekey_bundles` family. Each fetch
+  needs membership of the workspace, so the drainer is a member: the
+  workspace's owner can remove them. Do not raise the limits.
+- **Every fetch, every device**: clients are not uploading keys. Check that
+  `PUT /devices/{dev}/prekeys` succeeds (not 503: migrations; not 413: a
+  client sending more than 200 keys).
 
 ## Common failures
 
