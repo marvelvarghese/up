@@ -1,3 +1,4 @@
+import { emitMetric, sendOutcome } from "./metrics.js";
 import type { Env } from "./env.js";
 import { handleHealth } from "./handlers/health.js";
 import { handleRegisterDevice } from "./handlers/register-device.js";
@@ -330,7 +331,7 @@ export async function route(request: Request, env: Env, ctx?: ExecutionContext):
         return methodNotAllowed(requestId);
       case "conversation-messages":
         if (request.method === "POST") {
-          return handleSendMessage(request, env, requestId, actor, matched.orgId, matched.conversationId, ctx);
+          return refusedSendMetric(await handleSendMessage(request, env, requestId, actor, matched.orgId, matched.conversationId, ctx));
         }
         return methodNotAllowed(requestId);
       case "status":
@@ -354,4 +355,22 @@ export async function route(request: Request, env: Env, ctx?: ExecutionContext):
     // Never echo the error: a driver message can quote a bound value.
     return errorResponse("internal_error", "Internal error", 500, requestId);
   }
+}
+
+/**
+ * A send the handler refused before delivering (HD-4): count it by outcome.
+ * Sends that reached the mailboxes (201, or 502 delivery_incomplete) are
+ * counted by the handler, which knows how many envelopes went live.
+ */
+async function refusedSendMetric(response: Response): Promise<Response> {
+  if (response.status < 400 || response.status === 502) return response;
+  let code: string | undefined;
+  try {
+    const body = (await response.clone().json()) as { error?: { code?: unknown } };
+    if (typeof body.error?.code === "string") code = body.error.code;
+  } catch {
+    // not JSON: counted by status alone
+  }
+  emitMetric("send", { outcome: sendOutcome(response.status, code) });
+  return response;
 }

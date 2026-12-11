@@ -66,6 +66,12 @@ describe("messaging-worker deployment config", () => {
   const template = parseJsonc(read("apps/messaging-worker/wrangler.template.jsonc")) as unknown as Wrangler;
   const rendered = renderFromFixture("apps/messaging-worker") as unknown as Wrangler;
 
+  it("keeps Workers Logs on, unsampled, in every environment (HD-4: the delivery-health queries read them)", () => {
+    const config = rendered as unknown as { observability?: { enabled?: boolean; head_sampling_rate?: number }; env: Record<string, { observability?: unknown }> };
+    expect(config.observability).toEqual({ enabled: true, head_sampling_rate: 1 });
+    for (const env of ["stage", "prod"]) expect(config.env[env]!.observability).toBeUndefined();
+  });
+
   it("is named for the fleet's worker prefix", () => {
     expect(template.name).toBe("up-messaging-worker");
   });

@@ -1,3 +1,4 @@
+import { emitMetric } from "../metrics.js";
 import type { PreKeyBundle, PreKeyBundlesResponse } from "@saas/contracts/messaging";
 import { createSqlExecutor } from "@saas/db/d1";
 import { createMessagingRepository } from "@saas/db/messaging";
@@ -77,6 +78,11 @@ export async function handlePreKeyBundles(
       const mapped = toPublicBundle(bundle);
       if (mapped) bundles.push(mapped);
     }
+    // Key exhaustion (HD-4): a device with no one-time prekey left still gets
+    // a session (signed and last-resort keys), but it means a client is not
+    // replenishing, or someone is draining. Counted, never named.
+    const exhausted = bundles.filter((b) => !b.oneTimePreKey).length;
+    if (exhausted > 0) emitMetric("prekeys_exhausted", { devices: exhausted });
     const body: PreKeyBundlesResponse = {
       userId,
       deviceIds: result.value.devices.map((d) => devicePublicId(d.id)),

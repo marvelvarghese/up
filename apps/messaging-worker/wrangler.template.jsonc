@@ -25,8 +25,14 @@
 // ten minutes. Reads never depend on it: every read filters expired items
 // out. `triggers` is inherited by every environment, as in metering-worker
 // and webhooks-worker.
+//
+// Workers Logs (HD-4) keeps this Worker's log lines, the Mailboxes' included,
+// for the delivery-health queries in docs/observability.md. Every line is
+// content-free by construction (src/metrics.ts); `observability` is inherited
+// by every environment.
 {
   "name": "up-messaging-worker",
+  "observability": { "enabled": true, "head_sampling_rate": 1 },
   "compatibility_date": "2025-05-01",
   "compatibility_flags": ["nodejs_compat"],
   "main": "src/index.ts",
