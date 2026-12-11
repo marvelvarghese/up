@@ -120,7 +120,11 @@ async function pasteInto(page: Page, n: number, text: string): Promise<void> {
   await digit(page, n).evaluate((el, value) => {
     const data = new DataTransfer();
     data.setData("text", value);
-    el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+    const event = new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true });
+    // Firefox drops clipboardData given to a script-made ClipboardEvent (a
+    // real paste carries it); set it on the event so every engine sees it.
+    if (!event.clipboardData?.getData("text")) Object.defineProperty(event, "clipboardData", { value: data });
+    el.dispatchEvent(event);
   }, text);
 }
 
