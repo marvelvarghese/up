@@ -45,9 +45,20 @@ permissions:
 
 jobs:
   e2e:
-    name: First run, the shell and the chat in a headless browser
+    # HD-2: the same suite on every engine. The Chromium job keeps the name
+    # it always had, so a rule that requires it still matches.
+    name: ${{ matrix.browser == 'chromium' && 'First run, the shell and the chat in a headless browser' || format('First run, the shell and the chat in {0}', matrix.browser) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { browser: chromium, install: chromium }
+          - { browser: firefox, install: firefox }
+          - { browser: webkit, install: webkit }
+          - { browser: mobile-chrome, install: chromium }
+          - { browser: mobile-safari, install: webkit }
     steps:
       - uses: actions/checkout@v6
 
@@ -66,22 +77,24 @@ jobs:
         env:
           NEXT_TELEMETRY_DISABLED: "1"
 
-      - name: Install Chromium
-        run: pnpm --filter @saas/web-console-next-tests exec playwright install --with-deps chromium
+      - name: Install ${{ matrix.install }}
+        run: pnpm --filter @saas/web-console-next-tests exec playwright install --with-deps ${{ matrix.install }}
 
       - name: Sign-in, first run, the shell, and two members chatting, against a mocked API
         run: pnpm --filter @saas/web-console-next-tests test:e2e
+        env:
+          UP_E2E_BROWSERS: ${{ matrix.browser }}
 
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: messenger-screenshots
+          name: messenger-screenshots-${{ matrix.browser }}
           path: tests/web-console-next/e2e/.screenshots
           if-no-files-found: ignore
 
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: messenger-playwright-traces
+          name: messenger-playwright-traces-${{ matrix.browser }}
           path: tests/web-console-next/test-results
           if-no-files-found: ignore

@@ -23,7 +23,17 @@ export default defineConfig({
     baseURL: `http://localhost:${PORT}`,
     trace: "retain-on-failure",
   },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+  // HD-2: every engine Up supports. UP_E2E_BROWSERS picks some (CI runs one
+  // job per engine); by default, all of them.
+  projects: [
+    { name: "chromium", use: { ...devices["Desktop Chrome"] } },
+    { name: "firefox", use: { ...devices["Desktop Firefox"] } },
+    { name: "webkit", use: { ...devices["Desktop Safari"] } },
+    // Phones: the same suites at phone size, with touch, on Android Chrome's
+    // and iOS Safari's engines. Specs that set their own viewport keep it.
+    { name: "mobile-chrome", use: { ...devices["Pixel 7"] } },
+    { name: "mobile-safari", use: { ...devices["iPhone 14"] } },
+  ].filter((p) => !process.env.UP_E2E_BROWSERS || process.env.UP_E2E_BROWSERS.split(",").includes(p.name)),
   webServer: {
     command: `pnpm --filter @saas/web-console-next exec next start -p ${PORT}`,
     url: `http://localhost:${PORT}/login`,
