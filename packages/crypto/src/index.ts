@@ -133,14 +133,31 @@ export function spawnCryptoWorker(): Worker {
  * is linked, IndexedDB is the only copy of the identity key (design UP-E).
  * Only a page can ask; a worker cannot.
  */
-export async function requestPersistentStorage(): Promise<boolean> {
+export async function requestPersistentStorage(answerWithinMs = PERSIST_ANSWER_MS): Promise<boolean> {
   if (typeof navigator === "undefined" || !navigator.storage?.persist) return false;
   try {
-    return (await navigator.storage.persisted()) || (await navigator.storage.persist());
+    if (await navigator.storage.persisted()) return true;
+    // Firefox asks the person, and persist() settles only when they answer.
+    // Nothing waits on that: past the deadline this counts as "not
+    // persisted" (the first-run notice says so), and the request stays
+    // open for the person to grant.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<boolean>((resolve) => {
+      timer = setTimeout(() => resolve(false), answerWithinMs);
+    });
+    const answer = navigator.storage.persist().catch(() => false);
+    try {
+      return await Promise.race([answer, deadline]);
+    } finally {
+      clearTimeout(timer);
+    }
   } catch {
     return false;
   }
 }
+
+/** How long opening the keys waits for the persistent-storage answer. */
+export const PERSIST_ANSWER_MS = 1500;
 
 interface Pending {
   resolve: (value: unknown) => void;
