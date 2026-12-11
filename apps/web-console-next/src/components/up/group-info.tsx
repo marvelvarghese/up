@@ -3,12 +3,13 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Camera, Check, LockKeyhole, LogOut, Pencil, Search, Trash2, UserMinus, UserPlus, X } from "lucide-react";
+import { Camera, Check, LockKeyhole, LogOut, Pencil, Search, Timer, Trash2, UserMinus, UserPlus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/cn";
 import { toBase64 } from "@/lib/up/base64";
 import type { ConversationRecord } from "@/lib/up/message-store";
+import { formatDisappearingDuration } from "@/lib/up/messenger";
 import { personName, visiblePeople, type Person } from "@/lib/up/people";
 import { chatPath, workspacePath } from "@/lib/up/routes";
 import { MAX_GROUP_NAME_LENGTH, MAX_GROUP_PHOTO_BYTES } from "@/lib/up/wire";
@@ -212,14 +213,41 @@ export function GroupInfo({ conversation }: { conversation: ConversationRecord }
         </p>
       )}
 
-      <div className="mb-4 border-y bg-up-pane px-5 py-3.5">
-        <div className="flex items-start gap-3">
+      <div className="mb-4 border-y bg-up-pane">
+        <div className="flex items-start gap-3 px-5 py-3.5">
           <LockKeyhole className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
           <div className="text-xs text-muted-foreground">
             <p className="font-medium text-foreground">End-to-end encrypted</p>
             <p className="mt-0.5">Messages, group name and photo are encrypted with sender keys. Only group members can read them.</p>
           </div>
         </div>
+        {!conversation.left && (
+          <div className="flex items-center gap-3 border-t px-5 py-3.5">
+            <Timer className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+            <div className="min-w-0 flex-1">
+              <label htmlFor="group-disappearing-select" className="block text-sm font-medium">
+                Disappearing messages
+              </label>
+              <p className="text-xs text-muted-foreground">
+                {formatDisappearingDuration(conversation.disappearingSeconds ?? 0)}
+              </p>
+            </div>
+            <select
+              id="group-disappearing-select"
+              data-testid="disappearing-select"
+              value={String(conversation.disappearingSeconds ?? 0)}
+              onChange={(event) => void messenger?.setDisappearing(conversation.id, Number(event.target.value))}
+              className="h-8 rounded-md border bg-background px-2 text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <option value="0">Off</option>
+              <option value="30">30 seconds</option>
+              <option value="300">5 minutes</option>
+              <option value="3600">1 hour</option>
+              <option value="86400">24 hours</option>
+              <option value="604800">7 days</option>
+            </select>
+          </div>
+        )}
       </div>
 
       <div className="border-y bg-up-pane">

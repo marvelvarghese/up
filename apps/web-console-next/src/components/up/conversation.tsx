@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowDown, ArrowLeft, ChevronDown, Copy, LockKeyhole, Reply, RotateCw, SendHorizontal, ShieldAlert, Smile, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, ChevronDown, Copy, LockKeyhole, Reply, RotateCw, SendHorizontal, ShieldAlert, Smile, Timer, Trash2, X } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/cn";
@@ -588,6 +588,15 @@ function ThreadRow({
     return (
       <li data-testid="group-notice">
         <ThreadNotice>{message.body ?? "Group updated"}</ThreadNotice>
+      </li>
+    );
+  }
+  if (message.kind === "disappearing_event") {
+    return (
+      <li data-testid="disappearing-notice">
+        <ThreadNotice icon={<Timer className="h-3.5 w-3.5 shrink-0" aria-hidden />}>
+          {message.body ?? "Disappearing messages updated"}
+        </ThreadNotice>
       </li>
     );
   }

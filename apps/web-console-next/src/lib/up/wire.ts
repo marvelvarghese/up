@@ -43,6 +43,8 @@ export const MAX_GROUP_PHOTO_BYTES = 24 * 1024;
 export const MAX_REPLY_EXCERPT_LENGTH = 160;
 /** Reaction emoji cap in UTF-16 code units (UP6). */
 export const MAX_REACTION_EMOJI_LENGTH = 16;
+/** Maximum disappearing-message timer in seconds (365 days, UP6). */
+export const MAX_DISAPPEARING_SECONDS = 365 * 86_400;
 /** libsignal's CiphertextMessageType for SenderKeyMessage (UP4). */
 export const SENDER_KEY_MESSAGE_TYPE = 7;
 
@@ -86,6 +88,14 @@ export interface TextPayload extends Base {
   body: string;
   /** Optional reply quote (UP6). */
   replyTo?: ReplyQuote;
+  /** Optional disappearing-message TTL in seconds (UP6). */
+  expiresInSeconds?: number;
+}
+
+export interface DisappearingPayload extends Base {
+  kind: "disappearing";
+  /** Seconds after which new messages disappear, or 0 to turn off (UP6). */
+  expiresInSeconds: number;
 }
 
 export interface ReactionPayload extends Base {
@@ -162,6 +172,7 @@ export type WirePayload =
   | TextPayload
   | ReactionPayload
   | TypingPayload
+  | DisappearingPayload
   | ReceiptPayload
   | StatusKeyPayload
   | StatusViewPayload
@@ -247,7 +258,36 @@ export function decodePayload(bytes: Uint8Array): DecodedPayload {
       }
       replyTo = { messageId: q.messageId, senderUserId: q.senderUserId, excerpt: q.excerpt };
     }
-    return { ...base, kind: "text", body: r.body, ...(replyTo ? { replyTo } : {}) };
+    let expiresInSeconds: number | undefined;
+    if (r.expiresInSeconds !== undefined && r.expiresInSeconds !== null) {
+      if (
+        typeof r.expiresInSeconds !== "number" ||
+        !Number.isInteger(r.expiresInSeconds) ||
+        r.expiresInSeconds < 1 ||
+        r.expiresInSeconds > MAX_DISAPPEARING_SECONDS
+      ) {
+        throw new WireError("bad expiresInSeconds");
+      }
+      expiresInSeconds = r.expiresInSeconds;
+    }
+    return {
+      ...base,
+      kind: "text",
+      body: r.body,
+      ...(replyTo ? { replyTo } : {}),
+      ...(expiresInSeconds !== undefined ? { expiresInSeconds } : {}),
+    };
+  }
+  if (r.kind === "disappearing") {
+    if (
+      typeof r.expiresInSeconds !== "number" ||
+      !Number.isInteger(r.expiresInSeconds) ||
+      r.expiresInSeconds < 0 ||
+      r.expiresInSeconds > MAX_DISAPPEARING_SECONDS
+    ) {
+      throw new WireError("bad disappearing timer");
+    }
+    return { ...base, kind: "disappearing", expiresInSeconds: r.expiresInSeconds };
   }
   if (r.kind === "reaction") {
     if (!isMessageId(r.targetId)) throw new WireError("bad reaction targetId");

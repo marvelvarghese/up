@@ -54,6 +54,7 @@ const RUN_GAP_MS = 5 * 60 * 1000;
 function sameRun(a: StoredMessage, b: StoredMessage): boolean {
   if (a.kind === "identity_changed" || b.kind === "identity_changed") return false;
   if (a.kind === "group_event" || b.kind === "group_event") return false;
+  if (a.kind === "disappearing_event" || b.kind === "disappearing_event") return false;
   if (a.mine !== b.mine || a.senderUserId !== b.senderUserId) return false;
   return Math.abs(Date.parse(b.sortAt) - Date.parse(a.sortAt)) <= RUN_GAP_MS;
 }
@@ -90,18 +91,34 @@ export function layoutThread(messages: readonly StoredMessage[], now: Date, loca
  */
 export function visibleConversations(
   conversations: readonly ConversationRecord[],
-  options: { filter: ChatFilter; query: string; activeId: string | null; nameOf: (conversation: ConversationRecord) => string },
+  options: {
+    filter: ChatFilter;
+    query: string;
+    activeId: string | null;
+    nameOf: (conversation: ConversationRecord) => string;
+    showArchived?: boolean;
+  },
 ): ConversationRecord[] {
   const needle = options.query.trim().toLowerCase();
+  const showArchived = options.showArchived ?? false;
   return conversations
     .filter((conversation) => conversation.last !== null || conversation.kind === "group" || conversation.id === options.activeId)
+    .filter((conversation) => {
+      if (needle) return true;
+      return showArchived ? Boolean(conversation.archived) : !conversation.archived;
+    })
     .filter((conversation) => {
       if (options.filter === "unread") return conversation.unread > 0;
       if (options.filter === "groups") return conversation.kind === "group";
       return true;
     })
     .filter((conversation) => !needle || options.nameOf(conversation).toLowerCase().includes(needle))
-    .sort((a, b) => (a.lastActivityAt < b.lastActivityAt ? 1 : a.lastActivityAt > b.lastActivityAt ? -1 : a.id < b.id ? -1 : 1));
+    .sort((a, b) => {
+      const aPinned = a.pinnedAt ? 1 : 0;
+      const bPinned = b.pinnedAt ? 1 : 0;
+      if (aPinned !== bPinned) return bPinned - aPinned;
+      return a.lastActivityAt < b.lastActivityAt ? 1 : a.lastActivityAt > b.lastActivityAt ? -1 : a.id < b.id ? -1 : 1;
+    });
 }
 
 /** The pill's text: "1"…"99", then "99+". */
