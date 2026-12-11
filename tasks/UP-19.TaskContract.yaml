@@ -1,0 +1,21 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: UP-19
+  title: "UP4: fix D1 placeholders in device link repository and add worker tests"
+spec:
+  goal: "Fix the D1 SQL parameter placeholder syntax in packages/db/src/messaging/links.ts so device link creation, lookup, approval, and deletion work against D1/SQLite, and cover all four device-link routes in tests/messaging-worker."
+  affects:
+    - "packages/db/**"
+    - "tests/messaging-worker/**"
+    - "specs/epics/**"
+    - "tasks/**"
+    - "default/up/db"
+    - "default/up/db-tests"
+    - "default/up/messaging-worker"
+    - "default/up/messaging-worker-tests"
+  doneWhen:
+    - "packages/db/src/messaging/links.ts uses $1..$N placeholders compatible with createSqlExecutor and returns accurate deleted counts on D1"
+    - "tests/messaging-worker/src/device-links.test.ts verifies create, get, approve, delete, expiry, double-approve, and cross-user isolation against real SQLite"
+    - "live stage device-linking verification passes end-to-end (link, sync both ways, revoke)"
+  gates: []

@@ -73,14 +73,14 @@ export function createDeviceLinkRepository(executor: SqlExecutor): DeviceLinkRep
       const expiresIso = input.expiresAt.toISOString();
       try {
         await executor.execute(
-          "DELETE FROM messaging_device_links WHERE org_id = ? AND user_id = ? AND expires_at <= ?",
+          "DELETE FROM messaging_device_links WHERE org_id = $1 AND user_id = $2 AND expires_at <= $3",
           [input.orgId, input.userId, nowIso],
         );
         await executor.execute(
           `INSERT INTO messaging_device_links (
             code, org_id, user_id, ephemeral_public_key, device_name, status,
             approver_ephemeral_public_key, wrapped_identity, created_at, expires_at, approved_at
-          ) VALUES (?, ?, ?, ?, ?, 'pending', NULL, NULL, ?, ?, NULL)`,
+          ) VALUES ($1, $2, $3, $4, $5, 'pending', NULL, NULL, $6, $7, NULL)`,
           [
             input.code,
             input.orgId,
@@ -122,7 +122,7 @@ export function createDeviceLinkRepository(executor: SqlExecutor): DeviceLinkRep
           `SELECT code, org_id, user_id, ephemeral_public_key, device_name, status,
                   approver_ephemeral_public_key, wrapped_identity, created_at, expires_at, approved_at
              FROM messaging_device_links
-            WHERE code = ? AND org_id = ? AND user_id = ? AND expires_at > ?`,
+            WHERE code = $1 AND org_id = $2 AND user_id = $3 AND expires_at > $4`,
           [code, orgId, userId, now.toISOString()],
         );
         const row = res.rows[0];
@@ -139,10 +139,10 @@ export function createDeviceLinkRepository(executor: SqlExecutor): DeviceLinkRep
         const res = await executor.execute(
           `UPDATE messaging_device_links
               SET status = 'approved',
-                  approver_ephemeral_public_key = ?,
-                  wrapped_identity = ?,
-                  approved_at = ?
-            WHERE code = ? AND org_id = ? AND user_id = ? AND status = 'pending' AND expires_at > ?
+                  approver_ephemeral_public_key = $1,
+                  wrapped_identity = $2,
+                  approved_at = $3
+            WHERE code = $4 AND org_id = $5 AND user_id = $6 AND status = 'pending' AND expires_at > $7
         RETURNING code, org_id, user_id, ephemeral_public_key, device_name, status,
                   approver_ephemeral_public_key, wrapped_identity, created_at, expires_at, approved_at`,
           [
@@ -166,10 +166,10 @@ export function createDeviceLinkRepository(executor: SqlExecutor): DeviceLinkRep
     async deleteLink(orgId, userId, code) {
       try {
         const res = await executor.execute(
-          "DELETE FROM messaging_device_links WHERE code = ? AND org_id = ? AND user_id = ?",
+          "DELETE FROM messaging_device_links WHERE code = $1 AND org_id = $2 AND user_id = $3 RETURNING code",
           [code, orgId, userId],
         );
-        return { ok: true, value: { deleted: res.rowCount > 0 } };
+        return { ok: true, value: { deleted: res.rows.length > 0 } };
       } catch {
         return { ok: false, error: { code: "database_error", message: "Could not delete device link" } };
       }
@@ -178,10 +178,10 @@ export function createDeviceLinkRepository(executor: SqlExecutor): DeviceLinkRep
     async pruneExpired(now) {
       try {
         const res = await executor.execute(
-          "DELETE FROM messaging_device_links WHERE expires_at <= ?",
+          "DELETE FROM messaging_device_links WHERE expires_at <= $1 RETURNING code",
           [now.toISOString()],
         );
-        return { ok: true, value: { deleted: res.rowCount } };
+        return { ok: true, value: { deleted: res.rows.length } };
       } catch {
         return { ok: false, error: { code: "database_error", message: "Could not prune expired device links" } };
       }
