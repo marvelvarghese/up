@@ -58,8 +58,12 @@ export function Providers({ config, nonce, children }: { config: AppConfig; nonc
   // One QueryClient for the app lifetime (survives re-renders, not re-created).
   const [queryClient] = React.useState(makeQueryClient);
 
+  // HD-2: no `disableTransitionOnChange`. It inserts a <style> on every theme
+  // change, and WebKit refuses that style under the strict policy even with
+  // the nonce on it. Without it a theme switch shows a brief colour
+  // transition and no browser needs an inline stylesheet.
   return (
-    <NextThemesProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange {...(nonce ? { nonce } : {})}>
+    <NextThemesProvider attribute="class" defaultTheme="system" enableSystem {...(nonce ? { nonce } : {})}>
       <QueryClientProvider client={queryClient}>
         <QueryClientCtx.Provider value={queryClient}>
           <SessionProvider>

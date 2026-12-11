@@ -156,7 +156,7 @@ export class MockApi {
     const fail = (status: number, code: string, message: string) =>
       send(status, { error: { code, message, details: {}, requestId: "req_e2e" } });
 
-    if (request.headers()["authorization"] !== "Bearer e2e-mock-session" && !url.pathname.startsWith("/v1/auth/oauth")) {
+    if ((await request.headerValue("authorization")) !== "Bearer e2e-mock-session" && !url.pathname.startsWith("/v1/auth/oauth")) {
       return fail(401, "unauthenticated", "Authentication required");
     }
 
