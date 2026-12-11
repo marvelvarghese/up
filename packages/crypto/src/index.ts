@@ -79,7 +79,14 @@ export interface CryptoClient {
   processPreKeyBundle(bundle: PreKeyBundle): Promise<void>;
   hasSession(remote: Address): Promise<boolean>;
   encrypt(remote: Address, plaintext: Uint8Array): Promise<Ciphertext>;
-  decrypt(remote: Address, message: Ciphertext): Promise<Uint8Array>;
+  /**
+   * Decrypt. With `holdAs` (the envelope's id), the plaintext is kept with
+   * the advanced session, written in one transaction, until `release`. A
+   * redelivery of a message whose plaintext never reached the page's store
+   * (the tab closed in between) then answers with it again instead of
+   * failing with `duplicate_message`.
+   */
+  decrypt(remote: Address, message: Ciphertext, holdAs?: string): Promise<Uint8Array>;
 
   /** The identity key currently trusted for a remote device. */
   remoteIdentity(remote: Address): Promise<Uint8Array | null>;
@@ -92,7 +99,9 @@ export interface CryptoClient {
   createSenderKeyDistributionMessage(distributionId: string): Promise<Uint8Array>;
   processSenderKeyDistributionMessage(sender: Address, message: Uint8Array): Promise<void>;
   groupEncrypt(distributionId: string, plaintext: Uint8Array): Promise<Uint8Array>;
-  groupDecrypt(sender: Address, ciphertext: Uint8Array): Promise<Uint8Array>;
+  groupDecrypt(sender: Address, ciphertext: Uint8Array, holdAs?: string): Promise<Uint8Array>;
+  /** Forget held plaintexts (see `decrypt`) once they are stored. */
+  release(ids: string[]): Promise<void>;
 
   /**
    * Give this device the number its server assigned at registration, and
@@ -223,8 +232,8 @@ class Client implements CryptoClient {
   encrypt(remote: Address, plaintext: Uint8Array) {
     return this.call("encrypt", remote, plaintext);
   }
-  decrypt(remote: Address, message: Ciphertext) {
-    return this.call("decrypt", remote, message);
+  decrypt(remote: Address, message: Ciphertext, holdAs?: string) {
+    return holdAs === undefined ? this.call("decrypt", remote, message) : this.call("decrypt", remote, message, holdAs);
   }
   remoteIdentity(remote: Address) {
     return this.call("remoteIdentity", remote);
@@ -247,8 +256,13 @@ class Client implements CryptoClient {
   groupEncrypt(distributionId: string, plaintext: Uint8Array) {
     return this.call("groupEncrypt", distributionId, plaintext);
   }
-  groupDecrypt(sender: Address, ciphertext: Uint8Array) {
-    return this.call("groupDecrypt", sender, ciphertext);
+  groupDecrypt(sender: Address, ciphertext: Uint8Array, holdAs?: string) {
+    return holdAs === undefined
+      ? this.call("groupDecrypt", sender, ciphertext)
+      : this.call("groupDecrypt", sender, ciphertext, holdAs);
+  }
+  async release(ids: string[]) {
+    if (ids.length > 0) await this.call("release", ids);
   }
   setLocalDeviceId(deviceId: number) {
     return this.call("setLocalDeviceId", deviceId);

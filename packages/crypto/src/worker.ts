@@ -21,7 +21,7 @@ import init, {
   type SignedPublicPreKey as WasmSignedPublicPreKey,
 } from "../pkg/up_crypto.js";
 import integrity from "../pkg/integrity.json";
-import { StateVault } from "./storage.js";
+import { StateVault, type Hold } from "./storage.js";
 import {
   CryptoError,
   MUTATING,
@@ -151,6 +151,9 @@ async function open(request: OpenRequest): Promise<StoreInfo> {
       throw error;
     }
     opened = { store, vault, release };
+    // Held plaintexts nobody released (the page stored them, then closed
+    // before saying so) are dropped once no redelivery can need them.
+    await vault.pruneHeld().catch(() => undefined);
     return {
       address: { name: store.name, deviceId: store.deviceId },
       registrationId: store.registrationId,
@@ -231,8 +234,8 @@ const handlers: Handlers = {
       message.free();
     }
   },
-  decrypt: ({ store }, remote, message) =>
-    store.decrypt(remote.name, remote.deviceId, message.messageType, message.body),
+  decrypt: ({ store, vault }, remote, message, holdAs) =>
+    orHeld(vault, holdAs, () => store.decrypt(remote.name, remote.deviceId, message.messageType, message.body)),
   remoteIdentity: ({ store }, remote) => store.remoteIdentity(remote.name, remote.deviceId) ?? null,
   trustIdentity: ({ store }, remote, identityKey) =>
     store.trustIdentity(remote.name, remote.deviceId, identityKey),
@@ -252,7 +255,12 @@ const handlers: Handlers = {
     return null;
   },
   groupEncrypt: ({ store }, distributionId, plaintext) => store.groupEncrypt(distributionId, plaintext),
-  groupDecrypt: ({ store }, sender, ciphertext) => store.groupDecrypt(sender.name, sender.deviceId, ciphertext),
+  groupDecrypt: ({ store, vault }, sender, ciphertext, holdAs) =>
+    orHeld(vault, holdAs, () => store.groupDecrypt(sender.name, sender.deviceId, ciphertext)),
+  release: async ({ vault }, ids) => {
+    await vault.release(ids);
+    return null;
+  },
   setLocalDeviceId: ({ store }, deviceId) => {
     store.setLocalDeviceId(deviceId);
     return { name: store.name, deviceId: store.deviceId };
@@ -275,6 +283,35 @@ const handlers: Handlers = {
   },
 };
 
+/**
+ * Decrypt; when libsignal says the message was decrypted before and its
+ * plaintext is still held under `holdAs`, answer with that. The page lost it
+ * (the tab closed before it was stored) and the server delivered it again.
+ */
+async function orHeld(
+  vault: StateVault,
+  holdAs: string | undefined,
+  decrypt: () => Uint8Array,
+): Promise<Uint8Array> {
+  try {
+    return decrypt();
+  } catch (error) {
+    if (holdAs !== undefined && toCryptoError(error).code === "duplicate_message") {
+      const held = await vault.held(holdAs);
+      if (held) return held;
+    }
+    throw error;
+  }
+}
+
+/** The plaintext to write with the state: a decrypt's result, under its `holdAs`. */
+function holdFor(request: CallRequest, result: unknown): Hold | undefined {
+  if (request.method !== "decrypt" && request.method !== "groupDecrypt") return undefined;
+  const holdAs = request.args[2];
+  if (typeof holdAs !== "string" || !(result instanceof Uint8Array)) return undefined;
+  return { id: holdAs, plaintext: result };
+}
+
 async function call(request: CallRequest): Promise<unknown> {
   const current = opened;
   if (!current) throw new CryptoError("store_closed", "the store is not open");
@@ -284,7 +321,8 @@ async function call(request: CallRequest): Promise<unknown> {
   const handler = handlers[request.method] as (current: OpenStore, ...args: unknown[]) => unknown;
   const result = await handler(current, ...request.args);
   // Durable before the answer leaves: see StateVault.save.
-  if (MUTATING.has(request.method)) await current.vault.save(current.store.exportState());
+  // A held plaintext goes in the same transaction as the ratchet it advanced.
+  if (MUTATING.has(request.method)) await current.vault.save(current.store.exportState(), holdFor(request, result));
   return result;
 }
 

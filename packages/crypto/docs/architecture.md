@@ -47,6 +47,13 @@ store.encrypt()   ──call──────▶  runs it                     �
 - `storage.ts` — the state at rest. AES-256-GCM under a key WebCrypto
   generated as **non-extractable**, kept in IndexedDB as a `CryptoKey`; the
   store name is authenticated with every record.
+- **Held plaintexts.** `decrypt` and `groupDecrypt` take an optional
+  `holdAs` (the envelope's id). The worker then seals the plaintext into the
+  `held` object store in the same transaction as the ratchet it advanced, and
+  a later `duplicate_message` for that id answers with it instead. A page
+  that closed before storing a message gets it back when the server delivers
+  it again. The page calls `release` once it has stored the message; what is
+  never released is pruned on open after 30 days, the Mailbox's limit.
 - **One holder per store.** Two tabs advancing the same ratchets would
   overwrite each other. The worker holds a Web Lock named for the store; a
   second opener waits (4 s by default) and then fails with `store_locked`.
@@ -60,6 +67,8 @@ store.encrypt()   ──call──────▶  runs it                     �
   call except fetching its own `.wasm` from the page's origin.
 - Private keys exist in the worker's memory and, encrypted, in IndexedDB.
   They never reach the page: the API returns public halves only.
+- Message plaintext rests in this database only while held: sealed under
+  the same non-extractable key, until the page has stored it.
 - It knows nothing of users, workspaces or the server API. An address is a
   name and a device id; the web app decides what they are.
 

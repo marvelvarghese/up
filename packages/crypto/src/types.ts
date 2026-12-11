@@ -137,7 +137,12 @@ export interface Methods {
   processPreKeyBundle: { args: [bundle: PreKeyBundle]; result: null };
   hasSession: { args: [remote: Address]; result: boolean };
   encrypt: { args: [remote: Address, plaintext: Uint8Array]; result: Ciphertext };
-  decrypt: { args: [remote: Address, message: Ciphertext]; result: Uint8Array };
+  /**
+   * With `holdAs`, the plaintext is written in the same transaction as the
+   * advanced session, under that id, until `release`: a redelivery of the
+   * same ciphertext then answers with it instead of `duplicate_message`.
+   */
+  decrypt: { args: [remote: Address, message: Ciphertext, holdAs?: string]; result: Uint8Array };
   remoteIdentity: { args: [remote: Address]; result: Uint8Array | null };
   trustIdentity: { args: [remote: Address, identityKey: Uint8Array]; result: boolean };
   fingerprint: {
@@ -148,7 +153,10 @@ export interface Methods {
   createSenderKeyDistributionMessage: { args: [distributionId: string]; result: Uint8Array };
   processSenderKeyDistributionMessage: { args: [sender: Address, message: Uint8Array]; result: null };
   groupEncrypt: { args: [distributionId: string, plaintext: Uint8Array]; result: Uint8Array };
-  groupDecrypt: { args: [sender: Address, ciphertext: Uint8Array]; result: Uint8Array };
+  /** `holdAs` as for `decrypt`. */
+  groupDecrypt: { args: [sender: Address, ciphertext: Uint8Array, holdAs?: string]; result: Uint8Array };
+  /** Forget held plaintexts once the page has stored what they carried. */
+  release: { args: [ids: string[]]; result: null };
   /**
    * Give this device the number its server assigned. Refused with
    * `invalid_argument` once a session or a sender key exists.

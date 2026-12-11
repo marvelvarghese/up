@@ -96,6 +96,23 @@ the code departed from the epic's README.
   anyone who ignored the prompt stayed on "Opening your keys…".
   `requestPersistentStorage` now waits at most 1.5 s and otherwise carries on
   as "not persisted"; the first-run notice already has wording for that.
+- **A lost message, fixed in the crypto core.** Decrypting advances the
+  ratchet, and the crypto worker writes that state before it answers. A tab
+  closed (or a store write that failed) between that and the page storing
+  the message left it unacknowledged; the server delivered it again,
+  libsignal called it a duplicate, and the client dropped it without a trace.
+  `decrypt` and `groupDecrypt` now take `holdAs` (the envelope id): the
+  worker seals the plaintext into a new `held` object store in the same
+  IndexedDB transaction as the advanced state (`up-crypto` database v2), and
+  a redelivered duplicate answers with it. The messenger releases it once the
+  message is stored; anything never released is pruned after 30 days, the
+  Mailbox's own limit. The sender-key message inside a group's first envelope
+  is held as `<envelope>:inner`. Found by the WebKit run of the
+  device-linking test, which reloads right after a send; it happens in every
+  browser. `messaging.test.ts` reproduces it (fails on the old code); the
+  older test that wiped the fake's sessions to get past the duplicate now
+  keeps them. Not covered by a test: the worker's IndexedDB write itself
+  (there is no IndexedDB in the unit tests; the e2e suites run it).
 - **A lost unread count, fixed in the product.** Opening Up with messages
   waiting, the conversation list could come back while a message was being
   stored. `syncConversations` had read the conversation before the fetch and
