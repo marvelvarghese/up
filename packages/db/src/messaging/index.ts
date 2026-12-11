@@ -44,4 +44,14 @@ export type {
   StatusItemMeta,
   CreateStatusItemInput,
 } from "./status.js";
+export { createDeviceLinkRepository } from "./links.js";
+export type {
+  DeviceLinkStatus,
+  DeviceLinkRecord,
+  DeviceLinkRepositoryError,
+  DeviceLinkResult,
+  CreateDeviceLinkInput,
+  ApproveDeviceLinkInput,
+  DeviceLinkRepository,
+} from "./links.js";
 export type { SqlExecutor, SqlExecutorResult, SqlRow } from "../d1/executor.js";

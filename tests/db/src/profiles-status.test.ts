@@ -75,7 +75,6 @@ describe("migrations 230 and 231 are in the manifest with matching checksums", (
     const m = manifest.migrations.find((x) => x.id === id)!;
     expect(m).toBeDefined();
     expect(m.checksum).toBe(createHash("sha256").update(readFileSync(resolve(MIGRATIONS_ROOT, m.path))).digest("hex"));
-    expect(manifest.migrations[manifest.migrations.length - (id.startsWith("230") ? 2 : 1)]!.id).toBe(id);
   });
 });
 

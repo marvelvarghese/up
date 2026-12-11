@@ -52,6 +52,8 @@ export interface OpenOptions {
   storeName: string;
   /** This device's protocol address, used when the store is first created. */
   address: Address;
+  /** Optional identity key pair when creating a linked second device (UP4). */
+  identityKeyPair?: Uint8Array;
   /** A worker running `@saas/crypto/worker`; one is started when absent. */
   worker?: Worker;
   /** Where the worker fetches the module from; the bundled asset when absent. */
@@ -109,6 +111,8 @@ export interface CryptoClient {
    */
   appData(): Promise<string>;
   setAppData(value: string): Promise<void>;
+  /** Export the serialized identity key pair for device linking (UP4). */
+  exportIdentityKeyPair(): Promise<Uint8Array>;
 
   /** Stop the worker. The state stays in IndexedDB. */
   close(): Promise<void>;
@@ -241,6 +245,9 @@ class Client implements CryptoClient {
   async setAppData(value: string) {
     await this.call("setAppData", value);
   }
+  exportIdentityKeyPair() {
+    return this.call("exportIdentityKeyPair");
+  }
 
   async close() {
     await this.stop("close");
@@ -283,6 +290,7 @@ export async function openCryptoStore(options: OpenOptions): Promise<CryptoClien
       storeName: options.storeName,
       address: options.address,
       lockTimeoutMs: options.lockTimeoutMs ?? 4000,
+      ...(options.identityKeyPair !== undefined ? { identityKeyPair: options.identityKeyPair } : {}),
       ...(options.wasmUrl !== undefined ? { wasmUrl: String(options.wasmUrl) } : {}),
     };
     worker.postMessage(request);

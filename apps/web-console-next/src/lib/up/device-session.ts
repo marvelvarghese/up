@@ -74,6 +74,7 @@ export interface CryptoPort {
 export interface OpenStoreOptions {
   storeName: string;
   address: { name: string; deviceId: number };
+  identityKeyPair?: Uint8Array;
   lockTimeoutMs: number;
 }
 
@@ -339,7 +340,7 @@ export class DeviceSession<C extends CryptoPort = CryptoPort> {
     await this.register(run, false);
   }
 
-  private async register(run: number, replaceIdentity: boolean): Promise<void> {
+  private async register(run: number, replaceIdentity: boolean, skipFirstRunNotice = false): Promise<void> {
     const crypto = this.crypto;
     if (!crypto) return;
     this.set({ status: "starting", step: "generating" });
@@ -380,14 +381,14 @@ export class DeviceSession<C extends CryptoPort = CryptoPort> {
       return this.fail(error);
     }
     try {
-      await this.adopt(response.device, signedPreKeyAt);
+      await this.adopt(response.device, signedPreKeyAt, skipFirstRunNotice);
     } catch (error) {
       if (run === this.generation) this.fail(error);
     }
   }
 
   /** Record a device the server holds as this browser's own. */
-  private async adopt(device: PublicDevice, signedPreKeyAt: number): Promise<void> {
+  private async adopt(device: PublicDevice, signedPreKeyAt: number, skipFirstRunNotice = false): Promise<void> {
     const crypto = this.crypto;
     if (!crypto) return;
     const deviceNumber = deviceNumberOf(device as { deviceNumber?: unknown });
@@ -400,7 +401,7 @@ export class DeviceSession<C extends CryptoPort = CryptoPort> {
       deviceNumber,
       registeredAt: device.createdAt,
       signedPreKeyAt,
-      noticeSeenAt: null,
+      noticeSeenAt: skipFirstRunNotice ? this.deps.now() : null,
     };
     await this.writeRecord(record);
     this.ready(record);
@@ -443,6 +444,39 @@ export class DeviceSession<C extends CryptoPort = CryptoPort> {
     if (!this.crypto) return this.start();
     const run = ++this.generation;
     await this.register(run, true);
+  }
+
+  /**
+   * From `identity_mismatch`: replace the provisional local store with one
+   * initialized from the primary device's identity key pair (UP4), then
+   * register this browser alongside the existing devices.
+   */
+  async linkWithIdentity(identityKeyPair: Uint8Array): Promise<void> {
+    const run = ++this.generation;
+    this.set({ status: "starting", step: "opening" });
+    if (this.crypto) {
+      await this.crypto.destroy().catch(() => undefined);
+      this.crypto = null;
+      this.record = undefined;
+    }
+    let crypto: C;
+    try {
+      crypto = await this.deps.openStore({
+        storeName: cryptoStoreName(this.deps.orgId, this.deps.userId),
+        address: { name: this.deps.userId, deviceId: 1 },
+        identityKeyPair,
+        lockTimeoutMs: this.deps.lockTimeoutMs ?? 1500,
+      });
+    } catch (error) {
+      if (run === this.generation) this.fail(error);
+      return;
+    }
+    if (run !== this.generation) {
+      await crypto.close().catch(() => undefined);
+      return;
+    }
+    this.crypto = crypto;
+    await this.register(run, false, true);
   }
 
   /**

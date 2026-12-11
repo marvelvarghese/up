@@ -267,6 +267,7 @@ describe("what the server holds after a conversation", () => {
     expect(messagingTables).toEqual([
       "messaging_conversation_members",
       "messaging_conversations",
+      "messaging_device_links",
       "messaging_devices",
       "messaging_prekeys",
       "messaging_status_items",
@@ -341,11 +342,26 @@ describe("what the server holds after a conversation", () => {
         created_at: isTimestamp,
         expires_at: isTimestamp,
       },
+      // Device linking (UP4): short-lived rendezvous holding only public
+      // ephemeral keys and AES-256-GCM wrapped identity ciphertext.
+      messaging_device_links: {
+        code: (v) => typeof v === "string" && /^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(v),
+        org_id: (v) => v === ORG_A,
+        user_id: isUser,
+        ephemeral_public_key: (v) => typeof v === "string" && v.length > 0,
+        device_name: (v) => typeof v === "string" && v.length > 0,
+        status: oneOf("pending", "approved"),
+        approver_ephemeral_public_key: nullable((v) => typeof v === "string" && v.length > 0),
+        wrapped_identity: nullable((v) => typeof v === "string" && v.length > 0),
+        created_at: isTimestamp,
+        expires_at: isTimestamp,
+        approved_at: nullable(isTimestamp),
+      },
     };
 
     for (const table of messagingTables) {
       const rows = h.database.db.prepare(`SELECT * FROM ${table}`).all() as Array<Record<string, unknown>>;
-      expect(rows.length).toBeGreaterThan(0);
+      if (table !== "messaging_device_links") expect(rows.length).toBeGreaterThan(0);
       for (const row of rows) {
         // No column this test does not know about.
         expect(Object.keys(row).sort()).toEqual(Object.keys(allowed[table]!).sort());

@@ -344,3 +344,25 @@ test("the application's record travels with the keys", () => {
   assert.equal(CryptoStore.importState(store.exportState()).appData, "");
   assert.equal(code(() => store.setAppData("x".repeat(4097))), "invalid_argument");
 });
+
+test("a linked device shares the identity key pair and safety number", () => {
+  const primary = CryptoStore.create("alice", 1);
+  const exported = primary.exportIdentityKeyPair();
+  const linked = CryptoStore.createWithIdentity("alice", 2, exported);
+  const bob = CryptoStore.create("bob", 1);
+
+  assert.deepEqual(linked.identityKey, primary.identityKey);
+  assert.equal(linked.deviceId, 2);
+
+  // Bob establishes a session with both devices; safety numbers match.
+  startSession(bob, publish(primary));
+  startSession(bob, publish(linked));
+  assert.equal(receive(primary, bob, send(bob, primary, "to primary")), "to primary");
+  assert.equal(receive(linked, bob, send(bob, linked, "to linked")), "to linked");
+
+  const fpPrimary = primary.fingerprint(enc.encode("alice"), enc.encode("bob"), bob.identityKey);
+  const fpLinked = linked.fingerprint(enc.encode("alice"), enc.encode("bob"), bob.identityKey);
+  assert.equal(fpPrimary.display, fpLinked.display);
+
+  assert.equal(code(() => CryptoStore.createWithIdentity("alice", 2, new Uint8Array([1, 2, 3]))), "invalid_argument");
+});

@@ -93,6 +93,21 @@ export interface FakePhoto {
   version: string;
 }
 
+export interface FakeDeviceLink {
+  code: string;
+  userId: string;
+  deviceName: string;
+  ephemeralPublicKey: string;
+  status: "pending" | "approved";
+  approverEphemeralPublicKey: string | null;
+  wrappedIdentity: string | null;
+  createdAt: string;
+  expiresAt: string;
+  approvedAt: string | null;
+}
+
+const LINK_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+
 export class FakeUpServer {
   readonly people = new Map<string, FakePerson>();
   /** UP7: about lines and photos by person, and live Status items (ciphertext only). */
@@ -100,6 +115,7 @@ export class FakeUpServer {
   readonly photos = new Map<string, FakePhoto>();
   readonly statusItems: FakeStatusItem[] = [];
   readonly devices = new Map<string, FakeDevice>();
+  readonly deviceLinks = new Map<string, FakeDeviceLink>();
   readonly conversations = new Map<string, FakeConversation>();
   readonly mailboxes = new Map<string, StoredEnvelope[]>();
   readonly sockets = new Map<string, SocketPeer>();
@@ -512,7 +528,54 @@ export class FakeUpServer {
       if (method === "GET") return this.listDevices(caller);
       if (method === "POST") return this.registerDevice(caller, b);
     }
-    let m = /^\/devices\/(dev_[0-9a-f]{32})$/.exec(rest);
+    if (rest === "/devices/links" && method === "POST") {
+      const rawBytes = randomBytes(8);
+      let code = "";
+      for (let i = 0; i < 8; i++) {
+        if (i === 4) code += "-";
+        code += LINK_ALPHABET[rawBytes[i]! % LINK_ALPHABET.length]!;
+      }
+      const now = this.now();
+      const link: FakeDeviceLink = {
+        code,
+        userId: caller,
+        deviceName: String(b.deviceName ?? "Browser"),
+        ephemeralPublicKey: String(b.ephemeralPublicKey ?? ""),
+        status: "pending",
+        approverEphemeralPublicKey: null,
+        wrappedIdentity: null,
+        createdAt: now.toISOString(),
+        expiresAt: new Date(now.getTime() + 300_000).toISOString(),
+        approvedAt: null,
+      };
+      this.deviceLinks.set(code, link);
+      return ok({ link }, 201);
+    }
+    let m = /^\/devices\/links\/([^/]+)\/approve$/.exec(rest);
+    if (m && method === "POST") {
+      const code = decodeURIComponent(m[1]!).toUpperCase();
+      const link = this.deviceLinks.get(code);
+      if (!link || link.userId !== caller || link.status !== "pending") return fail(404, "not_found", "Not found");
+      link.status = "approved";
+      link.approverEphemeralPublicKey = String(b.approverEphemeralPublicKey ?? "");
+      link.wrappedIdentity = String(b.wrappedIdentity ?? "");
+      link.approvedAt = this.iso();
+      return ok({ link });
+    }
+    m = /^\/devices\/links\/([^/]+)$/.exec(rest);
+    if (m) {
+      const code = decodeURIComponent(m[1]!).toUpperCase();
+      const link = this.deviceLinks.get(code);
+      if (method === "GET") {
+        if (!link || link.userId !== caller) return fail(404, "not_found", "Not found");
+        return ok({ link });
+      }
+      if (method === "DELETE") {
+        const deleted = link?.userId === caller ? this.deviceLinks.delete(code) : false;
+        return ok({ deleted });
+      }
+    }
+    m = /^\/devices\/(dev_[0-9a-f]{32})$/.exec(rest);
     if (m && method === "DELETE") return this.revokeDevice(caller, m[1]!);
     m = /^\/devices\/(dev_[0-9a-f]{32})\/prekeys\/count$/.exec(rest);
     if (m && method === "GET") return this.preKeyCount(caller, m[1]!);

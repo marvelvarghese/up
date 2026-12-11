@@ -246,5 +246,14 @@ export const manifest: MigrationManifest = {
       description:
         "Status items (up-messenger UP7) — end-to-end encrypted updates that expire 24 hours after posting: ciphertext, author, author device, size and times only; no key, no plaintext and no view records",
     },
+    {
+      id: "240_messaging_device_links",
+      context: "messaging",
+      path: "240_messaging_device_links/up.sql",
+      checksum:
+        "906d4f665548b6335d58c47c0a24f0fa65ce507fa080ae52b4b3230406bd90ad",
+      description:
+        "Device linking rendezvous table (up-messenger UP4) — short-lived code, public ephemeral ECDH keys and AES-256-GCM wrapped identity ciphertext; expires after 5 minutes",
+    },
   ],
 };

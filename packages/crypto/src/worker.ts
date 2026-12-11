@@ -136,7 +136,9 @@ async function open(request: OpenRequest): Promise<StoreInfo> {
       if (saved) {
         store = CryptoStore.importState(saved);
       } else {
-        store = CryptoStore.create(request.address.name, request.address.deviceId);
+        store = request.identityKeyPair
+          ? CryptoStore.createWithIdentity(request.address.name, request.address.deviceId, request.identityKeyPair)
+          : CryptoStore.create(request.address.name, request.address.deviceId);
         try {
           await vault.save(store.exportState());
         } catch (error) {
@@ -261,6 +263,7 @@ const handlers: Handlers = {
     store.setAppData(value);
     return null;
   },
+  exportIdentityKeyPair: ({ store }) => store.exportIdentityKeyPair(),
   close: () => {
     shut();
     return null;

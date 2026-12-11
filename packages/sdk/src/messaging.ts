@@ -2,9 +2,13 @@ import {
   MAILBOX_SUBPROTOCOL,
   MAILBOX_TICKET_SUBPROTOCOL_PREFIX,
   type AckEnvelopesResponse,
+  type ApproveDeviceLinkRequest,
+  type CreateDeviceLinkRequest,
   type CreateStatusRequest,
   type CreateStatusResponse,
+  type DeleteDeviceLinkResponse,
   type DeleteStatusResponse,
+  type DeviceLinkResponse,
   type ListStatusResponse,
   type StatusItemResponse,
   type ConversationResponse,
@@ -109,6 +113,49 @@ export class MessagingClient {
   revokeDevice(orgId: string, deviceId: string, opts: RequestOptions = {}): Promise<RevokeDeviceResponse> {
     return this.transport.request<RevokeDeviceResponse>(
       { method: "DELETE", path: `${base(orgId)}/devices/${encodeURIComponent(deviceId)}` },
+      opts,
+    );
+  }
+
+  // ── Device linking (UP4) ──────────────────────────────────
+
+  /** POST /v1/organizations/:orgId/devices/links */
+  createDeviceLink(
+    orgId: string,
+    body: CreateDeviceLinkRequest,
+    opts: RequestOptions = {},
+  ): Promise<DeviceLinkResponse> {
+    return this.transport.request<DeviceLinkResponse>(
+      { method: "POST", path: `${base(orgId)}/devices/links`, body },
+      opts,
+    );
+  }
+
+  /** GET /v1/organizations/:orgId/devices/links/:code */
+  getDeviceLink(orgId: string, code: string, opts: RequestOptions = {}): Promise<DeviceLinkResponse> {
+    return this.transport.request<DeviceLinkResponse>(
+      { method: "GET", path: `${base(orgId)}/devices/links/${encodeURIComponent(code)}` },
+      opts,
+    );
+  }
+
+  /** POST /v1/organizations/:orgId/devices/links/:code/approve */
+  approveDeviceLink(
+    orgId: string,
+    code: string,
+    body: ApproveDeviceLinkRequest,
+    opts: RequestOptions = {},
+  ): Promise<DeviceLinkResponse> {
+    return this.transport.request<DeviceLinkResponse>(
+      { method: "POST", path: `${base(orgId)}/devices/links/${encodeURIComponent(code)}/approve`, body },
+      opts,
+    );
+  }
+
+  /** DELETE /v1/organizations/:orgId/devices/links/:code */
+  deleteDeviceLink(orgId: string, code: string, opts: RequestOptions = {}): Promise<DeleteDeviceLinkResponse> {
+    return this.transport.request<DeleteDeviceLinkResponse>(
+      { method: "DELETE", path: `${base(orgId)}/devices/links/${encodeURIComponent(code)}` },
       opts,
     );
   }

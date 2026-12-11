@@ -234,6 +234,28 @@ impl CryptoStore {
         let local = address(name, device)?;
         let mut rng = OsRng.unwrap_err();
         let key_pair = IdentityKeyPair::generate(&mut rng);
+        Self::new_with_pair(local, key_pair, &mut rng)
+    }
+
+    /// A linked device (UP4): a fresh store and registration id carrying an
+    /// existing account identity key pair (`exportIdentityKeyPair`'s bytes).
+    #[wasm_bindgen(js_name = createWithIdentity)]
+    pub fn create_with_identity(
+        name: &str,
+        device: u32,
+        identity_key_pair: &[u8],
+    ) -> Result<CryptoStore, JsError> {
+        let local = address(name, device)?;
+        let key_pair = IdentityKeyPair::try_from(identity_key_pair).map_err(invalid)?;
+        let mut rng = OsRng.unwrap_err();
+        Self::new_with_pair(local, key_pair, &mut rng)
+    }
+
+    fn new_with_pair(
+        local: ProtocolAddress,
+        key_pair: IdentityKeyPair,
+        rng: &mut impl rand::Rng,
+    ) -> Result<CryptoStore, JsError> {
         let registration_id = rng.random_range(1..=MAX_REGISTRATION_ID);
         Ok(CryptoStore {
             local,
@@ -252,6 +274,14 @@ impl CryptoStore {
             next_kyber_pre_key_id: rng.random_range(1..=MAX_KEY_ID),
             app_data: String::new(),
         })
+    }
+
+    /// The serialized identity key pair (public + private) for linking a
+    /// second device (UP4). Callers must wrap it to the linking device's
+    /// ephemeral key before it ever leaves the browser.
+    #[wasm_bindgen(js_name = exportIdentityKeyPair)]
+    pub fn export_identity_key_pair(&self) -> Vec<u8> {
+        self.identity.key_pair.serialize().into_vec()
     }
 
     /// Rebuild a store from `exportState`'s bytes.
