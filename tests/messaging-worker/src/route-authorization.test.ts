@@ -51,7 +51,11 @@ const ROUTES: Row[] = [
   { pattern: "STATUS_ITEM_RE", method: "DELETE", path: `/v1/organizations/${ORG}/status/${STS}` },
   { pattern: "ATTACHMENTS_RE", method: "POST", path: `/v1/organizations/${ORG}/attachments` },
   { pattern: "ATTACHMENT_RE", method: "GET", path: `/v1/organizations/${ORG}/attachments/${ATT}` },
+  // LN-4: the caller's own data in every workspace; no workspace in the path,
+  // so "non-member" does not apply (see account-deletion.test.ts).
+  { pattern: "MY_MESSAGING_DATA_RE", method: "DELETE", path: "/v1/me/messaging-data" },
 ];
+const WORKSPACE_ROUTES = ROUTES.filter((r) => r.pattern !== "MY_MESSAGING_DATA_RE");
 
 const label = (r: Row) => `${r.method} ${r.path.replace(ORG, "{org}")}`;
 
@@ -67,7 +71,7 @@ describe("HD-3: every messaging route is authorized", () => {
     expect(res.status).toBe(401);
   });
 
-  it.each(ROUTES.map((r) => [label(r), r] as const))("%s refuses a signed-in non-member without a 2xx", async (_name, r) => {
+  it.each(WORKSPACE_ROUTES.map((r) => [label(r), r] as const))("%s refuses a signed-in non-member without a 2xx", async (_name, r) => {
     const headers: Record<string, string> = r.pattern === "ATTACHMENTS_RE" ? { "content-length": "16" } : {};
     const res = await h.call(r.method, r.path, CAROL, r.body, "user", headers);
     expect(res.status).toBeGreaterThanOrEqual(400);

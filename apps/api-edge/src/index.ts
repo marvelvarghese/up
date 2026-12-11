@@ -19,6 +19,7 @@ import {
   handleIntegrationsRoute,
   handleIntegrationsIngressRoute,
 } from "./integrations-facade";
+import { isAccountRoute, handleAccountRoute } from "./account-facade";
 import { isMessagingRoute, handleMessagingRoute } from "./messaging-facade";
 import { isSoloMode, isSoloSuppressed } from "./solo-mode";
 
@@ -45,6 +46,9 @@ export default {
       // reads as "not found" to the single-user surface. Flip SOLO_MODE off and
       // this branch is dead, restoring the full baseline. (See ./solo-mode.ts.)
       response = notFound(requestId, url.pathname);
+    } else if (isAccountRoute(url.pathname)) {
+      // Account deletion (LN-4): orchestrated here across three workers.
+      response = await handleAccountRoute(request, env, requestId);
     } else if (isAuthRoute(url.pathname)) {
       response = await handleAuthRoute(request, env, requestId, url.pathname);
     } else if (isAuditRoute(url.pathname)) {

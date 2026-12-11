@@ -22,6 +22,7 @@ import {
   Sun,
   UserPlus,
   Users,
+  Trash2,
 } from "lucide-react";
 import { cryptoModuleInfo } from "@saas/crypto";
 import type { PublicDevice } from "@saas/contracts/messaging";
@@ -386,7 +387,98 @@ function ProfileSection() {
           <LogOut /> Sign out
         </Button>
       </Panel>
+      <DeleteAccountPanel email={user.email ?? ""} />
     </>
+  );
+}
+
+/**
+ * Delete account (up-launch LN-4). Typing the account's email is the
+ * confirmation. The server deletes everything it holds (devices, keys,
+ * Mailboxes, photo, Status, memberships, the account) or nothing: a last
+ * owner of a shared workspace is told which workspaces need another owner
+ * first. Afterwards this browser's keys are deleted too and the person is
+ * signed out.
+ */
+function DeleteAccountPanel({ email }: { email: string }) {
+  const { client, setToken } = useSession();
+  const { session } = useDevice();
+  const router = useRouter();
+  const [open, setOpen] = React.useState(false);
+  const [typed, setTyped] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+  const [problem, setProblem] = React.useState<string | null>(null);
+  const matches = email !== "" && typed.trim().toLowerCase() === email.trim().toLowerCase();
+
+  const remove = async () => {
+    setBusy(true);
+    setProblem(null);
+    const result = await wrap(() => client.auth.deleteAccount(typed.trim()));
+    if (!result.ok) {
+      setBusy(false);
+      const workspaces = (result.error.details?.["workspaces"] as Array<{ name?: string; slug?: string }> | undefined) ?? [];
+      setProblem(
+        result.error.reason === "last_owner"
+          ? `You are the last owner of ${workspaces.map((w) => w.name ?? w.slug).join(", ") || "a workspace"}, which still has other members. Make someone else an owner there first (Workspace → Members), then try again.`
+          : result.error.code === "confirmation_mismatch"
+            ? "That is not your account's email address."
+            : "Your account could not be deleted just now. Nothing more was deleted; try again.",
+      );
+      return;
+    }
+    try {
+      await session?.discardLocal();
+    } catch {
+      // The account is gone either way; the keys go with the next sign-in here.
+    }
+    setToken(null);
+    router.replace("/login?deleted=1");
+  };
+
+  return (
+    <Panel title="Delete account" testid="delete-account">
+      <p className="mb-3 text-xs leading-relaxed text-muted-foreground">
+        Deletes your account and everything Up's server holds about you: your devices and their keys, messages waiting
+        for you, your photo and about, your Status, and your place in every workspace and chat. Messages you already
+        sent stay on the devices of the people you sent them to. This cannot be undone.
+      </p>
+      <Button variant="outline" className="text-destructive" onClick={() => setOpen(true)} data-testid="delete-account-open">
+        <Trash2 /> Delete account…
+      </Button>
+      <Dialog open={open} onOpenChange={(next) => (busy ? undefined : (setOpen(next), setTyped(""), setProblem(null)))}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete your account?</DialogTitle>
+            <DialogDescription>
+              Everything Up's server holds about you is deleted, and this browser's keys with it. Type{" "}
+              <span className="font-medium text-foreground">{email}</span> to confirm.
+            </DialogDescription>
+          </DialogHeader>
+          <Input
+            autoFocus
+            type="email"
+            autoComplete="off"
+            value={typed}
+            onChange={(e) => setTyped(e.target.value)}
+            aria-label="Your email address"
+            data-testid="delete-account-email"
+          />
+          {problem && (
+            <p role="alert" className="text-sm text-destructive" data-testid="delete-account-problem">
+              {problem}
+            </p>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setOpen(false)} disabled={busy}>
+              Cancel
+            </Button>
+            <Button variant="destructive" onClick={() => void remove()} disabled={!matches || busy} data-testid="delete-account-confirm">
+              {busy ? "Deleting…" : "Delete account"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </Panel>
   );
 }
 

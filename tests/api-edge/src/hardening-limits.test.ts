@@ -236,6 +236,7 @@ describe("HD-3: every other edge route needs a session too", () => {
     ["GET", `${B}/config`],
     ["GET", "/v1/auth/session"],
     ["GET", "/v1/me"],
+    ["DELETE", "/v1/auth/account"],
   ];
 
   it.each(PATHS)("%s %s answers 401 (or 404) without a session and calls no worker but identity", async (method, p) => {

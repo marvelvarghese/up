@@ -13,6 +13,7 @@ import {
   handleListConversations,
   handleUpdateConversationMembers,
 } from "./handlers/conversations.js";
+import { handleDeleteMyMessagingData } from "./handlers/account.js";
 import { handleSendMessage } from "./handlers/send-message.js";
 import { handleAckEnvelopes, handleCreateSocketTicket, handleOpenSocket } from "./handlers/device-socket.js";
 import {
@@ -64,6 +65,8 @@ function resolveActor(request: Request): ActorContext | null {
 
 // ── Route patterns ──────────────────────────────────────────
 const DEVICES_RE = /^\/v1\/organizations\/([^/]+)\/devices$/;
+/** The caller's own messaging data, every workspace: account deletion (LN-4). */
+const MY_MESSAGING_DATA_RE = /^\/v1\/me\/messaging-data$/;
 const DEVICE_LINKS_RE = /^\/v1\/organizations\/([^/]+)\/devices\/links$/;
 const DEVICE_LINK_RE = /^\/v1\/organizations\/([^/]+)\/devices\/links\/([^/]+)$/;
 const DEVICE_LINK_APPROVE_RE = /^\/v1\/organizations\/([^/]+)\/devices\/links\/([^/]+)\/approve$/;
@@ -100,11 +103,14 @@ type Matched =
   | { route: "status"; orgId: string }
   | { route: "status-item"; orgId: string; statusId: string }
   | { route: "attachments"; orgId: string }
-  | { route: "attachment"; orgId: string; attachmentId: string };
+  | { route: "attachment"; orgId: string; attachmentId: string }
+  | { route: "my-messaging-data" };
 
 /** `undefined`: no messaging route has this shape. `null`: the shape matched
  *  but an id in it is not one, which is a 404 like any unknown resource. */
 function matchRoute(pathname: string): Matched | null | undefined {
+  if (MY_MESSAGING_DATA_RE.test(pathname)) return { route: "my-messaging-data" };
+
   let m = pathname.match(DEVICES_RE);
   if (m) {
     const orgId = parseOrgPublicId(m[1]!);
@@ -247,6 +253,9 @@ export async function route(request: Request, env: Env, ctx?: ExecutionContext):
     if (matched === null) return errorResponse("not_found", "Not found", 404, requestId);
 
     switch (matched.route) {
+      case "my-messaging-data":
+        if (request.method === "DELETE") return handleDeleteMyMessagingData(env, requestId, actor);
+        return methodNotAllowed(requestId);
       case "devices":
         if (request.method === "POST") return handleRegisterDevice(request, env, requestId, actor, matched.orgId);
         if (request.method === "GET") return handleListDevices(env, requestId, actor, matched.orgId);
