@@ -302,8 +302,8 @@ test("a message sent while the recipient's tab is closed arrives once when they 
   await row(page, "Asha Rao").click();
   await expect(bubble(page, "Are you there?")).toHaveCount(1);
   await expect(bubble(page, "Call me when you see this")).toHaveCount(1);
-  await expect(bubble(asha.page, "Call me").getByTestId("ticks")).toHaveAttribute("data-status", "delivered", { timeout: 10_000 });
-  await expect(bubble(asha.page, "Are you there?").getByTestId("ticks")).toHaveAttribute("data-status", "delivered");
+  await expect(bubble(asha.page, "Call me").getByTestId("ticks")).toHaveAttribute("data-status", "read", { timeout: 10_000 });
+  await expect(bubble(asha.page, "Are you there?").getByTestId("ticks")).toHaveAttribute("data-status", "read");
   // The mailbox is empty: every envelope was acked after it was stored.
   const benDevice = network.server.activeDevices(BEN.userId)[0]!;
   await expect.poll(() => network.server.mailboxes.get(benDevice.id)!.length).toBe(0);
@@ -383,7 +383,7 @@ test("a changed identity raises a notice in the chat and a banner in contact inf
 
   // Acknowledged: the waiting message goes, and the new safety numbers match.
   await expect(bubble(fresh.page, "Is that really you?")).toBeVisible({ timeout: 10_000 });
-  await expect(bubble(asha.page, "Is that really you?").getByTestId("ticks")).toHaveAttribute("data-status", "delivered");
+  await expect(bubble(asha.page, "Is that really you?").getByTestId("ticks")).toHaveAttribute("data-status", "read");
   await fresh.page.goto(`${HOME}/c/${ASHA.userId}/safety`);
   await expect(fresh.page.getByTestId("safety-number")).toHaveAttribute("data-digits", after!);
 
