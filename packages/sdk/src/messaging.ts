@@ -5,6 +5,7 @@ import {
   type ApproveDeviceLinkRequest,
   type CreateDeviceLinkRequest,
   type CreateStatusRequest,
+  type CreateAttachmentResponse,
   type CreateStatusResponse,
   type DeleteDeviceLinkResponse,
   type DeletePushSubscriptionResponse,
@@ -32,7 +33,7 @@ import {
   type UpdateConversationMembersRequest,
 } from "@saas/contracts/messaging";
 
-import type { RequestOptions, Transport } from "./transport.js";
+import type { BinaryResponse, RequestOptions, Transport } from "./transport.js";
 
 /**
  * Messaging resource client: devices, prekeys and prekey bundles;
@@ -81,6 +82,28 @@ export class MessagingClient {
       { method: "GET", path: `${base(orgId)}/status/${encodeURIComponent(statusId)}` },
       opts,
     );
+  }
+
+  /**
+   * POST /v1/organizations/:orgId/attachments — store one attachment's
+   * ciphertext (up-messenger UP5). The bytes are sealed in the browser; the
+   * key never comes here. `413 attachment_too_large` over 25 MB, `503
+   * attachments_unavailable` where the environment has no storage.
+   */
+  uploadAttachment(orgId: string, ciphertext: Uint8Array, opts: RequestOptions = {}): Promise<CreateAttachmentResponse> {
+    return this.transport.request<CreateAttachmentResponse>(
+      {
+        method: "POST",
+        path: `${base(orgId)}/attachments`,
+        rawBody: { bytes: ciphertext, contentType: "application/octet-stream" },
+      },
+      opts,
+    );
+  }
+
+  /** GET /v1/organizations/:orgId/attachments/:attachmentId — the ciphertext, as bytes. */
+  getAttachment(orgId: string, attachmentId: string, opts: RequestOptions = {}): Promise<BinaryResponse> {
+    return this.transport.requestBinary({ path: `${base(orgId)}/attachments/${encodeURIComponent(attachmentId)}` }, opts);
   }
 
   /** DELETE /v1/organizations/:orgId/status/:statusId — the author only (403 for anyone else). */

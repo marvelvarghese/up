@@ -8,6 +8,9 @@ export interface Env {
   /** One Mailbox Durable Object per device (./mailbox.ts): the only place an
    *  envelope is stored, and the device's socket. */
   MAILBOX?: DurableObjectNamespace;
+  /** Encrypted attachments (UP5): ciphertext only, keyed `<org uuid>/att_<hex>`.
+   *  Absent where the account has no R2: the attachment routes answer 503. */
+  ATTACHMENTS?: R2Bucket;
   /** Optional Web Push VAPID secrets (set by the workspace owner, never committed). */
   VAPID_PUBLIC_KEY?: string;
   VAPID_PRIVATE_KEY?: string;

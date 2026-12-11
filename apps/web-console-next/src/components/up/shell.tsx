@@ -20,6 +20,7 @@ import { DeviceProvider } from "./device-provider";
 import { MessengerProvider } from "./messenger-provider";
 import { NavRail, TabBar } from "./nav";
 import { PhotoProvider } from "./photos";
+import { AttachmentProvider } from "./attachments";
 import { StatusDetail, StatusListPane } from "./status-pane";
 import { StatusProvider } from "./status-provider";
 import { SettingsDetail, SettingsMenuPane } from "./settings";
@@ -100,6 +101,7 @@ export function WorkspaceShell({ orgSlug }: { orgSlug: string }) {
   return (
     <WorkspaceProvider value={{ org, user: profile.data }}>
       <PhotoProvider key={org.id} orgId={org.id}>
+      <AttachmentProvider orgId={org.id}>
       <LastOrgRecorder />
       {/* Keyed: another workspace or member is another device and another store. */}
       <DeviceProvider key={`${org.id}:${profile.data.id}`} orgId={org.id} userId={profile.data.id}>
@@ -111,6 +113,7 @@ export function WorkspaceShell({ orgSlug }: { orgSlug: string }) {
           </MessengerProvider>
         </DeviceGate>
       </DeviceProvider>
+        </AttachmentProvider>
       </PhotoProvider>
     </WorkspaceProvider>
   );

@@ -11,8 +11,8 @@ the code departed from `design.md`.
 | UP2 — people (UP-6) | Built: a directory every member can read, invitations a signed-in person can see and accept without a token, leaving, plan limits that fit a messenger, and identity-worker taken off the public internet. Not live until merged: the merge applies migrations 210 and 220 and deploys six Workers | UP-6 |
 | UP3 — one-to-one messages | Built: the server half (UP-5) and the client half (UP-7: the chat, encrypt and send with the device-list retry, live receive, ticks, safety numbers; the lab page removed). Every "done when" line that can be true before a deploy is true; the two about prod need a live environment | UP-5, UP-7 |
 | UP4 — groups and a second device | Built: groups (UP-13, #15 — verified live on stage: 801 ms sender-key delivery, encrypted rename, Groups chip, sender names & avatars) and device linking (UP-14 — QR/code ECDH-wrapped identity handover, Settings → Linked devices, live revoke) | UP-13 #15, UP-14 |
-| UP5 — attachments and push | | |
-| UP6 — the chat feels finished | | |
+| UP5 — attachments and push | Built: Web Push wake-ups and the installable PWA (UP-16, #18), and encrypted attachments — images, files, voice notes in R2, 25 MB cap (UP-15). The prod "done when" lines for attachments need the merge to deploy and a live check | UP-16 #18, UP-15 |
+| UP6 — the chat feels finished | Built: replies with quotes, reactions, the read-receipts toggle and typing (UP-17, #19); local search, pin/mute/archive and disappearing messages (UP-18, #20). Recorded here by UP-15; not re-verified on stage by it | UP-17 #19, UP-18 #20 |
 | UP7 — the sign-in screen (UP-8) | Built: the login page is a WhatsApp-style welcome, email, six-box code and "Profile info" flow; onboarding and `/join` restyled to match; the "Bearer token" tab removed. Not live until merged | UP-8 |
 | UP7 — profiles and Status | Server half built (UP-9): profile photos and the about line, end-to-end encrypted Status that expires after 24 hours, the membership batch check, and the members-list fix. Migrations 230 and 231. Not live until merged; the client half (uploading a photo, encrypting Status, sending its key) is a separate task | UP-9 |
 | UP3 — delivery latency (UP-11) | Causes of the ~4 s live delivery measured on stage and fixed in code (send route, Mailbox, client outbox). The "under a second on stage" line needs the deploy and a re-run of the live measurement | UP-11 |
@@ -1616,3 +1616,61 @@ UP3 (client half, UP-7):
 - Playwright e2e (`tests/web-console-next/e2e/device-linking.spec.ts`): real libsignal WASM across three browser contexts (Asha Browser 1, Asha Browser 2 linked via code, Ben) — incoming messages and Asha's own sent messages arrive on both browsers; revoking Browser 2 closes its socket and removes it from Ben's subsequent sends.
 - Live stage verification after deploy.
 
+
+## UP5 — encrypted attachments (UP-15)
+
+**What shipped**
+
+- `POST /v1/organizations/{org}/attachments` (raw `application/octet-stream`
+  body) and `GET …/attachments/{att_id}`, in `messaging-worker`
+  (`src/handlers/attachments.ts`) behind `api-edge`. Active members only;
+  any member of the workspace may fetch by id. The object key is
+  `<org uuid>/att_<32 hex>`, with the uploader in R2 custom metadata. No
+  database row, no audit event, no log line.
+- The 25 MB cap is enforced from `Content-Length` twice: at the edge (413
+  `attachment_too_large` before the session is resolved or anything is
+  forwarded) and in the worker (before authorization or storage). No length:
+  411. A body that does not match its length: 400. The edge streams the body
+  at its declared length (`FixedLengthStream`) and never reads it; uploads
+  skip the idempotency store and have their own rate-limit family,
+  `attachments`.
+- Browser: `lib/up/attachments.ts` seals each file under a fresh AES-256-GCM
+  key (12-byte IV, format name as AAD, padded to 4 KiB) and uploads only the
+  ciphertext. The reference — id, key, SHA-256 of the ciphertext, MIME, name,
+  size, image dimensions or voice duration — rides in the ordinary
+  Signal-encrypted text payload as `attachment`, with the caption (or a label
+  such as "📷 Photo", so a client older than UP5 still shows something) as
+  `body`. The receiver checks the digest before decrypting. Retry, receipts,
+  replies and disappearing messages work unchanged because it is a text
+  message.
+- Composer: a paperclip (photo or file; the text typed so far becomes the
+  caption) and a microphone (MediaRecorder; Opus in WebM or Ogg, or MP4 on
+  Safari) that turns into send while recording. Bubbles show images (tap for
+  full screen), an audio player, or a file row with a download link.
+
+**Storage, and the fallback.** R2, one bucket per environment
+(`up-attachments-stage`, `up-attachments-prod`), bound as `ATTACHMENTS`.
+`tooling/deploy/r2-attachments.mjs` runs as messaging-worker's pre-deploy
+with the run's brokered Cloudflare credentials: it creates a missing bucket,
+and if R2 is not available to that token it removes the binding line from the
+rendered config instead, so messaging still deploys and the attachment routes
+answer 503 `attachments_unavailable`. The next deploy that finds R2 available
+binds it. Read the pre-deploy step's log to see which happened.
+
+**Done when**
+
+| Line | State |
+|---|---|
+| an image sent on prod opens for the recipient, and the stored object does not decode as an image | True in tests (`tests/web-console-next/src/up/attachments.test.ts`: Asha → Ben, byte-identical after decrypting, ciphertext does not start with the PNG magic). On prod: needs the merge to deploy |
+| an upload over 25 MB is refused before it is stored | True: edge and worker tests (`messaging-facade-up5.test.ts`, `attachments.test.ts`) |
+| a 30-second voice note records, sends and plays back on the other side | Send and receive of a 30 s note is tested; recording and playback need a browser with a microphone on stage |
+| storage is R2 with a scoped token, or a documented fallback | R2 through the workspace's Cloudflare connection, with the fallback above |
+
+**Known gaps**
+
+- Attachments are never deleted: not when the message is deleted or
+  disappears, and not on a schedule. An R2 lifecycle rule or a sweep is
+  hardening work.
+- No thumbnails: a photo downloads in full before it shows, and each device
+  downloads it once per page load (object URLs are not persisted).
+- Images are sent as picked; nothing is re-encoded or resized.

@@ -66,7 +66,8 @@ export type RouteFamily =
   | "messaging_socket"
   | "profile_photo"
   | "photos"
-  | "status";
+  | "status"
+  | "attachments";
 
 interface BucketLimits {
   /** Bucket capacity (max tokens). */
@@ -194,6 +195,12 @@ const LIMITS: Record<RouteFamily, FamilyConfig> = {
   // Up messenger UP7: Status (post, list, fetch an item, delete). Viewing
   // fetches one item at a time; posting is capped at 30 live items anyway.
   status: {
+    identity: { limit: 240, windowSec: 60 },
+    org: { limit: 2400, windowSec: 60 },
+  },
+  // Up messenger UP5: encrypted attachments (upload, fetch). A chat that
+  // scrolls past many photos fetches one per bubble; uploads are 25 MB at most.
+  attachments: {
     identity: { limit: 240, windowSec: 60 },
     org: { limit: 2400, windowSec: 60 },
   },

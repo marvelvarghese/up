@@ -98,7 +98,9 @@ spec:
     typecheckCommand: pnpm exec turbo run typecheck --filter=@saas/messaging-worker
     dryRunCommand: pnpm exec wrangler deploy --dry-run --config wrangler.jsonc --env prod
     deployCommand: pnpm exec wrangler deploy --config wrangler.jsonc --env prod
-    preDeployCommand: "echo 'No pre-deploy step configured.'"
+    # UP5: make sure each environment's attachments bucket exists, or drop
+    # the binding so messaging still deploys (attachments then answer 503).
+    preDeployCommand: node ../../tooling/deploy/r2-attachments.mjs --config wrangler.jsonc
     migrationCommand: "echo 'No migrations configured.'"
     smokeCommand: "echo 'No smoke test configured.'"
   labels:

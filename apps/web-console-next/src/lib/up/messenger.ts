@@ -74,6 +74,14 @@ import type {
 } from "@saas/contracts/messaging";
 import { fromBase64, toBase64 } from "./base64";
 import {
+  ATTACHMENT_MAX_BYTES,
+  attachmentLabel,
+  sealAttachment,
+  validateAttachmentRef,
+  type AttachmentKind,
+  type AttachmentRef,
+} from "./attachments";
+import {
   previewOf,
   statusRank,
   type ContactRecord,
@@ -157,6 +165,8 @@ export interface MessengerApi {
   updateConversationMembers?(conversationId: string, body: UpdateConversationMembersRequest): Promise<ConversationResponse>;
   fetchPreKeyBundles(userId: string, excludeDevice?: string): Promise<PreKeyBundlesResponse>;
   sendMessage(conversationId: string, body: SendMessageRequest, idempotencyKey: string): Promise<SendMessageResponse>;
+  /** Store one sealed attachment (UP5); resolves to the server's id for it. */
+  uploadAttachment?(ciphertext: Uint8Array): Promise<{ id: string }>;
 }
 
 export interface MessengerDeps {
@@ -1052,7 +1062,12 @@ export class Messenger {
   // -- sending ----------------------------------------------------------------
 
   /** Write a text message and start sending it. Resolves once it is stored (one clock icon). */
-  async sendText(conversationId: string, text: string, options?: { replyTo?: ReplyQuote }): Promise<StoredMessage> {
+  async sendText(
+    conversationId: string,
+    text: string,
+    options?: { replyTo?: ReplyQuote; attachment?: AttachmentRef },
+  ): Promise<StoredMessage> {
+    const attachment = options?.attachment;
     const body = text.trim();
     if (!body) throw new Error("A message needs some text.");
     if (body.length > MAX_TEXT_LENGTH) throw new Error("That message is too long.");
@@ -1080,6 +1095,7 @@ export class Messenger {
         body,
         ...(replyTo ? { replyTo } : {}),
         ...(ttl ? { expiresInSeconds: ttl } : {}),
+        ...(attachment ? { attachment } : {}),
       };
       const stored: StoredMessage = {
         id,
@@ -1093,6 +1109,7 @@ export class Messenger {
         status: this.blockedBy(conversation) ? "blocked" : "pending",
         ...(replyTo ? { replyTo } : {}),
         ...(expiresAt ? { expiresAt } : {}),
+        ...(attachment ? { attachment } : {}),
       };
       await this.deps.store.commit({
         messages: [stored],
@@ -1105,6 +1122,48 @@ export class Messenger {
     this.emit({ type: "conversations" });
     this.pump();
     return message;
+  }
+
+  /**
+   * Send an image, file or voice note (UP5). The bytes are sealed here under a
+   * fresh key and uploaded as ciphertext; then an ordinary message carrying the
+   * key goes to every device, like a text. Resolves once that message is stored.
+   * Throws before anything is stored if the file is too large or the upload fails.
+   */
+  async sendAttachment(
+    conversationId: string,
+    file: {
+      bytes: Uint8Array;
+      kind: AttachmentKind;
+      mime: string;
+      name?: string;
+      width?: number;
+      height?: number;
+      durationMs?: number;
+    },
+    options?: { caption?: string; replyTo?: ReplyQuote },
+  ): Promise<{ message: StoredMessage; attachment: AttachmentRef }> {
+    if (!this.deps.api.uploadAttachment) throw new Error("Attachments are not available here.");
+    if (file.bytes.byteLength > ATTACHMENT_MAX_BYTES) throw new Error("Files can be at most 25 MB.");
+    const sealed = await sealAttachment(file.bytes);
+    const { id } = await this.deps.api.uploadAttachment(sealed.ciphertext);
+    const attachment = validateAttachmentRef({
+      kind: file.kind,
+      id,
+      key: sealed.key,
+      digest: sealed.digest,
+      mime: file.mime,
+      size: file.bytes.byteLength,
+      ...(file.name ? { name: file.name } : {}),
+      ...(file.width && file.height ? { width: file.width, height: file.height } : {}),
+      ...(file.durationMs !== undefined ? { durationMs: file.durationMs } : {}),
+    });
+    const caption = options?.caption?.trim().slice(0, MAX_TEXT_LENGTH);
+    const message = await this.sendText(conversationId, caption || attachmentLabel(attachment), {
+      attachment,
+      ...(options?.replyTo ? { replyTo: options.replyTo } : {}),
+    });
+    return { message, attachment };
   }
 
   /** Toggle or set an emoji reaction on a message (UP6). Pass `""` or the same emoji to remove. */
@@ -1232,6 +1291,7 @@ export class Messenger {
         sentAt: stored.sentAt,
         body: stored.body ?? "",
         ...(stored.replyTo ? { replyTo: stored.replyTo } : {}),
+        ...(stored.attachment ? { attachment: stored.attachment } : {}),
       };
       await this.deps.store.commit({
         messages: [next],
@@ -1883,6 +1943,7 @@ export class Messenger {
           sentAt: fromSelf ? payload.sentAt : envelope.receivedAt,
           ...(payload.replyTo ? { replyTo: payload.replyTo } : {}),
           ...(expiresAt ? { expiresAt } : {}),
+          ...(payload.attachment ? { attachment: payload.attachment } : {}),
           ...(fromSelf ? { status: "sent" as const } : {}),
           ...(sendReadNow ? { readReceiptSent: true } : {}),
         };

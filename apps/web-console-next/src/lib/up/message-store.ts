@@ -20,6 +20,7 @@
 
 import type { DeviceListEntry, SendMessageRequest } from "@saas/contracts/messaging";
 import type { MessageBackend, SealedRecord, SealedStore } from "./message-backend";
+import { attachmentLabel, type AttachmentRef } from "./attachments";
 import type { GroupPhoto, ReplyQuote, WirePayload } from "./wire";
 
 export type MessageStatus = "pending" | "sent" | "delivered" | "read" | "failed" | "blocked";
@@ -60,6 +61,8 @@ export interface StoredMessage {
   readReceiptSent?: boolean;
   /** Disappearing message expiry timestamp (ISO 8601, UP6). */
   expiresAt?: string;
+  /** An encrypted image, file or voice note (UP5). `body` is its caption or label. */
+  attachment?: AttachmentRef;
 }
 
 export interface LastMessage {
@@ -458,8 +461,15 @@ function sortOutbox(entries: OutboxRecord[]): OutboxRecord[] {
 /** The one-line preview of a message in the chat list. */
 export function previewOf(message: StoredMessage, names: (userId: string) => string): string {
   switch (message.kind) {
-    case "text":
-      return (message.body ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
+    case "text": {
+      const body = (message.body ?? "").replace(/\s+/g, " ").trim();
+      if (message.attachment) {
+        const label = attachmentLabel(message.attachment);
+        // A caption shows after the kind's icon; without one, the label is the body.
+        return (body && body !== label ? `${label.split(" ")[0]} ${body}` : label).slice(0, 120);
+      }
+      return body.slice(0, 120);
+    }
     case "undecryptable":
       return "Couldn't decrypt this message";
     case "identity_changed":

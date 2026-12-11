@@ -1,0 +1,230 @@
+/**
+ * Attachments (up-messenger UP5): images, files and voice notes, END-TO-END
+ * ENCRYPTED.
+ *
+ * The sender's browser seals the file under a FRESH random AES-256-GCM key
+ * (WebCrypto) and uploads only the ciphertext (`POST …/attachments`). The
+ * reference to it — the id the server gave, the key, a digest of the
+ * ciphertext, and the file's type, name, size and (for images and voice)
+ * dimensions or duration — rides inside an ordinary Signal-encrypted text
+ * message (`attachment` on the wire's text payload). The server stores bytes
+ * it cannot read and never learns a name, a type or a key.
+ *
+ * Sealed file: 12-byte IV || AES-GCM(key, padded bytes), with this format's
+ * name as additional data. Padded (one 0x80, then zeros) to a multiple of
+ * 4 KiB, so the stored size says less about the file's.
+ *
+ * The receiver checks the SHA-256 of what it downloaded against the digest
+ * in the message before decrypting, so a swapped object is refused, not
+ * opened. Nothing here logs, and nothing imports React.
+ */
+
+import { fromBase64, toBase64 } from "./base64";
+
+export const ATTACHMENT_FORMAT = "up-attachment:v1";
+/** The largest file a member may send, before sealing (matches the server's limit). */
+export const ATTACHMENT_MAX_BYTES = 25 * 1024 * 1024;
+const PAD = 4096;
+const IV_BYTES = 12;
+/** A file name, in UTF-16 code units. */
+export const MAX_ATTACHMENT_NAME = 200;
+/** Longest voice note, in milliseconds. */
+export const MAX_VOICE_MS = 15 * 60 * 1000;
+
+export type AttachmentKind = "image" | "file" | "voice";
+
+/** What a message carries about its attachment. All of it is end-to-end encrypted. */
+export interface AttachmentRef {
+  kind: AttachmentKind;
+  /** `att_<32 hex>`: the server's id for the ciphertext. */
+  id: string;
+  /** AES-256-GCM key, raw 32 bytes, standard base64. */
+  key: string;
+  /** SHA-256 of the stored ciphertext, standard base64. */
+  digest: string;
+  /** The file's MIME type, as the sender's browser reported it. */
+  mime: string;
+  /** The file's name (files only; images and voice notes may omit it). */
+  name?: string;
+  /** Plaintext size in bytes. */
+  size: number;
+  /** Images: pixel dimensions. */
+  width?: number;
+  height?: number;
+  /** Voice notes: length in milliseconds. */
+  durationMs?: number;
+}
+
+export class AttachmentError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "AttachmentError";
+  }
+}
+
+const ATT_ID = /^att_[0-9a-f]{32}$/;
+const KEY_B64 = /^[A-Za-z0-9+/]{43}=$/;
+const MIME = /^[a-z0-9][a-z0-9!#$&^_.+-]{0,63}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,63}(;[ -~]{0,64})?$/i;
+
+const aad = () => new TextEncoder().encode(ATTACHMENT_FORMAT) as BufferSource;
+
+/** Check a reference: what a sender may send and what a receiver accepts. */
+export function validateAttachmentRef(value: unknown): AttachmentRef {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new AttachmentError("not an object");
+  const r = value as Record<string, unknown>;
+  if (r.kind !== "image" && r.kind !== "file" && r.kind !== "voice") throw new AttachmentError("bad kind");
+  if (typeof r.id !== "string" || !ATT_ID.test(r.id)) throw new AttachmentError("bad id");
+  if (typeof r.key !== "string" || !KEY_B64.test(r.key)) throw new AttachmentError("bad key");
+  if (typeof r.digest !== "string" || !KEY_B64.test(r.digest)) throw new AttachmentError("bad digest");
+  if (typeof r.mime !== "string" || !MIME.test(r.mime)) throw new AttachmentError("bad type");
+  if (r.kind === "image" && !/^image\//i.test(r.mime)) throw new AttachmentError("bad image type");
+  if (r.kind === "voice" && !/^audio\//i.test(r.mime)) throw new AttachmentError("bad voice type");
+  const size = r.size;
+  if (typeof size !== "number" || !Number.isInteger(size) || size < 1 || size > ATTACHMENT_MAX_BYTES) {
+    throw new AttachmentError("bad size");
+  }
+  const ref: AttachmentRef = { kind: r.kind, id: r.id, key: r.key, digest: r.digest, mime: r.mime, size };
+  if (r.name !== undefined) {
+    if (typeof r.name !== "string" || r.name.length === 0 || r.name.length > MAX_ATTACHMENT_NAME || /[\u0000-\u001f/\\]/.test(r.name)) {
+      throw new AttachmentError("bad name");
+    }
+    ref.name = r.name;
+  }
+  if (r.width !== undefined || r.height !== undefined) {
+    const ok = (n: unknown) => typeof n === "number" && Number.isInteger(n) && n >= 1 && n <= 16384;
+    if (!ok(r.width) || !ok(r.height)) throw new AttachmentError("bad dimensions");
+    ref.width = r.width as number;
+    ref.height = r.height as number;
+  }
+  if (r.durationMs !== undefined) {
+    const d = r.durationMs;
+    if (typeof d !== "number" || !Number.isInteger(d) || d < 0 || d > MAX_VOICE_MS) throw new AttachmentError("bad duration");
+    ref.durationMs = d;
+  }
+  return ref;
+}
+
+function pad(bytes: Uint8Array): Uint8Array {
+  const length = Math.ceil((bytes.length + 1) / PAD) * PAD;
+  const out = new Uint8Array(length);
+  out.set(bytes);
+  out[bytes.length] = 0x80;
+  return out;
+}
+
+function unpad(bytes: Uint8Array): Uint8Array {
+  let end = bytes.length - 1;
+  while (end >= 0 && bytes[end] === 0) end--;
+  if (end < 0 || bytes[end] !== 0x80) throw new AttachmentError("not padded");
+  return bytes.subarray(0, end);
+}
+
+async function sha256(bytes: Uint8Array): Promise<string> {
+  return toBase64(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes as BufferSource)));
+}
+
+export interface Sealed {
+  /** What to upload. */
+  ciphertext: Uint8Array;
+  /** The key, raw, base64. */
+  key: string;
+  /** SHA-256 of `ciphertext`, base64. */
+  digest: string;
+}
+
+/** Seal a file's bytes under a fresh key. */
+export async function sealAttachment(plaintext: Uint8Array): Promise<Sealed> {
+  if (plaintext.byteLength < 1) throw new AttachmentError("That file is empty.");
+  if (plaintext.byteLength > ATTACHMENT_MAX_BYTES) throw new AttachmentError("Files can be at most 25 MB.");
+  const raw = crypto.getRandomValues(new Uint8Array(32));
+  const key = await crypto.subtle.importKey("raw", raw as BufferSource, "AES-GCM", false, ["encrypt"]);
+  const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES));
+  const sealed = new Uint8Array(
+    await crypto.subtle.encrypt({ name: "AES-GCM", iv: iv as BufferSource, additionalData: aad() }, key, pad(plaintext) as BufferSource),
+  );
+  const ciphertext = new Uint8Array(IV_BYTES + sealed.byteLength);
+  ciphertext.set(iv);
+  ciphertext.set(sealed, IV_BYTES);
+  return { ciphertext, key: toBase64(raw), digest: await sha256(ciphertext) };
+}
+
+/** Open what was downloaded for `ref`. Throws `AttachmentError` if it is not that attachment. */
+export async function openAttachment(ref: Pick<AttachmentRef, "key" | "digest">, ciphertext: Uint8Array): Promise<Uint8Array> {
+  if (ciphertext.byteLength <= IV_BYTES + 16) throw new AttachmentError("too short");
+  if ((await sha256(ciphertext)) !== ref.digest) throw new AttachmentError("This file is not the one that was sent.");
+  const key = await crypto.subtle.importKey("raw", fromBase64(ref.key) as BufferSource, "AES-GCM", false, ["decrypt"]);
+  let plain: ArrayBuffer;
+  try {
+    plain = await crypto.subtle.decrypt(
+      { name: "AES-GCM", iv: ciphertext.subarray(0, IV_BYTES) as BufferSource, additionalData: aad() },
+      key,
+      ciphertext.subarray(IV_BYTES) as BufferSource,
+    );
+  } catch {
+    throw new AttachmentError("This file could not be decrypted.");
+  }
+  return unpad(new Uint8Array(plain));
+}
+
+/** What a chat list or a notification shows for a message with an attachment. */
+export function attachmentLabel(ref: Pick<AttachmentRef, "kind" | "name" | "durationMs">): string {
+  if (ref.kind === "image") return "📷 Photo";
+  if (ref.kind === "voice") return `🎤 Voice message${ref.durationMs ? ` (${formatDuration(ref.durationMs)})` : ""}`;
+  return `📄 ${ref.name ?? "File"}`;
+}
+
+export function formatDuration(ms: number): string {
+  const total = Math.max(0, Math.round(ms / 1000));
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+}
+
+export function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} kB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/** Decide how a picked file is sent. */
+export function kindOf(mime: string): AttachmentKind {
+  if (/^image\/(jpeg|png|webp|gif)$/i.test(mime)) return "image";
+  return "file";
+}
+
+/** A safe name for a picked file. */
+export function cleanName(name: string): string | undefined {
+  const cleaned = name.replace(/[\u0000-\u001f/\\]/g, "_").trim().slice(0, MAX_ATTACHMENT_NAME);
+  return cleaned || undefined;
+}
+
+/** A MIME type the receiver will accept, for a picked file. */
+export function cleanMime(mime: string, kind: AttachmentKind): string {
+  if (MIME.test(mime)) return mime;
+  return kind === "voice" ? "audio/webm" : "application/octet-stream";
+}
+
+/** Opened attachments, kept as object URLs for this page's life, so a re-render does not download again. */
+export class AttachmentCache {
+  private readonly urls = new Map<string, Promise<string>>();
+
+  constructor(
+    private readonly download: (id: string) => Promise<Uint8Array>,
+    private readonly createUrl: (blob: Blob) => string = (blob) => URL.createObjectURL(blob),
+  ) {}
+
+  url(ref: AttachmentRef): Promise<string> {
+    let found = this.urls.get(ref.id);
+    if (!found) {
+      found = this.download(ref.id)
+        .then((ciphertext) => openAttachment(ref, ciphertext))
+        .then((plain) => this.createUrl(new Blob([plain as BlobPart], { type: ref.mime })));
+      found.catch(() => this.urls.delete(ref.id));
+      this.urls.set(ref.id, found);
+    }
+    return found;
+  }
+
+  /** Remember the sender's own file under its new id, so it shows without a download. */
+  seed(id: string, blob: Blob): void {
+    this.urls.set(id, Promise.resolve(this.createUrl(blob)));
+  }
+}
