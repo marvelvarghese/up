@@ -7,7 +7,7 @@ the code departed from the epic's README.
 |---|---|---|
 | HD-1 — strict CSP, integrity, build provenance | Built; live once merged and deployed | HD-1 |
 | HD-2 — Firefox, Safari, mobile browsers | | |
-| HD-3 — threat model, review, abuse limits | | |
+| HD-3 — threat model, review, abuse limits | Built; tests only, no runtime change | HD-3 |
 | HD-4 — observability and runbooks | | |
 
 ## HD-1 — strict CSP, integrity and build provenance
@@ -80,3 +80,38 @@ the code departed from the epic's README.
 - Safari and Firefox under the policy: HD-2 adds those browsers to CI.
 - The CI job summary on the deploy run, and "Check this build" on stage:
   need the merge.
+
+## HD-3 — threat model, route review and abuse limits
+
+**What shipped**
+
+- `specs/epics/up-hardening/threat-model.md`: assets (A1–A11), actors
+  (T1–T8), each threat with its mitigation and the test that holds it, the
+  limits table, and eight residual risks.
+- `tests/messaging-worker/src/route-authorization.test.ts`: every route of
+  the messaging worker refuses a request with no actor (401) and a signed-in
+  non-member (never 2xx, never 5xx, no ids in the answer); the socket upgrade
+  refuses a missing or unknown ticket. It reads `router.ts` and fails when a
+  route is added without a row.
+- `tests/api-edge/src/hardening-limits.test.ts`:
+  - every messaging route at the edge answers 401 without a session and
+    forwards nothing; the socket upgrade forwards no identity, no bearer and
+    no query string; it too fails on a new, unlisted route;
+  - every other route family at the edge (workspaces, members, photos,
+    directory, invitations, API keys, projects, audit, notifications,
+    webhooks, integrations, billing, usage, config, session) answers 401 or
+    404 without a session and calls no worker but identity;
+  - the limits table in the threat model equals `rate-limit.ts`, family by
+    family, account caps included;
+  - sends, prekey bundles, Status posts and attachment uploads each answer
+    429 one request past their per-caller budget, and stop forwarding.
+
+**Verified**: both new suites pass (54 and 67 tests); the fleet-exposure
+guard still passes; `pnpm typecheck` and `pnpm lint` pass. The 12 api-edge
+failures in `auth-`, `org-` and `project-facade` read a rendered
+`wrangler.jsonc` and fail on `main` the same way.
+
+**Departures**: none from the contract. The review found no route without
+an authorization check, so no runtime code changed. The device socket is
+the one route with no session, by design; the threat model records it and
+the tests hold it.
