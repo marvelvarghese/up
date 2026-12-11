@@ -270,6 +270,7 @@ describe("what the server holds after a conversation", () => {
       "messaging_device_links",
       "messaging_devices",
       "messaging_prekeys",
+      "messaging_push_subscriptions",
       "messaging_status_items",
     ]);
 
@@ -357,11 +358,24 @@ describe("what the server holds after a conversation", () => {
         expires_at: isTimestamp,
         approved_at: nullable(isTimestamp),
       },
+      // Web Push subscriptions (UP5): endpoint + public push keys only.
+      messaging_push_subscriptions: {
+        device_id: isUuid,
+        org_id: (v) => v === ORG_A,
+        user_id: isUser,
+        endpoint: (v) => typeof v === "string" && v.startsWith("https://"),
+        p256dh: (v) => typeof v === "string" && v.length > 0,
+        auth: (v) => typeof v === "string" && v.length > 0,
+        created_at: isTimestamp,
+        updated_at: isTimestamp,
+      },
     };
 
     for (const table of messagingTables) {
       const rows = h.database.db.prepare(`SELECT * FROM ${table}`).all() as Array<Record<string, unknown>>;
-      if (table !== "messaging_device_links") expect(rows.length).toBeGreaterThan(0);
+      if (table !== "messaging_device_links" && table !== "messaging_push_subscriptions") {
+        expect(rows.length).toBeGreaterThan(0);
+      }
       for (const row of rows) {
         // No column this test does not know about.
         expect(Object.keys(row).sort()).toEqual(Object.keys(allowed[table]!).sort());

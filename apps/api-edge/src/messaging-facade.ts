@@ -37,6 +37,8 @@ const DEVICE_PREKEY_COUNT_RE = new RegExp(`^${ORG}\\/devices\\/[^/]+\\/prekeys\\
 const DEVICE_SOCKET_RE = new RegExp(`^${ORG}\\/devices\\/[^/]+\\/socket$`);
 const DEVICE_SOCKET_TICKETS_RE = new RegExp(`^${ORG}\\/devices\\/[^/]+\\/socket-tickets$`);
 const DEVICE_ACKS_RE = new RegExp(`^${ORG}\\/devices\\/[^/]+\\/acks$`);
+const DEVICE_PUSH_SUBSCRIPTION_RE = new RegExp(`^${ORG}\\/devices\\/[^/]+\\/push-subscription$`);
+const PUSH_CONFIG_RE = new RegExp(`^${ORG}\\/push\\/config$`);
 const MEMBER_PREKEY_BUNDLES_RE = new RegExp(`^${ORG}\\/members\\/[^/]+\\/prekey-bundles$`);
 const CONVERSATIONS_RE = new RegExp(`^${ORG}\\/conversations$`);
 const CONVERSATION_RE = new RegExp(`^${ORG}\\/conversations\\/[^/]+$`);
@@ -59,6 +61,8 @@ function allowedMethods(pathname: string): readonly string[] | null {
   if (DEVICE_SOCKET_RE.test(pathname)) return ["GET"];
   if (DEVICE_SOCKET_TICKETS_RE.test(pathname)) return ["POST"];
   if (DEVICE_ACKS_RE.test(pathname)) return ["POST"];
+  if (DEVICE_PUSH_SUBSCRIPTION_RE.test(pathname)) return ["PUT", "DELETE"];
+  if (PUSH_CONFIG_RE.test(pathname)) return ["GET"];
   if (DEVICE_RE.test(pathname)) return ["DELETE"];
   if (MEMBER_PREKEY_BUNDLES_RE.test(pathname)) return ["GET"];
   if (CONVERSATIONS_RE.test(pathname)) return ["GET", "POST"];

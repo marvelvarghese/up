@@ -664,3 +664,43 @@ export interface ApproveDeviceLinkRequest {
 export interface DeleteDeviceLinkResponse {
   deleted: boolean;
 }
+
+// ---------------------------------------------------------------------------
+// Web Push (UP5): content-free wake-up notifications
+// ---------------------------------------------------------------------------
+
+export const PUSH_LIMITS = {
+  maxEndpointLength: 2048,
+  /** Base64url P-256 public key (65 bytes -> 87-88 chars). */
+  maxP256dhLength: 160,
+  /** Base64url 16-byte auth secret (~22-24 chars). */
+  maxAuthLength: 64,
+  /** Web Push TTL in seconds (24 hours). */
+  ttlSeconds: 86_400,
+} as const;
+
+/** `GET /v1/organizations/{org}/push/config` */
+export interface PushConfigResponse {
+  enabled: boolean;
+  /** Base64url uncompressed P-256 VAPID applicationServerKey, or null when VAPID secrets are not configured. */
+  vapidPublicKey: string | null;
+}
+
+/** `PUT /v1/organizations/{org}/devices/{dev}/push-subscription` */
+export interface PutPushSubscriptionRequest {
+  endpoint: string;
+  keys: {
+    p256dh: string;
+    auth: string;
+  };
+}
+
+export interface PutPushSubscriptionResponse {
+  subscribed: true;
+  updatedAt: string;
+}
+
+/** `DELETE /v1/organizations/{org}/devices/{dev}/push-subscription` */
+export interface DeletePushSubscriptionResponse {
+  deleted: boolean;
+}

@@ -255,5 +255,14 @@ export const manifest: MigrationManifest = {
       description:
         "Device linking rendezvous table (up-messenger UP4) — short-lived code, public ephemeral ECDH keys and AES-256-GCM wrapped identity ciphertext; expires after 5 minutes",
     },
+    {
+      id: "250_messaging_push_subscriptions",
+      context: "messaging",
+      path: "250_messaging_push_subscriptions/up.sql",
+      checksum:
+        "3abc9bf6c563078d90a8fe0a383835136ab17a6e53d83cc1ca9d9cdf80f3d015",
+      description:
+        "Web Push subscriptions per active device (up-messenger UP5) — endpoint and public Web Push keys for content-free wake-up notifications; no message data",
+    },
   ],
 };

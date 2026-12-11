@@ -90,8 +90,15 @@ describe("shellView", () => {
     expect(isSettingsSection("webhooks")).toBe(false);
   });
 
-  it("settings has the five sections the design asks for, About last", () => {
-    expect(SETTINGS_SECTIONS.map((section) => section.id)).toEqual(["profile", "devices", "workspace", "appearance", "about"]);
+  it("settings has the sections the design asks for, About last", () => {
+    expect(SETTINGS_SECTIONS.map((section) => section.id)).toEqual([
+      "profile",
+      "devices",
+      "notifications",
+      "workspace",
+      "appearance",
+      "about",
+    ]);
   });
 });
 

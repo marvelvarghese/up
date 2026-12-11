@@ -7,9 +7,13 @@ import {
   type CreateStatusRequest,
   type CreateStatusResponse,
   type DeleteDeviceLinkResponse,
+  type DeletePushSubscriptionResponse,
   type DeleteStatusResponse,
   type DeviceLinkResponse,
   type ListStatusResponse,
+  type PushConfigResponse,
+  type PutPushSubscriptionRequest,
+  type PutPushSubscriptionResponse,
   type StatusItemResponse,
   type ConversationResponse,
   type CreateConversationRequest,
@@ -338,6 +342,48 @@ export class MessagingClient {
   ackEnvelopes(orgId: string, deviceId: string, ids: string[], opts: RequestOptions = {}): Promise<AckEnvelopesResponse> {
     return this.transport.request<AckEnvelopesResponse>(
       { method: "POST", path: `${base(orgId)}/devices/${encodeURIComponent(deviceId)}/acks`, body: { ids } },
+      opts,
+    );
+  }
+
+  // ── Web Push (UP5) ────────────────────────────────────────
+
+  /** GET /v1/organizations/:orgId/push/config */
+  getPushConfig(orgId: string, opts: RequestOptions = {}): Promise<PushConfigResponse> {
+    return this.transport.request<PushConfigResponse>(
+      { method: "GET", path: `${base(orgId)}/push/config` },
+      opts,
+    );
+  }
+
+  /** PUT /v1/organizations/:orgId/devices/:deviceId/push-subscription */
+  putPushSubscription(
+    orgId: string,
+    deviceId: string,
+    body: PutPushSubscriptionRequest,
+    opts: RequestOptions = {},
+  ): Promise<PutPushSubscriptionResponse> {
+    return this.transport.request<PutPushSubscriptionResponse>(
+      {
+        method: "PUT",
+        path: `${base(orgId)}/devices/${encodeURIComponent(deviceId)}/push-subscription`,
+        body,
+      },
+      opts,
+    );
+  }
+
+  /** DELETE /v1/organizations/:orgId/devices/:deviceId/push-subscription */
+  deletePushSubscription(
+    orgId: string,
+    deviceId: string,
+    opts: RequestOptions = {},
+  ): Promise<DeletePushSubscriptionResponse> {
+    return this.transport.request<DeletePushSubscriptionResponse>(
+      {
+        method: "DELETE",
+        path: `${base(orgId)}/devices/${encodeURIComponent(deviceId)}/push-subscription`,
+      },
       opts,
     );
   }
