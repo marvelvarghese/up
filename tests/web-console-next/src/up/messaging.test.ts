@@ -42,9 +42,9 @@ describe("the plaintext envelope", () => {
   });
 
   it("reads a kind it does not know as unknown, so newer senders do not break it", () => {
-    const json = JSON.stringify({ v: 1, kind: "reaction", id: newMessageId(), conversationId: CNV, sentAt: "2026-12-10T10:00:00.000Z", emoji: "👍" });
+    const json = JSON.stringify({ v: 1, kind: "poll", id: newMessageId(), conversationId: CNV, sentAt: "2026-12-10T10:00:00.000Z", question: "Tea?" });
     const bytes = new Uint8Array([...new TextEncoder().encode(json), 0x80, 0, 0]);
-    expect(decodePayload(bytes)).toMatchObject({ kind: "unknown", sentKind: "reaction" });
+    expect(decodePayload(bytes)).toMatchObject({ kind: "unknown", sentKind: "poll" });
   });
 
   it("refuses what is not a well-formed version-1 envelope", () => {

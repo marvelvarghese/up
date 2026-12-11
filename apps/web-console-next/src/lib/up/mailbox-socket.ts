@@ -17,7 +17,13 @@
  * Dependency-free: the WebSocket, the ticket call and the timers are injected.
  */
 
-import { MAILBOX_CLOSE_CODES, MAILBOX_PING_FRAME, type MailboxServerFrame, type ReceivedEnvelope } from "@saas/contracts/messaging";
+import {
+  MAILBOX_CLOSE_CODES,
+  MAILBOX_PING_FRAME,
+  type EphemeralEnvelope,
+  type MailboxServerFrame,
+  type ReceivedEnvelope,
+} from "@saas/contracts/messaging";
 
 export interface SocketLike {
   readonly readyState: number;
@@ -52,6 +58,8 @@ export interface MailboxSocketDeps {
   openSocket(protocols: string[]): SocketLike;
   protocols(ticket: string): string[];
   onEnvelope(envelope: ReceivedEnvelope): Promise<void>;
+  /** Ephemeral frame (e.g. typing indicator): never stored or acked. */
+  onEphemeral?(envelope: EphemeralEnvelope): void;
   onState?(state: ConnectionState): void;
   /** Called once `hello` arrives: a good moment to send what waited. */
   onConnected?(): void;
@@ -175,6 +183,8 @@ export class MailboxSocket {
       case "envelope":
         return this.enqueue(frame.envelope);
       case "ephemeral":
+        this.deps.onEphemeral?.(frame.envelope);
+        return;
       case "error":
       default:
         return;

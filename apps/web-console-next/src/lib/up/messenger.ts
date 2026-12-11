@@ -61,6 +61,7 @@ import type {
   DeliveryIncompleteDetails,
   DeviceListEntry,
   DeviceListMismatchDetails,
+  EphemeralEnvelope,
   ListConversationsResponse,
   OutgoingEnvelope,
   PreKeyBundle,
@@ -87,7 +88,9 @@ import {
 } from "./message-store";
 import {
   MAX_GROUP_NAME_LENGTH,
+  MAX_REACTION_EMOJI_LENGTH,
   MAX_RECEIPT_IDS,
+  MAX_REPLY_EXCERPT_LENGTH,
   MAX_TEXT_LENGTH,
   SENDER_KEY_MESSAGE_TYPE,
   WireError,
@@ -97,11 +100,14 @@ import {
   type GroupEvent,
   type GroupPhoto,
   type GroupStatePayload,
+  type ReactionPayload,
   type ReceiptPayload,
+  type ReplyQuote,
   type SenderKeyPayload,
   type StatusKeyPayload,
   type StatusViewPayload,
   type TextPayload,
+  type TypingPayload,
   type WirePayload,
 } from "./wire";
 
@@ -173,6 +179,8 @@ export interface MessengerDeps {
   retryDelayMs?: (tries: number) => number;
   setTimer?: (callback: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
+  /** Whether to send and display read receipts (UP6). Default: true. */
+  readReceiptsEnabled?: boolean;
 }
 
 export type MessengerEvent =
@@ -182,7 +190,9 @@ export type MessengerEvent =
   | { type: "messages"; conversationId: string; messages: StoredMessage[] }
   | { type: "removed"; conversationId: string; ids: string[] }
   /** Status keys, seen state or viewers changed (UP7). */
-  | { type: "status" };
+  | { type: "status" }
+  /** Active typing users changed for a conversation (UP6). */
+  | { type: "typing"; conversationId: string };
 
 /** libsignal's CiphertextMessageType. */
 export const PREKEY_MESSAGE_TYPE = 3;
@@ -315,8 +325,67 @@ export class Messenger {
   private stopped = false;
   /** Writes and receives go one at a time: a check and its write never interleave with another. */
   private queue: Promise<unknown> = Promise.resolve();
+  /** Whether read receipts are sent and applied (UP6). */
+  private _readReceiptsEnabled: boolean;
+  /** Ephemeral typing state: conversationId -> (userId -> expiry timestamp ms). Never persisted. */
+  private readonly typingByConversation = new Map<string, Map<string, number>>();
+  private readonly typingTimers = new Map<string, unknown>();
+  private readonly lastTypingSentAt = new Map<string, number>();
 
-  constructor(private readonly deps: MessengerDeps) {}
+  constructor(private readonly deps: MessengerDeps) {
+    this._readReceiptsEnabled = deps.readReceiptsEnabled ?? true;
+  }
+
+  get readReceiptsEnabled(): boolean {
+    return this._readReceiptsEnabled;
+  }
+
+  setReadReceiptsEnabled(enabled: boolean): void {
+    this._readReceiptsEnabled = enabled;
+  }
+
+  /** Currently typing user ids in a conversation (excluding self). */
+  typingUsers(conversationId: string): string[] {
+    const map = this.typingByConversation.get(conversationId);
+    if (!map) return [];
+    const now = this.deps.now();
+    const active: string[] = [];
+    for (const [userId, expiresAt] of map) {
+      if (expiresAt > now && userId !== this.deps.userId) active.push(userId);
+    }
+    return active;
+  }
+
+  private setTypingUser(conversationId: string, userId: string, active: boolean): void {
+    if (userId === this.deps.userId) return;
+    const key = `${conversationId}:${userId}`;
+    const existingTimer = this.typingTimers.get(key);
+    if (existingTimer !== undefined) {
+      (this.deps.clearTimer ?? clearTimeout)(existingTimer as ReturnType<typeof setTimeout>);
+      this.typingTimers.delete(key);
+    }
+    let map = this.typingByConversation.get(conversationId);
+    if (active) {
+      if (!map) {
+        map = new Map();
+        this.typingByConversation.set(conversationId, map);
+      }
+      map.set(userId, this.deps.now() + 6_000);
+      const handle = (this.deps.setTimer ?? setTimeout)(() => {
+        this.typingTimers.delete(key);
+        const current = this.typingByConversation.get(conversationId);
+        if (current?.delete(userId)) {
+          if (current.size === 0) this.typingByConversation.delete(conversationId);
+          this.emit({ type: "typing", conversationId });
+        }
+      }, 6_000);
+      this.typingTimers.set(key, handle);
+      this.emit({ type: "typing", conversationId });
+    } else if (map?.delete(userId)) {
+      if (map.size === 0) this.typingByConversation.delete(conversationId);
+      this.emit({ type: "typing", conversationId });
+    }
+  }
 
   // -- observation ------------------------------------------------------------
 
@@ -752,12 +821,39 @@ export class Messenger {
   }
 
   async markRead(conversationId: string): Promise<void> {
+    let queuedReceipt = false;
+    let changedConv = false;
     await this.serial(async () => {
       const conversation = this.deps.store.conversation(conversationId);
-      if (!conversation || conversation.unread === 0) return;
-      await this.deps.store.commit({ conversations: [{ ...conversation, unread: 0 }] });
+      if (!conversation) return;
+      const changes: StoreChanges = {};
+      if (conversation.unread > 0) {
+        changes.conversations = [{ ...conversation, unread: 0 }];
+        changedConv = true;
+      }
+      if (this._readReceiptsEnabled && !conversation.left) {
+        const recent = await this.deps.store.page(conversationId, null, 60);
+        const toAck = recent.filter((m) => !m.mine && m.kind === "text" && !m.readReceiptSent);
+        if (toAck.length > 0) {
+          changes.messages = toAck.map((m) => ({ ...m, readReceiptSent: true }));
+          const id = (this.deps.newId ?? newMessageId)();
+          const now = this.iso();
+          const receipt: ReceiptPayload = {
+            v: 1,
+            kind: "receipt",
+            id,
+            conversationId,
+            sentAt: now,
+            receipt: { type: "read", ids: toAck.map((m) => m.id).slice(-MAX_RECEIPT_IDS) },
+          };
+          changes.outbox = [{ id, conversationId, createdAt: now, payload: receipt, attempt: null, tries: 0 }];
+          queuedReceipt = true;
+        }
+      }
+      if (changedConv || queuedReceipt) await this.deps.store.commit(changes);
     });
-    this.emit({ type: "conversations" });
+    if (changedConv) this.emit({ type: "conversations" });
+    if (queuedReceipt) this.pump();
   }
 
   // -- contacts and safety numbers ------------------------------------------------
@@ -859,16 +955,31 @@ export class Messenger {
   // -- sending ----------------------------------------------------------------
 
   /** Write a text message and start sending it. Resolves once it is stored (one clock icon). */
-  async sendText(conversationId: string, text: string): Promise<StoredMessage> {
+  async sendText(conversationId: string, text: string, options?: { replyTo?: ReplyQuote }): Promise<StoredMessage> {
     const body = text.trim();
     if (!body) throw new Error("A message needs some text.");
     if (body.length > MAX_TEXT_LENGTH) throw new Error("That message is too long.");
+    const replyTo = options?.replyTo
+      ? {
+          messageId: options.replyTo.messageId,
+          senderUserId: options.replyTo.senderUserId,
+          excerpt: options.replyTo.excerpt.slice(0, MAX_REPLY_EXCERPT_LENGTH),
+        }
+      : undefined;
     const message = await this.serial(async () => {
       const conversation = this.deps.store.conversation(conversationId);
       if (!conversation) throw new Error("That conversation is not open in this browser.");
       const now = this.iso();
       const id = (this.deps.newId ?? newMessageId)();
-      const payload: TextPayload = { v: 1, kind: "text", id, conversationId, sentAt: now, body };
+      const payload: TextPayload = {
+        v: 1,
+        kind: "text",
+        id,
+        conversationId,
+        sentAt: now,
+        body,
+        ...(replyTo ? { replyTo } : {}),
+      };
       const stored: StoredMessage = {
         id,
         conversationId,
@@ -879,6 +990,7 @@ export class Messenger {
         body,
         sentAt: now,
         status: this.blockedBy(conversation) ? "blocked" : "pending",
+        ...(replyTo ? { replyTo } : {}),
       };
       await this.deps.store.commit({
         messages: [stored],
@@ -891,6 +1003,117 @@ export class Messenger {
     this.emit({ type: "conversations" });
     this.pump();
     return message;
+  }
+
+  /** Toggle or set an emoji reaction on a message (UP6). Pass `""` or the same emoji to remove. */
+  async sendReaction(conversationId: string, targetId: string, emoji: string): Promise<StoredMessage | null> {
+    const trimmed = emoji.trim();
+    if (trimmed.length > MAX_REACTION_EMOJI_LENGTH) throw new Error("Reaction is too long.");
+    const updated = await this.serial(async () => {
+      const conversation = this.deps.store.conversation(conversationId);
+      if (!conversation || conversation.left) return null;
+      const target = await this.deps.store.message(targetId);
+      if (!target || target.conversationId !== conversationId) return null;
+      const prev = target.reactions?.[this.deps.userId];
+      const nextEmoji = trimmed === "" || prev === trimmed ? "" : trimmed;
+      const nextReactions: Record<string, string> = { ...(target.reactions ?? {}) };
+      if (nextEmoji) nextReactions[this.deps.userId] = nextEmoji;
+      else delete nextReactions[this.deps.userId];
+      const nextMessage: StoredMessage = { ...target };
+      if (Object.keys(nextReactions).length > 0) nextMessage.reactions = nextReactions;
+      else delete nextMessage.reactions;
+      const now = this.iso();
+      const id = (this.deps.newId ?? newMessageId)();
+      const payload: ReactionPayload = {
+        v: 1,
+        kind: "reaction",
+        id,
+        conversationId,
+        sentAt: now,
+        targetId,
+        emoji: nextEmoji,
+      };
+      await this.deps.store.commit({
+        messages: [nextMessage],
+        outbox: [{ id, conversationId, createdAt: now, payload, attempt: null, tries: 0 }],
+      });
+      return nextMessage;
+    });
+    if (updated) {
+      this.emit({ type: "messages", conversationId, messages: [updated] });
+      this.pump();
+    }
+    return updated;
+  }
+
+  /**
+   * Send an ephemeral typing indicator (UP6). Never written to the outbox or
+   * Mailbox storage; throttled to once per 3 seconds for `"started"`.
+   */
+  async sendTyping(conversationId: string, action: "started" | "stopped"): Promise<void> {
+    const conversation = this.deps.store.conversation(conversationId);
+    if (!conversation || conversation.left || !conversation.devices || conversation.devices.length === 0) return;
+    if (this.blockedBy(conversation)) return;
+    const now = this.deps.now();
+    if (action === "started") {
+      const last = this.lastTypingSentAt.get(conversationId) ?? 0;
+      if (now - last < 3_000) return;
+      this.lastTypingSentAt.set(conversationId, now);
+    } else {
+      this.lastTypingSentAt.delete(conversationId);
+    }
+    const payload: TypingPayload = {
+      v: 1,
+      kind: "typing",
+      id: (this.deps.newId ?? newMessageId)(),
+      conversationId,
+      sentAt: this.iso(),
+      action,
+    };
+    try {
+      const bytes = encodePayload(payload);
+      const envelopes: OutgoingEnvelope[] = [];
+      for (const device of conversation.devices) {
+        if (device.deviceId === this.deps.deviceId) continue;
+        const remote = address(device);
+        if (!(await this.deps.crypto.hasSession(remote))) return;
+        const encrypted = await this.deps.crypto.encrypt(remote, bytes);
+        envelopes.push({
+          deviceId: device.deviceId,
+          type: encrypted.messageType,
+          ciphertext: toBase64(encrypted.body),
+        });
+      }
+      if (envelopes.length === 0) return;
+      const body: SendMessageRequest = {
+        senderDeviceId: this.deps.deviceId,
+        envelopes,
+        ephemeral: true,
+      };
+      await this.deps.api.sendMessage(conversationId, body, (this.deps.newIdempotencyKey ?? randomUuid)());
+    } catch {
+      // Ephemeral: best-effort only.
+    }
+  }
+
+  /** Decrypt and apply an ephemeral frame (typing indicator). Never writes to MessageStore. */
+  async receiveEphemeral(envelope: EphemeralEnvelope): Promise<void> {
+    if (envelope.senderUserId === this.deps.userId) return;
+    try {
+      const sender: Address = { name: envelope.senderUserId, deviceId: envelope.senderDeviceNumber };
+      const bytes = fromBase64(envelope.ciphertext);
+      const plaintext =
+        envelope.type === SENDER_KEY_MESSAGE_TYPE
+          ? await this.deps.crypto.groupDecrypt(sender, bytes)
+          : await this.deps.crypto.decrypt(sender, { messageType: envelope.type, body: bytes });
+      const payload = decodePayload(plaintext);
+      if (payload.conversationId !== envelope.conversationId) return;
+      if (payload.kind === "typing") {
+        this.setTypingUser(envelope.conversationId, envelope.senderUserId, payload.action === "started");
+      }
+    } catch {
+      // Ephemeral frames are never stored or retried.
+    }
   }
 
   /** Send a failed message again. */
@@ -906,6 +1129,7 @@ export class Messenger {
         conversationId: stored.conversationId,
         sentAt: stored.sentAt,
         body: stored.body ?? "",
+        ...(stored.replyTo ? { replyTo: stored.replyTo } : {}),
       };
       await this.deps.store.commit({
         messages: [next],
@@ -1536,8 +1760,11 @@ export class Messenger {
     let shouldSyncGroup = false;
     const emitted: StoredMessage[] = [...changes.messages!];
     if (payload.kind === "text") {
+      if (!fromSelf) this.setTypingUser(current.id, envelope.senderUserId, false);
       const existing = await store.message(payload.id);
       if (!existing) {
+        const viewingNow = !fromSelf && this.viewing === current.id;
+        const sendReadNow = viewingNow && this._readReceiptsEnabled;
         const message: StoredMessage = {
           id: payload.id,
           conversationId: current.id,
@@ -1547,37 +1774,84 @@ export class Messenger {
           mine: fromSelf,
           body: payload.body,
           sentAt: fromSelf ? payload.sentAt : envelope.receivedAt,
+          ...(payload.replyTo ? { replyTo: payload.replyTo } : {}),
           ...(fromSelf ? { status: "sent" as const } : {}),
+          ...(sendReadNow ? { readReceiptSent: true } : {}),
         };
-        const unread = !fromSelf && this.viewing !== current.id ? 1 : 0;
+        const unread = !fromSelf && !viewingNow ? 1 : 0;
         current = this.withLast(current, message, unread);
         changes.messages!.push(message);
         emitted.push(message);
         if (!fromSelf) {
-          // Two ticks for the sender: an ordinary encrypted message, written with this one.
-          const id = (this.deps.newId ?? newMessageId)();
-          const receipt: ReceiptPayload = {
+          // Two ticks for the sender: delivered receipt, plus read receipt when viewing and enabled.
+          const outboxEntries: OutboxRecord[] = [];
+          const deliveredId = (this.deps.newId ?? newMessageId)();
+          const deliveredReceipt: ReceiptPayload = {
             v: 1,
             kind: "receipt",
-            id,
+            id: deliveredId,
             conversationId: current.id,
             sentAt: this.iso(),
             receipt: { type: "delivered", ids: [payload.id] },
           };
-          changes.outbox = [{ id, conversationId: current.id, createdAt: this.iso(), payload: receipt, attempt: null, tries: 0 }];
+          outboxEntries.push({
+            id: deliveredId,
+            conversationId: current.id,
+            createdAt: this.iso(),
+            payload: deliveredReceipt,
+            attempt: null,
+            tries: 0,
+          });
+          if (sendReadNow) {
+            const readId = (this.deps.newId ?? newMessageId)();
+            const readReceipt: ReceiptPayload = {
+              v: 1,
+              kind: "receipt",
+              id: readId,
+              conversationId: current.id,
+              sentAt: this.iso(),
+              receipt: { type: "read", ids: [payload.id] },
+            };
+            outboxEntries.push({
+              id: readId,
+              conversationId: current.id,
+              createdAt: this.iso(),
+              payload: readReceipt,
+              attempt: null,
+              tries: 0,
+            });
+          }
+          changes.outbox = outboxEntries;
         }
       }
-    } else if (payload.kind === "receipt" && !fromSelf) {
-      const status: MessageStatus = payload.receipt.type === "read" ? "read" : "delivered";
-      for (const id of payload.receipt.ids) {
-        const message = await store.message(id);
-        if (!message || !message.mine || message.conversationId !== current.id) continue;
-        if (statusRank(message.status) >= statusRank(status) && message.status !== "failed") continue;
-        if (message.status === "blocked") continue;
-        const next = { ...message, status };
+    } else if (payload.kind === "reaction") {
+      const target = await store.message(payload.targetId);
+      if (target && target.conversationId === current.id) {
+        const nextReactions: Record<string, string> = { ...(target.reactions ?? {}) };
+        if (payload.emoji) nextReactions[envelope.senderUserId] = payload.emoji;
+        else delete nextReactions[envelope.senderUserId];
+        const next: StoredMessage = { ...target };
+        if (Object.keys(nextReactions).length > 0) next.reactions = nextReactions;
+        else delete next.reactions;
         changes.messages!.push(next);
         emitted.push(next);
-        if (current.last?.id === id) current = { ...current, last: { ...current.last, status } };
+      }
+    } else if (payload.kind === "receipt" && !fromSelf) {
+      // Reciprocal privacy (UP6): when read receipts are off, ignore incoming read receipts too.
+      if (payload.receipt.type === "read" && !this._readReceiptsEnabled) {
+        // Leave ticks at delivered (grey).
+      } else {
+        const status: MessageStatus = payload.receipt.type === "read" ? "read" : "delivered";
+        for (const id of payload.receipt.ids) {
+          const message = await store.message(id);
+          if (!message || !message.mine || message.conversationId !== current.id) continue;
+          if (statusRank(message.status) >= statusRank(status) && message.status !== "failed") continue;
+          if (message.status === "blocked") continue;
+          const next = { ...message, status };
+          changes.messages!.push(next);
+          emitted.push(next);
+          if (current.last?.id === id) current = { ...current, last: { ...current.last, status } };
+        }
       }
     } else if (payload.kind === "status-key") {
       // The envelope's sender is the author: a key cannot be claimed for someone else's item.
@@ -1688,6 +1962,11 @@ export class Messenger {
     this.stopped = true;
     if (this.retryTimer !== null) (this.deps.clearTimer ?? clearTimeout)(this.retryTimer as ReturnType<typeof setTimeout>);
     this.retryTimer = null;
+    for (const handle of this.typingTimers.values()) {
+      (this.deps.clearTimer ?? clearTimeout)(handle as ReturnType<typeof setTimeout>);
+    }
+    this.typingTimers.clear();
+    this.typingByConversation.clear();
     this.listeners.clear();
   }
 }
@@ -1699,9 +1978,11 @@ function address(device: DeviceListEntry): Address {
 type Lane = "text" | "receipt";
 const LANES: readonly Lane[] = ["text", "receipt"];
 
-/** Texts and group-state updates have their own lane; receipts and Status keys and views (UP7), which are not chat, share the other. */
+/** Texts, reactions and group-state updates have their own lane; receipts and Status keys and views (UP7), which are not chat, share the other. */
 function laneOf(entry: OutboxRecord): Lane {
-  return entry.payload.kind === "text" || entry.payload.kind === "group-state" ? "text" : "receipt";
+  return entry.payload.kind === "text" || entry.payload.kind === "group-state" || entry.payload.kind === "reaction"
+    ? "text"
+    : "receipt";
 }
 
 function randomUuid(): string {

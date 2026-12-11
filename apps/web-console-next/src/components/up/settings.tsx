@@ -59,6 +59,7 @@ import { DetailHeader } from "./conversation";
 import { OnlyCopyWarning } from "./device-gate";
 import { useDevice } from "./device-provider";
 import { InviteDialog } from "./invite-dialog";
+import { readReadReceiptsPref, useMessenger, writeReadReceiptsPref } from "./messenger-provider";
 import { UpMark } from "./up-mark";
 import { devicesKey, peopleKey, usePeople, useWorkspace } from "./workspace-context";
 
@@ -948,11 +949,24 @@ interface BeforeInstallPromptEvent extends Event {
 }
 
 function NotificationsSection() {
-  const { org } = useWorkspace();
+  const { org, user } = useWorkspace();
   const { client } = useSession();
   const { state } = useDevice();
+  const { messenger } = useMessenger();
   const { toast } = useToast();
   const deviceId = state.status === "ready" ? state.device.deviceId : null;
+  const [readReceipts, setReadReceipts] = React.useState(() => readReadReceiptsPref(user.id));
+
+  const toggleReadReceipts = () => {
+    const next = !readReceipts;
+    setReadReceipts(next);
+    writeReadReceiptsPref(user.id, next);
+    messenger?.setReadReceiptsEnabled(next);
+    toast({
+      kind: "success",
+      title: next ? "Read receipts turned on" : "Read receipts turned off",
+    });
+  };
 
   const pushConfig = useApiQuery(
     ["up", "push-config", org.id] as const,
@@ -1094,6 +1108,27 @@ function NotificationsSection() {
               </Button>
             )
           )}
+        </div>
+      </Panel>
+
+      <Panel title="Read receipts" testid="read-receipts-panel">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium text-foreground">
+              {readReceipts ? "On" : "Off"}
+            </p>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              If turned off, you won&apos;t send or receive read receipts. Ticks stay grey on both sides.
+            </p>
+          </div>
+          <Button
+            variant={readReceipts ? "outline" : "default"}
+            size="sm"
+            onClick={toggleReadReceipts}
+            data-testid="read-receipts-toggle"
+          >
+            {readReceipts ? "Turn off" : "Turn on"}
+          </Button>
         </div>
       </Panel>
 

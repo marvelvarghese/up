@@ -20,7 +20,7 @@
 
 import type { DeviceListEntry, SendMessageRequest } from "@saas/contracts/messaging";
 import type { MessageBackend, SealedRecord, SealedStore } from "./message-backend";
-import type { GroupPhoto, WirePayload } from "./wire";
+import type { GroupPhoto, ReplyQuote, WirePayload } from "./wire";
 
 export type MessageStatus = "pending" | "sent" | "delivered" | "read" | "failed" | "blocked";
 
@@ -50,6 +50,12 @@ export interface StoredMessage {
   status?: MessageStatus;
   /** identity_changed: whose code changed. */
   subjectUserId?: string;
+  /** Reply quote metadata (UP6). */
+  replyTo?: ReplyQuote;
+  /** Emoji reactions keyed by sender userId (UP6). */
+  reactions?: Record<string, string>;
+  /** Incoming messages only: true once we queued a `read` receipt for this message (UP6). */
+  readReceiptSent?: boolean;
 }
 
 export interface LastMessage {

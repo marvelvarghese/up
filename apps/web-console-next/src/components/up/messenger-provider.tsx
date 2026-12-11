@@ -21,6 +21,28 @@ interface MessengerCtx {
 
 const Ctx = React.createContext<MessengerCtx>({ messenger: null, connection: "stopped", failed: null, reconnect: () => {} });
 
+export function readReceiptsPrefKey(userId: string): string {
+  return `up:prefs:read-receipts:${userId}`;
+}
+
+export function readReadReceiptsPref(userId: string): boolean {
+  if (typeof window === "undefined") return true;
+  try {
+    return window.localStorage.getItem(readReceiptsPrefKey(userId)) !== "off";
+  } catch {
+    return true;
+  }
+}
+
+export function writeReadReceiptsPref(userId: string, enabled: boolean): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(readReceiptsPrefKey(userId), enabled ? "on" : "off");
+  } catch {
+    // ignore storage errors
+  }
+}
+
 /**
  * Messaging for this device (UP3): the encrypted message store, the
  * messenger that sends and receives, and the live socket to the device's
@@ -70,6 +92,7 @@ export function MessengerProvider({ children }: { children: React.ReactNode }) {
         now: () => Date.now(),
         nameOf: (userId) => namesRef.current(userId),
         onPreKeyMessage: () => void session.maintainPreKeys(),
+        readReceiptsEnabled: readReadReceiptsPref(user.id),
         api: {
           createConversation: (body) => messaging().createConversation(orgId, body),
           getConversation: (id) => messaging().getConversation(orgId, id),
@@ -89,6 +112,9 @@ export function MessengerProvider({ children }: { children: React.ReactNode }) {
           return new WebSocket(`${base}${socketPath(orgId, deviceId)}`, protocols);
         },
         onEnvelope: (envelope) => created.receive(envelope),
+        onEphemeral: (envelope) => {
+          void created.receiveEphemeral(envelope);
+        },
         onState: (next) => {
           setConnection(next);
           if (next === "revoked") session.markRevoked();
@@ -156,6 +182,22 @@ export function useContact(userId: string | null): ContactRecord | null {
     });
   }, [messenger]);
   return React.useMemo(() => (messenger && userId ? messenger.store.contact(userId) : null), [messenger, userId, version]);
+}
+
+/** User ids currently typing in a conversation (UP6). */
+export function useTyping(conversationId: string | null): string[] {
+  const { messenger } = useMessenger();
+  const [version, setVersion] = React.useState(0);
+  React.useEffect(() => {
+    if (!messenger || !conversationId) return;
+    return messenger.subscribe((event) => {
+      if (event.type === "typing" && event.conversationId === conversationId) setVersion((v) => v + 1);
+    });
+  }, [messenger, conversationId]);
+  return React.useMemo(
+    () => (messenger && conversationId ? messenger.typingUsers(conversationId) : []),
+    [messenger, conversationId, version],
+  );
 }
 
 const PAGE = 60;
