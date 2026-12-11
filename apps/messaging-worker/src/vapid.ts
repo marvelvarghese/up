@@ -1,0 +1,134 @@
+import { PUSH_LIMITS } from "@saas/contracts/messaging";
+import { createSqlExecutor } from "@saas/db/d1";
+import { createPushSubscriptionRepository } from "@saas/db/messaging";
+import type { Env } from "./env.js";
+
+const DEFAULT_VAPID_SUBJECT = "mailto:push@up.sourceplane.io";
+const VAPID_TOKEN_TTL_SECONDS = 43_200; // 12 hours
+
+function base64UrlToBytes(input: string): Uint8Array {
+  const padded = input.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (input.length % 4)) % 4);
+  const binary = atob(padded);
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
+  return out;
+}
+
+function bytesToBase64Url(bytes: Uint8Array): string {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]!);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function jsonBase64Url(value: unknown): string {
+  return bytesToBase64Url(new TextEncoder().encode(JSON.stringify(value)));
+}
+
+export function isPushConfigured(env: Env): boolean {
+  return Boolean(env.VAPID_PUBLIC_KEY?.trim() && env.VAPID_PRIVATE_KEY?.trim());
+}
+
+/**
+ * Builds an RFC 8292 VAPID `Authorization` header using Web Crypto ES256.
+ * Accepts standard `web-push generate-vapid-keys` base64url keys (65-byte
+ * uncompressed P-256 public key and 32-byte raw P-256 private scalar).
+ */
+export async function buildVapidAuthorizationHeader(
+  endpoint: string,
+  publicKeyB64Url: string,
+  privateKeyB64Url: string,
+  subject: string,
+  nowSec = Math.floor(Date.now() / 1000),
+): Promise<string> {
+  const pubBytes = base64UrlToBytes(publicKeyB64Url.trim());
+  if (pubBytes.length !== 65 || pubBytes[0] !== 0x04) {
+    throw new Error("VAPID_PUBLIC_KEY must be an uncompressed 65-byte P-256 key");
+  }
+  const x = bytesToBase64Url(pubBytes.subarray(1, 33));
+  const y = bytesToBase64Url(pubBytes.subarray(33, 65));
+  const d = privateKeyB64Url.trim();
+
+  const privateKey = await crypto.subtle.importKey(
+    "jwk",
+    { kty: "EC", crv: "P-256", x, y, d, ext: false },
+    { name: "ECDSA", namedCurve: "P-256" },
+    false,
+    ["sign"],
+  );
+
+  const aud = new URL(endpoint).origin;
+  const header = jsonBase64Url({ typ: "JWT", alg: "ES256" });
+  const payload = jsonBase64Url({
+    aud,
+    exp: nowSec + VAPID_TOKEN_TTL_SECONDS,
+    sub: subject.trim() || DEFAULT_VAPID_SUBJECT,
+  });
+  const signingInput = `${header}.${payload}`;
+  const sigBuf = await crypto.subtle.sign(
+    { name: "ECDSA", hash: "SHA-256" },
+    privateKey,
+    new TextEncoder().encode(signingInput),
+  );
+  const sig = bytesToBase64Url(new Uint8Array(sigBuf));
+  return `vapid t=${signingInput}.${sig}, k=${publicKeyB64Url.trim()}`;
+}
+
+export type PushSendOutcome = "sent" | "gone" | "failed";
+
+/**
+ * Sends a content-free Web Push wake-up (RFC 8030 + RFC 8292).
+ * The HTTP body is strictly empty (0 bytes): no sender, conversation id,
+ * or message content ever leaves the server.
+ */
+export async function sendWakeUpPush(env: Env, endpoint: string): Promise<PushSendOutcome> {
+  if (!isPushConfigured(env)) return "failed";
+  try {
+    const authHeader = await buildVapidAuthorizationHeader(
+      endpoint,
+      env.VAPID_PUBLIC_KEY!,
+      env.VAPID_PRIVATE_KEY!,
+      env.VAPID_SUBJECT ?? DEFAULT_VAPID_SUBJECT,
+    );
+    const fetcher = env.PUSH_FETCH ?? fetch;
+    const response = await fetcher(endpoint, {
+      method: "POST",
+      headers: {
+        Authorization: authHeader,
+        TTL: String(PUSH_LIMITS.ttlSeconds),
+        Urgency: "high",
+        "Content-Length": "0",
+      },
+    });
+    if (response.status === 404 || response.status === 410) return "gone";
+    return response.ok ? "sent" : "failed";
+  } catch {
+    return "failed";
+  }
+}
+
+/**
+ * Best-effort wake-up pushes for offline recipient devices after envelopes are
+ * stored in their Mailboxes. Prunes expired (404/410) subscriptions.
+ */
+export async function notifyOfflineDevices(env: Env, orgId: string, offlineDeviceIds: readonly string[]): Promise<void> {
+  if (!isPushConfigured(env) || offlineDeviceIds.length === 0 || !env.PLATFORM_DB) return;
+  const executor = createSqlExecutor(env.PLATFORM_DB);
+  try {
+    const repo = createPushSubscriptionRepository(executor);
+    const listed = await repo.listSubscriptionsForDevices(orgId, offlineDeviceIds);
+    if (!listed.ok || listed.value.length === 0) return;
+
+    await Promise.all(
+      listed.value.map(async (sub) => {
+        const outcome = await sendWakeUpPush(env, sub.endpoint);
+        if (outcome === "gone") {
+          await repo.deleteByDeviceId(sub.deviceId);
+        }
+      }),
+    );
+  } catch {
+    // Best-effort wake-up: envelopes are already safely stored in the Mailbox.
+  } finally {
+    await executor.dispose();
+  }
+}

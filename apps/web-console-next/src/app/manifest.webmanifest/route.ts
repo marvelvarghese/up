@@ -9,6 +9,7 @@ export const dynamic = "force-dynamic";
 export function GET(): Response {
   const config = appConfig();
   const manifest = {
+    id: "/",
     name: brandName(config),
     short_name: brandName(config),
     description: config.productDescription,
@@ -16,8 +17,13 @@ export function GET(): Response {
     scope: "/",
     display: "standalone",
     background_color: "#09090b",
-    theme_color: "#09090b",
+    theme_color: "#4f46e5",
     orientation: "portrait-primary",
+    icons: [
+      { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
+      { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
+      { src: "/icons/icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+    ],
   };
   return new Response(JSON.stringify(manifest, null, 2), {
     headers: { "content-type": "application/manifest+json; charset=utf-8" },

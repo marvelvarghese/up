@@ -8,5 +8,11 @@ export interface Env {
   /** One Mailbox Durable Object per device (./mailbox.ts): the only place an
    *  envelope is stored, and the device's socket. */
   MAILBOX?: DurableObjectNamespace;
+  /** Optional Web Push VAPID secrets (set by the workspace owner, never committed). */
+  VAPID_PUBLIC_KEY?: string;
+  VAPID_PRIVATE_KEY?: string;
+  VAPID_SUBJECT?: string;
+  /** Test-only hook for intercepting outbound Web Push HTTP calls. */
+  PUSH_FETCH?: typeof fetch;
   ENVIRONMENT: string;
 }

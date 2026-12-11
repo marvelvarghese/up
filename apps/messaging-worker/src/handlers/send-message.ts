@@ -16,6 +16,7 @@ import { activeMembersAmong, authorizeMember } from "../authz.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { conversationPublicId, devicePublicId } from "../ids.js";
 import { deliverEnvelope } from "../mailbox-client.js";
+import { isPushConfigured, notifyOfflineDevices } from "../vapid.js";
 import { MAX_SEND_BODY_BYTES, readJsonBody, validateSendMessage } from "../validation.js";
 import { bodyError, conversationError, mailboxMissing, unavailable } from "./shared.js";
 
@@ -73,6 +74,7 @@ export async function handleSendMessage(
   actor: ActorContext,
   orgId: string,
   conversationId: string,
+  ctx?: ExecutionContext,
 ): Promise<Response> {
   const parsed = await readJsonBody(request, MAX_SEND_BODY_BYTES);
   if (!parsed.ok) return bodyError(parsed.reason, requestId);
@@ -193,12 +195,25 @@ export async function handleSendMessage(
   const stored: SentEnvelope[] = [];
   const dropped: string[] = [];
   const failed: string[] = [];
+  const offlineDeviceIds: string[] = [];
   outcomes.forEach((outcome, index) => {
-    const deviceId = devicePublicId(input.envelopes[index]!.deviceId);
-    if (outcome.outcome === "stored") stored.push({ deviceId, id: outcome.id });
-    else if (outcome.outcome === "revoked") dropped.push(deviceId);
+    const rawDeviceId = input.envelopes[index]!.deviceId;
+    const deviceId = devicePublicId(rawDeviceId);
+    if (outcome.outcome === "stored") {
+      stored.push({ deviceId, id: outcome.id });
+      if (!outcome.deliveredLive && !input.ephemeral) offlineDeviceIds.push(rawDeviceId);
+    } else if (outcome.outcome === "revoked") dropped.push(deviceId);
     else if (outcome.outcome === "failed") failed.push(deviceId);
   });
+
+  // Content-free Web Push wake-up (UP5) for recipient devices with no open
+  // socket. Never runs for ephemeral frames, and never leaks online/offline
+  // status in the HTTP answer.
+  if (offlineDeviceIds.length > 0 && isPushConfigured(env)) {
+    const pushWork = notifyOfflineDevices(env, orgId, offlineDeviceIds);
+    if (ctx) ctx.waitUntil(pushWork);
+    else await pushWork;
+  }
 
   // An ephemeral envelope that could not be offered is simply gone: that is
   // what ephemeral means. A stored one that could not be stored is a message

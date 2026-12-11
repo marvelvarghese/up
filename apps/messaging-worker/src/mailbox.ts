@@ -76,6 +76,8 @@ export interface DeliverRequest {
 export interface DeliverResponse {
   /** `env_…`, or null for an ephemeral envelope. */
   id: string | null;
+  /** True when the envelope was pushed straight to at least one open WebSocket. */
+  deliveredLive?: boolean;
 }
 
 export interface StoreTicketRequest {
@@ -293,7 +295,7 @@ export class Mailbox {
       const seen = this.sql
         .exec<{ envelope_id: string }>("SELECT envelope_id FROM send_keys WHERE key = ?", input.sendKey)
         .toArray()[0];
-      if (seen) return json({ id: seen.envelope_id } satisfies DeliverResponse);
+      if (seen) return json({ id: seen.envelope_id, deliveredLive: true } satisfies DeliverResponse);
     }
 
     const id = this.nextEnvelopeId(input.sentAt);
@@ -321,7 +323,7 @@ export class Mailbox {
 
     // Stored first, pushed second: if the push fails or nobody is connected,
     // the envelope is still there for the next connection.
-    this.push({
+    const pushed = this.push({
       v: MAILBOX_FRAME_VERSION,
       type: "envelope",
       envelope: {
@@ -339,7 +341,7 @@ export class Mailbox {
     if ((await this.state.storage.getAlarm()) === null) {
       await this.state.storage.setAlarm(input.sentAt + RETENTION_MS);
     }
-    return json({ id: `env_${id}` } satisfies DeliverResponse);
+    return json({ id: `env_${id}`, deliveredLive: pushed > 0 } satisfies DeliverResponse);
   }
 
   /**

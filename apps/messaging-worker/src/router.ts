@@ -21,6 +21,11 @@ import {
   handleGetDeviceLink,
 } from "./handlers/device-links.js";
 import { handleCreateStatus, handleDeleteStatus, handleGetStatus, handleListStatus } from "./handlers/status.js";
+import {
+  handleDeletePushSubscription,
+  handleGetPushConfig,
+  handlePutPushSubscription,
+} from "./handlers/push.js";
 import { errorResponse, notFound, methodNotAllowed } from "./http.js";
 import {
   generateRequestId,
@@ -62,7 +67,8 @@ const DEVICE_LINK_APPROVE_RE = /^\/v1\/organizations\/([^/]+)\/devices\/links\/(
 const DEVICE_RE = /^\/v1\/organizations\/([^/]+)\/devices\/([^/]+)$/;
 const DEVICE_PREKEYS_RE = /^\/v1\/organizations\/([^/]+)\/devices\/([^/]+)\/prekeys$/;
 const DEVICE_PREKEY_COUNT_RE = /^\/v1\/organizations\/([^/]+)\/devices\/([^/]+)\/prekeys\/count$/;
-const DEVICE_SUB_RE = /^\/v1\/organizations\/([^/]+)\/devices\/([^/]+)\/(socket|socket-tickets|acks)$/;
+const DEVICE_SUB_RE = /^\/v1\/organizations\/([^/]+)\/devices\/([^/]+)\/(socket|socket-tickets|acks|push-subscription)$/;
+const PUSH_CONFIG_RE = /^\/v1\/organizations\/([^/]+)\/push\/config$/;
 const MEMBER_BUNDLES_RE = /^\/v1\/organizations\/([^/]+)\/members\/([^/]+)\/prekey-bundles$/;
 const CONVERSATIONS_RE = /^\/v1\/organizations\/([^/]+)\/conversations$/;
 const CONVERSATION_RE = /^\/v1\/organizations\/([^/]+)\/conversations\/([^/]+)$/;
@@ -79,7 +85,8 @@ type Matched =
   | { route: "device"; orgId: string; deviceId: string }
   | { route: "prekeys"; orgId: string; deviceId: string }
   | { route: "prekey-count"; orgId: string; deviceId: string }
-  | { route: "socket" | "socket-tickets" | "acks"; orgId: string; deviceId: string }
+  | { route: "socket" | "socket-tickets" | "acks" | "push-subscription"; orgId: string; deviceId: string }
+  | { route: "push-config"; orgId: string }
   | { route: "bundles"; orgId: string; userId: string }
   | { route: "conversations"; orgId: string }
   | { route: "conversation"; orgId: string; conversationId: string }
@@ -132,8 +139,14 @@ function matchRoute(pathname: string): Matched | null | undefined {
   if (m) {
     const orgId = parseOrgPublicId(m[1]!);
     const deviceId = parseDevicePublicId(m[2]!);
-    const route = m[3] as "socket" | "socket-tickets" | "acks";
+    const route = m[3] as "socket" | "socket-tickets" | "acks" | "push-subscription";
     return orgId && deviceId ? { route, orgId, deviceId } : null;
+  }
+
+  m = pathname.match(PUSH_CONFIG_RE);
+  if (m) {
+    const orgId = parseOrgPublicId(m[1]!);
+    return orgId ? { route: "push-config", orgId } : null;
   }
 
   m = pathname.match(CONVERSATIONS_RE);
@@ -187,7 +200,7 @@ function matchRoute(pathname: string): Matched | null | undefined {
   return undefined;
 }
 
-export async function route(request: Request, env: Env): Promise<Response> {
+export async function route(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
   const url = new URL(request.url);
   const requestId = resolveRequestId(request);
 
@@ -260,6 +273,19 @@ export async function route(request: Request, env: Env): Promise<Response> {
           return handleAckEnvelopes(request, env, requestId, actor, matched.orgId, matched.deviceId);
         }
         return methodNotAllowed(requestId);
+      case "push-subscription":
+        if (request.method === "PUT") {
+          return handlePutPushSubscription(request, env, requestId, actor, matched.orgId, matched.deviceId);
+        }
+        if (request.method === "DELETE") {
+          return handleDeletePushSubscription(env, requestId, actor, matched.orgId, matched.deviceId);
+        }
+        return methodNotAllowed(requestId);
+      case "push-config":
+        if (request.method === "GET") {
+          return handleGetPushConfig(env, requestId, actor, matched.orgId);
+        }
+        return methodNotAllowed(requestId);
       case "conversations":
         if (request.method === "POST") {
           return handleCreateConversation(request, env, requestId, actor, matched.orgId);
@@ -285,7 +311,7 @@ export async function route(request: Request, env: Env): Promise<Response> {
         return methodNotAllowed(requestId);
       case "conversation-messages":
         if (request.method === "POST") {
-          return handleSendMessage(request, env, requestId, actor, matched.orgId, matched.conversationId);
+          return handleSendMessage(request, env, requestId, actor, matched.orgId, matched.conversationId, ctx);
         }
         return methodNotAllowed(requestId);
       case "status":

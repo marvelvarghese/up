@@ -7,9 +7,11 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useTheme } from "next-themes";
 import {
   ArrowLeft,
+  Bell,
   Camera,
   ChevronRight,
   CircleUser,
+  Download,
   Info,
   Laptop,
   Link2,
@@ -36,6 +38,14 @@ import { brandName } from "@/lib/app-config";
 import { cn } from "@/lib/cn";
 import { clearLastOrgSlug } from "@/lib/last-org";
 import { parseLinkCodeInput, wrapIdentityForLink } from "@/lib/up/device-link";
+import {
+  getActivePushSubscription,
+  isIosSafari,
+  isPushSupported,
+  isStandaloneMode,
+  subscribeDeviceToPush,
+  unsubscribeDeviceFromPush,
+} from "@/lib/up/push";
 import { qk, useApiQuery } from "@/lib/query";
 import { useSession } from "@/lib/session";
 import { isNotFound, leaveWorkspace } from "@/lib/up/api";
@@ -55,6 +65,7 @@ import { devicesKey, peopleKey, usePeople, useWorkspace } from "./workspace-cont
 const SECTION_ICON: Record<SettingsSection, React.ComponentType<{ className?: string }>> = {
   profile: CircleUser,
   devices: Laptop,
+  notifications: Bell,
   workspace: Users,
   appearance: Palette,
   about: Info,
@@ -131,6 +142,7 @@ export function SettingsDetail({ section, backHref }: { section: SettingsSection
         <div className="mx-auto w-full max-w-xl space-y-4 px-4 py-5">
           {section === "profile" && <ProfileSection />}
           {section === "devices" && <DevicesSection />}
+          {section === "notifications" && <NotificationsSection />}
           {section === "workspace" && <WorkspaceSection />}
           {section === "appearance" && <AppearanceSection />}
           {section === "about" && <AboutSection />}
@@ -923,5 +935,197 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
       <dt className="text-muted-foreground">{label}</dt>
       <dd className="min-w-0">{children}</dd>
     </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Notifications & install (UP5)
+// ---------------------------------------------------------------------------
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt(): Promise<void>;
+  userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
+}
+
+function NotificationsSection() {
+  const { org } = useWorkspace();
+  const { client } = useSession();
+  const { state } = useDevice();
+  const { toast } = useToast();
+  const deviceId = state.status === "ready" ? state.device.deviceId : null;
+
+  const pushConfig = useApiQuery(
+    ["up", "push-config", org.id] as const,
+    () => wrap(() => client.messaging.getPushConfig(org.id)),
+  );
+
+  const [supported, setSupported] = React.useState(false);
+  const [permission, setPermission] = React.useState<NotificationPermission>("default");
+  const [subscribed, setSubscribed] = React.useState(false);
+  const [checking, setChecking] = React.useState(true);
+  const [busy, setBusy] = React.useState(false);
+  const [standalone, setStandalone] = React.useState(false);
+  const [iosSafari, setIosSafari] = React.useState(false);
+  const [installPrompt, setInstallPrompt] = React.useState<BeforeInstallPromptEvent | null>(null);
+
+  React.useEffect(() => {
+    setSupported(isPushSupported());
+    setStandalone(isStandaloneMode());
+    setIosSafari(isIosSafari());
+    if (typeof Notification !== "undefined") setPermission(Notification.permission);
+
+    let cancelled = false;
+    void getActivePushSubscription().then((sub) => {
+      if (!cancelled) {
+        setSubscribed(sub !== null);
+        setChecking(false);
+      }
+    });
+
+    const onPrompt = (e: Event) => {
+      e.preventDefault();
+      setInstallPrompt(e as BeforeInstallPromptEvent);
+    };
+    window.addEventListener("beforeinstallprompt", onPrompt);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("beforeinstallprompt", onPrompt);
+    };
+  }, []);
+
+  async function onEnable() {
+    if (!deviceId || !pushConfig.data?.vapidPublicKey) return;
+    setBusy(true);
+    try {
+      const result = await subscribeDeviceToPush(client.messaging, org.id, deviceId, pushConfig.data.vapidPublicKey);
+      if (typeof Notification !== "undefined") setPermission(Notification.permission);
+      if (result.ok) {
+        setSubscribed(true);
+        toast({ kind: "success", title: "Notifications enabled", description: "You will get a wake-up alert when messages arrive." });
+      } else if (result.reason === "denied") {
+        toast({
+          kind: "error",
+          title: "Permission blocked",
+          description: "Allow notifications for this site in your browser settings.",
+        });
+      } else {
+        toast({ kind: "error", title: "Could not enable notifications" });
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onDisable() {
+    if (!deviceId) return;
+    setBusy(true);
+    try {
+      await unsubscribeDeviceFromPush(client.messaging, org.id, deviceId);
+      setSubscribed(false);
+      toast({ kind: "success", title: "Notifications turned off for this browser" });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onInstall() {
+    if (!installPrompt) return;
+    await installPrompt.prompt();
+    const choice = await installPrompt.userChoice;
+    if (choice.outcome === "accepted") {
+      setInstallPrompt(null);
+      setStandalone(true);
+    }
+  }
+
+  const serverEnabled = pushConfig.data?.enabled === true;
+
+  return (
+    <>
+      <Panel title="Wake-up notifications" testid="notifications-panel">
+        <p className="text-sm text-muted-foreground">
+          Notifications only wake {brandName()} when a new message arrives while the tab is closed. No sender, chat name,
+          or message text ever leaves your device.
+        </p>
+
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="text-sm" data-testid="push-status">
+            {checking || pushConfig.loading ? (
+              <span className="text-muted-foreground">Checking notification status…</span>
+            ) : !supported ? (
+              <span className="text-muted-foreground">
+                {iosSafari && !standalone
+                  ? "Add this app to your Home Screen first to enable notifications on iOS."
+                  : "This browser does not support Web Push notifications."}
+              </span>
+            ) : !serverEnabled ? (
+              <span className="text-muted-foreground">
+                Push is not configured on this server yet (VAPID keys required).
+              </span>
+            ) : permission === "denied" ? (
+              <span className="text-destructive">Notifications are blocked in your browser settings.</span>
+            ) : subscribed ? (
+              <span className="font-medium text-foreground">Enabled on this browser</span>
+            ) : (
+              <span className="text-muted-foreground">Off on this browser</span>
+            )}
+          </div>
+
+          {supported && serverEnabled && permission !== "denied" && deviceId && (
+            subscribed ? (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={onDisable}
+                disabled={busy}
+                data-testid="push-disable-button"
+              >
+                {busy ? "Turning off…" : "Turn off"}
+              </Button>
+            ) : (
+              <Button
+                size="sm"
+                onClick={onEnable}
+                disabled={busy}
+                data-testid="push-enable-button"
+              >
+                <Bell className="mr-1.5 h-3.5 w-3.5" />
+                {busy ? "Enabling…" : "Enable notifications"}
+              </Button>
+            )
+          )}
+        </div>
+      </Panel>
+
+      <Panel title="Install app" testid="install-app-panel">
+        {standalone ? (
+          <p className="text-sm text-muted-foreground">
+            {brandName()} is installed and running in app mode.
+          </p>
+        ) : installPrompt ? (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-muted-foreground">
+              Install {brandName()} on your home screen or desktop for faster access.
+            </p>
+            <Button size="sm" variant="outline" onClick={onInstall} data-testid="install-app-button">
+              <Download className="mr-1.5 h-3.5 w-3.5" />
+              Install {brandName()}
+            </Button>
+          </div>
+        ) : iosSafari ? (
+          <p className="text-sm text-muted-foreground">
+            In Safari, tap the <span className="font-medium text-foreground">Share</span> button and choose{" "}
+            <span className="font-medium text-foreground">Add to Home Screen</span> to install {brandName()} and enable
+            notifications.
+          </p>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            Use your browser&apos;s <span className="font-medium text-foreground">Install app</span> or{" "}
+            <span className="font-medium text-foreground">Add to Home Screen</span> option to open {brandName()} straight
+            to your chats.
+          </p>
+        )}
+      </Panel>
+    </>
   );
 }

@@ -11,6 +11,7 @@ import { qk, useApiQuery } from "@/lib/query";
 import { useSession } from "@/lib/session";
 import { useRequireAuth } from "@/lib/use-async";
 import { paneVisibility, shellView, showsTabBar, workspacePath } from "@/lib/up/routes";
+import { registerServiceWorker } from "@/lib/up/push";
 import { ChatListPane } from "./chat-list";
 import { ChatPanel } from "./contact-info";
 import { ConversationPane, EmptyDetail, Splash } from "./conversation";
@@ -119,6 +120,10 @@ function Panes({ orgSlug }: { orgSlug: string }) {
   const segments = useSelectedLayoutSegments();
   const view = shellView(orgSlug, segments);
   const activeSection = view.detail.kind === "settings" && view.phonePane === "detail" ? view.detail.section : null;
+
+  React.useEffect(() => {
+    void registerServiceWorker();
+  }, []);
 
   return (
     <div className="relative flex h-dvh overflow-hidden bg-up-thread text-foreground" data-testid="messenger-shell">

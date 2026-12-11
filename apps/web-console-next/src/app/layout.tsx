@@ -21,6 +21,10 @@ export async function generateMetadata(): Promise<Metadata> {
     title: appTitle(config),
     description: config.productDescription,
     manifest: "/manifest.webmanifest",
+    icons: {
+      icon: "/icons/icon-192.png",
+      apple: "/icons/apple-touch-icon.png",
+    },
     appleWebApp: {
       capable: true,
       title: brandName(config),

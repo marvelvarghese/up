@@ -54,4 +54,12 @@ export type {
   ApproveDeviceLinkInput,
   DeviceLinkRepository,
 } from "./links.js";
+export { createPushSubscriptionRepository } from "./push.js";
+export type {
+  PushSubscriptionRecord,
+  PushSubscriptionRepositoryError,
+  PushSubscriptionResult,
+  UpsertPushSubscriptionInput,
+  PushSubscriptionRepository,
+} from "./push.js";
 export type { SqlExecutor, SqlExecutorResult, SqlRow } from "../d1/executor.js";
