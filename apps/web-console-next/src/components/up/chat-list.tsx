@@ -3,7 +3,24 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { EllipsisVertical, LogOut, MessageSquarePlus, Search, Settings, UserPlus, Users, ArrowLeftRight } from "lucide-react";
+import {
+  Archive,
+  ArchiveRestore,
+  ArrowLeft,
+  ArrowLeftRight,
+  Bell,
+  BellOff,
+  ChevronDown,
+  EllipsisVertical,
+  LogOut,
+  MessageSquarePlus,
+  Pin,
+  PinOff,
+  Search,
+  Settings,
+  UserPlus,
+  Users,
+} from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -15,7 +32,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { useSession } from "@/lib/session";
-import type { ConversationRecord } from "@/lib/up/message-store";
+import type { ConversationRecord, StoredMessage } from "@/lib/up/message-store";
 import { CHAT_FILTERS, personIsNamed, personName, roleLabel, visiblePeople, type ChatFilter, type Person } from "@/lib/up/people";
 import { listTime, unreadLabel, visibleConversations } from "@/lib/up/thread-layout";
 import { chatPath, settingsPath } from "@/lib/up/routes";
@@ -43,9 +60,11 @@ export function ChatListPane({ activeChatId }: { activeChatId: string | null }) 
   const router = useRouter();
   const people = usePeople(org.id);
   const conversations = useConversations();
-  const { connection, reconnect, failed } = useMessenger();
+  const { messenger, connection, reconnect, failed } = useMessenger();
   const [query, setQuery] = React.useState("");
   const [filter, setFilter] = React.useState<ChatFilter>("all");
+  const [showArchived, setShowArchived] = React.useState(false);
+  const [messageResults, setMessageResults] = React.useState<StoredMessage[]>([]);
   const [inviteOpen, setInviteOpen] = React.useState(false);
   const [newChatOpen, setNewChatOpen] = React.useState(false);
   const [newGroupOpen, setNewGroupOpen] = React.useState(false);
@@ -76,12 +95,39 @@ export function ChatListPane({ activeChatId }: { activeChatId: string | null }) 
     [personFor],
   );
 
+  const archivedCount = React.useMemo(
+    () => (conversations ?? []).filter((c) => Boolean(c.archived)).length,
+    [conversations],
+  );
+  React.useEffect(() => {
+    if (showArchived && archivedCount === 0) setShowArchived(false);
+  }, [showArchived, archivedCount]);
+
+  // Local encrypted message search (UP6): zero network requests.
+  React.useEffect(() => {
+    const trimmed = query.trim();
+    if (!trimmed || !messenger) {
+      setMessageResults([]);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void messenger.searchLocalMessages(trimmed, 30).then((hits) => {
+        if (!cancelled) setMessageResults(hits);
+      });
+    }, 120);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [query, messenger]);
+
   // The open chat's conversation, so it stays listed while it is still empty.
   const activeConversation =
     conversations?.find((conversation) => conversation.id === activeChatId || (conversation.kind === "direct" && conversation.peerUserId === activeChatId)) ?? null;
   const rows = React.useMemo(
-    () => visibleConversations(conversations ?? [], { filter, query, activeId: activeConversation?.id ?? null, nameOf }),
-    [conversations, filter, query, activeConversation?.id, nameOf],
+    () => visibleConversations(conversations ?? [], { filter, query, activeId: activeConversation?.id ?? null, nameOf, showArchived }),
+    [conversations, filter, query, activeConversation?.id, nameOf, showArchived],
   );
   // Searching also finds people there is no chat with yet.
   const talkedTo = new Set((conversations ?? []).filter((conversation) => conversation.last).map((conversation) => conversation.peerUserId));
@@ -215,10 +261,10 @@ export function ChatListPane({ activeChatId }: { activeChatId: string | null }) 
               Try again
             </Button>
           </ListNote>
-        ) : rows.length === 0 && peopleMatches.length === 0 ? (
+        ) : rows.length === 0 && peopleMatches.length === 0 && messageResults.length === 0 ? (
           query.trim() ? (
-            <ListNote testid="list-empty" title="No one matches">
-              <p>Nobody here is called “{query.trim()}”.</p>
+            <ListNote testid="list-empty" title="No matches">
+              <p>Nothing in your chats matches “{query.trim()}”.</p>
             </ListNote>
           ) : filter === "unread" ? (
             <ListNote testid="list-empty" title="No unread chats">
@@ -250,6 +296,37 @@ export function ChatListPane({ activeChatId }: { activeChatId: string | null }) 
           )
         ) : (
           <ul className="px-1.5 pb-20 wide:pb-2">
+            {showArchived && !query.trim() && (
+              <li className="mb-1">
+                <button
+                  type="button"
+                  data-testid="archived-back"
+                  onClick={() => setShowArchived(false)}
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-semibold text-muted-foreground hover:bg-up-row hover:text-foreground"
+                >
+                  <ArrowLeft className="h-4 w-4" />
+                  Archived ({archivedCount})
+                </button>
+              </li>
+            )}
+            {!showArchived && !query.trim() && archivedCount > 0 && (
+              <li className="mb-1">
+                <button
+                  type="button"
+                  data-testid="archived-toggle"
+                  onClick={() => setShowArchived(true)}
+                  className="flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left text-sm font-medium text-foreground hover:bg-up-row"
+                >
+                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-up-row text-muted-foreground">
+                    <Archive className="h-4 w-4" />
+                  </span>
+                  <span className="flex-1">Archived</span>
+                  <span className="text-xs font-medium text-muted-foreground" data-testid="archived-count">
+                    {archivedCount}
+                  </span>
+                </button>
+              </li>
+            )}
             {rows.map((conversation) => {
               const person = conversation.kind === "direct" ? personFor(conversation.peerUserId) : null;
               const senderName =
@@ -265,10 +342,40 @@ export function ChatListPane({ activeChatId }: { activeChatId: string | null }) 
                     now={now}
                     href={chatPath(org.slug, conversation.kind === "direct" ? (conversation.peerUserId ?? conversation.id) : conversation.id)}
                     active={conversation.id === activeConversation?.id}
+                    onTogglePin={messenger ? () => void messenger.setPinned(conversation.id, !conversation.pinnedAt) : undefined}
+                    onToggleMute={messenger ? () => void messenger.setMuted(conversation.id, !conversation.mutedUntil) : undefined}
+                    onToggleArchive={messenger ? () => void messenger.setArchived(conversation.id, !conversation.archived) : undefined}
                   />
                 </li>
               );
             })}
+            {messageResults.length > 0 && (
+              <>
+                <li className="px-2.5 pb-1 pt-3 text-xs font-medium text-muted-foreground" data-testid="search-message-results">
+                  Messages
+                </li>
+                {messageResults.map((msg) => {
+                  const conv = (conversations ?? []).find((c) => c.id === msg.conversationId);
+                  if (!conv) return null;
+                  const href = chatPath(org.slug, conv.kind === "direct" ? (conv.peerUserId ?? conv.id) : conv.id);
+                  return (
+                    <li key={msg.id}>
+                      <Link
+                        href={href}
+                        data-testid="search-message-hit"
+                        className="block rounded-lg px-2.5 py-2 outline-none hover:bg-up-row focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <div className="flex items-baseline justify-between gap-2">
+                          <span className="truncate text-sm font-medium">{nameOf(conv)}</span>
+                          <span className="shrink-0 text-[11px] text-muted-foreground">{listTime(msg.sortAt, now)}</span>
+                        </div>
+                        <p className="mt-0.5 truncate text-xs text-muted-foreground">{msg.body}</p>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </>
+            )}
             {peopleMatches.length > 0 && (
               <>
                 <li className="px-2.5 pb-1 pt-3 text-xs font-medium text-muted-foreground">People</li>
@@ -322,6 +429,9 @@ export function ConversationRow({
   href,
   active,
   now,
+  onTogglePin,
+  onToggleMute,
+  onToggleArchive,
 }: {
   conversation: ConversationRecord;
   person: Person | null;
@@ -329,60 +439,109 @@ export function ConversationRow({
   href: string;
   active: boolean;
   now: Date;
+  onTogglePin?: (() => void) | undefined;
+  onToggleMute?: (() => void) | undefined;
+  onToggleArchive?: (() => void) | undefined;
 }) {
   const last = conversation.last;
   const unread = conversation.unread > 0;
   const isGroup = conversation.kind === "group";
+  const pinned = Boolean(conversation.pinnedAt);
+  const muted = Boolean(conversation.mutedUntil);
+  const archived = Boolean(conversation.archived);
   const title = isGroup ? (conversation.groupName || "Group") : person ? personName(person) : "Chat";
   const preview = last ? (senderName ? `${senderName}: ${last.preview}` : last.preview) : "";
   return (
-    <Link
-      href={href}
-      data-testid="chat-row"
-      data-conversation-id={conversation.id}
-      data-kind={conversation.kind}
-      data-user-id={person?.userId}
-      aria-current={active ? "page" : undefined}
-      className={cn(
-        "flex items-center gap-3 rounded-lg px-2.5 py-2 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
-        active ? "bg-up-accent-soft" : "hover:bg-up-row",
-      )}
-    >
-      {isGroup ? (
-        <GroupAvatar conversationId={conversation.id} photo={conversation.groupPhoto} size="lg" />
-      ) : person ? (
-        <PersonAvatar person={person} size="lg" />
-      ) : null}
-      <span className="min-w-0 flex-1">
-        <span className="flex items-baseline gap-2">
-          <span className={cn("min-w-0 flex-1 truncate text-[15px] leading-5", unread ? "font-semibold" : "font-medium")} data-testid="chat-row-name">
-            {title}
-          </span>
-          {last && (
-            <span className={cn("shrink-0 text-[11px] leading-4", unread ? "font-medium text-up-accent" : "text-muted-foreground")} data-testid="chat-row-time">
-              {listTime(last.at, now)}
+    <div className="group relative flex items-center">
+      <Link
+        href={href}
+        data-testid="chat-row"
+        data-conversation-id={conversation.id}
+        data-kind={conversation.kind}
+        data-user-id={person?.userId}
+        data-pinned={pinned ? "true" : "false"}
+        data-muted={muted ? "true" : "false"}
+        aria-current={active ? "page" : undefined}
+        className={cn(
+          "flex min-w-0 flex-1 items-center gap-3 rounded-lg px-2.5 py-2 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+          active ? "bg-up-accent-soft" : "hover:bg-up-row",
+        )}
+      >
+        {isGroup ? (
+          <GroupAvatar conversationId={conversation.id} photo={conversation.groupPhoto} size="lg" />
+        ) : person ? (
+          <PersonAvatar person={person} size="lg" />
+        ) : null}
+        <span className="min-w-0 flex-1">
+          <span className="flex items-baseline gap-2">
+            <span className={cn("min-w-0 flex-1 truncate text-[15px] leading-5", unread ? "font-semibold" : "font-medium")} data-testid="chat-row-name">
+              {title}
             </span>
-          )}
+            {last && (
+              <span className={cn("shrink-0 text-[11px] leading-4", unread ? "font-medium text-up-accent" : "text-muted-foreground")} data-testid="chat-row-time">
+                {listTime(last.at, now)}
+              </span>
+            )}
+          </span>
+          <span className="mt-0.5 flex items-center gap-1.5">
+            <span className="flex min-w-0 flex-1 items-center gap-1 text-[13px] leading-5 text-muted-foreground">
+              {last?.mine && last.status && <Ticks status={last.status} className="shrink-0" />}
+              <span className={cn("truncate", last?.kind !== "text" && "italic", unread && "font-medium text-foreground")} data-testid="chat-row-preview">
+                {preview}
+              </span>
+            </span>
+            {muted && <BellOff className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-label="Muted" data-testid="chat-muted" />}
+            {pinned && <Pin className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-label="Pinned" data-testid="chat-pinned" />}
+            {unread && (
+              <span
+                className={cn(
+                  "grid h-5 min-w-5 shrink-0 place-items-center rounded-full px-1.5 text-[11px] font-semibold leading-none",
+                  muted ? "bg-muted text-muted-foreground" : "bg-up-accent text-up-accent-foreground",
+                )}
+                data-testid="chat-row-unread"
+                aria-label={`${conversation.unread} unread`}
+              >
+                {unreadLabel(conversation.unread)}
+              </span>
+            )}
+          </span>
         </span>
-        <span className="mt-0.5 flex items-center gap-2">
-          <span className="flex min-w-0 flex-1 items-center gap-1 text-[13px] leading-5 text-muted-foreground">
-            {last?.mine && last.status && <Ticks status={last.status} className="shrink-0" />}
-            <span className={cn("truncate", last?.kind !== "text" && "italic", unread && "font-medium text-foreground")} data-testid="chat-row-preview">
-              {preview}
-            </span>
-          </span>
-          {unread && (
-            <span
-              className="grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-up-accent px-1.5 text-[11px] font-semibold leading-none text-up-accent-foreground"
-              data-testid="chat-row-unread"
-              aria-label={`${conversation.unread} unread`}
+      </Link>
+      {(onTogglePin || onToggleMute || onToggleArchive) && (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              aria-label={`Chat options for ${title}`}
+              data-testid="chat-row-menu"
+              className="absolute right-1.5 top-1/2 grid h-7 w-7 -translate-y-1/2 place-items-center rounded-full bg-up-pane/90 text-muted-foreground opacity-0 shadow-sm outline-none transition-opacity hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100 data-[state=open]:opacity-100"
             >
-              {unreadLabel(conversation.unread)}
-            </span>
-          )}
-        </span>
-      </span>
-    </Link>
+              <ChevronDown className="h-4 w-4" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="min-w-[160px]">
+            {onTogglePin && (
+              <DropdownMenuItem data-testid="chat-action-pin" onSelect={onTogglePin}>
+                {pinned ? <PinOff className="h-4 w-4 opacity-70" /> : <Pin className="h-4 w-4 opacity-70" />}
+                {pinned ? "Unpin chat" : "Pin chat"}
+              </DropdownMenuItem>
+            )}
+            {onToggleMute && (
+              <DropdownMenuItem data-testid="chat-action-mute" onSelect={onToggleMute}>
+                {muted ? <Bell className="h-4 w-4 opacity-70" /> : <BellOff className="h-4 w-4 opacity-70" />}
+                {muted ? "Unmute" : "Mute notifications"}
+              </DropdownMenuItem>
+            )}
+            {onToggleArchive && (
+              <DropdownMenuItem data-testid="chat-action-archive" onSelect={onToggleArchive}>
+                {archived ? <ArchiveRestore className="h-4 w-4 opacity-70" /> : <Archive className="h-4 w-4 opacity-70" />}
+                {archived ? "Unarchive" : "Archive chat"}
+              </DropdownMenuItem>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+    </div>
   );
 }
 

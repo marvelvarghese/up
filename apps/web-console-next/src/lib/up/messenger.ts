@@ -87,6 +87,7 @@ import {
   type StoredMessage,
 } from "./message-store";
 import {
+  MAX_DISAPPEARING_SECONDS,
   MAX_GROUP_NAME_LENGTH,
   MAX_REACTION_EMOJI_LENGTH,
   MAX_RECEIPT_IDS,
@@ -97,6 +98,7 @@ import {
   decodePayload,
   encodePayload,
   newMessageId,
+  type DisappearingPayload,
   type GroupEvent,
   type GroupPhoto,
   type GroupStatePayload,
@@ -298,6 +300,10 @@ export function conversationFromServer(conversation: PublicConversation, selfId:
           devices: existing?.devices ?? null,
         }),
     left: false,
+    ...(existing?.pinnedAt !== undefined ? { pinnedAt: existing.pinnedAt } : {}),
+    ...(existing?.mutedUntil !== undefined ? { mutedUntil: existing.mutedUntil } : {}),
+    ...(existing?.archived !== undefined ? { archived: existing.archived } : {}),
+    ...(existing?.disappearingSeconds !== undefined ? { disappearingSeconds: existing.disappearingSeconds } : {}),
     last: existing?.last ?? null,
     lastActivityAt: existing?.lastActivityAt ?? conversation.createdAt,
     unread: existing?.unread ?? 0,
@@ -820,6 +826,97 @@ export class Messenger {
     }
   }
 
+  async setPinned(conversationId: string, pinned: boolean): Promise<void> {
+    await this.serial(async () => {
+      const conversation = this.deps.store.conversation(conversationId);
+      if (!conversation) return;
+      await this.deps.store.commit({
+        conversations: [{ ...conversation, pinnedAt: pinned ? this.iso() : null }],
+      });
+    });
+    this.emit({ type: "conversations" });
+  }
+
+  async setMuted(conversationId: string, muted: boolean): Promise<void> {
+    await this.serial(async () => {
+      const conversation = this.deps.store.conversation(conversationId);
+      if (!conversation) return;
+      await this.deps.store.commit({
+        conversations: [{ ...conversation, mutedUntil: muted ? "forever" : null }],
+      });
+    });
+    this.emit({ type: "conversations" });
+  }
+
+  async setArchived(conversationId: string, archived: boolean): Promise<void> {
+    await this.serial(async () => {
+      const conversation = this.deps.store.conversation(conversationId);
+      if (!conversation) return;
+      await this.deps.store.commit({
+        conversations: [{ ...conversation, archived, ...(archived ? { pinnedAt: null } : {}) }],
+      });
+    });
+    this.emit({ type: "conversations" });
+  }
+
+  /** Set disappearing-message timer for a conversation (0 = off) and broadcast to all members/devices (UP6). */
+  async setDisappearing(conversationId: string, seconds: number): Promise<void> {
+    if (!Number.isInteger(seconds) || seconds < 0 || seconds > MAX_DISAPPEARING_SECONDS) {
+      throw new Error("Invalid disappearing messages duration.");
+    }
+    const notice = await this.serial(async () => {
+      const conversation = this.deps.store.conversation(conversationId);
+      if (!conversation || conversation.left) return null;
+      const now = this.iso();
+      const id = (this.deps.newId ?? newMessageId)();
+      const notice: StoredMessage = {
+        id,
+        conversationId,
+        sortAt: now,
+        kind: "disappearing_event",
+        senderUserId: this.deps.userId,
+        mine: true,
+        body: formatDisappearingNotice("You", seconds),
+        sentAt: now,
+      };
+      const updated = this.withLast({ ...conversation, disappearingSeconds: seconds }, notice, 0);
+      const payload: DisappearingPayload = {
+        v: 1,
+        kind: "disappearing",
+        id,
+        conversationId,
+        sentAt: now,
+        expiresInSeconds: seconds,
+      };
+      await this.deps.store.commit({
+        messages: [notice],
+        conversations: [updated],
+        outbox: [{ id, conversationId, createdAt: now, payload, attempt: null, tries: 0 }],
+      });
+      return notice;
+    });
+    if (notice) {
+      this.emit({ type: "messages", conversationId, messages: [notice] });
+      this.emit({ type: "conversations" });
+      this.pump();
+    }
+  }
+
+  /** Search encrypted local message history with zero server requests (UP6). */
+  searchLocalMessages(query: string, limit = 50): Promise<StoredMessage[]> {
+    return this.deps.store.searchMessages(query, limit, this.iso());
+  }
+
+  /** Delete any disappearing messages whose timer has elapsed (UP6). */
+  async pruneExpired(): Promise<void> {
+    const removed = await this.serial(() => this.deps.store.pruneExpiredMessages(this.iso()));
+    if (removed.length === 0) return;
+    for (const item of removed) {
+      this.emit({ type: "removed", conversationId: item.conversationId, ids: item.ids });
+    }
+    this.emit({ type: "conversations" });
+  }
+
   async markRead(conversationId: string): Promise<void> {
     let queuedReceipt = false;
     let changedConv = false;
@@ -969,8 +1066,11 @@ export class Messenger {
     const message = await this.serial(async () => {
       const conversation = this.deps.store.conversation(conversationId);
       if (!conversation) throw new Error("That conversation is not open in this browser.");
-      const now = this.iso();
+      const nowMs = this.deps.now();
+      const now = new Date(nowMs).toISOString();
       const id = (this.deps.newId ?? newMessageId)();
+      const ttl = conversation.disappearingSeconds && conversation.disappearingSeconds > 0 ? conversation.disappearingSeconds : undefined;
+      const expiresAt = ttl ? new Date(nowMs + ttl * 1000).toISOString() : undefined;
       const payload: TextPayload = {
         v: 1,
         kind: "text",
@@ -979,6 +1079,7 @@ export class Messenger {
         sentAt: now,
         body,
         ...(replyTo ? { replyTo } : {}),
+        ...(ttl ? { expiresInSeconds: ttl } : {}),
       };
       const stored: StoredMessage = {
         id,
@@ -991,6 +1092,7 @@ export class Messenger {
         sentAt: now,
         status: this.blockedBy(conversation) ? "blocked" : "pending",
         ...(replyTo ? { replyTo } : {}),
+        ...(expiresAt ? { expiresAt } : {}),
       };
       await this.deps.store.commit({
         messages: [stored],
@@ -1762,7 +1864,12 @@ export class Messenger {
     if (payload.kind === "text") {
       if (!fromSelf) this.setTypingUser(current.id, envelope.senderUserId, false);
       const existing = await store.message(payload.id);
-      if (!existing) {
+      const baseTimeMs = Date.parse(fromSelf ? payload.sentAt : envelope.receivedAt);
+      const expiresAt = payload.expiresInSeconds
+        ? new Date(baseTimeMs + payload.expiresInSeconds * 1000).toISOString()
+        : undefined;
+      const alreadyExpired = Boolean(expiresAt && expiresAt <= this.iso());
+      if (!existing && !alreadyExpired) {
         const viewingNow = !fromSelf && this.viewing === current.id;
         const sendReadNow = viewingNow && this._readReceiptsEnabled;
         const message: StoredMessage = {
@@ -1775,6 +1882,7 @@ export class Messenger {
           body: payload.body,
           sentAt: fromSelf ? payload.sentAt : envelope.receivedAt,
           ...(payload.replyTo ? { replyTo: payload.replyTo } : {}),
+          ...(expiresAt ? { expiresAt } : {}),
           ...(fromSelf ? { status: "sent" as const } : {}),
           ...(sendReadNow ? { readReceiptSent: true } : {}),
         };
@@ -1823,6 +1931,25 @@ export class Messenger {
           }
           changes.outbox = outboxEntries;
         }
+      }
+    } else if (payload.kind === "disappearing") {
+      current = { ...current, disappearingSeconds: payload.expiresInSeconds };
+      const existing = await store.message(payload.id);
+      if (!existing) {
+        const actorName = fromSelf ? "You" : this.name(envelope.senderUserId);
+        const notice: StoredMessage = {
+          id: payload.id,
+          conversationId: current.id,
+          sortAt: envelope.receivedAt,
+          kind: "disappearing_event",
+          senderUserId: envelope.senderUserId,
+          mine: fromSelf,
+          body: formatDisappearingNotice(actorName, payload.expiresInSeconds),
+          sentAt: envelope.receivedAt,
+        };
+        current = this.withLast(current, notice, 0);
+        changes.messages!.push(notice);
+        emitted.push(notice);
       }
     } else if (payload.kind === "reaction") {
       const target = await store.message(payload.targetId);
@@ -1978,11 +2105,35 @@ function address(device: DeviceListEntry): Address {
 type Lane = "text" | "receipt";
 const LANES: readonly Lane[] = ["text", "receipt"];
 
-/** Texts, reactions and group-state updates have their own lane; receipts and Status keys and views (UP7), which are not chat, share the other. */
+/** Texts, reactions, disappearing timer changes and group-state updates have their own lane; receipts and Status keys and views (UP7), which are not chat, share the other. */
 function laneOf(entry: OutboxRecord): Lane {
-  return entry.payload.kind === "text" || entry.payload.kind === "group-state" || entry.payload.kind === "reaction"
+  return entry.payload.kind === "text" ||
+    entry.payload.kind === "group-state" ||
+    entry.payload.kind === "reaction" ||
+    entry.payload.kind === "disappearing"
     ? "text"
     : "receipt";
+}
+
+export function formatDisappearingDuration(seconds: number): string {
+  if (seconds <= 0) return "Off";
+  if (seconds < 60) return `${seconds} seconds`;
+  if (seconds < 3600) {
+    const mins = Math.round(seconds / 60);
+    return mins === 1 ? "1 minute" : `${mins} minutes`;
+  }
+  if (seconds < 86_400) {
+    const hrs = Math.round(seconds / 3600);
+    return hrs === 1 ? "1 hour" : `${hrs} hours`;
+  }
+  const days = Math.round(seconds / 86_400);
+  return days === 1 ? "24 hours" : `${days} days`;
+}
+
+function formatDisappearingNotice(actorName: string, seconds: number): string {
+  return seconds > 0
+    ? `${actorName} turned on disappearing messages (${formatDisappearingDuration(seconds)})`
+    : `${actorName} turned off disappearing messages`;
 }
 
 function randomUuid(): string {

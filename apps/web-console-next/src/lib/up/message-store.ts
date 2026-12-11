@@ -32,7 +32,9 @@ export type MessageKind =
   /** "Ben's security code changed": a notice in the thread. */
   | "identity_changed"
   /** A group state/membership notice: created, renamed, photo changed, added/removed/left (UP4). */
-  | "group_event";
+  | "group_event"
+  /** A disappearing-messages timer change notice (UP6). */
+  | "disappearing_event";
 
 export interface StoredMessage {
   /** The client message id (text), or the envelope id (`env_…`) / a local id for notices. */
@@ -56,6 +58,8 @@ export interface StoredMessage {
   reactions?: Record<string, string>;
   /** Incoming messages only: true once we queued a `read` receipt for this message (UP6). */
   readReceiptSent?: boolean;
+  /** Disappearing message expiry timestamp (ISO 8601, UP6). */
+  expiresAt?: string;
 }
 
 export interface LastMessage {
@@ -86,6 +90,14 @@ export interface ConversationRecord {
   senderKeyDistributedTo?: string[];
   /** True once this member left or was removed from the group (UP4). */
   left?: boolean;
+  /** Pin timestamp (ISO 8601); pinned chats stay at the top of the list (UP6). */
+  pinnedAt?: string | null;
+  /** Mute state: `"forever"` or an ISO 8601 timestamp; muted chats do not notify (UP6). */
+  mutedUntil?: string | null;
+  /** True when the chat is moved to Archived (UP6). */
+  archived?: boolean;
+  /** Disappearing-messages timer in seconds (0 or undefined = off, UP6). */
+  disappearingSeconds?: number;
   /** The devices to encrypt to, as the server last said (409 or bundles). Null: not known yet. */
   devices: DeviceListEntry[] | null;
   last: LastMessage | null;
@@ -304,6 +316,73 @@ export class MessageStore {
     return out.reverse();
   }
 
+  /**
+   * Search local encrypted message history for a case-insensitive substring
+   * (UP6). Zero network requests; skips expired disappearing messages.
+   */
+  async searchMessages(query: string, limit = 50, nowIso = new Date().toISOString()): Promise<StoredMessage[]> {
+    const needle = query.trim().toLowerCase();
+    if (!needle) return [];
+    const records = await this.backend.getAll("messages");
+    const matches: StoredMessage[] = [];
+    for (const record of records) {
+      const value = await this.open<StoredMessage>("messages", record);
+      if (!value || value.kind !== "text" || !value.body) continue;
+      if (value.expiresAt && value.expiresAt <= nowIso) continue;
+      if (value.body.toLowerCase().includes(needle)) matches.push(value);
+    }
+    matches.sort((a, b) => (messageSortKey(a) < messageSortKey(b) ? 1 : -1));
+    return matches.slice(0, limit);
+  }
+
+  /**
+   * Delete every disappearing message whose `expiresAt <= nowIso` and update
+   * affected conversation previews (UP6).
+   */
+  async pruneExpiredMessages(nowIso: string): Promise<{ conversationId: string; ids: string[] }[]> {
+    const records = await this.backend.getAll("messages");
+    const expiredByConv = new Map<string, string[]>();
+    const allExpiredIds: string[] = [];
+    for (const record of records) {
+      const value = await this.open<StoredMessage>("messages", record);
+      if (!value || !value.expiresAt || value.expiresAt > nowIso) continue;
+      allExpiredIds.push(value.id);
+      const list = expiredByConv.get(value.conversationId) ?? [];
+      list.push(value.id);
+      expiredByConv.set(value.conversationId, list);
+    }
+    if (allExpiredIds.length === 0) return [];
+
+    const expiredSet = new Set(allExpiredIds);
+    const updatedConvs: ConversationRecord[] = [];
+    for (const [conversationId] of expiredByConv) {
+      const conv = this.conversationCache.get(conversationId);
+      if (!conv || !conv.last || !expiredSet.has(conv.last.id)) continue;
+      const remaining = (await this.page(conversationId, null, 20)).filter((m) => !expiredSet.has(m.id));
+      const latest = remaining[remaining.length - 1] ?? null;
+      updatedConvs.push({
+        ...conv,
+        last: latest
+          ? {
+              id: latest.id,
+              kind: latest.kind,
+              preview: previewOf(latest, () => "Someone"),
+              mine: latest.mine,
+              senderUserId: latest.senderUserId,
+              ...(latest.status ? { status: latest.status } : {}),
+              at: latest.sortAt,
+            }
+          : null,
+      });
+    }
+
+    await this.commit({
+      deleteMessages: allExpiredIds,
+      ...(updatedConvs.length > 0 ? { conversations: updatedConvs } : {}),
+    });
+    return [...expiredByConv.entries()].map(([conversationId, ids]) => ({ conversationId, ids }));
+  }
+
   hasEnvelope(id: string): Promise<boolean> {
     return this.backend.hasEnvelope(id);
   }
@@ -387,6 +466,8 @@ export function previewOf(message: StoredMessage, names: (userId: string) => str
       return `${names(message.subjectUserId ?? message.senderUserId)}'s security code changed`;
     case "group_event":
       return (message.body ?? "Group updated").slice(0, 120);
+    case "disappearing_event":
+      return (message.body ?? "Disappearing messages updated").slice(0, 120);
   }
 }
 

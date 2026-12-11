@@ -2,11 +2,13 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ChevronRight, LockKeyhole, ShieldAlert, ShieldCheck, X } from "lucide-react";
+import { ChevronRight, LockKeyhole, ShieldAlert, ShieldCheck, Timer, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/cn";
+import type { ConversationRecord } from "@/lib/up/message-store";
+import { formatDisappearingDuration } from "@/lib/up/messenger";
 import { personName, type Person } from "@/lib/up/people";
 import { encodeQr, qrPath } from "@/lib/up/qr";
 import { chatPanelPath, chatPath } from "@/lib/up/routes";
@@ -50,7 +52,7 @@ export function ChatPanel({ chatId, panel, backHref }: { chatId: string; panel: 
         ) : !person ? (
           <p className="p-8 text-center text-sm text-muted-foreground">There is no one here by that address.</p>
         ) : panel === "info" ? (
-          <ContactInfo person={person} safetyHref={chatPanelPath(org.slug, chatId, "safety")} />
+          <ContactInfo person={person} conversation={conversation} safetyHref={chatPanelPath(org.slug, chatId, "safety")} />
         ) : (
           <SafetyNumber person={person} />
         )}
@@ -75,7 +77,24 @@ function PanelHeader({ title, backHref, closeHref }: { title: string; backHref: 
   );
 }
 
-function ContactInfo({ person, safetyHref }: { person: Person; safetyHref: string }) {
+const DISAPPEARING_OPTIONS = [
+  { label: "Off", seconds: 0 },
+  { label: "30 seconds", seconds: 30 },
+  { label: "5 minutes", seconds: 300 },
+  { label: "1 hour", seconds: 3600 },
+  { label: "24 hours", seconds: 86_400 },
+  { label: "7 days", seconds: 604_800 },
+] as const;
+
+function ContactInfo({
+  person,
+  conversation,
+  safetyHref,
+}: {
+  person: Person;
+  conversation: ConversationRecord | null;
+  safetyHref: string;
+}) {
   const { messenger } = useMessenger();
   const contact = useContact(person.userId);
   const name = personName(person);
@@ -158,6 +177,32 @@ function ContactInfo({ person, safetyHref }: { person: Person; safetyHref: strin
           )}
           <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
         </Link>
+        {conversation && (
+          <div className="flex items-center gap-4 border-t px-5 py-3.5">
+            <Timer className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden />
+            <div className="min-w-0 flex-1">
+              <label htmlFor="disappearing-select" className="block text-sm font-medium">
+                Disappearing messages
+              </label>
+              <p className="text-xs text-muted-foreground">
+                {formatDisappearingDuration(conversation.disappearingSeconds ?? 0)}
+              </p>
+            </div>
+            <select
+              id="disappearing-select"
+              data-testid="disappearing-select"
+              value={String(conversation.disappearingSeconds ?? 0)}
+              onChange={(event) => void messenger?.setDisappearing(conversation.id, Number(event.target.value))}
+              className="h-8 rounded-md border bg-background px-2 text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {DISAPPEARING_OPTIONS.map((opt) => (
+                <option key={opt.seconds} value={String(opt.seconds)}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
       </div>
     </>
   );

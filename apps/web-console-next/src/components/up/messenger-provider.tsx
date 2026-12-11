@@ -136,9 +136,13 @@ export function MessengerProvider({ children }: { children: React.ReactNode }) {
 
     const online = () => socketRef.current?.reconnectNow();
     window.addEventListener("online", online);
+    const pruneTimer = window.setInterval(() => {
+      void built?.messenger.pruneExpired();
+    }, 5_000);
     return () => {
       cancelled = true;
       window.removeEventListener("online", online);
+      window.clearInterval(pruneTimer);
       socketRef.current = null;
       setMessenger(null);
       setConnection("stopped");
