@@ -32,6 +32,24 @@ function wrangler(...rest) {
   return execFileSync("pnpm", ["exec", "wrangler", ...rest], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 }
 
+const ANSI_RE = /\u001b\[[0-9;]*m/g;
+
+/**
+ * Why wrangler failed, in its own words: every non-empty line of its error
+ * output without colour codes, the Cloudflare API code included (for example
+ * 10042, R2 not enabled on the account, or 10000, a token without R2
+ * permission). Wrangler prints the account id only as part of an API path,
+ * and CI masks it as a secret.
+ */
+function reason(error) {
+  const text = `${error?.stderr ?? ""}\n${error?.stdout ?? ""}`.replace(ANSI_RE, "");
+  const lines = text
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((l) => l && !/^(🪵|Logs were written|If you think this is a bug|⛅️|─+$)/.test(l));
+  return lines.length > 0 ? lines.slice(0, 12).map((l) => l.slice(0, 300)) : [String(error?.message ?? "unknown error").slice(0, 300)];
+}
+
 function ensureBucket(name) {
   try {
     const listed = wrangler("r2", "bucket", "list");
@@ -43,8 +61,8 @@ function ensureBucket(name) {
     console.log(`r2-attachments: created ${name}`);
     return true;
   } catch (error) {
-    const detail = String(error?.stderr ?? error?.message ?? "").split("\n").find((l) => /error|✘/i.test(l)) ?? "unknown error";
-    console.log(`r2-attachments: ${name} unavailable (${detail.trim().slice(0, 200)})`);
+    console.log(`r2-attachments: ${name} unavailable`);
+    for (const line of reason(error)) console.log(`r2-attachments:   ${line}`);
     return false;
   }
 }

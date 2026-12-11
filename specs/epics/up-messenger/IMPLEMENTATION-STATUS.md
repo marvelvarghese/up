@@ -11,7 +11,7 @@ the code departed from `design.md`.
 | UP2 — people (UP-6) | Built: a directory every member can read, invitations a signed-in person can see and accept without a token, leaving, plan limits that fit a messenger, and identity-worker taken off the public internet. Not live until merged: the merge applies migrations 210 and 220 and deploys six Workers | UP-6 |
 | UP3 — one-to-one messages | Built: the server half (UP-5) and the client half (UP-7: the chat, encrypt and send with the device-list retry, live receive, ticks, safety numbers; the lab page removed). Every "done when" line that can be true before a deploy is true; the two about prod need a live environment | UP-5, UP-7 |
 | UP4 — groups and a second device | Built: groups (UP-13, #15 — verified live on stage: 801 ms sender-key delivery, encrypted rename, Groups chip, sender names & avatars) and device linking (UP-14 — QR/code ECDH-wrapped identity handover, Settings → Linked devices, live revoke) | UP-13 #15, UP-14 |
-| UP5 — attachments and push | Built: Web Push wake-ups and the installable PWA (UP-16, #18), and encrypted attachments — images, files, voice notes in R2, 25 MB cap (UP-15). The prod "done when" lines for attachments need the merge to deploy and a live check | UP-16 #18, UP-15 |
+| UP5 — attachments and push | Built: Web Push wake-ups and the installable PWA (UP-16, #18), and encrypted attachments — images, files, voice notes, 25 MB cap (UP-15, #21: deployed to stage and prod 2026-12-11, but **running on the fallback**: the deploy could not create the R2 buckets, so uploads answer 503 until R2 is available to the workspace's Cloudflare token) | UP-16 #18, UP-15 #21 |
 | UP6 — the chat feels finished | Built: replies with quotes, reactions, the read-receipts toggle and typing (UP-17, #19); local search, pin/mute/archive and disappearing messages (UP-18, #20). Recorded here by UP-15; not re-verified on stage by it | UP-17 #19, UP-18 #20 |
 | UP7 — the sign-in screen (UP-8) | Built: the login page is a WhatsApp-style welcome, email, six-box code and "Profile info" flow; onboarding and `/join` restyled to match; the "Bearer token" tab removed. Not live until merged | UP-8 |
 | UP7 — profiles and Status | Server half built (UP-9): profile photos and the about line, end-to-end encrypted Status that expires after 24 hours, the membership batch check, and the members-list fix. Migrations 230 and 231. Not live until merged; the client half (uploading a photo, encrypting Status, sending its key) is a separate task | UP-9 |
@@ -1674,3 +1674,29 @@ binds it. Read the pre-deploy step's log to see which happened.
 - No thumbnails: a photo downloads in full before it shows, and each device
   downloads it once per page load (object URLs are not persisted).
 - Images are sent as picked; nothing is re-encoded or resized.
+
+### UP-15 on stage and prod (2026-12-11, after #21 merged as `1b1b302`)
+
+- The merge's CI run deployed `up-messaging-worker-stage` and
+  `up-messaging-worker-prod`; every job passed.
+- **R2 was not bound in either environment.** The pre-deploy logged, for
+  both `up-attachments-stage` and `up-attachments-prod`, "A request to the
+  Cloudflare API (/accounts/***/r2/buckets) failed", then dropped the binding
+  as designed. That log printed only the first error line, so the Cloudflare
+  code was not recorded; the pre-deploy now prints wrangler's whole reason
+  with its `[code: …]` lines.
+- Stage, signed in as `up-test-a@example.com` in `up-test-group`:
+  - `POST …/attachments` with a 4 KiB body: **503 `attachments_unavailable`**
+    (the fallback, as intended).
+  - `POST …/attachments` with 25 MiB + 4125 bytes: **413
+    `attachment_too_large`**, refused at the edge.
+  - Signed out, both routes answer 401, not 404: the routes are deployed.
+- Not yet verified, because no upload can succeed: a photo opening for the
+  recipient, and a voice note recorded and played back.
+
+**What unblocks it (the workspace owner).** In the Cloudflare dashboard, open
+R2 once and accept the plan if it was never enabled (API code 10042), and
+give the workspace's Cloudflare API token "Workers R2 Storage: Edit" (a
+missing permission shows as 10000). The next messaging-worker deploy then
+creates both buckets and binds them; no code change is needed. Then re-run
+the two checks above with `up-test-a` and `up-test-b`.
