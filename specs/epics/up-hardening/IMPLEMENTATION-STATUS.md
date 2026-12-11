@@ -5,10 +5,10 @@ the code departed from the epic's README.
 
 | Task | State | PR |
 |---|---|---|
-| HD-1 — strict CSP, integrity, build provenance | Built; live once merged and deployed | HD-1 |
+| HD-1 — strict CSP, integrity, build provenance | Merged | #23 |
 | HD-2 — Firefox, Safari, mobile browsers | | |
-| HD-3 — threat model, review, abuse limits | | |
-| HD-4 — observability and runbooks | | |
+| HD-3 — threat model, review, abuse limits | Built; tests only, no runtime change | #25 |
+| HD-4 — observability and runbooks | Built; live once merged and deployed | HD-4 |
 
 ## HD-1 — strict CSP, integrity and build provenance
 
@@ -80,3 +80,77 @@ the code departed from the epic's README.
 - Safari and Firefox under the policy: HD-2 adds those browsers to CI.
 - The CI job summary on the deploy run, and "Check this build" on stage:
   need the merge.
+
+## HD-3 — threat model, route review and abuse limits
+
+**What shipped**
+
+- `specs/epics/up-hardening/threat-model.md`: assets (A1–A11), actors
+  (T1–T8), each threat with its mitigation and the test that holds it, the
+  limits table, and eight residual risks.
+- `tests/messaging-worker/src/route-authorization.test.ts`: every route of
+  the messaging worker refuses a request with no actor (401) and a signed-in
+  non-member (never 2xx, never 5xx, no ids in the answer); the socket upgrade
+  refuses a missing or unknown ticket. It reads `router.ts` and fails when a
+  route is added without a row.
+- `tests/api-edge/src/hardening-limits.test.ts`:
+  - every messaging route at the edge answers 401 without a session and
+    forwards nothing; the socket upgrade forwards no identity, no bearer and
+    no query string; it too fails on a new, unlisted route;
+  - every other route family at the edge (workspaces, members, photos,
+    directory, invitations, API keys, projects, audit, notifications,
+    webhooks, integrations, billing, usage, config, session) answers 401 or
+    404 without a session and calls no worker but identity;
+  - the limits table in the threat model equals `rate-limit.ts`, family by
+    family, account caps included;
+  - sends, prekey bundles, Status posts and attachment uploads each answer
+    429 one request past their per-caller budget, and stop forwarding.
+
+**Verified**: both new suites pass (54 and 67 tests); the fleet-exposure
+guard still passes; `pnpm typecheck` and `pnpm lint` pass. The 12 api-edge
+failures in `auth-`, `org-` and `project-facade` read a rendered
+`wrangler.jsonc` and fail on `main` the same way.
+
+**Departures**: none from the contract. The review found no route without
+an authorization check, so no runtime code changed. The device socket is
+the one route with no session, by design; the threat model records it and
+the tests hold it.
+## HD-4 — observability and runbooks
+
+**What shipped**
+
+- `apps/messaging-worker/src/metrics.ts`: one content-free JSON line per
+  event (`msg: "metric"`): `send` (outcome, kind, envelopes, live, fan-out
+  ms), `delivery` (acked, latency from send to acknowledgement), `socket`
+  (open, refused, close with code, error), `backlog` (pending and oldest age
+  when a device connects) and `prekeys_exhausted`. Labels come from closed
+  lists and anything else is dropped, so no id and no ciphertext can be
+  logged.
+- Emitted from the send handler and router, the Mailbox (acks, socket
+  life, backlog) and the bundle fetch.
+- Workers Logs on, unsampled, for the messaging worker in every environment
+  (`wrangler.template.jsonc`).
+- `apps/messaging-worker/docs/observability.md`: what each line holds, a live
+  summary per environment (`wrangler tail … | tooling/ops/messaging-health.mjs`),
+  and the Query Builder queries for send success rate, delivery latency,
+  socket errors, backlog and key exhaustion over time.
+- `apps/messaging-worker/docs/runbook.md`: new sections on mailbox backlog,
+  key exhaustion, and rolling back a bad deploy (dashboard or
+  `wrangler rollback`, then a revert on `main`).
+
+**Verified**: messaging-worker tests pass, including a check that, across the
+whole message exchange in `no-plaintext.test.ts`, no log line carries message
+bytes and no metric line carries an id. Also covered: unit tests of the
+line filter and of the summary script, and a config test that Workers Logs
+stays on.
+
+**Departures**
+
+- "Dashboards" are saved Query Builder queries plus a terminal summary, not a
+  hosted dashboard. Workers Logs is what the account has, and nothing else
+  reads it.
+- Sends the edge refuses (no session, 429) never reach this Worker and are
+  not in `send`; the edge's existing rate-limit warnings cover 429s.
+
+**Not yet verified**: metric lines in the stage and prod logs, and the Query
+Builder queries against real data. Both need the merge to deploy.

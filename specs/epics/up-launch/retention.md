@@ -1,0 +1,127 @@
+# Up — data retention
+
+How long the server keeps each kind of data, what removes it, and what goes
+when a person deletes their account (up-launch LN-4). The privacy policy
+(LN-3) is written from this page.
+
+Message content never appears here: it is end-to-end encrypted in the
+browser, and the server only ever holds ciphertext it cannot read.
+
+## How retention is enforced
+
+- **The retention sweep** runs every ten minutes on the messaging worker's
+  Cron Trigger (`apps/messaging-worker/src/scheduled.ts`). It applies every
+  rule in `packages/db/src/retention/index.ts`, in bounded batches, across the
+  database the whole fleet shares, and logs only a count per table.
+- **Mailboxes** (Durable Objects, one per device) delete envelopes when the
+  device acknowledges them, drop any older than 30 days on their own alarm,
+  and keep at most 10,000.
+- **Account deletion** (Settings → Delete account; `DELETE /v1/auth/account`)
+  removes everything kept "while the account exists", below.
+
+`tests/messaging-worker/src/account-deletion.test.ts` checks that every rule
+in the code is listed on this page, that every table the migrations create
+is listed on this page, and that the rules delete what they say and keep the
+rest.
+
+## What Up keeps, table by table
+
+### Accounts and sign-in (identity)
+
+| Table | What it holds | Kept | Removed by |
+|---|---|---|---|
+| `identity_users` | email, name, about | while the account exists | account deletion |
+| `identity_profile_photos` | the profile photo | while the account exists, or until replaced or removed | account deletion |
+| `identity_auth_identities` | the sign-in identities (email) | while the account exists | account deletion |
+| `identity_sessions` | one row per signed-in browser (token hashed) | until 30 days after it expires or is signed out | sweep; account deletion |
+| `identity_login_challenges` | sign-in codes (hashed) | until 1 day after they expire | sweep; account deletion |
+| `identity_security_events` | sign-in history (time, outcome, IP, browser) | 90 days | sweep; account deletion |
+| `identity_service_principals`, `identity_api_keys` | API keys of a workspace (Up's console does not create them) | while the key exists | the workspace's admins |
+
+### Workspaces and people (membership)
+
+| Table | What it holds | Kept | Removed by |
+|---|---|---|---|
+| `membership_organizations` | a workspace's name and slug | while the workspace has members | account deletion of its only member (name and slug replaced, marked deleted) |
+| `membership_organization_members` | who is in which workspace | while the account exists | account deletion |
+| `membership_role_assignments` | each member's role | while the account exists | account deletion |
+| `membership_organization_invitations` | invitations: email invited, role, inviter | until 90 days after sending, once accepted, revoked or expired | sweep; account deletion (invitations to them) |
+
+### Messaging
+
+| Table | What it holds | Kept | Removed by |
+|---|---|---|---|
+| `messaging_devices` | each device's public identity key, name, number | while the account exists (a revoked device's row stays so its number is never reused) | account deletion |
+| `messaging_prekeys` | public prekeys | until 7 days after a one-time key is handed out; signed and last-resort keys while the device exists | sweep; account deletion |
+| `messaging_push_subscriptions` | a device's Web Push endpoint | while the device is active | revocation; account deletion |
+| `messaging_device_links` | a pending device link (ephemeral public keys, wrapped identity) | until it expires (minutes) | sweep; account deletion |
+| `messaging_conversations` | a conversation's id, kind and creator | while it has a member | account deletion of its last member |
+| `messaging_conversation_members` | who is in which conversation | while the account exists | account deletion |
+| `messaging_status_items` | Status ciphertext | 24 hours | sweep (and the Status sweep); account deletion |
+| Mailbox envelopes (Durable Object storage) | message ciphertext waiting for a device | until acknowledged, at most 30 days | the Mailbox; revocation and account deletion delete a device's whole Mailbox |
+| Attachments (R2, `up-attachments-<env>`) | attachment ciphertext | see below | see below |
+
+**Attachments** are encrypted in the browser; the key is only inside the
+message. They are not yet deleted when their message expires or the account
+is deleted (up-hardening R6). The R2 bucket is not bound in stage or prod yet
+(the UP-15 fallback), so nothing is stored there today.
+
+### Mail (notifications)
+
+| Table | What it holds | Kept | Removed by |
+|---|---|---|---|
+| `notifications_notifications` | mail sent: address, template data (a sign-in code, an invitation link) | 30 days after it was queued | sweep; account deletion (mail to their address) |
+| `notifications_notification_attempts` | delivery attempts of that mail | 30 days | sweep; account deletion |
+| `notifications_notification_preferences` | mail preferences (Up's console sets none) | while the account exists | — |
+| `notifications_notification_suppressions` | addresses that bounced or complained | while needed to stop sending to them | the operator |
+
+### Workspace audit
+
+| Table | What it holds | Kept | Removed by |
+|---|---|---|---|
+| `events_audit_entries` | what happened in a workspace and who did it (an opaque id, not an email) | 365 days | sweep |
+| `events_event_log` | the events behind the audit entries | 365 days, once no audit entry refers to them | sweep |
+
+A deleted account's opaque id stays in its workspaces' audit entries until
+they age out: the record that "a member registered a device" is the
+workspace's, and names no one once the account is gone.
+
+### Platform tables Up does not use
+
+These come from the baseline the product was built on. Up's console and
+workers never write a person's data to them; they are listed so that nothing
+in the database is unaccounted for, and are empty unless an operator uses the
+baseline features directly.
+
+| Table | Kept |
+|---|---|
+| `_migrations_applied` | always (the schema's own record) |
+| `billing_billing_customers`, `billing_entitlements`, `billing_entitlement_decision_observations`, `billing_invoices`, `billing_plans`, `billing_subscriptions` | while the workspace exists |
+| `config_feature_flags`, `config_secret_metadata`, `config_settings` | while the workspace exists |
+| `integrations_connections`, `integrations_github_installations`, `integrations_inbound_deliveries`, `integrations_installation_tokens`, `integrations_repo_links` | while the integration exists |
+| `metering_quota_definitions`, `metering_quota_violations`, `metering_usage_records`, `metering_usage_rollups` | while the workspace exists |
+| `projects_projects`, `projects_environments` | while the workspace exists |
+| `support_support_action_records` | while the workspace exists |
+| `webhooks_webhook_endpoints`, `webhooks_webhook_subscriptions`, `webhooks_webhook_delivery_attempts`, `webhooks_webhook_dispatch_cursor` | while the endpoint exists |
+
+## Deleting an account
+
+The person types their email to confirm. Nothing is deleted while they are
+the last owner of a workspace that still has other members: they make someone
+else an owner first. Then, in order:
+
+1. every device's Mailbox is revoked, which deletes every envelope waiting
+   for it;
+2. devices, prekeys, push subscriptions, device-link requests, Status items
+   and conversation places are deleted, and conversations left with no
+   member;
+3. memberships, roles and invitations to their address are deleted, and
+   workspaces where they were the only member are emptied and marked deleted;
+4. sessions, sign-in codes and history, the mail sent to them, their sign-in
+   identities, profile photo and the account itself are deleted.
+
+Every step can be repeated safely, so a failure part-way is fixed by asking
+again. What stays: messages already delivered, which live only on the other
+members' devices; envelopes they sent that are still waiting in someone
+else's Mailbox (ciphertext only that device can read, gone within 30 days);
+and audit entries with their opaque id, until they age out.

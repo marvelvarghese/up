@@ -1,3 +1,4 @@
+import { emitMetric } from "../metrics.js";
 import type {
   DeliveryIncompleteDetails,
   DeviceListEntry,
@@ -218,7 +219,10 @@ export async function handleSendMessage(
   // An ephemeral envelope that could not be offered is simply gone: that is
   // what ephemeral means. A stored one that could not be stored is a message
   // someone will not get, and the sender has to know.
+  const live = outcomes.filter((o) => o.outcome === "stored" && o.deliveredLive).length;
+  const kind = input.ephemeral ? "ephemeral" : "message";
   if (failed.length > 0 && !input.ephemeral) {
+    emitMetric("send", { outcome: "delivery_incomplete", kind, envelopes: input.envelopes.length, live, ms: Date.now() - sentAt });
     const details: DeliveryIncompleteDetails = { delivered: stored, failed };
     return timed(errorResponse(
       MESSAGING_ERROR_CODES.DELIVERY_INCOMPLETE,
@@ -231,6 +235,7 @@ export async function handleSendMessage(
 
   // The answer never says whether a recipient's socket was open: that would
   // be presence, and the server has none to give.
+  emitMetric("send", { outcome: "ok", kind, envelopes: input.envelopes.length, live, ms: Date.now() - sentAt });
   const body: SendMessageResponse = { sentAt: new Date(sentAt).toISOString(), envelopes: stored, dropped };
   return timed(successResponse(body, requestId, 201));
 }

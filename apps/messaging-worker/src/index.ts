@@ -1,6 +1,6 @@
 import type { Env } from "./env.js";
 import { route } from "./router.js";
-import { sweepExpiredStatus } from "./scheduled.js";
+import { sweepExpiredStatus, sweepRetention } from "./scheduled.js";
 
 // The Mailbox Durable Object class (one per device). It must be exported from
 // the Worker's entry module for the runtime to instantiate it behind the
@@ -16,5 +16,6 @@ export default {
   // Status items more than 24 hours old.
   async scheduled(_controller: ScheduledController, env: Env, _ctx: ExecutionContext): Promise<void> {
     await sweepExpiredStatus(env);
+    await sweepRetention(env);
   },
 } satisfies ExportedHandler<Env>;

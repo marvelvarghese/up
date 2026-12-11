@@ -555,6 +555,20 @@ export class DeviceSession<C extends CryptoPort = CryptoPort> {
    * the caller has confirmed that with the member. Throws, changing nothing
    * here, if the server could not be told.
    */
+  /**
+   * Forget this browser's keys without telling the server: for after the
+   * account was deleted (LN-4), when the server has already dropped the
+   * device and would refuse the revocation.
+   */
+  async discardLocal(): Promise<void> {
+    const crypto = this.crypto;
+    ++this.generation;
+    this.crypto = null;
+    this.record = undefined;
+    if (crypto) await crypto.destroy();
+    this.set({ status: "signed_out" });
+  }
+
   async signOutThisDevice(): Promise<void> {
     const crypto = this.crypto;
     const record = this.record;

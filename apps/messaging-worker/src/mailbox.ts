@@ -1,3 +1,4 @@
+import { closeReason, emitMetric } from "./metrics.js";
 import {
   MAILBOX_CLOSE_CODES,
   MAILBOX_FRAME_VERSION,
@@ -394,9 +395,24 @@ export class Mailbox {
       .map((id) => id.slice(4));
     if (wanted.length === 0) return 0;
     // One JSON parameter: SQLite here binds at most 100 values a statement.
-    return this.sql
-      .exec("DELETE FROM envelopes WHERE id IN (SELECT value FROM json_each(?)) RETURNING id", JSON.stringify(wanted))
-      .toArray().length;
+    const gone = this.sql
+      .exec<{ id: string; received_at: number }>(
+        "DELETE FROM envelopes WHERE id IN (SELECT value FROM json_each(?)) RETURNING id, received_at",
+        JSON.stringify(wanted),
+      )
+      .toArray();
+    if (gone.length > 0) {
+      // Delivery health (HD-4): how long envelopes waited between the send
+      // and the device's acknowledgement. Counts and durations only.
+      const now = Date.now();
+      const waits = gone.map((row) => Math.max(0, now - Number(row.received_at)));
+      emitMetric("delivery", {
+        acked: gone.length,
+        latency_ms_max: Math.max(...waits),
+        latency_ms_sum: waits.reduce((a, b) => a + b, 0),
+      });
+    }
+    return gone.length;
   }
 
   // ── Socket tickets ────────────────────────────────────────
@@ -436,14 +452,21 @@ export class Mailbox {
   // ── The socket ────────────────────────────────────────────
 
   private openSocket(request: Request): Response {
-    if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") return refused(426, "upgrade_required");
-    if (this.revoked) return refused(410, "revoked");
+    if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") {
+      emitMetric("socket", { event: "refused", reason: "upgrade_required" });
+      return refused(426, "upgrade_required");
+    }
+    if (this.revoked) {
+      emitMetric("socket", { event: "refused", reason: "revoked" });
+      return refused(410, "revoked");
+    }
 
     const hash = request.headers.get(MAILBOX_HEADERS.ticketHash);
     const userId = request.headers.get(MAILBOX_HEADERS.userId);
     const orgId = request.headers.get(MAILBOX_HEADERS.orgId);
     const deviceId = request.headers.get(MAILBOX_HEADERS.deviceId);
     if (!hash || !userId || !orgId || !deviceId || !this.redeemTicket(hash, userId, orgId)) {
+      emitMetric("socket", { event: "refused", reason: "invalid_ticket" });
       return refused(401, "invalid_ticket");
     }
 
@@ -465,7 +488,15 @@ export class Mailbox {
     // Everything still stored, oldest first, before anything that arrives
     // later. No other event can run between these sends, so a delivery that
     // lands during a reconnect is pushed after the backlog, never inside it.
-    const pending = Number(this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM envelopes").one().n);
+    const backlog = this.sql
+      .exec<{ n: number; oldest: number | null }>("SELECT COUNT(*) AS n, MIN(received_at) AS oldest FROM envelopes")
+      .one();
+    const pending = Number(backlog.n);
+    emitMetric("socket", { event: "open" });
+    emitMetric("backlog", {
+      pending,
+      oldest_seconds: backlog.oldest === null ? 0 : Math.max(0, (Date.now() - Number(backlog.oldest)) / 1000),
+    });
     this.sendTo(server, { v: MAILBOX_FRAME_VERSION, type: "hello", deviceId, pending });
     for (const row of this.sql.exec<EnvelopeRow>("SELECT * FROM envelopes ORDER BY id")) {
       this.sendTo(server, { v: MAILBOX_FRAME_VERSION, type: "envelope", envelope: toReceived(row) });
@@ -530,6 +561,13 @@ export class Mailbox {
    * handshake either way. Nothing else to clean up: there is no state here.
    */
   webSocketClose(socket: WebSocket, code: number, reason: string): void {
+    const opened = (socket.deserializeAttachment() as SocketAttachment | null)?.connectedAt;
+    emitMetric("socket", {
+      event: "close",
+      reason: code === MAILBOX_CLOSE_CODES.REPLACED ? "replaced" : closeReason(code),
+      code,
+      ...(typeof opened === "number" ? { seconds: (Date.now() - opened) / 1000 } : {}),
+    });
     try {
       socket.close(code, reason);
     } catch {
@@ -543,6 +581,7 @@ export class Mailbox {
   }
 
   webSocketError(socket: WebSocket): void {
+    emitMetric("socket", { event: "error" });
     try {
       socket.close(1011, "socket error");
     } catch {
