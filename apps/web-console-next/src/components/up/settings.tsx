@@ -12,6 +12,7 @@ import {
   CircleUser,
   Info,
   Laptop,
+  Link2,
   LogOut,
   Monitor,
   Moon,
@@ -24,6 +25,7 @@ import { cryptoModuleInfo } from "@saas/crypto";
 import type { PublicDevice } from "@saas/contracts/messaging";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -33,6 +35,7 @@ import { wrap } from "@/lib/api";
 import { brandName } from "@/lib/app-config";
 import { cn } from "@/lib/cn";
 import { clearLastOrgSlug } from "@/lib/last-org";
+import { parseLinkCodeInput, wrapIdentityForLink } from "@/lib/up/device-link";
 import { qk, useApiQuery } from "@/lib/query";
 import { useSession } from "@/lib/session";
 import { isNotFound, leaveWorkspace } from "@/lib/up/api";
@@ -137,10 +140,25 @@ export function SettingsDetail({ section, backHref }: { section: SettingsSection
   );
 }
 
-function Panel({ title, children, testid }: { title?: string; children: React.ReactNode; testid?: string }) {
+function Panel({
+  title,
+  action,
+  children,
+  testid,
+}: {
+  title?: string;
+  action?: React.ReactNode;
+  children: React.ReactNode;
+  testid?: string;
+}) {
   return (
     <section className="rounded-xl border bg-up-pane p-4" data-testid={testid}>
-      {title && <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{title}</h3>}
+      {(title || action) && (
+        <div className="mb-3 flex items-center justify-between gap-2">
+          {title && <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{title}</h3>}
+          {action}
+        </div>
+      )}
       {children}
     </section>
   );
@@ -369,7 +387,7 @@ function formatWhen(iso: string): string {
 }
 
 function DevicesSection() {
-  const { org } = useWorkspace();
+  const { org, user } = useWorkspace();
   const { client } = useSession();
   const { state, session } = useDevice();
   const { toast } = useToast();
@@ -378,12 +396,57 @@ function DevicesSection() {
   );
   const [revoking, setRevoking] = React.useState<PublicDevice | null>(null);
   const [leaving, setLeaving] = React.useState(false);
+  const [linkOpen, setLinkOpen] = React.useState(false);
+  const [linkInput, setLinkInput] = React.useState("");
+  const [approving, setApproving] = React.useState(false);
+  const [linkError, setLinkError] = React.useState<string | null>(null);
 
   const thisDeviceId = state.status === "ready" ? state.device.deviceId : null;
   const rows = [...(devices.data ?? [])].sort((a, b) =>
     a.id === thisDeviceId ? -1 : b.id === thisDeviceId ? 1 : b.lastSeenAt.localeCompare(a.lastSeenAt),
   );
   const onlyDevice = rows.length <= 1;
+
+  const approveLink = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const code = parseLinkCodeInput(linkInput);
+    if (!code) {
+      setLinkError("Enter the 8-character code shown on the new browser.");
+      return;
+    }
+    const store = session?.store;
+    if (!store) {
+      setLinkError("This browser's keys are not ready yet.");
+      return;
+    }
+    setApproving(true);
+    setLinkError(null);
+    try {
+      const { link } = await client.messaging.getDeviceLink(org.id, code);
+      if (link.status !== "pending") {
+        setLinkError("That code has already been used.");
+        return;
+      }
+      const identityKeyPair = await store.exportIdentityKeyPair();
+      const wrapped = await wrapIdentityForLink({
+        identityKeyPair,
+        peerPublicKeyBase64: link.ephemeralPublicKey,
+        orgId: org.id,
+        userId: user.id,
+        code: link.code,
+      });
+      await client.messaging.approveDeviceLink(org.id, link.code, wrapped);
+      toast({ kind: "success", title: `Approved ${link.deviceName}` });
+      setLinkOpen(false);
+      setLinkInput("");
+      // Refresh device list shortly after the linked browser finishes registering.
+      setTimeout(() => devices.reload(), 2000);
+    } catch (cause) {
+      setLinkError(cause instanceof Error ? cause.message : "Could not approve that linking code.");
+    } finally {
+      setApproving(false);
+    }
+  };
 
   const revoke = async (device: PublicDevice) => {
     const result = await wrap(() => client.messaging.revokeDevice(org.id, device.id));
@@ -413,10 +476,28 @@ function DevicesSection() {
       {onlyDevice && (
         <Panel testid="devices-notice">
           <OnlyCopyWarning className="text-sm leading-relaxed" />
-          <p className="mt-2 text-xs text-muted-foreground">Linking a second device comes in a later milestone.</p>
+          <p className="mt-2 text-xs text-muted-foreground">
+            Link a second browser below so your keys live in more than one place.
+          </p>
         </Panel>
       )}
-      <Panel title="Your devices" testid="device-list">
+      <Panel
+        title="Linked devices"
+        action={
+          <Button
+            size="sm"
+            data-testid="link-device-button"
+            onClick={() => {
+              setLinkInput("");
+              setLinkError(null);
+              setLinkOpen(true);
+            }}
+          >
+            <Link2 className="h-4 w-4" /> Link a device
+          </Button>
+        }
+        testid="device-list"
+      >
         {devices.loading ? (
           <div className="space-y-3" aria-hidden>
             <Skeleton className="h-12 w-full" />
@@ -494,6 +575,44 @@ function DevicesSection() {
         confirmLabel="Sign out and delete"
         onConfirm={signOutHere}
       />
+      <Dialog open={linkOpen} onOpenChange={(open) => !approving && setLinkOpen(open)}>
+        <DialogContent className="max-w-sm" data-testid="link-device-dialog">
+          <DialogHeader>
+            <DialogTitle>Link a device</DialogTitle>
+            <DialogDescription>
+              Sign in on the new browser, click “Link this browser”, and enter the 8-character code shown there.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={(event) => void approveLink(event)} className="space-y-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="link-code-input">Linking code</Label>
+              <Input
+                id="link-code-input"
+                value={linkInput}
+                onChange={(event) => setLinkInput(event.target.value)}
+                placeholder="XXXX-XXXX"
+                autoComplete="off"
+                autoFocus
+                data-testid="approve-code-input"
+                className="font-mono uppercase tracking-wider"
+              />
+              {linkError && (
+                <p className="text-xs text-destructive" role="alert" data-testid="approve-link-error">
+                  {linkError}
+                </p>
+              )}
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" disabled={approving} onClick={() => setLinkOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" loading={approving} disabled={!linkInput.trim()} data-testid="approve-link-submit">
+                Approve
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

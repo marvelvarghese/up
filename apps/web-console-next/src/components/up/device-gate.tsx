@@ -2,14 +2,23 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { AppWindow, HardDrive, Loader2, MonitorSmartphone, ShieldAlert, ShieldCheck, TriangleAlert } from "lucide-react";
+import { AppWindow, HardDrive, Link2, Loader2, MonitorSmartphone, ShieldAlert, ShieldCheck, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { brandName } from "@/lib/app-config";
 import { useSession } from "@/lib/session";
+import {
+  formatLinkQrPayload,
+  generateLinkKeyPair,
+  unwrapIdentityFromLink,
+  type EphemeralLinkKeyPair,
+} from "@/lib/up/device-link";
+import { thisDeviceName } from "@/lib/up/device-name";
 import type { DeviceState, StartingStep } from "@/lib/up/device-session";
+import { encodeQr, qrPath } from "@/lib/up/qr";
 import { useDevice } from "./device-provider";
 import { UpMark } from "./up-mark";
+import { useWorkspace } from "./workspace-context";
 
 const STEP_TEXT: Record<StartingStep, string> = {
   opening: "Opening your keys…",
@@ -81,29 +90,10 @@ export function DeviceGate({ children }: { children: React.ReactNode }) {
           </p>
         </Screen>
       ) : state.status === "identity_mismatch" ? (
-        <Screen
-          icon={<MonitorSmartphone className="h-6 w-6" />}
-          title="You already use Up somewhere else"
-          actions={
-            <>
-              <Button variant="destructive" data-testid="start-over" onClick={() => setConfirmStartOver(true)}>
-                Start over on this browser
-              </Button>
-              <Button variant="ghost" onClick={signOut}>
-                Sign out
-              </Button>
-            </>
-          }
-        >
-          <p>
-            This workspace already has a device for you, in another browser or on another computer, with its own keys.
-            Linking a second device to it is not built yet, so this browser cannot join it.
-          </p>
-          <p>
-            You can keep using Up where you already do. Or start over here: this browser gets new keys and becomes your
-            only device.
-          </p>
-        </Screen>
+        <LinkDeviceScreen
+          onStartOver={() => setConfirmStartOver(true)}
+          onSignOut={signOut}
+        />
       ) : state.status === "revoked" ? (
         <Screen
           icon={<ShieldAlert className="h-6 w-6" />}
@@ -272,5 +262,182 @@ export function OnlyCopyWarning({ className }: { className?: string }) {
       Until you link a second device, this browser is the only copy of your keys and your messages. If its data is
       cleared, or you sign this device out, they are gone. Nobody can restore them, including us.
     </p>
+  );
+}
+
+/**
+ * Shown on `identity_mismatch` (UP4): offers linking this browser to an
+ * existing device via QR code / 8-character code, or starting over with new keys.
+ */
+function LinkDeviceScreen({
+  onStartOver,
+  onSignOut,
+}: {
+  onStartOver: () => void;
+  onSignOut: () => void;
+}) {
+  const { org, user } = useWorkspace();
+  const { client } = useSession();
+  const { session } = useDevice();
+  const [linking, setLinking] = React.useState<{
+    code: string;
+    expiresAt: string;
+    keyPair: EphemeralLinkKeyPair;
+  } | null>(null);
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+
+  const startLinking = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const keyPair = await generateLinkKeyPair();
+      const { link } = await client.messaging.createDeviceLink(org.id, {
+        ephemeralPublicKey: keyPair.publicKeyBase64,
+        deviceName: thisDeviceName(),
+      });
+      setLinking({ code: link.code, expiresAt: link.expiresAt, keyPair });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not start device linking.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Poll until an existing device approves the link, then unwrap and register.
+  React.useEffect(() => {
+    if (!linking || !session) return;
+    let cancelled = false;
+    const poll = async () => {
+      try {
+        const { link } = await client.messaging.getDeviceLink(org.id, linking.code);
+        if (cancelled) return;
+        if (link.status === "approved" && link.approverEphemeralPublicKey && link.wrappedIdentity) {
+          const identityKeyPair = await unwrapIdentityFromLink({
+            privateKey: linking.keyPair.privateKey,
+            approverPublicKeyBase64: link.approverEphemeralPublicKey,
+            wrappedIdentityBase64: link.wrappedIdentity,
+            orgId: org.id,
+            userId: user.id,
+            code: linking.code,
+          });
+          if (cancelled) return;
+          void client.messaging.deleteDeviceLink(org.id, linking.code).catch(() => undefined);
+          await session.linkWithIdentity(identityKeyPair);
+          return;
+        }
+      } catch (cause) {
+        if (cancelled) return;
+        const status = cause && typeof cause === "object" && "status" in cause ? (cause as { status: number }).status : 0;
+        if (status === 404) {
+          setLinking(null);
+          setError("That linking code expired. Generate a new one to try again.");
+          return;
+        }
+      }
+      if (!cancelled) timer = setTimeout(() => void poll(), 1500);
+    };
+    let timer: ReturnType<typeof setTimeout> | null = setTimeout(() => void poll(), 1500);
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [linking, session, client, org.id, user.id]);
+
+  const qr = React.useMemo(() => {
+    if (!linking) return null;
+    try {
+      return encodeQr(new TextEncoder().encode(formatLinkQrPayload(linking.code)));
+    } catch {
+      return null;
+    }
+  }, [linking]);
+
+  if (linking) {
+    return (
+      <Screen
+        icon={<Link2 className="h-6 w-6" />}
+        title="Link this browser"
+        actions={
+          <>
+            <Button
+              variant="outline"
+              onClick={() => {
+                void client.messaging.deleteDeviceLink(org.id, linking.code).catch(() => undefined);
+                setLinking(null);
+              }}
+            >
+              Cancel
+            </Button>
+            <Button variant="ghost" onClick={onSignOut}>
+              Sign out
+            </Button>
+          </>
+        }
+      >
+        <p>
+          On a device where you already use Up, open <strong>Settings → Linked devices → Link a device</strong> and
+          enter this code:
+        </p>
+        <div className="my-4 flex flex-col items-center gap-3">
+          {qr && (
+            <svg
+              viewBox={`0 0 ${qr.size + 8} ${qr.size + 8}`}
+              className="h-44 w-44 rounded-lg bg-white p-1 shadow-sm"
+              shapeRendering="crispEdges"
+              role="img"
+              aria-label="Device linking QR code"
+              data-testid="link-qr"
+            >
+              <path d={qrPath(qr)} fill="#000" />
+            </svg>
+          )}
+          <div
+            className="rounded-xl border bg-up-row px-5 py-2.5 font-mono text-2xl font-semibold tracking-widest text-foreground select-all"
+            data-testid="link-code"
+          >
+            {linking.code}
+          </div>
+          <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+            Waiting for approval…
+          </p>
+        </div>
+      </Screen>
+    );
+  }
+
+  return (
+    <Screen
+      icon={<MonitorSmartphone className="h-6 w-6" />}
+      title="You already use Up somewhere else"
+      actions={
+        <>
+          <Button data-testid="start-link" loading={busy} onClick={() => void startLinking()}>
+            <Link2 className="h-4 w-4" /> Link this browser
+          </Button>
+          <Button variant="destructive" data-testid="start-over" onClick={onStartOver}>
+            Start over on this browser
+          </Button>
+          <Button variant="ghost" onClick={onSignOut}>
+            Sign out
+          </Button>
+        </>
+      }
+    >
+      <p>
+        This workspace already has a device for you, in another browser or on another computer. Link this browser to
+        receive new messages on both devices.
+      </p>
+      <p>
+        Or start over here: this browser gets new keys and becomes your only device (your other devices will be signed
+        out).
+      </p>
+      {error && (
+        <p className="text-xs text-destructive" role="alert" data-testid="link-error">
+          {error}
+        </p>
+      )}
+    </Screen>
   );
 }

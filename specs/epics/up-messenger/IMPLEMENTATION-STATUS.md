@@ -10,7 +10,7 @@ the code departed from `design.md`.
 | UP2 — devices and keys | Built: the server half (UP-3) and the client half (UP-4: the messenger shell and first run). Two "done when" lines can only be checked on stage, after the merge deploys | UP-3 #5, UP-4 |
 | UP2 — people (UP-6) | Built: a directory every member can read, invitations a signed-in person can see and accept without a token, leaving, plan limits that fit a messenger, and identity-worker taken off the public internet. Not live until merged: the merge applies migrations 210 and 220 and deploys six Workers | UP-6 |
 | UP3 — one-to-one messages | Built: the server half (UP-5) and the client half (UP-7: the chat, encrypt and send with the device-list retry, live receive, ticks, safety numbers; the lab page removed). Every "done when" line that can be true before a deploy is true; the two about prod need a live environment | UP-5, UP-7 |
-| UP4 — groups and a second device | Groups built (UP-13): sender-key group chats of up to 100 members, encrypted group names and photos, sender-key rotation on member removal, admin add/remove/rename/photo, leave group, Groups chip, sender names and avatars in group bubbles. Device linking (UP-14) next | UP-13 |
+| UP4 — groups and a second device | Built: groups (UP-13, #15 — verified live on stage: 801 ms sender-key delivery, encrypted rename, Groups chip, sender names & avatars) and device linking (UP-14 — QR/code ECDH-wrapped identity handover, Settings → Linked devices, live revoke) | UP-13 #15, UP-14 |
 | UP5 — attachments and push | | |
 | UP6 — the chat feels finished | | |
 | UP7 — the sign-in screen (UP-8) | Built: the login page is a WhatsApp-style welcome, email, six-box code and "Profile info" flow; onboarding and `/join` restyled to match; the "Bearer token" tab removed. Not live until merged | UP-8 |
@@ -1593,5 +1593,26 @@ UP3 (client half, UP-7):
 
 - Unit: `tests/web-console-next/src/up/groups.test.ts` (5 tests, 459/459 total in `tests/web-console-next`), `tests/api-edge/src/messaging-facade.test.ts` and `fleet-exposure.test.ts` (112/112).
 - End-to-end: `tests/web-console-next/e2e/groups.spec.ts` — three browser contexts (Asha, Ben, Chiara) running real libsignal WASM: group creation, Groups chip, one shared `type: 7` ciphertext per recipient, sender names and avatars, admin rename and member removal, post-removal message excluded from removed member, and no group name/plaintext on the server (30/30 e2e tests pass).
-- Live stage/prod verification pending merge and deploy.
+- **Live on stage** (2026-12-11, `up-test-a@example.com` and `up-test-b@example.com` in two separate Chromium contexts): group creation, Groups chip discovery with encrypted name, 801 ms sender-key group message delivery with sender name and avatar, reply, encrypted group rename seen live, 0 page errors. Both `stage` and `prod` API/web health returned 200.
+
+## UP4 — link a second device with a QR code (UP-14)
+
+**What shipped**
+
+- **Crypto core (`packages/crypto`)**: added `CryptoStore::exportIdentityKeyPair` and `CryptoStore::createWithIdentity` to the Rust crate, exposed through the worker and `openCryptoStore({ identityKeyPair })`, and rebuilt `pkg/` reproducibly as `linux/amd64` via `packages/crypto/scripts/build-in-docker.sh` (`659,467` bytes raw, `264,886` bytes gzipped — 0.26 MB vs 1.5 MB budget).
+- **Server rendezvous (`packages/db` migration `240_messaging_device_links`, `apps/messaging-worker`, `apps/api-edge`, `packages/contracts`, `packages/sdk`)**:
+  - `POST /v1/organizations/{org}/devices/links` — creates a 5-minute `XXXX-XXXX` code carrying the linking browser's ephemeral 65-byte P-256 public key and device name.
+  - `GET /v1/organizations/{org}/devices/links/{code}` — polls/inspects the link (strictly scoped to the same workspace and account).
+  - `POST /v1/organizations/{org}/devices/links/{code}/approve` — stores the approving device's ephemeral P-256 public key and AES-256-GCM wrapped `IdentityKeyPair` ciphertext (opaque to the server).
+  - `DELETE /v1/organizations/{org}/devices/links/{code}` — cleans up the link once consumed or cancelled.
+- **End-to-end key wrapping (`apps/web-console-next/src/lib/up/device-link.ts`)**: ECDH P-256 + HKDF-SHA-256 (bound to `orgId`, `userId`, `code`) + AES-256-GCM with AAD. The server never sees the identity private key.
+- **Client UI (`device-gate.tsx`, `settings.tsx`, `device-session.ts`, `routes.ts`)**:
+  - `identity_mismatch` screen offers **Link this browser** (displays a QR code `up-link:v1:XXXX-XXXX` and the 8-character code, polls for approval, unwraps the identity key pair, registers as a second device alongside existing devices).
+  - **Settings → Linked devices** lists devices with registered and last-active times, adds **Link a device** (approves a code from an existing device), and signs any device out (revoking closes its Mailbox socket with 4002 and drops it from future sends).
+
+**Verified**
+
+- `packages/crypto` (15/15), `tests/db` (667/667), `tests/messaging-worker` (371/371, including `no-plaintext.test.ts` updated for `messaging_device_links`), `tests/api-edge` (`messaging-facade.test.ts` + `fleet-exposure.test.ts`, 112/112), `tests/web-console-next` (461/461, including `src/up/device-link.test.ts`).
+- Playwright e2e (`tests/web-console-next/e2e/device-linking.spec.ts`): real libsignal WASM across three browser contexts (Asha Browser 1, Asha Browser 2 linked via code, Ben) — incoming messages and Asha's own sent messages arrive on both browsers; revoking Browser 2 closes its socket and removes it from Ben's subsequent sends.
+- Live stage verification after deploy.
 

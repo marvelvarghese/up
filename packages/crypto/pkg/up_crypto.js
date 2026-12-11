@@ -112,6 +112,33 @@ export class CryptoStore {
         return v2;
     }
     /**
+     * A linked device (UP4): a fresh store and registration id carrying an
+     * existing account identity key pair (`exportIdentityKeyPair`'s bytes).
+     * @param {string} name
+     * @param {number} device
+     * @param {Uint8Array | number[]} identity_key_pair
+     * @returns {CryptoStore}
+     */
+    static createWithIdentity(name, device, identity_key_pair) {
+        const val3 = +device;
+        let ptr0, len0, ptr1, len1;
+        try {
+            ptr0 = passStringToWasm0(name, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = passArray8ToWasm0(identity_key_pair, wasm.__wbindgen_malloc);
+            len1 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
+            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+            throw e;
+        }
+        const ret = wasm.cryptostore_createWithIdentity(ptr0, len0, val3, ptr1, len1);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return CryptoStore.__wrap(ret[0]);
+    }
+    /**
      * A new device: a fresh identity key pair and registration id.
      *
      * `name` is whatever names the account (a user id); `deviceId` is
@@ -195,6 +222,18 @@ export class CryptoStore {
             throw takeFromExternrefTable0(ret[1]);
         }
         return Ciphertext.__wrap(ret[0]);
+    }
+    /**
+     * The serialized identity key pair (public + private) for linking a
+     * second device (UP4). Callers must wrap it to the linking device's
+     * ephemeral key before it ever leaves the browser.
+     * @returns {Uint8Array}
+     */
+    exportIdentityKeyPair() {
+        const ret = wasm.cryptostore_exportIdentityKeyPair(this.__wbg_ptr);
+        var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        return v1;
     }
     /**
      * Every record this device holds, private keys included, as bytes for

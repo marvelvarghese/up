@@ -30,6 +30,11 @@ export class CryptoStore {
      */
     createSenderKeyDistributionMessage(distribution: string): Uint8Array;
     /**
+     * A linked device (UP4): a fresh store and registration id carrying an
+     * existing account identity key pair (`exportIdentityKeyPair`'s bytes).
+     */
+    static createWithIdentity(name: string, device: number, identity_key_pair: Uint8Array | number[]): CryptoStore;
+    /**
      * A new device: a fresh identity key pair and registration id.
      *
      * `name` is whatever names the account (a user id); `deviceId` is
@@ -45,6 +50,12 @@ export class CryptoStore {
      * Encrypt for a remote device with which a session exists.
      */
     encrypt(remote_name: string, remote_device: number, plaintext: Uint8Array | number[], now_ms: number): Ciphertext;
+    /**
+     * The serialized identity key pair (public + private) for linking a
+     * second device (UP4). Callers must wrap it to the linking device's
+     * ephemeral key before it ever leaves the browser.
+     */
+    exportIdentityKeyPair(): Uint8Array;
     /**
      * Every record this device holds, private keys included, as bytes for
      * `importState`. The caller encrypts them before they touch disk.
@@ -267,9 +278,11 @@ export interface InitOutput {
     readonly cryptostore_appData: (a: number) => [number, number];
     readonly cryptostore_create: (a: number, b: number, c: number) => [number, number, number];
     readonly cryptostore_createSenderKeyDistributionMessage: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly cryptostore_createWithIdentity: (a: number, b: number, c: number, d: number, e: number) => [number, number, number];
     readonly cryptostore_decrypt: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number, number, number];
     readonly cryptostore_deviceId: (a: number) => number;
     readonly cryptostore_encrypt: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number, number];
+    readonly cryptostore_exportIdentityKeyPair: (a: number) => [number, number];
     readonly cryptostore_exportState: (a: number) => [number, number, number, number];
     readonly cryptostore_fingerprint: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number, number];
     readonly cryptostore_generateKyberPreKeys: (a: number, b: number, c: number, d: number) => [number, number, number, number];

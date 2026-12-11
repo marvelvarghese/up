@@ -72,7 +72,9 @@ Delivery receipts are encrypted messages. The lab page is removed.
 - the chat list orders by latest message and shows the right unread count after a reload
 - at 390 px wide the list and the conversation are separate screens with a working back arrow
 
-## UP4 — groups and a second device
+## UP4 — groups and a second device ✅
+
+Built by UP-13 (groups with sender keys) and UP-14 (device linking).
 
 Group conversations with libsignal's sender keys, distributed over the
 pairwise sessions from UP3; add and remove members, with a sender-key rotation

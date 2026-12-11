@@ -609,3 +609,58 @@ export interface StatusItemResponse {
 export interface DeleteStatusResponse {
   status: { id: string; deleted: true };
 }
+
+// ---------------------------------------------------------------------------
+// Device linking (UP4)
+// ---------------------------------------------------------------------------
+
+export const DEVICE_LINK_LIMITS = {
+  /** P-256 uncompressed public key: 0x04 + 32 + 32 = 65 bytes. */
+  ephemeralPublicKeyBytes: 65,
+  /** Wrapped IdentityKeyPair ciphertext (12-byte IV + AES-GCM ciphertext), max 1024 bytes. */
+  maxWrappedIdentityBytes: 1024,
+  /** Link code TTL in seconds (5 minutes). */
+  ttlSeconds: 300,
+} as const;
+
+export type DeviceLinkStatus = "pending" | "approved";
+
+export interface PublicDeviceLink {
+  /** 8-character code formatted `XXXX-XXXX` (unambiguous uppercase alphanumeric). */
+  code: string;
+  deviceName: string;
+  /** Linking browser's ephemeral P-256 public key (65 bytes, base64). */
+  ephemeralPublicKey: string;
+  status: DeviceLinkStatus;
+  /** Set once approved: approving device's ephemeral P-256 public key (65 bytes, base64). */
+  approverEphemeralPublicKey: string | null;
+  /** Set once approved: AES-256-GCM wrapped IdentityKeyPair (base64). Opaque to the server. */
+  wrappedIdentity: string | null;
+  createdAt: string;
+  expiresAt: string;
+  approvedAt: string | null;
+}
+
+/** `POST /v1/organizations/{org}/devices/links` */
+export interface CreateDeviceLinkRequest {
+  /** Linking browser's ephemeral P-256 public key (65 bytes, base64). */
+  ephemeralPublicKey: string;
+  /** 1..64 characters, e.g. "Chrome on macOS". */
+  deviceName: string;
+}
+
+export interface DeviceLinkResponse {
+  link: PublicDeviceLink;
+}
+
+/** `POST /v1/organizations/{org}/devices/links/{code}/approve` */
+export interface ApproveDeviceLinkRequest {
+  /** Approving device's ephemeral P-256 public key (65 bytes, base64). */
+  approverEphemeralPublicKey: string;
+  /** AES-256-GCM wrapped IdentityKeyPair (base64). */
+  wrappedIdentity: string;
+}
+
+export interface DeleteDeviceLinkResponse {
+  deleted: boolean;
+}

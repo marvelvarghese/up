@@ -14,6 +14,12 @@ import {
 } from "./handlers/conversations.js";
 import { handleSendMessage } from "./handlers/send-message.js";
 import { handleAckEnvelopes, handleCreateSocketTicket, handleOpenSocket } from "./handlers/device-socket.js";
+import {
+  handleApproveDeviceLink,
+  handleCreateDeviceLink,
+  handleDeleteDeviceLink,
+  handleGetDeviceLink,
+} from "./handlers/device-links.js";
 import { handleCreateStatus, handleDeleteStatus, handleGetStatus, handleListStatus } from "./handlers/status.js";
 import { errorResponse, notFound, methodNotAllowed } from "./http.js";
 import {
@@ -50,6 +56,9 @@ function resolveActor(request: Request): ActorContext | null {
 
 // ── Route patterns ──────────────────────────────────────────
 const DEVICES_RE = /^\/v1\/organizations\/([^/]+)\/devices$/;
+const DEVICE_LINKS_RE = /^\/v1\/organizations\/([^/]+)\/devices\/links$/;
+const DEVICE_LINK_RE = /^\/v1\/organizations\/([^/]+)\/devices\/links\/([^/]+)$/;
+const DEVICE_LINK_APPROVE_RE = /^\/v1\/organizations\/([^/]+)\/devices\/links\/([^/]+)\/approve$/;
 const DEVICE_RE = /^\/v1\/organizations\/([^/]+)\/devices\/([^/]+)$/;
 const DEVICE_PREKEYS_RE = /^\/v1\/organizations\/([^/]+)\/devices\/([^/]+)\/prekeys$/;
 const DEVICE_PREKEY_COUNT_RE = /^\/v1\/organizations\/([^/]+)\/devices\/([^/]+)\/prekeys\/count$/;
@@ -64,6 +73,9 @@ const STATUS_ITEM_RE = /^\/v1\/organizations\/([^/]+)\/status\/([^/]+)$/;
 
 type Matched =
   | { route: "devices"; orgId: string }
+  | { route: "device-links"; orgId: string }
+  | { route: "device-link"; orgId: string; code: string }
+  | { route: "device-link-approve"; orgId: string; code: string }
   | { route: "device"; orgId: string; deviceId: string }
   | { route: "prekeys"; orgId: string; deviceId: string }
   | { route: "prekey-count"; orgId: string; deviceId: string }
@@ -82,6 +94,24 @@ function matchRoute(pathname: string): Matched | null | undefined {
   if (m) {
     const orgId = parseOrgPublicId(m[1]!);
     return orgId ? { route: "devices", orgId } : null;
+  }
+
+  m = pathname.match(DEVICE_LINKS_RE);
+  if (m) {
+    const orgId = parseOrgPublicId(m[1]!);
+    return orgId ? { route: "device-links", orgId } : null;
+  }
+
+  m = pathname.match(DEVICE_LINK_APPROVE_RE);
+  if (m) {
+    const orgId = parseOrgPublicId(m[1]!);
+    return orgId ? { route: "device-link-approve", orgId, code: decodeURIComponent(m[2]!) } : null;
+  }
+
+  m = pathname.match(DEVICE_LINK_RE);
+  if (m) {
+    const orgId = parseOrgPublicId(m[1]!);
+    return orgId ? { route: "device-link", orgId, code: decodeURIComponent(m[2]!) } : null;
   }
 
   m = pathname.match(DEVICE_PREKEY_COUNT_RE);
@@ -187,6 +217,18 @@ export async function route(request: Request, env: Env): Promise<Response> {
       case "devices":
         if (request.method === "POST") return handleRegisterDevice(request, env, requestId, actor, matched.orgId);
         if (request.method === "GET") return handleListDevices(env, requestId, actor, matched.orgId);
+        return methodNotAllowed(requestId);
+      case "device-links":
+        if (request.method === "POST") return handleCreateDeviceLink(request, env, requestId, actor, matched.orgId);
+        return methodNotAllowed(requestId);
+      case "device-link":
+        if (request.method === "GET") return handleGetDeviceLink(env, requestId, actor, matched.orgId, matched.code);
+        if (request.method === "DELETE") return handleDeleteDeviceLink(env, requestId, actor, matched.orgId, matched.code);
+        return methodNotAllowed(requestId);
+      case "device-link-approve":
+        if (request.method === "POST") {
+          return handleApproveDeviceLink(request, env, requestId, actor, matched.orgId, matched.code);
+        }
         return methodNotAllowed(requestId);
       case "device":
         if (request.method === "DELETE") {

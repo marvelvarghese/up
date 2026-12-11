@@ -28,6 +28,9 @@ import {
 
 const ORG = "\\/v1\\/organizations\\/[^/]+";
 const DEVICES_RE = new RegExp(`^${ORG}\\/devices$`);
+const DEVICE_LINKS_RE = new RegExp(`^${ORG}\\/devices\\/links$`);
+const DEVICE_LINK_RE = new RegExp(`^${ORG}\\/devices\\/links\\/[^/]+$`);
+const DEVICE_LINK_APPROVE_RE = new RegExp(`^${ORG}\\/devices\\/links\\/[^/]+\\/approve$`);
 const DEVICE_RE = new RegExp(`^${ORG}\\/devices\\/[^/]+$`);
 const DEVICE_PREKEYS_RE = new RegExp(`^${ORG}\\/devices\\/[^/]+\\/prekeys$`);
 const DEVICE_PREKEY_COUNT_RE = new RegExp(`^${ORG}\\/devices\\/[^/]+\\/prekeys\\/count$`);
@@ -48,6 +51,9 @@ const FORWARDED_HEADERS = ["content-type", "traceparent", "idempotency-key"];
 /** The methods each route accepts, or null when the path is not a messaging route. */
 function allowedMethods(pathname: string): readonly string[] | null {
   if (DEVICES_RE.test(pathname)) return ["GET", "POST"];
+  if (DEVICE_LINKS_RE.test(pathname)) return ["POST"];
+  if (DEVICE_LINK_APPROVE_RE.test(pathname)) return ["POST"];
+  if (DEVICE_LINK_RE.test(pathname)) return ["GET", "DELETE"];
   if (DEVICE_PREKEY_COUNT_RE.test(pathname)) return ["GET"];
   if (DEVICE_PREKEYS_RE.test(pathname)) return ["PUT"];
   if (DEVICE_SOCKET_RE.test(pathname)) return ["GET"];

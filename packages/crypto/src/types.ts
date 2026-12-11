@@ -157,6 +157,8 @@ export interface Methods {
   sessionCount: { args: []; result: number };
   appData: { args: []; result: string };
   setAppData: { args: [value: string]; result: null };
+  /** Export the identity key pair for device linking (UP4). */
+  exportIdentityKeyPair: { args: []; result: Uint8Array };
   /** Release the store's lock; the worker can then be terminated. */
   close: { args: []; result: null };
   /** Delete the stored state and its wrapping key, then close. */
@@ -188,6 +190,8 @@ export interface OpenRequest {
   storeName: string;
   /** Used only when the store does not exist yet. */
   address: Address;
+  /** Optional identity key pair when creating a linked second device (UP4). */
+  identityKeyPair?: Uint8Array;
   /** Where to fetch the module from; the bundler's own URL when absent. */
   wasmUrl?: string;
   /** How long to wait for another tab to let go of the store. */
