@@ -6,8 +6,8 @@ the code departed from `design.md`.
 | Milestone | State | PR |
 |---|---|---|
 | MS0: the spec | Merged | #29 |
-| MS1: Up in your pocket | Built: the static bundle (MS-2) and the native shells (MS-3); the airplane-mode check on a real phone is still to do | #30, MS-3 |
-| MS2: no internet, same room | In progress: mesh credentials and offline packs (MS-4) and the mesh protocol (MS-5) merged; the LAN transport (MS-6) next | #32, #34 |
+| MS1: Up in your pocket | Built and merged: the static bundle (MS-2) and the native shells (MS-3); the airplane-mode check on a real phone is still to do | #30, #33 |
+| MS2: no internet, same room | Built: credentials and packs (MS-4), the protocol (MS-5), the LAN transport and the first mesh chat (MS-6); the hotspot check on real phones is still to do | #32, #34, MS-6 |
 | MS3: Bluetooth and hops | Not started | |
 | MS4: offline and online are one app | Not started | |
 | MS5: ready for the stores | Not started | |
@@ -82,7 +82,41 @@ icons. Nothing in it is fetched from a server, so it opens with no network.
   prologue), an expired, revoked, forged or stolen credential; a lost chunk
   closes the link; a stalled handshake times out.
 
+## MS-6: the LAN transport and the first mesh chat
+
+- `UpMesh`, an app-local Capacitor plugin on iOS (Network.framework) and
+  Android (NSD + sockets): `_up-mesh._tcp` under a random instance name, TCP
+  links, `length u16 | chunk` framing. Both apps build with it.
+- The messenger, in the native app only: `MeshRuntime` keeps a link key, a
+  credential and the offline pack (a new sealed `mesh` record in the message
+  store, IndexedDB version 3), joins the mesh, and hands envelopes that
+  arrive over it to the messenger as the Mailbox would. A first message's
+  sender identity must match the pack's.
+- `meshAwareApi`: when the server cannot be reached, the pack answers: the
+  direct conversation's id (computed exactly as messaging-worker does), the
+  prekey bundles (no one-time key), the device list (as a `409
+  device_list_mismatch`), and the send goes over the mesh. The messenger's
+  outbox, retries, receipts and ticks are unchanged.
+- The chat list shows "Mesh · N nearby".
+- The privacy policy names `messaging_mesh_credentials` (MS-4's table;
+  LN-3's test caught it).
+- Test (`tests/web-console-next/src/up/mesh-offline.test.ts`): two phones,
+  every server call failing, real Noise and Ed25519 in WebAssembly, a fake
+  radio: Asha starts a chat with Ben (no session, no server), it arrives,
+  two ticks, Ben replies, two ticks; nothing on the radio carries the text,
+  a device id or a member id in the clear.
+- **Not verified here:** two physical phones on a third phone's hotspot, and
+  the Wi-Fi capture the plan asks for. The test's radio check stands in for
+  the capture until someone runs it on phones.
+
 ## Departures from the design
+
+- **MS-6: a message the mesh carried is not also sent to the server** when it
+  comes back: the recipient's other devices and the sender's own see it only
+  once the bridge (MS-10) or "one outbox, two roads" (MS-9) land.
+- **MS-6: the plugin lives in the app's own native projects**, not a separate
+  `@up/capacitor-mesh` package: one app uses it, and a package would add a
+  build step for nothing. Its JS interface is `src/lib/up/mesh/plugin.ts`.
 
 - **MS-3: `apps/mobile` has no `component.yaml`.** It deploys nothing, and an
   Orun component without a deploy target would only add an empty lane; its

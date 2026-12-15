@@ -17,6 +17,7 @@ import {
   Pin,
   PinOff,
   Search,
+  Radio,
   Settings,
   UserPlus,
   Users,
@@ -60,7 +61,7 @@ export function ChatListPane({ activeChatId }: { activeChatId: string | null }) 
   const router = useRouter();
   const people = usePeople(org.id);
   const conversations = useConversations();
-  const { messenger, connection, reconnect, failed } = useMessenger();
+  const { messenger, connection, reconnect, failed, mesh } = useMessenger();
   const [query, setQuery] = React.useState("");
   const [filter, setFilter] = React.useState<ChatFilter>("all");
   const [showArchived, setShowArchived] = React.useState(false);
@@ -188,6 +189,15 @@ export function ChatListPane({ activeChatId }: { activeChatId: string | null }) 
         </DropdownMenu>
       </header>
 
+      {mesh && mesh.state === "on" && (
+        <div className="mx-3 mb-2 flex items-center gap-2 text-xs text-muted-foreground" data-testid="mesh-pill" role="status">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-up-accent-soft px-2.5 py-1 font-medium text-up-accent">
+            <Radio className="h-3.5 w-3.5" aria-hidden />
+            Mesh{mesh.nearby > 0 ? ` · ${mesh.nearby} nearby` : ""}
+          </span>
+          {connection !== "open" && mesh.nearby > 0 && <span>No internet: messages go to people nearby.</span>}
+        </div>
+      )}
       {connection === "replaced" && (
         <div className="mx-3 mb-2 flex items-center gap-2 rounded-lg bg-up-accent-soft px-3 py-2 text-xs" data-testid="connection-replaced" role="status">
           <span className="flex-1">Up connected from another window, so this one stopped receiving messages.</span>

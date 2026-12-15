@@ -385,6 +385,9 @@ importers:
 
   apps/web-console-next:
     dependencies:
+      '@capacitor/core':
+        specifier: ^9.2.0
+        version: 9.2.0
       '@hookform/resolvers':
         specifier: ^3.9.1
         version: 3.10.0(react-hook-form@7.90.0(react@19.0.0-rc-66855b96-20241106)(types-react@19.0.0-rc.1))
@@ -427,6 +430,9 @@ importers:
       '@saas/crypto':
         specifier: workspace:*
         version: link:../../packages/crypto
+      '@saas/mesh':
+        specifier: workspace:*
+        version: link:../../packages/mesh
       '@saas/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk

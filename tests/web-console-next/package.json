@@ -27,19 +27,41 @@
   },
   "jest": {
     "preset": "ts-jest/presets/default-esm",
-    "extensionsToTreatAsEsm": [".ts", ".tsx"],
-    "moduleFileExtensions": ["tsx", "ts", "js", "jsx", "json", "node"],
+    "extensionsToTreatAsEsm": [
+      ".ts",
+      ".tsx"
+    ],
+    "moduleFileExtensions": [
+      "tsx",
+      "ts",
+      "js",
+      "jsx",
+      "json",
+      "node"
+    ],
     "moduleNameMapper": {
       "^(\\.{1,2}/.*)\\.js$": "$1",
       "^@saas/contracts$": "<rootDir>/../../packages/contracts/src/index.ts",
       "^@saas/contracts/(.*)$": "<rootDir>/../../packages/contracts/src/$1.ts",
       "^@saas/sdk$": "<rootDir>/../../packages/sdk/src/index.ts",
+      "^@saas/mesh$": "<rootDir>/../../packages/mesh/src/index.ts",
+      "^@saas/db/ids$": "<rootDir>/../../packages/db/src/ids/index.ts",
       "^@/(.*)$": "<rootDir>/../../apps/web-console-next/src/$1",
       "^@web-console-next/(.*)$": "<rootDir>/../../apps/web-console-next/src/$1"
     },
     "transform": {
-      "^.+\\.tsx?$": ["ts-jest", { "useESM": true, "tsconfig": { "jsx": "react-jsx" } }]
+      "^.+\\.tsx?$": [
+        "ts-jest",
+        {
+          "useESM": true,
+          "tsconfig": {
+            "jsx": "react-jsx"
+          }
+        }
+      ]
     },
-    "testMatch": ["<rootDir>/src/**/*.test.ts"]
+    "testMatch": [
+      "<rootDir>/src/**/*.test.ts"
+    ]
   }
 }

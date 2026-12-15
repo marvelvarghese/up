@@ -1,0 +1,244 @@
+/**
+ * The mesh on this phone (up-mesh MS-6): joins the workspace's mesh through
+ * the native plugin, carries outgoing envelopes to nearby phones when the
+ * server cannot be reached, and hands envelopes that arrive over it to the
+ * messenger exactly as the Mailbox would.
+ *
+ * What it keeps (sealed in the message store): the Noise link key, made here
+ * and never sent anywhere but as its public half; the credential the server
+ * signed for it (refreshed when 3 days from expiry); the offline pack
+ * (refreshed every 6 hours while online).
+ */
+
+import type {
+  MeshCredential,
+  OfflinePackResponse,
+  ReceivedEnvelope,
+  SendMessageRequest,
+  SentEnvelope,
+} from "@saas/contracts/messaging";
+import {
+  type MeshCrypto,
+  MeshNode,
+  MeshTrust,
+  PacketKind,
+  base64ToBytes,
+  bytesToBase64,
+  hex,
+  recipientHint,
+  utcDay,
+} from "@saas/mesh";
+import type { MessageStore, MeshStateRecord } from "../message-store";
+import { PREKEY_MESSAGE_TYPE, preKeyMessageIdentity } from "../messenger";
+import { decodeEnvelopeBody, encodeEnvelopeBody } from "./envelope-body";
+import { packDevice } from "./offline-pack";
+import type { UpMeshPlugin } from "./plugin";
+
+export const PACK_REFRESH_MS = 6 * 3_600_000;
+export const CREDENTIAL_REFRESH_BEFORE_MS = 3 * 86_400_000;
+
+export interface MeshStatus {
+  /** off: not started. unavailable: no credential or pack yet (go online once). on: running. */
+  state: "off" | "unavailable" | "on";
+  /** Phones with an open, verified link. */
+  nearby: number;
+}
+
+export interface MeshRuntimeDeps {
+  userId: string;
+  deviceId: string;
+  deviceNumber: number;
+  store: MessageStore;
+  api: {
+    issueMeshCredential(deviceId: string, body: { linkKey: string }): Promise<MeshCredential>;
+    getOfflinePack(): Promise<OfflinePackResponse>;
+  };
+  plugin: UpMeshPlugin;
+  crypto: MeshCrypto;
+  now?: () => number;
+  /** An envelope that arrived over the mesh, for the messenger. */
+  onEnvelope(envelope: ReceivedEnvelope): Promise<void>;
+  /** The identity key a first (prekey) message names. Default: libsignal's PreKeySignalMessage. */
+  preKeyIdentity?: (ciphertext: Uint8Array) => Uint8Array | null;
+}
+
+export class MeshRuntime {
+  private node: MeshNode | null = null;
+  private trust: MeshTrust | null = null;
+  private listeners = new Set<(status: MeshStatus) => void>();
+  private removers: Array<() => Promise<void>> = [];
+  private current: MeshStatus = { state: "off", nearby: 0 };
+  private tickTimer: ReturnType<typeof setInterval> | null = null;
+  private readonly now: () => number;
+
+  constructor(private readonly d: MeshRuntimeDeps) {
+    this.now = d.now ?? Date.now;
+  }
+
+  get status(): MeshStatus {
+    return this.current;
+  }
+
+  subscribe(listener: (status: MeshStatus) => void): () => void {
+    this.listeners.add(listener);
+    listener(this.current);
+    return () => this.listeners.delete(listener);
+  }
+
+  /** The pack this phone holds, for answering in the server's place. */
+  pack(): OfflinePackResponse | null {
+    return this.d.store.meshState()?.pack ?? null;
+  }
+
+  get running(): boolean {
+    return this.node !== null;
+  }
+
+  /** While online: a link key if there is none, a fresh credential and pack when due. Never throws. */
+  async refresh(): Promise<void> {
+    let state = await this.ensureKey();
+    const now = this.now();
+    try {
+      const c = state.credential;
+      if (!c || c.expiresAt - now < CREDENTIAL_REFRESH_BEFORE_MS) {
+        const issued = await this.d.api.issueMeshCredential(this.d.deviceId, { linkKey: state.linkPublicKey });
+        state = { ...state, credential: { payload: issued.payload, signature: issued.signature, expiresAt: issued.claims.exp * 1000 } };
+        await this.d.store.commit({ mesh: state });
+      }
+    } catch {
+      // offline, or the mesh is off in this environment: keep what we have
+    }
+    try {
+      if (!state.pack || state.packFetchedAt === null || now - state.packFetchedAt > PACK_REFRESH_MS) {
+        state = { ...state, pack: await this.d.api.getOfflinePack(), packFetchedAt: now };
+        await this.d.store.commit({ mesh: state });
+        if (this.trust && state.pack) this.trust.acceptRevocations(state.pack.revocations);
+      }
+    } catch {
+      // keep the pack we have
+    }
+  }
+
+  private async ensureKey(): Promise<MeshStateRecord> {
+    const held = this.d.store.meshState();
+    if (held) return held;
+    const pair = this.d.crypto.generateKeyPair();
+    const state: MeshStateRecord = {
+      linkPrivateKey: bytesToBase64(pair.privateKey),
+      linkPublicKey: bytesToBase64(pair.publicKey),
+      credential: null,
+      pack: null,
+      packFetchedAt: null,
+    };
+    await this.d.store.commit({ mesh: state });
+    return state;
+  }
+
+  /** Joins the mesh if this phone has a credential and a pack. */
+  async start(): Promise<MeshStatus> {
+    if (this.node) return this.current;
+    const state = this.d.store.meshState();
+    if (!state?.credential || !state.pack || state.credential.expiresAt <= this.now()) {
+      this.set({ state: "unavailable", nearby: 0 });
+      return this.current;
+    }
+    const trust = new MeshTrust(state.pack.org, state.pack.signingKeys, this.d.crypto);
+    trust.acceptRevocations(state.pack.revocations);
+    const plugin = this.d.plugin;
+    const node = new MeshNode({
+      device: this.d.deviceId,
+      identity: { linkPrivateKey: base64ToBytes(state.linkPrivateKey), credential: state.credential },
+      trust,
+      crypto: this.d.crypto,
+      now: this.now,
+      transport: { send: (peer, chunk) => void plugin.send({ peer, data: bytesToBase64(chunk) }).catch(() => undefined) },
+      onPacket: (packet) => {
+        if (packet.kind === PacketKind.envelope) void this.receive(packet.id, packet.body);
+      },
+      onPeerOpen: () => this.set({ state: "on", nearby: node.openPeers().length }),
+      onPeerClosed: () => this.set({ state: "on", nearby: node.openPeers().length }),
+    });
+    await node.ready();
+    this.trust = trust;
+    this.node = node;
+    this.removers = await Promise.all([
+      plugin.addListener("peerUp", (e) => node.peerUp(e.peer, { initiator: e.initiator, mtu: e.mtu })),
+      plugin.addListener("peerDown", (e) => node.peerDown(e.peer)),
+      plugin.addListener("frame", (e) => node.frame(e.peer, base64ToBytes(e.data))),
+    ]).then((handles) => handles.map((h) => () => h.remove()));
+    await plugin.start();
+    this.tickTimer = setInterval(() => node.tick(), 5_000);
+    this.set({ state: "on", nearby: 0 });
+    return this.current;
+  }
+
+  async stop(): Promise<void> {
+    if (this.tickTimer) clearInterval(this.tickTimer);
+    this.tickTimer = null;
+    for (const remove of this.removers) await remove().catch(() => undefined);
+    this.removers = [];
+    this.node = null;
+    this.trust = null;
+    await this.d.plugin.stop().catch(() => undefined);
+    this.set({ state: "off", nearby: 0 });
+  }
+
+  /**
+   * Offers each envelope of a send to the phones around. Returns the ones a
+   * link took (an envelope for a device that is not nearby is not carried
+   * yet: relaying and store-and-forward are MS-8).
+   */
+  async send(conversationId: string, request: SendMessageRequest, sentAt: string): Promise<SentEnvelope[]> {
+    const node = this.node;
+    const pack = this.pack();
+    if (!node || !pack) return [];
+    const day = utcDay(this.now());
+    const taken: SentEnvelope[] = [];
+    for (const envelope of request.envelopes) {
+      const body = encodeEnvelopeBody({
+        conversationId,
+        senderUserId: this.d.userId,
+        senderDeviceId: this.d.deviceId,
+        senderDeviceNumber: this.d.deviceNumber,
+        type: envelope.type,
+        ciphertext: base64ToBytes(envelope.ciphertext),
+        sentAt,
+      });
+      const { packet, links } = node.send({ kind: PacketKind.envelope, to: await recipientHint(pack.org, envelope.deviceId, day), body });
+      if (links > 0) taken.push({ deviceId: envelope.deviceId, id: `env_${hex(packet.id)}` });
+    }
+    return taken;
+  }
+
+  private async receive(packetId: Uint8Array, body: Uint8Array): Promise<void> {
+    const envelope = decodeEnvelopeBody(body);
+    const pack = this.pack();
+    if (!envelope || !pack) return;
+    // The sender must be a device the pack knows, under the member it claims.
+    const device = packDevice(pack, envelope.senderDeviceId);
+    if (!device || device.userId !== envelope.senderUserId || device.deviceNumber !== envelope.senderDeviceNumber) return;
+    if (this.trust?.isRevoked(envelope.senderDeviceId)) return;
+    // A first message names its sender's identity key: it must be the one the server vouched for.
+    if (envelope.type === PREKEY_MESSAGE_TYPE) {
+      const identity = (this.d.preKeyIdentity ?? preKeyMessageIdentity)(envelope.ciphertext);
+      if (!identity || bytesToBase64(identity) !== device.identityKey) return;
+    }
+    await this.d
+      .onEnvelope({
+        id: `env_${hex(packetId)}`,
+        conversationId: envelope.conversationId,
+        senderUserId: envelope.senderUserId,
+        senderDeviceId: envelope.senderDeviceId,
+        senderDeviceNumber: envelope.senderDeviceNumber,
+        type: envelope.type,
+        ciphertext: bytesToBase64(envelope.ciphertext),
+        receivedAt: new Date(this.now()).toISOString(),
+      })
+      .catch(() => undefined);
+  }
+
+  private set(next: MeshStatus): void {
+    this.current = next;
+    for (const l of this.listeners) l(next);
+  }
+}
