@@ -7,7 +7,7 @@ the code departed from `design.md`.
 |---|---|---|
 | BT0: the spec | Merged | #47 |
 | BT1: talk to a bot | Built: the registry (BT-2), bot chats (BT-3), the Bot API (BT-4) | #52, #55, #54, #56 |
-| BT2: Bot Studio | Not started | |
+| BT2: Bot Studio | Built (BT-5) | #57 |
 | BT3: AI bots | Not started | |
 | BT4: tools and limits | Not started | |
 
@@ -91,3 +91,29 @@ the code departed from `design.md`.
 - **The token is in the URL path**, as Telegram's is, so it appears in the
   Workers request logs Cloudflare keeps for the account. Only the account's
   owners can read those; a leaked token is rotated in Studio.
+
+## BT-5: Bot Studio
+
+- `apps/bot-studio` (new component, `cloudflare-workers-assets-turbo`): a Vite
+  and React single-page app at `up-bot-studio-<env>.cookpool.workers.dev`,
+  served by `worker/index.ts` from static assets with a strict CSP (scripts and
+  styles from itself, connections to itself and its environment's api-edge, no
+  framing).
+- Sign-in with the up-phone routes (test numbers show their code on stage);
+  My bots; New bot (name, `@…bot`, code or AI) with the token shown once;
+  a bot's Profile (photo, name, about, description, its link), Commands,
+  Behaviour (webhook URL and secret, pending count, last error) and Token
+  (make a new one, delete the bot) tabs.
+- The bots worker gains the owner's webhook routes (`GET/PUT
+  /v1/bots/{id}/webhook`), so Studio sets a webhook without the token; the
+  secret is never read back.
+- api-edge allows Studio's origin, its own environment's only.
+- Checked in a browser against stage: sign-in with a test number, the code on
+  screen, the name for a new account, My bots.
+
+### Departures from `design.md`
+
+- **Plain CSS, not the console's Tailwind** (design §7 said the console's
+  tokens): Studio is a small separate site; the colours match.
+- **Studio's Activity is the webhook's pending count and last error**; counts
+  of chats are not in v1.
