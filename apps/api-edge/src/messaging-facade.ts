@@ -43,6 +43,8 @@ const PUSH_CONFIG_RE = new RegExp(`^${ORG}\\/push\\/config$`);
 // up-mesh MS-4: a device's mesh credential, and the workspace's offline pack.
 const DEVICE_MESH_CREDENTIAL_RE = new RegExp(`^${ORG}\\/devices\\/[^/]+\\/mesh-credential$`);
 const MESH_OFFLINE_PACK_RE = new RegExp(`^${ORG}\\/mesh\\/offline-pack$`);
+// up-mesh MS-10: a phone with signal hands over envelopes the offline mesh carried.
+const MESH_BRIDGE_RE = new RegExp(`^${ORG}\\/mesh\\/bridge$`);
 const MEMBER_PREKEY_BUNDLES_RE = new RegExp(`^${ORG}\\/members\\/[^/]+\\/prekey-bundles$`);
 const CONVERSATIONS_RE = new RegExp(`^${ORG}\\/conversations$`);
 const CONVERSATION_RE = new RegExp(`^${ORG}\\/conversations\\/[^/]+$`);
@@ -72,6 +74,7 @@ function allowedMethods(pathname: string): readonly string[] | null {
   if (PUSH_CONFIG_RE.test(pathname)) return ["GET"];
   if (DEVICE_MESH_CREDENTIAL_RE.test(pathname)) return ["POST"];
   if (MESH_OFFLINE_PACK_RE.test(pathname)) return ["GET"];
+  if (MESH_BRIDGE_RE.test(pathname)) return ["POST"];
   if (DEVICE_RE.test(pathname)) return ["DELETE"];
   if (MEMBER_PREKEY_BUNDLES_RE.test(pathname)) return ["GET"];
   if (CONVERSATIONS_RE.test(pathname)) return ["GET", "POST"];

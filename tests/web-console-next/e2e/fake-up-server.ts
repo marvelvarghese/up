@@ -9,7 +9,7 @@
 // end-to-end test puts it behind route interception (fake-up-routes.ts).
 // Every key and ciphertext that passes through is opaque base64, as on the
 // real server; nothing is decrypted here and nothing is logged.
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, createPublicKey, randomBytes, verify as verifySignature } from "node:crypto";
 
 export type Result = { status: number; data: unknown } | { status: number; error: { code: string; message: string; details: Record<string, unknown> } };
 
@@ -439,6 +439,83 @@ export class FakeUpServer {
     return ok({ sentAt: at, envelopes: sent, dropped: [] }, 201);
   }
 
+  // -- the mesh bridge (up-mesh MS-10) ---------------------------------------------
+
+  /** Each device's Ed25519 mesh sign key (base64), as its credential request named it. */
+  readonly meshSignKeys = new Map<string, string>();
+  /** The workspace's public id, as the mesh names it. */
+  readonly orgPublicId = `org_${FAKE_ORG_UUID.replace(/-/g, "")}`;
+
+  /**
+   * POST …/mesh/bridge, as messaging-worker answers it: the sender's signature
+   * checked with its sign key, the recipient found from the hint, a direct chat
+   * started offline opened, the envelope stored once.
+   */
+  private bridge(caller: string, body: Record<string, unknown>): Result {
+    if (!this.isMember(caller)) return fail(404, "not_found", "Not found");
+    const packets = Array.isArray(body.packets) ? (body.packets as Array<Record<string, unknown>>) : [];
+    if (packets.length === 0 || packets.length > 50) return fail(422, "validation_failed", "packets");
+    const sha = (data: Buffer | string) => createHash("sha256").update(data).digest("hex");
+    const results = packets.map((p) => {
+      const sender = this.devices.get(String(p.senderDeviceId));
+      const signKey = this.meshSignKeys.get(String(p.senderDeviceId));
+      if (!sender || sender.revokedAt || sender.userId !== p.senderUserId || !signKey) return "refused";
+      const hintHex = Buffer.from(String(p.hint), "base64").toString("hex");
+      const ciphertext = Buffer.from(String(p.ciphertext), "base64");
+      const text = [
+        "up-mesh-envelope/v1",
+        this.orgPublicId,
+        String(p.conversationId),
+        String(p.senderDeviceId),
+        hintHex,
+        String(p.type),
+        String(p.sentAt),
+        sha(ciphertext),
+      ].join("\n");
+      const spki = Buffer.concat([Buffer.from("302a300506032b6570032100", "hex"), Buffer.from(signKey, "base64")]);
+      const key = createPublicKey({ key: spki, format: "der", type: "spki" });
+      if (!verifySignature(null, Buffer.from(text), key, Buffer.from(String(p.signature), "base64url"))) return "refused";
+      const conversationId = String(p.conversationId);
+      let conversation = this.conversations.get(conversationId);
+      if (!conversation) {
+        // A direct chat started offline: find the member whose pair with the sender has this id.
+        const other = [...this.people.keys()].find((u) => {
+          if (u === sender.userId) return false;
+          const pair = [sender.userId, u].sort();
+          return `cnv_${sha(`up:direct:v1\n${FAKE_ORG_UUID}\n${pair[0]}\n${pair[1]}`).slice(0, 32)}` === conversationId;
+        });
+        if (!other) return "refused";
+        conversation = { id: conversationId, kind: "direct", createdBy: sender.userId, createdAt: this.iso(), members: [sender.userId, other].sort() };
+        this.conversations.set(conversationId, conversation);
+      }
+      if (!conversation.members.includes(sender.userId)) return "refused";
+      const day = Math.floor((Number(p.created) * 1000) / 86_400_000);
+      const recipient = conversation.members
+        .flatMap((u) => this.activeDevices(u))
+        .find((d) => d.id !== sender.id && [day - 1, day, day + 1].some((x) => sha(`up-mesh/hint\u0000${this.orgPublicId}\u0000${d.id}\u0000${x}`).slice(0, 32) === hintHex));
+      if (!recipient) return "refused";
+      const sendKey = `mesh:${sha(String(p.signature))}`;
+      if (this.bridged.has(`${recipient.id}|${sendKey}`)) return "delivered";
+      this.bridged.add(`${recipient.id}|${sendKey}`);
+      const stored: StoredEnvelope = {
+        id: `env_${String(++this.envelopeSerial).padStart(32, "0")}`,
+        conversationId,
+        senderUserId: sender.userId,
+        senderDeviceId: sender.id,
+        senderDeviceNumber: sender.deviceNumber,
+        type: Number(p.type),
+        ciphertext: String(p.ciphertext),
+        receivedAt: this.iso(),
+      };
+      this.mailboxes.get(recipient.id)!.push(stored);
+      this.sockets.get(recipient.id)?.send(JSON.stringify({ v: 1, type: "envelope", envelope: stored }));
+      return "delivered";
+    });
+    return ok({ results });
+  }
+
+  private readonly bridged = new Set<string>();
+
   // -- the socket -------------------------------------------------------------------
 
   createTicket(caller: string, deviceId: string): Result {
@@ -623,6 +700,7 @@ export class FakeUpServer {
     if (m && method === "PUT") return this.updateMembers(caller, m[1]!, b);
     m = /^\/conversations\/(cnv_[0-9a-f]{32})\/messages$/.exec(rest);
     if (m && method === "POST") return this.send(caller, m[1]!, b, idempotencyKey);
+    if (rest === "/mesh/bridge" && method === "POST") return this.bridge(caller, b);
     if (!this.isMember(caller)) return fail(404, "not_found", "Not found");
     if (rest === "/status") {
       if (method === "POST") return this.postStatus(caller, b);

@@ -12,7 +12,7 @@ event with `"msg": "metric"`:
 
 | `metric` | When | Labels | Numbers |
 |---|---|---|---|
-| `send` | every send request | `outcome` (`ok`, `delivery_incomplete`, or the refusal: `bad_request`, `forbidden`, `not_found`, `conflict`, `stale_devices`, `rate_limited`, `too_large`, `unavailable`, `error`), `kind` (`message`, `ephemeral`) | `envelopes`, `live` (pushed to an open socket), `ms` (fan-out to the Mailboxes) |
+| `send` | every send request | `outcome` (`ok`, `delivery_incomplete`, or the refusal: `bad_request`, `forbidden`, `not_found`, `conflict`, `stale_devices`, `rate_limited`, `too_large`, `unavailable`, `error`), `kind` (`message`, `ephemeral`), `road` (`server`: sent by its own device; `bridge`: carried by the offline mesh and handed over by another phone, up-mesh MS-10) | `envelopes`, `live` (pushed to an open socket), `ms` (fan-out to the Mailboxes) |
 | `delivery` | a device acknowledges envelopes | — | `acked`, `latency_ms_max`, `latency_ms_sum` (send → acknowledgement) |
 | `socket` | a device socket opens, is refused, closes, or errors | `event` (`open`, `refused`, `close`, `error`), `reason` (`invalid_ticket`, `revoked`, `upgrade_required`, `replaced`, `normal`, `going_away`, `abnormal`, `server_error`, `other`) | `code` (close code), `seconds` (connection length) |
 | `backlog` | a device connects | — | `pending` envelopes, `oldest_seconds` |
@@ -60,6 +60,7 @@ Builder, over the time range you need:
 |---|---|---|---|
 | Send success rate | `msg = metric` and `metric = send` | Count | `outcome` (rate = `ok` ÷ total) |
 | Sends that reached devices live | `metric = send`, `outcome = ok` | Sum of `live` ÷ sum of `envelopes` | — |
+| Envelopes bridged from the mesh | `metric = send`, `road = bridge` | Sum of `envelopes` | `outcome` |
 | Delivery latency | `metric = delivery` | Sum of `latency_ms_sum` ÷ sum of `acked` (mean); P95 of `latency_ms_max` | — |
 | Socket errors | `metric = socket` and (`event = error` or `reason = abnormal` or `reason = server_error`) | Count | `event`, `reason` |
 | Socket refusals | `metric = socket`, `event = refused` | Count | `reason` |

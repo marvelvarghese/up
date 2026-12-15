@@ -13,4 +13,4 @@ export const pkgDir = path.resolve(process.env.UP_CRYPTO_PKG ?? path.join(here, 
 const glue = await import(pathToFileURL(path.join(pkgDir, "up_crypto.js")).href);
 glue.initSync({ module: readFileSync(path.join(pkgDir, "up_crypto_bg.wasm")) });
 
-export const { CryptoStore, compareFingerprints, libsignalVersion, NoiseHandshake, noiseGenerateKeyPair, noisePattern, ed25519Verify } = glue;
+export const { CryptoStore, compareFingerprints, libsignalVersion, NoiseHandshake, noiseGenerateKeyPair, noisePattern, ed25519Verify, ed25519GenerateKeyPair, ed25519Sign } = glue;

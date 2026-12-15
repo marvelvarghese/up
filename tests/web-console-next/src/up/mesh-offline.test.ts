@@ -125,7 +125,13 @@ function packFor(devices: TestDevice[]): OfflinePackResponse {
 }
 
 /** A phone with no internet: every server call fails like fetch does; the mesh answers instead. */
-async function offlinePhone(device: TestDevice, radio: FakeRadio, pack: () => OfflinePackResponse, online: { value: boolean }) {
+async function offlinePhone(
+  device: TestDevice,
+  radio: FakeRadio,
+  pack: () => OfflinePackResponse,
+  online: { value: boolean },
+  options: { server?: FakeUpServer; now?: () => number } = {},
+) {
   const offline = new TypeError("Failed to fetch");
   const base = device.api;
   const gate = <A extends unknown[], R>(fn: (...a: A) => Promise<R>) => async (...a: A): Promise<R> => {
@@ -162,9 +168,17 @@ async function offlinePhone(device: TestDevice, radio: FakeRadio, pack: () => Of
     store: device.store,
     plugin: radio.plugin(device.deviceId),
     crypto: mc,
+    ...(options.now ? { now: options.now } : {}),
     api: {
+      bridge: async (body) => {
+        if (!online.value) throw new TypeError("Failed to fetch");
+        const result = options.server!.route(device.userId, "POST", "/mesh/bridge", new URLSearchParams(), body, null);
+        if (!result || result === "network" || "error" in result) throw new Error("bridge refused");
+        return (result as { data: unknown }).data as never;
+      },
       // Fetched while online, before the internet went.
       issueMeshCredential: async (deviceId, body) => {
+        if (body.signKey) options.server?.meshSignKeys.set(deviceId, body.signKey);
         const now = Math.floor(Date.now() / 1000);
         const claims = {
           v: 1 as const,
@@ -247,6 +261,64 @@ describe("up-mesh MS-9: one outbox, two roads", () => {
     await ashaMesh.stop();
     await benMesh.stop();
   }, 30_000);
+});
+
+describe("up-mesh MS-10: the bridge", () => {
+  it("A offline, B bridging, D online elsewhere: A's message reaches D, and D's reply reaches A when A is next online", async () => {
+    const server = new FakeUpServer(people());
+    const asha = await addDevice(server, ASHA, { connect: false });
+    const ben = await addDevice(server, BEN, { connect: false });
+    const chiara = await addDevice(server, CHIARA); // online, far away, not in the mesh
+    const radio = new FakeRadio();
+    const pack = () => packFor([asha, ben, chiara]);
+    const clock = { value: Date.now() };
+    const now = () => clock.value;
+    const ashaOnline = { value: true };
+    const benOnline = { value: true };
+    const ashaMesh = await offlinePhone(asha, radio, pack, ashaOnline, { server, now });
+    const benMesh = await offlinePhone(ben, radio, pack, benOnline, { server, now });
+    ashaOnline.value = false; // Asha is in the valley; Ben, beside her, has one bar
+    await ashaMesh.start();
+    await benMesh.start();
+    await settle([asha, ben, chiara], 10);
+
+    // Asha writes to Chiara, whom she has never messaged, with no internet.
+    const conversation = await asha.messenger.openDirect(CHIARA);
+    const sent = await asha.messenger.sendText(conversation.id, "Stuck at the pass, all fine");
+    await settle([asha, ben, chiara]);
+    expect((await thread(asha, conversation.id)).find((m) => m.id === sent!.id)?.road).toBe("mesh");
+    expect(await thread(chiara, conversation.id)).toEqual([]);
+
+    // Ben's phone has held it for half a minute: it hands it to the server.
+    clock.value += 31_000;
+    expect(await benMesh.bridge()).toBe(1);
+    await settle([asha, ben, chiara], 40);
+    const atChiara = (await thread(chiara, conversation.id)).filter((m) => m.kind === "text");
+    expect(atChiara.map((m) => m.body)).toEqual(["Stuck at the pass, all fine"]);
+    expect(await thread(ben, conversation.id)).toEqual([]); // Ben carried it and read nothing
+    expect(await benMesh.bridge()).toBe(0); // and holds it no longer
+
+    // Chiara answers; Asha gets it when she is next online.
+    await chiara.messenger.sendText(conversation.id, "Glad to hear. Stay put.");
+    await settle([asha, ben, chiara], 40);
+    ashaOnline.value = true;
+    connect(server, asha);
+    await settle([asha, ben, chiara], 60);
+    const atAsha = (await thread(asha, conversation.id)).filter((m) => m.kind === "text").map((m) => m.body);
+    expect(atAsha).toEqual(expect.arrayContaining(["Stuck at the pass, all fine", "Glad to hear. Stay put."]));
+    await ashaMesh.stop();
+    await benMesh.stop();
+  }, 30_000);
+
+  it("a bridge cannot hand over an envelope its sender did not sign", async () => {
+    const server = new FakeUpServer(people());
+    const asha = await addDevice(server, ASHA, { connect: false });
+    const chiara = await addDevice(server, CHIARA, { connect: false });
+    const body = { packets: [{ hint: Buffer.alloc(16).toString("base64"), created: Math.floor(Date.now() / 1000), conversationId: `cnv_${"1".repeat(32)}`, senderUserId: ASHA, senderDeviceId: asha.deviceId, senderDeviceNumber: asha.deviceNumber, type: 3, ciphertext: "AAEC", sentAt: new Date().toISOString(), signature: Buffer.alloc(64).toString("base64url") }] };
+    server.meshSignKeys.set(asha.deviceId, Buffer.alloc(32, 7).toString("base64"));
+    const result = server.route(chiara.userId, "POST", "/mesh/bridge", new URLSearchParams(), body, null) as { data: { results: string[] } };
+    expect(result.data.results).toEqual(["refused"]);
+  });
 });
 
 describe("up-mesh MS-9: a group over the mesh", () => {

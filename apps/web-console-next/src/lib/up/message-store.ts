@@ -188,7 +188,11 @@ export interface MeshStateRecord {
   /** base64 of the 32-byte X25519 private and public link keys. */
   linkPrivateKey: string;
   linkPublicKey: string;
-  credential: { payload: string; signature: string; expiresAt: number } | null;
+  /** base64 of the Ed25519 seed and public key this device signs its mesh envelopes with (MS-10). */
+  signSeed?: string;
+  signPublicKey?: string;
+  /** `signed`: the credential was issued with `signPublicKey` on record, so bridges can carry this device's envelopes. */
+  credential: { payload: string; signature: string; expiresAt: number; signed?: boolean } | null;
   pack: OfflinePackResponse | null;
   /** Epoch ms of the last pack fetch. */
   packFetchedAt: number | null;

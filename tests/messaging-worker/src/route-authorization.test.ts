@@ -41,6 +41,7 @@ const ROUTES: Row[] = [
   { pattern: "PUSH_CONFIG_RE", method: "GET", path: `/v1/organizations/${ORG}/push/config` },
   { pattern: "DEVICE_SUB_RE", method: "POST", path: `/v1/organizations/${ORG}/devices/${DEV}/mesh-credential`, body: { linkKey: Buffer.alloc(32).toString("base64") } },
   { pattern: "MESH_PACK_RE", method: "GET", path: `/v1/organizations/${ORG}/mesh/offline-pack` },
+  { pattern: "MESH_BRIDGE_RE", method: "POST", path: `/v1/organizations/${ORG}/mesh/bridge`, body: { packets: [{}] } },
   { pattern: "MEMBER_BUNDLES_RE", method: "GET", path: `/v1/organizations/${ORG}/members/${ALICE}/prekey-bundles` },
   { pattern: "CONVERSATIONS_RE", method: "GET", path: `/v1/organizations/${ORG}/conversations` },
   { pattern: "CONVERSATIONS_RE", method: "POST", path: `/v1/organizations/${ORG}/conversations`, body: {} },

@@ -9,7 +9,7 @@ the code departed from `design.md`.
 | MS1: Up in your pocket | Built and merged: the static bundle (MS-2) and the native shells (MS-3); the airplane-mode check on a real phone is still to do | #30, #33 |
 | MS2: no internet, same room | Built and merged: credentials and packs (MS-4), the protocol (MS-5), the LAN transport and the first mesh chat (MS-6); the hotspot check on real phones is still to do | #32, #34, #35 |
 | MS3: Bluetooth and hops | Built: the Bluetooth LE transport (MS-7) and relay with store-and-forward (MS-8); the phone checks (iPhone ↔ Android over Bluetooth, three phones in a line) are still to do | #36, #37 |
-| MS4: offline and online are one app | In progress: one outbox, two roads, and groups over the mesh (MS-9) built; the bridge (MS-10) next | #38 |
+| MS4: offline and online are one app | Built: one outbox, two roads and groups (MS-9), the bridge (MS-10) | #38, #39 |
 | MS5: ready for the stores | Not started | |
 
 ## MS-2: the messenger as a static, offline-first bundle
@@ -167,7 +167,46 @@ icons. Nothing in it is fetched from a server, so it opens with no network.
   shows it once, and Asha's ticks merge; a group of three chats over the mesh
   with no internet, every message on every phone, two ticks each.
 
+## MS-10: the bridge
+
+- `POST /v1/organizations/{org}/mesh/bridge` (messaging-worker, forwarded by
+  the edge, SDK `bridgeMeshPackets`): up to 50 packets; each is accepted only
+  with the sender's credential on record (with a sign key, valid when the
+  packet was made), a valid Ed25519 signature over `meshEnvelopeSigningText`
+  (contracts), the sender an active member of the workspace and the
+  conversation on an active device, and a recipient hint that names a device
+  of the conversation, which the server works out. A direct chat started
+  offline is opened from its derived id. Stored once per recipient however
+  many bridges hand it over. The carrier needs only to be a workspace member.
+- Migration `270_messaging_mesh_sign_keys` (`sign_key` on the credential
+  row); the credential request carries `signKey`.
+- `packages/crypto`: Ed25519 key generation and signing (the module rebuilt
+  reproducibly; 326 KB gzipped). Phones sign every envelope they put into
+  the mesh; a phone with signal hands over what it has held 30 s for phones
+  not nearby (every 30 s while connected), and acks what the server took.
+- Metrics: `send` gains `road` (`server` / `bridge`); audit `mesh.bridged`.
+- Tests: messaging-worker (`mesh-bridge.test.ts`, 8: delivered via a
+  non-member carrier, an offline-started chat opened, stored once, forged /
+  altered / unsigned / wrong-sender / wrong-hint / stale refused, members
+  only, sign-key validation) and the route-authorization and edge route
+  tables; the messenger (A offline, B bridging, D online: A's message reaches
+  D, B reads nothing and holds it no longer, D's reply reaches A when A is
+  next online).
+
 ## Departures from the design
+
+- **MS-10: the sender signs with an Ed25519 key registered with its mesh
+  credential, not with its libsignal identity key (XEdDSA).** A Worker can
+  verify Ed25519 with WebCrypto; XEdDSA would need a hand-written curve
+  conversion on the server. The key is as bound to the device as the
+  identity key is (only the device's owner can register it).
+- **MS-10: one signature per envelope, not over "the envelope set"**: a bridge
+  usually holds only some of a send's envelopes (the ones whose phones were
+  not nearby), so each must stand alone.
+- **MS-10: no "device list mismatch" goes back over the mesh** (design §8):
+  a bridged envelope is delivered to the one device its hint names; the
+  sender's own outbox still owes the server the full send and settles the
+  device list when it is online.
 
 - **MS-9: group messages cross the mesh as one packet per member device**,
   not one broadcast packet (design §7). A broadcast would reach phones that

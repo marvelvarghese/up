@@ -15,6 +15,8 @@ export interface MeshCredentialRecord {
   orgId: string;
   userId: string;
   linkKey: string;
+  /** The device's Ed25519 public key for mesh envelopes (MS-10); null on credentials issued before it. */
+  signKey: string | null;
   keyId: string;
   issuedAt: Date;
   expiresAt: Date;
@@ -46,6 +48,10 @@ export type MeshResult<T> = { ok: true; value: T } | { ok: false; error: { code:
 
 export interface MeshRepository {
   upsertCredential(input: MeshCredentialRecord): Promise<MeshResult<MeshCredentialRecord>>;
+  /** Members with an active device in this workspace (the bridge finds the other side of a direct chat started offline). */
+  usersWithActiveDevices(orgId: string): Promise<MeshResult<string[]>>;
+  /** The credential row of a device in this workspace, or null (the bridge checks senders with it). */
+  findCredential(orgId: string, deviceId: string): Promise<MeshResult<MeshCredentialRecord | null>>;
   readOfflinePack(orgId: string, revokedSince: Date): Promise<MeshResult<OfflinePackRows>>;
 }
 
@@ -55,6 +61,7 @@ function mapCredential(row: SqlRow): MeshCredentialRecord {
     orgId: String(row.org_id),
     userId: String(row.user_id),
     linkKey: String(row.link_key),
+    signKey: (row.sign_key as string | null) ?? null,
     keyId: String(row.key_id),
     issuedAt: new Date(String(row.issued_at)),
     expiresAt: new Date(String(row.expires_at)),
@@ -74,21 +81,23 @@ export function createMeshRepository(executor: SqlExecutor): MeshRepository {
     async upsertCredential(input) {
       try {
         const res = await executor.execute(
-          `INSERT INTO messaging_mesh_credentials (device_id, org_id, user_id, link_key, key_id, issued_at, expires_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7)
+          `INSERT INTO messaging_mesh_credentials (device_id, org_id, user_id, link_key, sign_key, key_id, issued_at, expires_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
            ON CONFLICT (device_id) DO UPDATE SET
              org_id = excluded.org_id,
              user_id = excluded.user_id,
              link_key = excluded.link_key,
+             sign_key = excluded.sign_key,
              key_id = excluded.key_id,
              issued_at = excluded.issued_at,
              expires_at = excluded.expires_at
-           RETURNING device_id, org_id, user_id, link_key, key_id, issued_at, expires_at`,
+           RETURNING device_id, org_id, user_id, link_key, sign_key, key_id, issued_at, expires_at`,
           [
             input.deviceId,
             input.orgId,
             input.userId,
             input.linkKey,
+            input.signKey,
             input.keyId,
             input.issuedAt.toISOString(),
             input.expiresAt.toISOString(),
@@ -99,6 +108,32 @@ export function createMeshRepository(executor: SqlExecutor): MeshRepository {
         return { ok: true, value: mapCredential(row) };
       } catch {
         return { ok: false, error: { code: "database_error", message: "Could not save mesh credential" } };
+      }
+    },
+
+    async usersWithActiveDevices(orgId) {
+      try {
+        const res = await executor.execute(
+          `SELECT DISTINCT user_id FROM messaging_devices WHERE org_id = $1 AND revoked_at IS NULL ORDER BY user_id`,
+          [orgId],
+        );
+        return { ok: true, value: res.rows.map((row) => String(row.user_id)) };
+      } catch {
+        return { ok: false, error: { code: "database_error", message: "Could not read the workspace's devices" } };
+      }
+    },
+
+    async findCredential(orgId, deviceId) {
+      try {
+        const res = await executor.execute(
+          `SELECT device_id, org_id, user_id, link_key, sign_key, key_id, issued_at, expires_at
+           FROM messaging_mesh_credentials WHERE org_id = $1 AND device_id = $2`,
+          [orgId, deviceId],
+        );
+        const row = res.rows[0];
+        return { ok: true, value: row ? mapCredential(row) : null };
+      } catch {
+        return { ok: false, error: { code: "database_error", message: "Could not read the mesh credential" } };
       }
     },
 

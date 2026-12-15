@@ -10,7 +10,7 @@
 //! The rules (which credential is acceptable, what the prologue binds) live in
 //! `packages/mesh`; this module only does the cryptography.
 
-use ed25519_dalek::{Signature, VerifyingKey};
+use ed25519_dalek::{Signature, Signer as _, SigningKey, VerifyingKey};
 use snow::{Builder, HandshakeState, TransportState, params::NoiseParams};
 use wasm_bindgen::prelude::*;
 
@@ -51,6 +51,26 @@ pub fn ed25519_verify(public_key: &[u8], message: &[u8], signature: &[u8]) -> bo
     let Ok(sig) = <[u8; 64]>::try_from(signature) else { return false };
     let Ok(key) = VerifyingKey::from_bytes(&key) else { return false };
     key.verify_strict(message, &Signature::from_bytes(&sig)).is_ok()
+}
+
+/// A new Ed25519 key pair for signing what a phone sends into the mesh
+/// (up-mesh MS-10: the bridge checks it): 64 bytes, the 32-byte seed then the
+/// public key. The seed never leaves the phone.
+#[wasm_bindgen(js_name = ed25519GenerateKeyPair)]
+pub fn ed25519_generate_key_pair() -> Result<Vec<u8>, JsError> {
+    let mut seed = [0u8; 32];
+    getrandom::fill(&mut seed).map_err(js)?;
+    let key = SigningKey::from_bytes(&seed);
+    let mut out = seed.to_vec();
+    out.extend_from_slice(key.verifying_key().as_bytes());
+    Ok(out)
+}
+
+/// Signs `message` with the key made from `seed` (Ed25519, RFC 8032).
+#[wasm_bindgen(js_name = ed25519Sign)]
+pub fn ed25519_sign(seed: &[u8], message: &[u8]) -> Result<Vec<u8>, JsError> {
+    let seed = <[u8; 32]>::try_from(seed).map_err(|_| JsError::new("the seed must be 32 bytes"))?;
+    Ok(SigningKey::from_bytes(&seed).sign(message).to_bytes().to_vec())
 }
 
 /// One side of the XX handshake. The initiator writes first.

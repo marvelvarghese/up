@@ -222,7 +222,7 @@ export async function handleSendMessage(
   const live = outcomes.filter((o) => o.outcome === "stored" && o.deliveredLive).length;
   const kind = input.ephemeral ? "ephemeral" : "message";
   if (failed.length > 0 && !input.ephemeral) {
-    emitMetric("send", { outcome: "delivery_incomplete", kind, envelopes: input.envelopes.length, live, ms: Date.now() - sentAt });
+    emitMetric("send", { outcome: "delivery_incomplete", kind, road: "server", envelopes: input.envelopes.length, live, ms: Date.now() - sentAt });
     const details: DeliveryIncompleteDetails = { delivered: stored, failed };
     return timed(errorResponse(
       MESSAGING_ERROR_CODES.DELIVERY_INCOMPLETE,
@@ -235,7 +235,7 @@ export async function handleSendMessage(
 
   // The answer never says whether a recipient's socket was open: that would
   // be presence, and the server has none to give.
-  emitMetric("send", { outcome: "ok", kind, envelopes: input.envelopes.length, live, ms: Date.now() - sentAt });
+  emitMetric("send", { outcome: "ok", kind, road: "server", envelopes: input.envelopes.length, live, ms: Date.now() - sentAt });
   const body: SendMessageResponse = { sentAt: new Date(sentAt).toISOString(), envelopes: stored, dropped };
   return timed(successResponse(body, requestId, 201));
 }

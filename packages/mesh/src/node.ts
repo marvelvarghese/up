@@ -136,6 +136,25 @@ export class MeshNode {
     return out;
   }
 
+  /** Envelopes held for other phones for at least `minAgeMs` (a bridge hands these to the server). */
+  heldEnvelopes(minAgeMs: number): MeshPacket[] {
+    const now = this.now();
+    return this.store
+      .entries(now)
+      .filter((e) => e.packet.kind === PacketKind.envelope && now - e.storedAt >= minAgeMs)
+      .map((e) => e.packet);
+  }
+
+  /**
+   * A packet has reached where it was going some other way (the bridge handed
+   * it to the server): drop it here, and tell the mesh, as its recipient would.
+   */
+  acknowledge(id: Uint8Array): void {
+    this.store.delete(id);
+    this.acked.firstSighting(id, this.now());
+    this.flood({ kind: PacketKind.ack, to: BROADCAST_HINT, body: id });
+  }
+
   /** Packets held for others, and their size. */
   get held(): { packets: number; bytes: number } {
     return { packets: this.store.size, bytes: this.store.bytes };

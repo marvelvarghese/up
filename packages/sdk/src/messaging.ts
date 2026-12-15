@@ -34,6 +34,8 @@ import {
   type IssueMeshCredentialRequest,
   type MeshCredential,
   type OfflinePackResponse,
+  type MeshBridgeRequest,
+  type MeshBridgeResponse,
 } from "@saas/contracts/messaging";
 
 import type { BinaryResponse, RequestOptions, Transport } from "./transport.js";
@@ -402,6 +404,11 @@ export class MessagingClient {
   /** GET /v1/organizations/:orgId/mesh/offline-pack */
   getOfflinePack(orgId: string, opts: RequestOptions = {}): Promise<OfflinePackResponse> {
     return this.transport.request<OfflinePackResponse>({ method: "GET", path: `${base(orgId)}/mesh/offline-pack` }, opts);
+  }
+
+  /** POST /v1/organizations/:orgId/mesh/bridge (up-mesh MS-10): hand over envelopes the mesh carried for others. */
+  bridgeMeshPackets(orgId: string, body: MeshBridgeRequest, opts: RequestOptions = {}): Promise<MeshBridgeResponse> {
+    return this.transport.request<MeshBridgeResponse>({ method: "POST", path: `${base(orgId)}/mesh/bridge`, body }, opts);
   }
 
   // ── Web Push (UP5) ────────────────────────────────────────
