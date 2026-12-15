@@ -1,0 +1,23 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PH-5
+  title: "Phone: phone-only sign-in switch"
+spec:
+  goal: "SIGNIN_METHODS=phone retires email and OAuth sign-in for new sign-ins on an environment."
+  affects:
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "packages/db/**"
+    - "apps/api-edge/**"
+    - "tests/**"
+    - "specs/epics/up-phone/**"
+    - "apps/identity-worker/**"
+    - "apps/web-console-next/**"
+    - "ai/context/**"
+    - "tasks/PH-5.TaskContract.yaml"
+  doneWhen:
+    - "with the switch on, the email and OAuth sign-in routes answer 410 and the page offers only a number"
+    - "a session without a number cannot skip adding one"
+    - "the owner turns the switch on per environment after a real code arrives (runbook)"
+  gates: []

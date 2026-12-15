@@ -1,0 +1,22 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PH-3
+  title: "Phone: the sign-in page"
+spec:
+  goal: "The console and the native app sign in with a number: country picker, code boxes, resend, the new-account name step."
+  affects:
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "packages/db/**"
+    - "apps/api-edge/**"
+    - "tests/**"
+    - "specs/epics/up-phone/**"
+    - "apps/web-console-next/**"
+    - "apps/mobile/**"
+    - "tasks/PH-3.TaskContract.yaml"
+  doneWhen:
+    - "/login shows the phone form and signs a test number in on stage"
+    - "a new number is asked for a name and lands in onboarding"
+    - "the code boxes accept paste and one-time-code autofill"
+  gates: []

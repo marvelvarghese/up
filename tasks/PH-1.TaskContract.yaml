@@ -1,0 +1,14 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PH-1
+  title: "Phone: the spec"
+spec:
+  goal: "The up-phone doc set and task contracts are on main."
+  affects:
+    - "specs/epics/up-phone/**"
+    - "tasks/PH-*.TaskContract.yaml"
+    - "tasks/PH-1.TaskContract.yaml"
+  doneWhen:
+    - "the doc set and the PH task contracts are merged"
+  gates: []
