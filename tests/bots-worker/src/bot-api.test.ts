@@ -1,0 +1,240 @@
+/// <reference types="@cloudflare/workers-types" />
+/**
+ * The Bot API (up-bots BT-4): a bot's code, by its token, through the bots
+ * worker's router on SQLite. getMe, getUpdates with offsets, sendMessage with
+ * an inline keyboard and the person's button press coming back, edits and
+ * deletes, the command menu, webhooks with the secret header, retries with
+ * backoff and the getUpdates conflict, and the refusals.
+ */
+import type { DatabaseSync } from "node:sqlite";
+import { route } from "@bots-worker/router";
+import { BotChat, BotInbox } from "@bots-worker/objects";
+import { webhookProblem } from "@bots-worker/handlers/bot-api";
+import type { Env } from "@bots-worker/env";
+import { FakeNamespace, d1, migrated } from "./harness";
+
+const OWNER = "usr_000000000000000000000000000000a1";
+const ASHA = "usr_000000000000000000000000000000b2";
+
+let db: DatabaseSync;
+let chats: FakeNamespace<BotChat>;
+let inboxes: FakeNamespace<BotInbox>;
+let env: Env;
+let deliveries: { url: string; headers: Record<string, string>; body: any }[];
+let webhookStatus: number;
+
+beforeEach(() => {
+  db = migrated();
+  deliveries = [];
+  webhookStatus = 200;
+  chats = new FakeNamespace((state) => new BotChat(state));
+  inboxes = new FakeNamespace(
+    (state) =>
+      new BotInbox(state, undefined, async (url, init) => {
+        deliveries.push({ url, headers: Object.fromEntries(new Headers(init.headers).entries()), body: JSON.parse(init.body as string) });
+        return new Response("", { status: webhookStatus });
+      }),
+  );
+  env = {
+    PLATFORM_DB: d1(db) as unknown as D1Database,
+    BOT_CHAT: chats as unknown as DurableObjectNamespace,
+    BOT_INBOX: inboxes as unknown as DurableObjectNamespace,
+    ENVIRONMENT: "test",
+  };
+});
+
+async function person(method: string, path: string, who: string, body?: unknown) {
+  const headers: Record<string, string> = { "x-actor-subject-id": who, "x-actor-subject-type": "user" };
+  if (body !== undefined) headers["content-type"] = "application/json";
+  const response = await route(
+    new Request(`https://bots.internal${path}`, { method, headers, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) }),
+    env,
+  );
+  return { status: response.status, json: (await response.json()) as any };
+}
+
+/** A call as bot code makes it: JSON by default, or a form. */
+async function api(token: string, method: string, params?: Record<string, unknown>, as: "json" | "form" | "query" = "json") {
+  let url = `https://bots.internal/bot${token}/${method}`;
+  const init: RequestInit = { method: params && as !== "query" ? "POST" : "GET" };
+  if (params && as === "json") {
+    init.headers = { "content-type": "application/json" };
+    init.body = JSON.stringify(params);
+  } else if (params && as === "form") {
+    init.headers = { "content-type": "application/x-www-form-urlencoded" };
+    init.body = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, typeof v === "string" ? v : JSON.stringify(v)] as [string, string])).toString();
+  } else if (params && as === "query") {
+    url += `?${new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)] as [string, string]))}`;
+  }
+  const response = await route(new Request(url, init), env);
+  return { status: response.status, json: (await response.json()) as any };
+}
+
+async function setup() {
+  const made = await person("POST", "/v1/bots", OWNER, { username: "WeatherBot", displayName: "Weather" });
+  const { bot, token } = made.json.data as { bot: { id: string; number: number }; token: string };
+  await person("POST", `/v1/bots/chats/${bot.id}/start`, ASHA, { name: "Asha" });
+  const updates = await api(token, "getUpdates");
+  const chatId = updates.json.result[0].message.chat.id as number;
+  return { bot, token, chatId };
+}
+
+describe("the Bot API (BT-4)", () => {
+  it("getMe answers as Telegram's does", async () => {
+    const { bot, token } = await setup();
+    const me = await api(token, "getMe");
+    expect(me.json).toEqual({
+      ok: true,
+      result: { id: bot.number, is_bot: true, first_name: "Weather", username: "WeatherBot", can_join_groups: false, can_read_all_group_messages: false, supports_inline_queries: false },
+    });
+  });
+
+  it("refuses a wrong token, an unknown method, and a chat that never started the bot", async () => {
+    const { token, chatId } = await setup();
+    const wrong = `${token.split(":")[0]}:${"A".repeat(35)}`;
+    expect((await api(wrong, "getMe")).json).toEqual({ ok: false, error_code: 401, description: "Unauthorized" });
+    expect((await api(token, "flyToTheMoon")).json.error_code).toBe(404);
+    expect((await api(token, "sendMessage", { chat_id: chatId + 1, text: "hi" })).json.description).toBe("Bad Request: chat not found");
+    expect((await api(token, "sendMessage", { chat_id: chatId, text: "  " })).json.description).toBe("Bad Request: message text is empty");
+  });
+
+  it("getUpdates hands each update until a higher offset confirms it, and holds a long poll", async () => {
+    const { bot, token } = await setup();
+    await person("POST", `/v1/bots/chats/${bot.id}/messages`, ASHA, { text: "weather?" });
+    const all = await api(token, "getUpdates", { offset: 0 }, "query");
+    expect(all.json.result.map((u: any) => [u.update_id, u.message.text])).toEqual([
+      [1, "/start"],
+      [2, "weather?"],
+    ]);
+    expect((await api(token, "getUpdates", { offset: 3 })).json.result).toEqual([]);
+    expect((await api(token, "getUpdates")).json.result).toEqual([]);
+    const held = api(token, "getUpdates", { offset: 3, timeout: 5 });
+    await new Promise((r) => setTimeout(r, 50));
+    await person("POST", `/v1/bots/chats/${bot.id}/messages`, ASHA, { text: "hello?" });
+    expect((await held).json.result.map((u: any) => u.message.text)).toEqual(["hello?"]);
+  });
+
+  it("sendMessage with a keyboard reaches the person, and their press comes back as a callback_query", async () => {
+    const { bot, token, chatId } = await setup();
+    const sent = await api(token, "sendMessage", {
+      chat_id: chatId,
+      text: "Which city?",
+      reply_markup: { inline_keyboard: [[{ text: "Paris", callback_data: "city:paris" }, { text: "Map", url: "https://example.com/map" }]] },
+    });
+    expect(sent.json.result).toMatchObject({
+      message_id: 2,
+      chat: { id: chatId, type: "private" },
+      text: "Which city?",
+      from: { is_bot: true, username: "WeatherBot" },
+      reply_markup: { inline_keyboard: [[{ text: "Paris", callback_data: "city:paris" }, { text: "Map", url: "https://example.com/map" }]] },
+    });
+    const seen = await person("GET", `/v1/bots/chats/${bot.id}/messages`, ASHA);
+    expect(seen.json.data.messages.at(-1)).toMatchObject({ from: "bot", text: "Which city?", buttons: [[{ text: "Paris", callbackData: "city:paris" }, { text: "Map", url: "https://example.com/map" }]] });
+
+    await person("POST", `/v1/bots/chats/${bot.id}/callback`, ASHA, { messageId: 2, data: "city:paris" });
+    const [update] = (await api(token, "getUpdates", { offset: 2 })).json.result;
+    expect(update.callback_query).toMatchObject({ data: "city:paris", message: { message_id: 2 }, from: { id: chatId } });
+    expect((await api(token, "answerCallbackQuery", { callback_query_id: update.callback_query.id })).json.result).toBe(true);
+
+    // The person's chat list shows the bot's last word.
+    const list = await person("GET", "/v1/bots/chats", ASHA);
+    expect(list.json.data.chats[0]).toMatchObject({ lastText: "Which city?", lastFrom: "bot" });
+  });
+
+  it("accepts form-encoded calls with a JSON reply_markup, as the libraries send them", async () => {
+    const { token, chatId } = await setup();
+    const sent = await api(token, "sendMessage", { chat_id: String(chatId), text: "Hi", reply_markup: { inline_keyboard: [[{ text: "OK", callback_data: "ok" }]] } }, "form");
+    expect(sent.json.result.reply_markup.inline_keyboard[0][0]).toEqual({ text: "OK", callback_data: "ok" });
+  });
+
+  it("refuses bad keyboards", async () => {
+    const { token, chatId } = await setup();
+    for (const reply_markup of [
+      { keyboard: [[{ text: "x" }]] },
+      { inline_keyboard: [[{ text: "x", callback_data: "y".repeat(65) }]] },
+      { inline_keyboard: [[{ text: "x", url: "javascript:alert(1)" }]] },
+      { inline_keyboard: [[{ text: "", callback_data: "a" }]] },
+      { inline_keyboard: [[{ text: "x" }]] },
+    ]) {
+      expect((await api(token, "sendMessage", { chat_id: chatId, text: "hi", reply_markup })).json.error_code).toBe(400);
+    }
+  });
+
+  it("edits and deletes its own messages only", async () => {
+    const { bot, token, chatId } = await setup();
+    const sent = await api(token, "sendMessage", { chat_id: chatId, text: "Sunny" });
+    const edited = await api(token, "editMessageText", { chat_id: chatId, message_id: sent.json.result.message_id, text: "Rainy" });
+    expect(edited.json.result).toMatchObject({ text: "Rainy", edit_date: expect.any(Number) });
+    // Message 1 is the person's /start: not the bot's to edit or delete.
+    expect((await api(token, "editMessageText", { chat_id: chatId, message_id: 1, text: "x" })).json.error_code).toBe(400);
+    expect((await api(token, "deleteMessage", { chat_id: chatId, message_id: 1 })).json.error_code).toBe(400);
+    expect((await api(token, "deleteMessage", { chat_id: chatId, message_id: sent.json.result.message_id })).json.result).toBe(true);
+    expect((await person("GET", `/v1/bots/chats/${bot.id}/messages`, ASHA)).json.data.messages.map((m: any) => m.text)).toEqual(["/start"]);
+  });
+
+  it("sets, reads and deletes the command menu", async () => {
+    const { token } = await setup();
+    expect((await api(token, "setMyCommands", { commands: [{ command: "today", description: "Today's weather" }] })).json.result).toBe(true);
+    expect((await api(token, "getMyCommands")).json.result).toEqual([{ command: "today", description: "Today's weather" }]);
+    expect((await api(token, "setMyCommands", { commands: [{ command: "Bad Name", description: "x" }] })).json.error_code).toBe(400);
+    await api(token, "deleteMyCommands");
+    expect((await api(token, "getMyCommands")).json.result).toEqual([]);
+  });
+
+  it("limits a chat to bursts of five bot messages", async () => {
+    const { token, chatId } = await setup();
+    for (let i = 0; i < 5; i++) expect((await api(token, "sendMessage", { chat_id: chatId, text: `m${i}` })).json.ok).toBe(true);
+    const sixth = await api(token, "sendMessage", { chat_id: chatId, text: "m5" });
+    expect(sixth.status).toBe(429);
+    expect(sixth.json).toMatchObject({ ok: false, error_code: 429, parameters: { retry_after: 1 } });
+  });
+
+  describe("webhooks", () => {
+    it("delivers updates with the secret header, and getUpdates is refused meanwhile", async () => {
+      const { bot, token } = await setup();
+      const set = await api(token, "setWebhook", { url: "https://bot.example.com/hook", secret_token: "s3cret_value" });
+      expect(set.json).toMatchObject({ ok: true, result: true });
+      // The /start that was waiting goes at once.
+      expect(deliveries.map((d) => d.body.message.text)).toEqual(["/start"]);
+      expect(deliveries[0]!.headers["x-up-bot-api-secret-token"]).toBe("s3cret_value");
+      expect(deliveries[0]!.headers["x-telegram-bot-api-secret-token"]).toBe("s3cret_value");
+
+      await person("POST", `/v1/bots/chats/${bot.id}/messages`, ASHA, { text: "hi" });
+      expect(deliveries.map((d) => d.body.message.text)).toEqual(["/start", "hi"]);
+      expect((await api(token, "getUpdates")).json.error_code).toBe(409);
+      expect((await api(token, "getWebhookInfo")).json.result).toMatchObject({ url: "https://bot.example.com/hook", pending_update_count: 0 });
+
+      await api(token, "deleteWebhook");
+      await person("POST", `/v1/bots/chats/${bot.id}/messages`, ASHA, { text: "polling again" });
+      expect((await api(token, "getUpdates")).json.result.map((u: any) => u.message.text)).toEqual(["polling again"]);
+    });
+
+    it("keeps an update that failed, tries again on the alarm, and says what went wrong", async () => {
+      const { bot, token } = await setup();
+      webhookStatus = 500;
+      await api(token, "setWebhook", { url: "https://bot.example.com/hook" });
+      const uuid = bot.id.slice(4).replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5");
+      expect(inboxes.alarms.get(uuid)).toEqual(expect.any(Number));
+      const info = (await api(token, "getWebhookInfo")).json.result;
+      expect(info).toMatchObject({ pending_update_count: 1, last_error_message: "Wrong response from the webhook: 500" });
+
+      // While backing off, new updates wait their turn rather than overtaking.
+      await person("POST", `/v1/bots/chats/${bot.id}/messages`, ASHA, { text: "second" });
+      expect(deliveries.length).toBe(1);
+
+      webhookStatus = 200;
+      await inboxes.instance(uuid).alarm();
+      expect(deliveries.slice(1).map((d) => d.body.message.text)).toEqual(["/start", "second"]);
+      expect((await api(token, "getWebhookInfo")).json.result.pending_update_count).toBe(0);
+    });
+
+    it("only takes public HTTPS URLs", async () => {
+      for (const url of ["http://bot.example.com/h", "https://127.0.0.1/h", "https://localhost/h", "https://[::1]/h", "https://bot.example.com:9999/h", "https://user:pw@bot.example.com/h", "https://intranet/h"]) {
+        expect([url, webhookProblem(url) !== null]).toEqual([url, true]);
+      }
+      expect(webhookProblem("https://bot.example.com:8443/hook")).toBeNull();
+      const { token } = await setup();
+      expect((await api(token, "setWebhook", { url: "http://bot.example.com/h" })).json.error_code).toBe(400);
+    });
+  });
+});

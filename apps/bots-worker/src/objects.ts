@@ -21,7 +21,7 @@ export interface SqlStorage {
   exec(query: string, ...bindings: unknown[]): SqlCursor;
 }
 export interface ObjectState {
-  storage: { sql: SqlStorage };
+  storage: { sql: SqlStorage; setAlarm?(at: number): void | Promise<void>; deleteAlarm?(): void | Promise<void> };
 }
 
 export const CHAT_ORIGIN = "https://bot-chat.internal";
@@ -95,6 +95,14 @@ export class BotChat {
 
     if (url.pathname === "/append" && request.method === "POST") {
       const body = (await request.json()) as { sender: "user" | "bot"; text: string; buttons?: BotButton[][]; replyTo?: number };
+      // A bot may send a chat about one message a second, in bursts of up to
+      // five (Telegram's limit): six bot messages in the last five seconds is one too many.
+      if (body.sender === "bot") {
+        const recent = this.sql
+          .exec("SELECT COUNT(*) AS n FROM messages WHERE sender = 'bot' AND created_at > ?", now - 5000)
+          .toArray()[0];
+        if (Number(recent?.n ?? 0) >= 5) return json({ error: "rate_limited", retryAfter: 1 }, 429);
+      }
       const row = this.sql
         .exec(
           "INSERT INTO messages (sender, text, buttons, reply_to, created_at) VALUES (?, ?, ?, ?, ?) RETURNING *",
@@ -181,13 +189,85 @@ export class BotInbox {
   private readonly sql: SqlStorage;
   private readonly waiters = new Set<() => void>();
 
-  constructor(state: ObjectState, _env?: unknown) {
+  private readonly state: ObjectState;
+  private readonly deliver: (url: string, init: RequestInit) => Promise<Response>;
+
+  constructor(state: ObjectState, _env?: unknown, deliver?: (url: string, init: RequestInit) => Promise<Response>) {
+    this.state = state;
+    this.deliver = deliver ?? ((url, init) => fetch(url, init));
     this.sql = state.storage.sql;
     this.sql.exec(`CREATE TABLE IF NOT EXISTS updates (
       update_id INTEGER PRIMARY KEY AUTOINCREMENT,
       payload TEXT NOT NULL,
       created_at INTEGER NOT NULL
     )`);
+    // The webhook (BT-4): at most one row. The secret is the owner's, sent
+    // back on every delivery so their server can check it came from Up.
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS webhook (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      url TEXT NOT NULL,
+      secret TEXT,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      last_error_at INTEGER,
+      last_error TEXT
+    )`);
+    // The bot's send budget: 30 messages a second across all its chats.
+    this.sql.exec("CREATE TABLE IF NOT EXISTS sends (at INTEGER NOT NULL)");
+  }
+
+  private webhook(): { url: string; secret: string | null; attempts: number; lastErrorAt: number | null; lastError: string | null } | null {
+    const row = this.sql.exec("SELECT * FROM webhook WHERE id = 1").toArray()[0];
+    if (!row) return null;
+    return {
+      url: row.url as string,
+      secret: (row.secret as string | null) ?? null,
+      attempts: Number(row.attempts),
+      lastErrorAt: row.last_error_at === null || row.last_error_at === undefined ? null : Number(row.last_error_at),
+      lastError: (row.last_error as string | null) ?? null,
+    };
+  }
+
+  /** Delivers pending updates to the webhook in order; on a failure, tries again later with backoff. */
+  private async pushToWebhook(now: number): Promise<void> {
+    const hook = this.webhook();
+    if (!hook) return;
+    for (let i = 0; i < 100; i++) {
+      const next = this.sql.exec("SELECT update_id, payload FROM updates ORDER BY update_id ASC LIMIT 1").toArray()[0];
+      if (!next) break;
+      let ok = false;
+      let problem = "";
+      try {
+        const response = await this.deliver(hook.url, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            ...(hook.secret ? { "x-up-bot-api-secret-token": hook.secret, "x-telegram-bot-api-secret-token": hook.secret } : {}),
+          },
+          body: next.payload as string,
+          redirect: "manual",
+        });
+        ok = response.status >= 200 && response.status < 300;
+        if (!ok) problem = `Wrong response from the webhook: ${response.status}`;
+      } catch {
+        problem = "Connection to the webhook failed";
+      }
+      if (!ok) {
+        const attempts = hook.attempts + 1;
+        this.sql.exec("UPDATE webhook SET attempts = ?, last_error_at = ?, last_error = ? WHERE id = 1", attempts, now, problem);
+        // 10 s, 20 s, 40 s … up to 10 minutes between tries; updates expire after 24 h.
+        const delay = Math.min(10_000 * 2 ** Math.min(attempts - 1, 6), 600_000);
+        await this.state.storage.setAlarm?.(now + delay);
+        return;
+      }
+      this.sql.exec("DELETE FROM updates WHERE update_id = ?", Number(next.update_id));
+      this.sql.exec("UPDATE webhook SET attempts = 0 WHERE id = 1");
+      hook.attempts = 0;
+    }
+  }
+
+  async alarm(): Promise<void> {
+    this.prune(Date.now());
+    await this.pushToWebhook(Date.now());
   }
 
   /** Drops what is too old, or beyond the newest 10,000. */
@@ -213,12 +293,48 @@ export class BotInbox {
       this.prune(now);
       for (const wake of this.waiters) wake();
       this.waiters.clear();
+      // A webhook gets it now, unless deliveries are already backing off.
+      const hook = this.webhook();
+      if (hook && hook.attempts === 0) await this.pushToWebhook(now);
       return json({ updateId });
+    }
+
+    if (url.pathname === "/webhook" && request.method === "GET") {
+      const hook = this.webhook();
+      const pending = Number(this.sql.exec("SELECT COUNT(*) AS n FROM updates").toArray()[0]?.n ?? 0);
+      return json({ webhook: hook, pending });
+    }
+
+    if (url.pathname === "/webhook" && request.method === "PUT") {
+      const body = (await request.json()) as { url: string | null; secret?: string | null; dropPending?: boolean };
+      if (body.dropPending) this.sql.exec("DELETE FROM updates");
+      if (body.url) {
+        this.sql.exec(
+          "INSERT INTO webhook (id, url, secret, attempts) VALUES (1, ?, ?, 0) ON CONFLICT (id) DO UPDATE SET url = excluded.url, secret = excluded.secret, attempts = 0, last_error_at = NULL, last_error = NULL",
+          body.url,
+          body.secret ?? null,
+        );
+        await this.pushToWebhook(now);
+      } else {
+        this.sql.exec("DELETE FROM webhook");
+        await this.state.storage.deleteAlarm?.();
+      }
+      return json({ ok: true });
+    }
+
+    // The bot's send budget: 30 a second across all its chats.
+    if (url.pathname === "/spend" && request.method === "POST") {
+      this.sql.exec("DELETE FROM sends WHERE at <= ?", now - 1000);
+      const used = Number(this.sql.exec("SELECT COUNT(*) AS n FROM sends").toArray()[0]?.n ?? 0);
+      if (used >= 30) return json({ error: "rate_limited", retryAfter: 1 }, 429);
+      this.sql.exec("INSERT INTO sends (at) VALUES (?)", now);
+      return json({ ok: true });
     }
 
     // getUpdates' storage half (used by BT-4): every update with an id at or
     // above `offset`; asking with an offset confirms everything below it.
     if (url.pathname === "/updates" && request.method === "GET") {
+      if (this.webhook()) return json({ error: "webhook_active" }, 409);
       const offset = Number(url.searchParams.get("offset") ?? 0) || 0;
       const limit = Math.min(Math.max(Number(url.searchParams.get("limit") ?? 100) || 100, 1), 100);
       const wait = Math.min(Math.max(Number(url.searchParams.get("timeout") ?? 0) || 0, 0), 50);

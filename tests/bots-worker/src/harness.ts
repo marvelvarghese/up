@@ -66,7 +66,17 @@ export function d1(db: DatabaseSync): D1Binding {
 export class FakeNamespace<T extends { fetch(request: Request): Promise<Response> }> {
   private readonly dbs = new Map<string, DatabaseSync>();
   private readonly live = new Map<string, T>();
-  constructor(private readonly make: (state: { storage: { sql: { exec(q: string, ...b: unknown[]): { toArray(): Record<string, unknown>[] } } } }) => T) {}
+  /** The alarm each object last set (ms), or null. */
+  readonly alarms = new Map<string, number | null>();
+  constructor(
+    private readonly make: (state: {
+      storage: {
+        sql: { exec(q: string, ...b: unknown[]): { toArray(): Record<string, unknown>[] } };
+        setAlarm(at: number): void;
+        deleteAlarm(): void;
+      };
+    }) => T,
+  ) {}
 
   idFromName(name: string): DurableObjectId {
     return { toString: () => name, name } as unknown as DurableObjectId;
@@ -92,6 +102,12 @@ export class FakeNamespace<T extends { fetch(request: Request): Promise<Response
             const rows = sqlite.prepare(query).all(...(bindings as never[])) as Record<string, unknown>[];
             return { toArray: () => rows };
           },
+        },
+        setAlarm: (at: number) => {
+          this.alarms.set(name, at);
+        },
+        deleteAlarm: () => {
+          this.alarms.set(name, null);
         },
       },
     });

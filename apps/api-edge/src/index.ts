@@ -21,7 +21,7 @@ import {
 } from "./integrations-facade";
 import { isAccountRoute, handleAccountRoute } from "./account-facade";
 import { isMessagingRoute, handleMessagingRoute } from "./messaging-facade";
-import { isBotsRoute, handleBotsRoute } from "./bots-facade";
+import { isBotsRoute, handleBotsRoute, isBotApiRoute, handleBotApiRoute } from "./bots-facade";
 import { isSoloMode, isSoloSuppressed } from "./solo-mode";
 
 // Durable Object class backing the PERF5 Stage B rate-limit counters. Must be
@@ -74,6 +74,9 @@ export default {
       response = await handleMeteringRoute(request, env, requestId, url.pathname);
     } else if (isBillingRoute(url.pathname)) {
       response = await handleBillingRoute(request, env, requestId, url.pathname);
+    } else if (isBotApiRoute(url.pathname)) {
+      // The Bot API (up-bots BT-4): bots' code, by token; answered as it is.
+      return handleBotApiRoute(request, env, requestId, url.pathname);
     } else if (isBotsRoute(url.pathname)) {
       // Bots (up-bots): the registry and, later, bot chats.
       response = await handleBotsRoute(request, env, requestId, url.pathname);

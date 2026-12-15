@@ -18,6 +18,7 @@ import {
   type Actor,
 } from "./handlers/registry.js";
 import { leaveChat, listChats, pressButton, readMessages, sendMessage, startChat } from "./handlers/chats.js";
+import { handleBotApi, parseBotApiPath } from "./handlers/bot-api.js";
 
 const BOTS = "/v1/bots";
 const SEARCH = "/v1/bots/search";
@@ -54,6 +55,27 @@ export async function route(request: Request, env: Env, deps: RouteDeps = {}): P
   const method = request.method;
 
   if (pathname === "/health") return successResponse({ status: "ok", service: "bots-worker" }, requestId);
+
+  // The Bot API (BT-4): the token in the path is the credential; no session.
+  if (parseBotApiPath(pathname)) {
+    const chats = deps.chats ?? env.BOT_CHAT;
+    const inboxes = deps.inboxes ?? env.BOT_INBOX;
+    if ((!deps.repo && !env.PLATFORM_DB) || !chats || !inboxes) {
+      return Response.json({ ok: false, error_code: 503, description: "Service Unavailable" }, { status: 503 });
+    }
+    const executor = deps.repo ? null : createSqlExecutor(env.PLATFORM_DB!);
+    try {
+      return await handleBotApi(request, url, {
+        repo: deps.repo ?? createBotsRepository(executor!),
+        chats,
+        inboxes,
+        now: deps.now ?? (() => new Date()),
+      });
+    } finally {
+      if (executor) await executor.dispose();
+    }
+  }
+
   if (!pathname.startsWith(BOTS)) return notFound(requestId, pathname);
 
   const actor = resolveActor(request);
