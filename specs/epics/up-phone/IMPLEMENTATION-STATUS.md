@@ -8,7 +8,7 @@ the code departed from `design.md`.
 | PH0: the spec | Merged | #46 |
 | PH1: sign in with a code by text | Built: the routes (PH-2) and the page (PH-3). A real text on stage waits for the owner's Twilio secrets; test numbers sign in today | #49, #50 |
 | PH2: everyone has a number | Built (PH-4) | #51 |
-| PH3: phone only | Built (PH-5): the switch is in place and off everywhere (`SIGNIN_METHODS=phone,email,oauth`). Turning it on per environment is the owner's step after a real text arrives (runbook) | #52 |
+| PH3: phone only | Built (PH-5): the switch is in place and off everywhere (`SIGNIN_METHODS=phone,email,oauth`). Turning it on per environment is the owner's step after a real text arrives (runbook) | #53 |
 
 ## PH-2: the routes
 
