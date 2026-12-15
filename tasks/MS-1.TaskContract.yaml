@@ -1,0 +1,15 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: MS-1
+  title: "Mesh: the spec"
+spec:
+  goal: "The up-mesh epic's doc set and task contracts are on main, reviewed by the owner."
+  affects:
+    - "specs/epics/up-mesh/**"
+    - "tasks/MS-*.TaskContract.yaml"
+  doneWhen:
+    - "specs/epics/up-mesh/ holds README, design, implementation-plan, risks-and-open-questions and IMPLEMENTATION-STATUS"
+    - "tasks/MS-1..MS-12 contracts exist"
+    - "the owner has answered or accepted the defaults in risks-and-open-questions.md"
+  gates: []

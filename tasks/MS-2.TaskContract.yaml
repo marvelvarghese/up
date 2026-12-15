@@ -1,0 +1,24 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: MS-2
+  title: "Mesh: the messenger as a static, offline-first bundle"
+spec:
+  goal: "The messenger builds as static files that open with no network, without changing the web build."
+  affects:
+    - "apps/web-console-next/**"
+    - "packages/sdk/**"
+    - "packages/contracts/**"
+    - "turbo.json"
+    - "pnpm-lock.yaml"
+    - "tests/**"
+    - "specs/epics/up-mesh/**"
+    - "default/up/web-console-next"
+    - "default/up/web-console-next-tests"
+    - "default/up/sdk"
+    - "default/up/contracts"
+  doneWhen:
+    - "pnpm --filter @saas/web-console-next build:mobile emits a static bundle with a hash-based CSP"
+    - "the web build and its Playwright suite are unchanged and green"
+    - "the static bundle served from disk with the network off opens the chat list and history"
+  gates: []

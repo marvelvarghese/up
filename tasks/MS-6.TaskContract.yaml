@@ -1,0 +1,23 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: MS-6
+  title: "Mesh: the LAN transport and the first mesh chat"
+spec:
+  goal: "Two phones on a hotspot with no internet chat one to one, end to end encrypted."
+  affects:
+    - "apps/mobile/**"
+    - "apps/web-console-next/**"
+    - "packages/mesh/**"
+    - "packages/sdk/**"
+    - "pnpm-lock.yaml"
+    - "specs/epics/up-mesh/**"
+    - "default/up/mobile"
+    - "default/up/web-console-next"
+    - "default/up/mesh"
+  doneWhen:
+    - "the @up/capacitor-mesh plugin interface and LAN transport exist on iOS and Android"
+    - "two phones on a third phone's hotspot with data off exchange messages both ways with two ticks"
+    - "a phone with no session but an offline pack can start a conversation offline"
+    - "a Wi-Fi capture in the PR shows no plaintext and no device id"
+  gates: []

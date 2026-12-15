@@ -1,0 +1,20 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: MS-8
+  title: "Mesh: multi-hop relay and store-and-forward"
+spec:
+  goal: "Messages travel through other members' phones and wait for phones that are not there yet."
+  affects:
+    - "packages/mesh/**"
+    - "apps/mobile/**"
+    - "apps/web-console-next/**"
+    - "specs/epics/up-mesh/**"
+    - "default/up/mesh"
+    - "default/up/mobile"
+    - "default/up/web-console-next"
+  doneWhen:
+    - "three phones in a line deliver A to C and C to A through B"
+    - "a message for an absent phone is delivered when it arrives within 12 hours"
+    - "the simulated 20-phone mesh with 10% loss delivers every message exactly once and respects TTL and store caps"
+  gates: []

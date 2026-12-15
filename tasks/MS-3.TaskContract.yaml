@@ -1,0 +1,26 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: MS-3
+  title: "Mesh: apps/mobile, Capacitor shells and CI builds"
+spec:
+  goal: "Up installs on iOS and Android as a native app that works online exactly like the web."
+  affects:
+    - "apps/mobile/**"
+    - "apps/web-console-next/**"
+    - "intent.yaml"
+    - ".github/workflows/**"
+    - "pnpm-workspace.yaml"
+    - "pnpm-lock.yaml"
+    - "turbo.json"
+    - "README.md"
+    - "AGENTS.md"
+    - "specs/epics/up-mesh/**"
+    - "default/up/mobile"
+    - "default/up/web-console-next"
+  doneWhen:
+    - "CI builds an Android debug APK and an iOS simulator app on PRs that touch them"
+    - "on a phone in airplane mode the app cold-starts into the chat list"
+    - "online, the app signs in, sends, receives and shows safety numbers"
+    - "Settings → About names the platform and build hash"
+  gates: []

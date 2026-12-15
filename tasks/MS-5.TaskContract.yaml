@@ -1,0 +1,23 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: MS-5
+  title: "Mesh: packages/mesh, packets, Noise links, dedupe, fragments"
+spec:
+  goal: "The mesh protocol exists as tested shared code, independent of any radio."
+  affects:
+    - "packages/mesh/**"
+    - "packages/crypto/**"
+    - "pnpm-workspace.yaml"
+    - "pnpm-lock.yaml"
+    - "turbo.json"
+    - "specs/epics/up-mesh/**"
+    - "default/up/mesh"
+    - "default/up/crypto"
+  doneWhen:
+    - "Noise XX runs in packages/crypto's WebAssembly and the link accepts only a valid, unexpired, unrevoked same-workspace credential"
+    - "a packet arriving twice is delivered once"
+    - "a 2 KB packet crosses a 185-byte MTU link"
+    - "packets are padded to the design's buckets"
+    - "the simulated network runs in pnpm test"
+  gates: []
