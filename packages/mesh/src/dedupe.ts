@@ -62,6 +62,13 @@ export class Dedupe {
     this.bloomCapacity = options.bloomCapacity ?? 4_000;
   }
 
+  /** Whether an id has been seen, without recording it. */
+  seen(id: Uint8Array, nowMs: number): boolean {
+    const at = this.exact.get(hex(id));
+    if (at !== undefined && nowMs - at <= this.windowMs) return true;
+    return this.current.has(id) || this.previous.has(id);
+  }
+
   /** True the first time an id is seen; false every time after. Records it. */
   firstSighting(id: Uint8Array, nowMs: number): boolean {
     const key = hex(id);

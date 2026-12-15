@@ -10,8 +10,14 @@ import type { MeshNode, MeshTransport } from "../node";
 export interface SimLinkOptions {
   mtu?: number;
   latencyMs?: number;
-  /** Probability a chunk is dropped. A dropped chunk breaks the link's ordering and the link closes. */
+  /**
+   * Probability a chunk is lost. Real transports are reliable and ordered, so
+   * a loss is a dropped connection: both phones see the link go, and it comes
+   * back after `relinkMs`.
+   */
   loss?: number;
+  /** After a node drops the link, the radios connect again this much later (as the transports do). Default 500 ms. */
+  relinkMs?: number;
 }
 
 interface Edge {
@@ -19,6 +25,8 @@ interface Edge {
   b: string;
   options: Required<SimLinkOptions>;
   up: boolean;
+  /** Still in range: a dropped link comes back. */
+  wanted: boolean;
 }
 
 interface Event {
@@ -60,12 +68,19 @@ export class SimNetwork {
   /** A transport for the phone named `name`; pass it to that phone's MeshNode. */
   transport(name: string): MeshTransport {
     return {
+      disconnect: (peer) => {
+        const edge = this.edge(name, peer);
+        if (edge?.up) this.drop(edge);
+      },
       send: (peer, chunk) => {
         const edge = this.edge(name, peer);
         if (!edge?.up) return;
         this.chunks.push({ from: name, to: peer, bytes: chunk.length });
         if (chunk.length > edge.options.mtu) throw new Error(`a ${chunk.length}-byte chunk on a ${edge.options.mtu}-byte link`);
-        if (this.random() < edge.options.loss) return;
+        if (this.random() < edge.options.loss) {
+          this.drop(edge);
+          return;
+        }
         const copy = chunk.slice();
         this.at(edge.options.latencyMs, () => {
           if (edge.up) this.nodes.get(peer)?.frame(name, copy);
@@ -80,17 +95,45 @@ export class SimNetwork {
 
   /** Brings a link up: `a` is the initiator (the BLE central, the TCP client). */
   connect(a: string, b: string, options: SimLinkOptions = {}): void {
-    const edge: Edge = { a, b, options: { mtu: options.mtu ?? 512, latencyMs: options.latencyMs ?? 5, loss: options.loss ?? 0 }, up: true };
+    const existing = this.edge(a, b);
+    if (existing) this.edges.splice(this.edges.indexOf(existing), 1);
+    const edge: Edge = {
+      a,
+      b,
+      options: { mtu: options.mtu ?? 512, latencyMs: options.latencyMs ?? 5, loss: options.loss ?? 0, relinkMs: options.relinkMs ?? 500 },
+      up: false,
+      wanted: true,
+    };
     this.edges.push(edge);
+    this.bringUp(edge);
+  }
+
+  /** The connection drops; while the phones stay in range it comes back. */
+  private drop(edge: Edge): void {
+    edge.up = false;
     this.at(0, () => {
-      this.nodes.get(b)!.peerUp(a, { initiator: false, mtu: edge.options.mtu });
-      this.nodes.get(a)!.peerUp(b, { initiator: true, mtu: edge.options.mtu });
+      this.nodes.get(edge.a)?.peerDown(edge.b);
+      this.nodes.get(edge.b)?.peerDown(edge.a);
+    });
+    this.at(edge.options.relinkMs, () => {
+      if (edge.wanted && !edge.up) this.bringUp(edge);
     });
   }
 
+  private bringUp(edge: Edge): void {
+    edge.up = true;
+    this.at(0, () => {
+      if (!edge.up) return;
+      this.nodes.get(edge.b)!.peerUp(edge.a, { initiator: false, mtu: edge.options.mtu });
+      this.nodes.get(edge.a)!.peerUp(edge.b, { initiator: true, mtu: edge.options.mtu });
+    });
+  }
+
+  /** The two phones move out of range: the link goes and does not come back. */
   disconnect(a: string, b: string): void {
     const edge = this.edge(a, b);
     if (!edge) return;
+    edge.wanted = false;
     edge.up = false;
     this.at(0, () => {
       this.nodes.get(a)?.peerDown(b);
@@ -103,12 +146,20 @@ export class SimNetwork {
     this.queue.push({ at: this.time + delayMs, seq: this.seq++, run });
   }
 
-  /** Runs every event due within `forMs` of virtual time (default: until quiet). */
+  /** Runs every event due within `forMs` of virtual time, ticking every phone each 5 s as the app does. */
   run(forMs = 60_000): void {
     const until = this.time + forMs;
+    let nextTick = this.time + 5_000;
     for (;;) {
       this.queue.sort((x, y) => x.at - y.at || x.seq - y.seq);
       const next = this.queue[0];
+      const due = next && next.at <= until ? next.at : Number.POSITIVE_INFINITY;
+      if (nextTick <= until && nextTick <= due) {
+        this.time = nextTick;
+        nextTick += 5_000;
+        for (const node of this.nodes.values()) node.tick();
+        continue;
+      }
       if (!next || next.at > until) break;
       this.queue.shift();
       this.time = next.at;

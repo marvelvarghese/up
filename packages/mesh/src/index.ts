@@ -7,4 +7,5 @@ export * from "./crypto";
 export * from "./credential";
 export * from "./link";
 export * from "./node";
+export * from "./store";
 export { base64ToBytes, bytesToBase64, hex } from "./bytes";

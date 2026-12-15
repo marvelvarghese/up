@@ -6,23 +6,39 @@
  * events and carries the chunks it hands back to `send`. This class holds
  * every rule; the transports hold none (design decision 1).
  *
- * MS-5 delivers packets addressed to this phone and drops repeats. Relaying
- * packets for others and holding them for phones not yet in range is MS-8.
+ * What happens to a packet (MS-8):
+ *
+ * - seen before → dropped (every phone delivers and relays a packet once);
+ * - for this phone → delivered, and an `ack` is flooded back so the phones
+ *   holding copies drop them; it goes no further;
+ * - for everyone (a group) → delivered, and relayed and stored like the rest;
+ * - otherwise, with `ttl > 0` → relayed on every link but the one it came
+ *   from, with `ttl − 1`, and held in the store (12 h, 8 MB) for phones not
+ *   in range yet.
+ *
+ * On every new link the two phones swap the ids they hold (`announce`) and
+ * ask for the ones they have not seen (`want`), so only missing packets cross.
  */
 
 import type { MeshCredentialClaims } from "@saas/contracts/messaging";
-import { BROADCAST_HINT, DEFAULT_TTL, HINT_BYTES, ID_BYTES, type PacketKind } from "./constants";
-import { equal, randomBytes } from "./bytes";
+import { BROADCAST_HINT, DEFAULT_TTL, HINT_BYTES, ID_BYTES, MAX_PACKET_BYTES, PacketKind } from "./constants";
+import { concat, equal, randomBytes } from "./bytes";
 import type { MeshTrust } from "./credential";
 import type { MeshCrypto } from "./crypto";
 import { Dedupe } from "./dedupe";
 import { matchesAny, myHints, utcDay } from "./hint";
 import { type LinkCloseReason, type LinkIdentity, MeshLink } from "./link";
-import type { MeshPacket } from "./packet";
+import { HEADER_BYTES, type MeshPacket } from "./packet";
+import { RelayStore, type RelayStoreOptions } from "./store";
+
+/** Ids per announce / want packet. */
+const IDS_PER_PACKET = Math.floor((MAX_PACKET_BYTES - HEADER_BYTES) / ID_BYTES);
 
 /** What the native plugin does for the mesh: carry bytes to a peer it has a connection with. */
 export interface MeshTransport {
   send(peer: string, chunk: Uint8Array): void;
+  /** Drop the connection to a peer whose link closed, so the phones can link again. */
+  disconnect?(peer: string): void;
 }
 
 export interface PeerInfo {
@@ -43,17 +59,23 @@ export interface MeshNodeOptions {
   onPacket?: (packet: MeshPacket, from: MeshCredentialClaims) => void;
   onPeerOpen?: (peer: string, claims: MeshCredentialClaims) => void;
   onPeerClosed?: (peer: string, reason: LinkCloseReason) => void;
+  /** Store-and-forward limits. Default 12 hours, 8 MB. */
+  store?: RelayStoreOptions;
 }
 
 export class MeshNode {
   private readonly links = new Map<string, MeshLink>();
   private readonly dedupe = new Dedupe();
+  /** Ids of packets known to have reached their device. */
+  private readonly acked = new Dedupe();
+  private readonly store: RelayStore;
   private readonly now: () => number;
   private hints: Uint8Array[] = [];
   private hintsDay = Number.NaN;
 
   constructor(private readonly o: MeshNodeOptions) {
     this.now = o.now ?? Date.now;
+    this.store = new RelayStore(o.store);
   }
 
   /** Computes this phone's recipient hints; call before the first packet, and the node keeps them current. */
@@ -77,10 +99,15 @@ export class MeshNode {
       crypto: this.o.crypto,
       now: this.now,
       send: (chunk) => this.o.transport.send(peer, chunk),
-      onOpen: (claims) => this.o.onPeerOpen?.(peer, claims),
+      onOpen: (claims) => {
+        this.announce(link);
+        this.o.onPeerOpen?.(peer, claims);
+      },
       onPacket: (packet) => this.onLinkPacket(peer, packet),
       onClose: (reason) => {
-        if (this.links.get(peer) === link) this.links.delete(peer);
+        if (this.links.get(peer) !== link) return;
+        this.links.delete(peer);
+        this.o.transport.disconnect?.(peer);
         this.o.onPeerClosed?.(peer, reason);
       },
     });
@@ -109,7 +136,12 @@ export class MeshNode {
     return out;
   }
 
-  /** A new packet from this phone, sent on every open link. Returns how many links took it. */
+  /** Packets held for others, and their size. */
+  get held(): { packets: number; bytes: number } {
+    return { packets: this.store.size, bytes: this.store.bytes };
+  }
+
+  /** A new packet from this phone, sent on every open link and held for phones not in range. Returns how many links took it. */
   send(input: { kind: PacketKind; to: Uint8Array; body: Uint8Array; id?: Uint8Array; ttl?: number }): { packet: MeshPacket; links: number } {
     const packet: MeshPacket = {
       kind: input.kind,
@@ -124,13 +156,87 @@ export class MeshNode {
     this.dedupe.firstSighting(packet.id, this.now());
     let links = 0;
     for (const link of this.links.values()) if (link.sendPacket(packet)) links++;
+    if (packet.ttl > 0 && (packet.kind === PacketKind.envelope || packet.kind === PacketKind.packGossip)) this.store.put(packet, this.now());
     return { packet, links };
   }
 
   private onLinkPacket(peer: string, packet: MeshPacket): void {
-    if (!this.dedupe.firstSighting(packet.id, this.now())) return;
-    const from = this.links.get(peer)?.peer;
-    if (!from) return;
-    if (equal(packet.to, BROADCAST_HINT) || matchesAny(packet.to, this.hints)) this.o.onPacket?.(packet, from);
+    const link = this.links.get(peer);
+    const from = link?.peer;
+    if (!link || !from) return;
+    const now = this.now();
+    switch (packet.kind) {
+      case PacketKind.announce: {
+        // Link-local: ask for what we have not seen.
+        const missing = splitIds(packet.body).filter((id) => !this.dedupe.seen(id, now) && !this.acked.seen(id, now));
+        for (const batch of chunks(missing, IDS_PER_PACKET)) link.sendPacket(this.linkLocal(PacketKind.want, concat(...batch)));
+        return;
+      }
+      case PacketKind.want: {
+        for (const id of splitIds(packet.body)) {
+          const held = this.store.get(id, now);
+          if (held) link.sendPacket(held);
+        }
+        return;
+      }
+      case PacketKind.ack: {
+        if (!this.dedupe.firstSighting(packet.id, now) || packet.body.length !== ID_BYTES) return;
+        this.acked.firstSighting(packet.body, now);
+        this.store.delete(packet.body);
+        this.relay(peer, packet);
+        return;
+      }
+      default: {
+        if (!this.dedupe.firstSighting(packet.id, now)) return;
+        const forMe = matchesAny(packet.to, this.hints);
+        const forAll = equal(packet.to, BROADCAST_HINT);
+        if (forMe || forAll) this.o.onPacket?.(packet, from);
+        if (forMe) {
+          // Delivered: tell the phones holding copies, and go no further.
+          if (packet.kind === PacketKind.envelope) this.flood({ kind: PacketKind.ack, to: BROADCAST_HINT, body: packet.id });
+          return;
+        }
+        if (this.acked.seen(packet.id, now)) return;
+        const onward = this.relay(peer, packet);
+        if (onward) this.store.put(onward, now);
+      }
+    }
   }
+
+  /** Sends a packet on to every open link but `except`, one hop spent. Returns the onward packet, or null at TTL 0. */
+  private relay(except: string, packet: MeshPacket): MeshPacket | null {
+    if (packet.ttl <= 0) return null;
+    const onward = { ...packet, ttl: packet.ttl - 1 };
+    for (const [peer, link] of this.links) if (peer !== except) link.sendPacket(onward);
+    return onward;
+  }
+
+  /** A new control packet from this phone, to every link (acks). */
+  private flood(input: { kind: PacketKind; to: Uint8Array; body: Uint8Array }): void {
+    const packet: MeshPacket = { ...input, id: randomBytes(ID_BYTES), ttl: DEFAULT_TTL, created: Math.floor(this.now() / 1000) };
+    this.dedupe.firstSighting(packet.id, this.now());
+    for (const link of this.links.values()) link.sendPacket(packet);
+  }
+
+  private linkLocal(kind: PacketKind, body: Uint8Array): MeshPacket {
+    return { kind, id: randomBytes(ID_BYTES), ttl: 0, to: BROADCAST_HINT, created: Math.floor(this.now() / 1000), body };
+  }
+
+  /** Offers a new neighbour the ids this phone holds for others. */
+  private announce(link: MeshLink): void {
+    const ids = this.store.ids(this.now());
+    for (const batch of chunks(ids, IDS_PER_PACKET)) link.sendPacket(this.linkLocal(PacketKind.announce, concat(...batch)));
+  }
+}
+
+function splitIds(body: Uint8Array): Uint8Array[] {
+  const out: Uint8Array[] = [];
+  for (let i = 0; i + ID_BYTES <= body.length; i += ID_BYTES) out.push(body.slice(i, i + ID_BYTES));
+  return out;
+}
+
+function chunks<T>(items: T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
 }

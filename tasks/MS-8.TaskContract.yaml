@@ -9,6 +9,7 @@ spec:
     - "packages/mesh/**"
     - "apps/mobile/**"
     - "apps/web-console-next/**"
+    - "tasks/MS-8.TaskContract.yaml"
     - "specs/epics/up-mesh/**"
     - "default/up/mesh"
     - "default/up/mobile"

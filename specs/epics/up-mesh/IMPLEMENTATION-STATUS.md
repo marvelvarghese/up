@@ -8,7 +8,7 @@ the code departed from `design.md`.
 | MS0: the spec | Merged | #29 |
 | MS1: Up in your pocket | Built and merged: the static bundle (MS-2) and the native shells (MS-3); the airplane-mode check on a real phone is still to do | #30, #33 |
 | MS2: no internet, same room | Built and merged: credentials and packs (MS-4), the protocol (MS-5), the LAN transport and the first mesh chat (MS-6); the hotspot check on real phones is still to do | #32, #34, #35 |
-| MS3: Bluetooth and hops | In progress: the Bluetooth LE transport (MS-7) built; relay and store-and-forward (MS-8) next | MS-7 |
+| MS3: Bluetooth and hops | Built: the Bluetooth LE transport (MS-7) and relay with store-and-forward (MS-8); the phone checks (iPhone ↔ Android over Bluetooth, three phones in a line) are still to do | #36, #37 |
 | MS4: offline and online are one app | Not started | |
 | MS5: ready for the stores | Not started | |
 
@@ -124,6 +124,23 @@ icons. Nothing in it is fetched from a server, so it opens with no network.
   chatting over Bluetooth, and screen-off behaviour. What to expect is in
   `apps/mobile/docs/architecture.md`: on iOS the page is suspended in the
   background, so the mesh only runs in the foreground (risk MS-A).
+
+## MS-8: relay and store-and-forward
+
+- `MeshNode` floods packets that are not for it (`ttl − 1`, every link but
+  the source), delivers to itself once, and holds packets for others in a
+  `RelayStore` (12 h, 8 MB, oldest first). New links swap id lists
+  (`announce` / `want`, link-local). A delivered envelope floods an `ack`; a
+  phone that sees it drops its copy and will not take one again. A phone keeps
+  its own sent packets too, so a recipient who arrives later still gets them.
+- The simulator now models loss as a dropped connection that comes back, and
+  ticks every phone every 5 s.
+- Tests (`packages/mesh/test/relay.test.ts`): three phones in a line, both
+  ways through B, which reads neither, and every store is empty after the
+  acks; TTL 2 reaches exactly three hops; a message for a phone that turns up
+  3 hours later without the sender is delivered and B's copy cleared; nothing
+  is delivered after 12 hours; the byte cap drops the oldest; a 20-phone mesh
+  with 10 % loss delivers every message to its phone exactly once.
 
 ## Departures from the design
 
