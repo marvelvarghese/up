@@ -17,6 +17,9 @@ spec:
     - ".github/workflows/**"
     - "apps/bot-studio/**"
     - "tasks/BT-6.TaskContract.yaml"
+    - "apps/web-console-next/**"
+    - "tooling/**"
+    - "pnpm-lock.yaml"
   doneWhen:
     - "an AI bot answers with its persona and knowledge (fake Anthropic API in tests)"
     - "the key is stored wrapped and never returned"

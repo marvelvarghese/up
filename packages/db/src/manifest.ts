@@ -318,5 +318,14 @@ export const manifest: MigrationManifest = {
       description:
         "Bot chats (up-bots BT-3) — which people have a chat with which bot, the opaque number each bot knows a person by, and the last message for the chat list; the messages live in a Durable Object per chat",
     },
+    {
+      id: "320_bots_ai",
+      context: "bots",
+      path: "320_bots_ai/up.sql",
+      checksum:
+        "50262ea8f32eac8fb2445f6f46902790460d67e90978cd601c3efa56cb1b016c",
+      description:
+        "AI bots (up-bots BT-6) — how a bot answers with Claude: model, persona, greeting, knowledge, memory and effort, and the owner's Anthropic API key wrapped with AES-256-GCM (never returned)",
+    },
   ],
 };

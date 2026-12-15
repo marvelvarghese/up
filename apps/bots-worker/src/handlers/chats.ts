@@ -22,12 +22,17 @@ import { errorResponse, readJsonObject, successResponse, validationError } from 
 import { botPublicId, parseBotPublicId } from "../ids.js";
 import { CHAT_ORIGIN, INBOX_ORIGIN } from "../objects.js";
 import type { Actor } from "./registry.js";
+import { answerWithAi, type AiDeps } from "./ai.js";
 
 export interface ChatDeps {
   repo: BotsRepository;
   chats: DurableObjectNamespace;
   inboxes: DurableObjectNamespace;
   now: () => Date;
+  /** For an AI bot (BT-6): how it answers, run after the person's message is stored. */
+  ai?: Omit<AiDeps, "repo" | "now">;
+  /** Runs work after the response (ctx.waitUntil); tests await it. */
+  defer?: (work: Promise<unknown>) => void;
 }
 
 export function chatStub(chats: DurableObjectNamespace, botUuid: string, userId: string): DurableObjectStub {
@@ -147,6 +152,13 @@ async function deliverFromPerson(
   });
   await deps.repo.touchChat(bot.id, actor.subjectId, text, "user", deps.now());
   const person = telegramPerson(chat, name);
+  // An AI bot answers itself; a bot with code gets the update.
+  if (bot.kind === "ai" && deps.ai) {
+    const work = answerWithAi({ ...deps.ai, repo: deps.repo, now: deps.now, chats: deps.chats }, bot, actor.subjectId, text).catch(() => undefined);
+    if (deps.defer) deps.defer(work);
+    else await work;
+    return { message };
+  }
   await pushUpdate(deps, bot.id, {
     message: {
       message_id: message.id,
@@ -226,7 +238,7 @@ export async function readMessages(url: URL, requestId: string, actor: Actor, id
   const bot = await deps.repo.getBot(uuid);
   if (!bot.ok) return noBot(requestId);
   const query = new URLSearchParams();
-  for (const key of ["after", "before", "limit", "wait"]) {
+  for (const key of ["after", "before", "limit", "wait", "since"]) {
     const value = url.searchParams.get(key);
     if (value !== null && /^\d{1,12}$/.test(value)) query.set(key, value);
   }

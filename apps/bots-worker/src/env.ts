@@ -4,5 +4,7 @@ export interface Env {
   BOT_CHAT?: DurableObjectNamespace;
   /** One Durable Object per bot: its pending updates (BT-3, read by the Bot API in BT-4). */
   BOT_INBOX?: DurableObjectNamespace;
+  /** 32 random bytes, base64: wraps bot owners' Anthropic API keys (BT-6). Generated at deploy (tooling/deploy/bot-secrets-key.mjs). */
+  BOT_SECRETS_KEY?: string;
   ENVIRONMENT: string;
 }

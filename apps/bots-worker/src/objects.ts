@@ -41,13 +41,14 @@ function rowToMessage(row: Record<string, unknown>): BotChatMessage {
   if (typeof row.buttons === "string" && row.buttons) message.buttons = JSON.parse(row.buttons) as BotButton[][];
   if (row.reply_to !== null && row.reply_to !== undefined) message.replyTo = Number(row.reply_to);
   if (row.edited_at !== null && row.edited_at !== undefined) message.editedAt = new Date(Number(row.edited_at)).toISOString();
+  if (Number(row.deleted ?? 0) === 1) message.deleted = true;
   return message;
 }
 
 export class BotChat {
   private readonly sql: SqlStorage;
   /** Polls waiting for a message newer than `after`. */
-  private readonly waiters = new Set<{ after: number; wake: () => void }>();
+  private readonly waiters = new Set<{ after: number | null; wake: () => void }>();
 
   constructor(state: ObjectState, _env?: unknown) {
     this.sql = state.storage.sql;
@@ -60,10 +61,37 @@ export class BotChat {
       created_at INTEGER NOT NULL,
       edited_at INTEGER
     )`);
+    // Every change (a message, an edit, a delete) bumps the chat's revision,
+    // so a poll with `since` sees edits and deletes as well as new messages
+    // (BT-6: an AI reply grows by edits). Added to chats made before it.
+    for (const column of ["rev INTEGER NOT NULL DEFAULT 0", "deleted INTEGER NOT NULL DEFAULT 0"]) {
+      try {
+        this.sql.exec(`ALTER TABLE messages ADD COLUMN ${column}`);
+      } catch {
+        /* already there */
+      }
+    }
+  }
+
+  /** The chat's revision counter, kept apart from the rows so a clear doesn't reset it. */
+  private nextRev(): number {
+    this.sql.exec("CREATE TABLE IF NOT EXISTS chat_rev (id INTEGER PRIMARY KEY CHECK (id = 1), rev INTEGER NOT NULL)");
+    const row = this.sql
+      .exec(
+        "INSERT INTO chat_rev (id, rev) VALUES (1, (SELECT COALESCE(MAX(rev), 0) + 1 FROM messages)) ON CONFLICT (id) DO UPDATE SET rev = rev + 1 RETURNING rev",
+      )
+      .toArray()[0];
+    return Number(row?.rev ?? 1);
+  }
+
+  private rev(): number {
+    this.sql.exec("CREATE TABLE IF NOT EXISTS chat_rev (id INTEGER PRIMARY KEY CHECK (id = 1), rev INTEGER NOT NULL)");
+    const row = this.sql.exec("SELECT rev FROM chat_rev WHERE id = 1").toArray()[0];
+    return Number(row?.rev ?? 0);
   }
 
   private latest(): number {
-    const row = this.sql.exec("SELECT COALESCE(MAX(seq), 0) AS latest FROM messages").toArray()[0];
+    const row = this.sql.exec("SELECT COALESCE(MAX(seq), 0) AS latest FROM messages WHERE deleted = 0").toArray()[0];
     return Number(row?.latest ?? 0);
   }
 
@@ -72,16 +100,22 @@ export class BotChat {
     this.waiters.clear();
   }
 
-  private page(after: number | null, before: number | null, limit: number): BotChatMessage[] {
+  private page(after: number | null, before: number | null, limit: number, since: number | null = null): BotChatMessage[] {
+    if (since !== null) {
+      return this.sql
+        .exec("SELECT * FROM messages WHERE rev > ? ORDER BY rev ASC LIMIT ?", since, limit)
+        .toArray()
+        .map(rowToMessage);
+    }
     if (after !== null) {
       return this.sql
-        .exec("SELECT * FROM messages WHERE seq > ? ORDER BY seq ASC LIMIT ?", after, limit)
+        .exec("SELECT * FROM messages WHERE seq > ? AND deleted = 0 ORDER BY seq ASC LIMIT ?", after, limit)
         .toArray()
         .map(rowToMessage);
     }
     const rows = this.sql
       .exec(
-        "SELECT * FROM messages WHERE seq < ? ORDER BY seq DESC LIMIT ?",
+        "SELECT * FROM messages WHERE seq < ? AND deleted = 0 ORDER BY seq DESC LIMIT ?",
         before ?? Number.MAX_SAFE_INTEGER,
         limit,
       )
@@ -105,12 +139,13 @@ export class BotChat {
       }
       const row = this.sql
         .exec(
-          "INSERT INTO messages (sender, text, buttons, reply_to, created_at) VALUES (?, ?, ?, ?, ?) RETURNING *",
+          "INSERT INTO messages (sender, text, buttons, reply_to, created_at, rev) VALUES (?, ?, ?, ?, ?, ?) RETURNING *",
           body.sender,
           body.text,
           body.buttons ? JSON.stringify(body.buttons) : null,
           body.replyTo ?? null,
           now,
+          this.nextRev(),
         )
         .toArray()[0]!;
       // The newest 1,000 only.
@@ -122,12 +157,14 @@ export class BotChat {
     if (url.pathname === "/messages" && request.method === "GET") {
       const limit = Math.min(Math.max(Number(url.searchParams.get("limit") ?? BOT_CHAT_LIMITS.page) || 1, 1), 100);
       const afterParam = url.searchParams.get("after");
+      const sinceParam = url.searchParams.get("since");
+      const since = sinceParam !== null ? Math.max(0, Number(sinceParam) || 0) : null;
       const beforeParam = url.searchParams.get("before");
       const after = afterParam !== null ? Math.max(0, Number(afterParam) || 0) : null;
       const before = beforeParam !== null ? Number(beforeParam) || null : null;
       const wait = Math.min(Math.max(Number(url.searchParams.get("wait") ?? 0) || 0, 0), BOT_CHAT_LIMITS.waitMaxSeconds);
-      let messages = this.page(after, before, limit);
-      if (after !== null && messages.length === 0 && wait > 0) {
+      let messages = this.page(after, before, limit, since);
+      if ((after !== null || since !== null) && messages.length === 0 && wait > 0) {
         await new Promise<void>((resolve) => {
           const waiter = { after, wake: () => resolve() };
           this.waiters.add(waiter);
@@ -136,26 +173,28 @@ export class BotChat {
             resolve();
           }, wait * 1000);
         });
-        messages = this.page(after, null, limit);
+        messages = this.page(after, null, limit, since);
       }
-      return json({ messages, latest: this.latest() });
+      return json({ messages, latest: this.latest(), rev: this.rev() });
     }
 
     if (url.pathname === "/get" && request.method === "GET") {
-      const row = this.sql.exec("SELECT * FROM messages WHERE seq = ?", Number(url.searchParams.get("id"))).toArray()[0];
+      const row = this.sql.exec("SELECT * FROM messages WHERE seq = ? AND deleted = 0", Number(url.searchParams.get("id"))).toArray()[0];
       return row ? json({ message: rowToMessage(row) }) : json({ error: "not_found" }, 404);
     }
 
     if (url.pathname === "/edit" && request.method === "POST") {
-      const body = (await request.json()) as { id: number; text?: string; buttons?: BotButton[][] | null };
-      const current = this.sql.exec("SELECT * FROM messages WHERE seq = ? AND sender = 'bot'", body.id).toArray()[0];
+      // `quiet`: an edit that isn't one to the person (an AI reply growing), so no "edited" mark.
+      const body = (await request.json()) as { id: number; text?: string; buttons?: BotButton[][] | null; quiet?: boolean };
+      const current = this.sql.exec("SELECT * FROM messages WHERE seq = ? AND sender = 'bot' AND deleted = 0", body.id).toArray()[0];
       if (!current) return json({ error: "not_found" }, 404);
       const row = this.sql
         .exec(
-          "UPDATE messages SET text = ?, buttons = ?, edited_at = ? WHERE seq = ? RETURNING *",
+          "UPDATE messages SET text = ?, buttons = ?, edited_at = ?, rev = ? WHERE seq = ? RETURNING *",
           body.text ?? (current.text as string),
           body.buttons === undefined ? (current.buttons ?? null) : body.buttons ? JSON.stringify(body.buttons) : null,
-          now,
+          body.quiet ? null : now,
+          this.nextRev(),
           body.id,
         )
         .toArray()[0]!;
@@ -165,13 +204,18 @@ export class BotChat {
 
     if (url.pathname === "/delete" && request.method === "POST") {
       const body = (await request.json()) as { id: number };
-      const deleted = this.sql.exec("DELETE FROM messages WHERE seq = ? AND sender = 'bot' RETURNING seq", body.id).toArray();
+      // A tombstone, so a poll with `since` tells the person's screen it's gone.
+      const deleted = this.sql
+        .exec("UPDATE messages SET deleted = 1, text = '', buttons = NULL, rev = ? WHERE seq = ? AND sender = 'bot' AND deleted = 0 RETURNING seq", this.nextRev(), body.id)
+        .toArray();
       this.wakeAll();
       return json({ deleted: deleted.length > 0 }, deleted.length > 0 ? 200 : 404);
     }
 
     if (url.pathname === "/clear" && request.method === "POST") {
       // The numbering carries on (AUTOINCREMENT), so a cleared chat never reuses an id.
+      // The rows go; the numbering (AUTOINCREMENT) and the revision carry on.
+      this.nextRev();
       this.sql.exec("DELETE FROM messages");
       this.wakeAll();
       return json({ cleared: true });

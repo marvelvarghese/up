@@ -72,15 +72,16 @@ async function botRoutes(context: BrowserContext): Promise<BotMock> {
       return reply(route, 201, { message: add("user", (body as { text: string }).text) });
     }
     if (path === `/v1/bots/chats/${BOT_ID}/messages`) {
-      const after = Number(url.searchParams.get("after") ?? -1);
+      // The messenger polls by revision; here every change is a new message, so the revision is the count.
+      const after = Number(url.searchParams.get("since") ?? url.searchParams.get("after") ?? -1);
       if (after >= 0) {
         // The held poll: answer with what the bot queued, or nothing after a short wait.
         const next = mock.queue.shift() as { text: string; buttons?: unknown } | undefined;
         if (next) add("bot", next.text, next.buttons ? { buttons: next.buttons } : {});
         else await new Promise((r) => setTimeout(r, 300));
-        return reply(route, 200, { messages: messages.filter((m) => m.id > after), latest: messages.length });
+        return reply(route, 200, { messages: messages.filter((m) => m.id > after), latest: messages.length, rev: messages.length });
       }
-      return reply(route, 200, { messages, latest: messages.length });
+      return reply(route, 200, { messages, latest: messages.length, rev: messages.length });
     }
     if (path === `/v1/bots/chats/${BOT_ID}/callback`) {
       mock.pressed.push(body);
