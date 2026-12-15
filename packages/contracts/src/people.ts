@@ -166,6 +166,8 @@ export interface BatchUser {
   /** "" when unset. */
   about: string;
   photo: ProfilePhotoRef | null;
+  /** The account's verified numbers (E.164); only when the caller asked with `includePhones` (up-phone PH-4). */
+  phones?: string[];
 }
 
 export interface BatchUsersResponse {

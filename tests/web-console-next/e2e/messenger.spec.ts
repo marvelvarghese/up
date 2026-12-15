@@ -415,12 +415,53 @@ test.describe("at 1280 px", () => {
 
     await page.getByTestId("overflow-menu").click();
     await page.getByTestId("menu-invite").click();
+    await page.getByTestId("invite-by-email").click();
     await page.getByTestId("invite-email").fill("farah@example.com");
     await page.getByTestId("invite-submit").click();
     await expect(page.getByTestId("invite-sent")).toContainText("farah@example.com");
     expect(api.calls("POST", /\/invitations$/)[0]!.body).toEqual({ email: "farah@example.com", role: "viewer" });
     const link = await page.getByTestId("invite-link").inputValue();
     expect(link).toBe(`http://localhost:${new URL(page.url()).port}/join#org=${ORG_ID}&token=${"ab".repeat(32)}`);
+  });
+});
+
+test.describe("phone numbers (up-phone PH-4)", () => {
+  test.use({ viewport: DESKTOP });
+
+  test("an invitation to a mobile number hands back its link to share", async ({ context, page }) => {
+    const api = new MockApi({ directory: true });
+    await signedIn(context, api);
+    await enter(page);
+    await page.getByTestId("overflow-menu").click();
+    await page.getByTestId("menu-invite").click();
+    await page.getByTestId("invite-country").selectOption("GB");
+    await page.getByTestId("invite-phone").fill("07700 900123");
+    await page.getByTestId("invite-submit").click();
+    await expect(page.getByTestId("invite-sent")).toContainText("+44 7700 900123");
+    expect(api.calls("POST", /\/invitations$/)[0]!.body).toEqual({ phone: "+447700900123", role: "viewer" });
+    await expect(page.getByTestId("invite-link")).toHaveValue(/\/join#org=/);
+  });
+
+  test("an account with no number is asked for one; Not now waits, and adding one carries on", async ({ context, page }) => {
+    const api = new MockApi({ directory: true });
+    api.user.phones = [];
+    await signedIn(context, api);
+    await page.goto("/");
+    await expect(page.getByTestId("add-number-gate")).toBeVisible({ timeout: 30_000 });
+    await page.getByTestId("add-number-skip").click();
+    await expect(page.getByTestId("first-run-notice")).toBeVisible({ timeout: 30_000 });
+
+    // A new session asks again; this time the number is added.
+    await page.evaluate(() => window.sessionStorage.clear());
+    await page.reload();
+    await expect(page.getByTestId("add-number-gate")).toBeVisible({ timeout: 30_000 });
+    await page.getByTestId("phone-country").selectOption("GB");
+    await page.getByTestId("phone-input").fill("07700 900123");
+    await page.getByTestId("phone-next").click();
+    await expect(page.getByRole("heading", { name: "Verify your number" })).toBeVisible();
+    await page.getByTestId("code-digit-1").fill("482913");
+    await expect(page.getByTestId("first-run-notice")).toBeVisible({ timeout: 30_000 });
+    expect(api.calls("POST", /\/v1\/auth\/phone\/add\/verify$/)[0]!.body).toEqual({ challengeId: "chl_add", code: "482913" });
   });
 });
 

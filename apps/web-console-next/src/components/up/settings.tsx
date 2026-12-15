@@ -58,6 +58,8 @@ import { ABOUT_MAX, ABOUT_PRESETS, canAdminister, personName, roleLabel, validat
 import type { Encoded } from "@/lib/up/image";
 import { SETTINGS_SECTIONS, settingsPath, workspacePath, type SettingsSection } from "@/lib/up/routes";
 import { PersonAvatar, PhotoViewer } from "./avatar";
+import { AddNumberFlow } from "./add-number";
+import { phoneOfInvitationAddress } from "@saas/contracts/auth";
 import { PhotoCropDialog, usePicturePicker } from "./photo-crop";
 import { DetailHeader } from "./conversation";
 import { OnlyCopyWarning } from "./device-gate";
@@ -374,6 +376,7 @@ function ProfileSection() {
       </Panel>
       <PhotoCropDialog file={cropping} onCancel={() => setCropping(null)} onDone={upload} />
       <PhotoViewer open={viewing} onClose={() => setViewing(false)} person={self} title={personName(self)} />
+      <PhoneNumbersPanel phones={user.phones} onChanged={() => void refreshProfile()} />
       <Panel title="Session">
         <p className="mb-3 text-xs leading-relaxed text-muted-foreground">
           Signing out ends this session. Your keys stay in this browser, so signing in again here carries on where you
@@ -395,6 +398,50 @@ function ProfileSection() {
 }
 
 /**
+ * Your mobile numbers (up-phone PH-4): the numbers that sign this account in,
+ * and a way to add one. Numbers are verified by a texted code.
+ */
+function PhoneNumbersPanel({ phones, onChanged }: { phones: string[] | undefined; onChanged: () => void }) {
+  const [adding, setAdding] = React.useState(false);
+  if (phones === undefined) return null;
+  return (
+    <Panel title="Phone number" testid="phone-numbers">
+      {phones.length > 0 ? (
+        <ul className="mb-3 space-y-1 text-sm" data-testid="phone-numbers-list">
+          {phones.map((phone) => (
+            <li key={phone} className="tabular-nums">
+              {phone}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="mb-3 text-xs leading-relaxed text-muted-foreground">
+          Add your mobile number to sign in with a texted code.
+        </p>
+      )}
+      <Button variant="outline" onClick={() => setAdding(true)} data-testid="phone-add-open">
+        {phones.length > 0 ? "Add another number" : "Add your number"}
+      </Button>
+      <Dialog open={adding} onOpenChange={setAdding}>
+        <DialogContent className="flex max-h-[90dvh] flex-col">
+          <DialogHeader>
+            <DialogTitle className="sr-only">Add a phone number</DialogTitle>
+          </DialogHeader>
+          <AddNumberFlow
+            onAdded={() => {
+              setAdding(false);
+              onChanged();
+            }}
+            onCancel={() => setAdding(false)}
+            cancelLabel="Cancel"
+          />
+        </DialogContent>
+      </Dialog>
+    </Panel>
+  );
+}
+
+/**
  * Delete account (up-launch LN-4). Typing the account's email is the
  * confirmation. The server deletes everything it holds (devices, keys,
  * Mailboxes, photo, Status, memberships, the account) or nothing: a last
@@ -410,12 +457,20 @@ function DeleteAccountPanel({ email }: { email: string }) {
   const [typed, setTyped] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const [problem, setProblem] = React.useState<string | null>(null);
-  const matches = email !== "" && typed.trim().toLowerCase() === email.trim().toLowerCase();
+  // A phone-only account has no email to type (up-phone): it types DELETE,
+  // and the account's own address is fetched to confirm with the server.
+  const phoneAccount = email === "";
+  const matches = phoneAccount ? typed.trim() === "DELETE" : typed.trim().toLowerCase() === email.trim().toLowerCase();
 
   const remove = async () => {
     setBusy(true);
     setProblem(null);
-    const result = await wrap(() => client.auth.deleteAccount(typed.trim()));
+    let confirm = typed.trim();
+    if (phoneAccount) {
+      const profile = await wrap(() => client.auth.getProfile());
+      if (profile.ok) confirm = profile.data.user.email;
+    }
+    const result = await wrap(() => client.auth.deleteAccount(confirm));
     if (!result.ok) {
       setBusy(false);
       const workspaces = (result.error.details?.["workspaces"] as Array<{ name?: string; slug?: string }> | undefined) ?? [];
@@ -453,16 +508,16 @@ function DeleteAccountPanel({ email }: { email: string }) {
             <DialogTitle>Delete your account?</DialogTitle>
             <DialogDescription>
               Everything Up's server holds about you is deleted, and this browser's keys with it. Type{" "}
-              <span className="font-medium text-foreground">{email}</span> to confirm.
+              <span className="font-medium text-foreground">{phoneAccount ? "DELETE" : email}</span> to confirm.
             </DialogDescription>
           </DialogHeader>
           <Input
             autoFocus
-            type="email"
+            type={phoneAccount ? "text" : "email"}
             autoComplete="off"
             value={typed}
             onChange={(e) => setTyped(e.target.value)}
-            aria-label="Your email address"
+            aria-label={phoneAccount ? "Type DELETE" : "Your email address"}
             data-testid="delete-account-email"
           />
           {problem && (
@@ -835,7 +890,7 @@ function WorkspaceSection() {
             {pending.map((invitation) => (
               <li key={invitation.id} className="flex items-center gap-3 py-2.5 first:pt-0 last:pb-0">
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm">{invitation.email}</span>
+                  <span className="block truncate text-sm">{phoneOfInvitationAddress(invitation.email) ?? invitation.email}</span>
                   <span className="block text-xs text-muted-foreground">Expires {formatWhen(invitation.expiresAt)}</span>
                 </span>
                 <Button size="sm" variant="ghost" onClick={() => void revokeInvitation(invitation.id)}>

@@ -16,6 +16,8 @@ import { ChatListPane } from "./chat-list";
 import { ChatPanel } from "./contact-info";
 import { ConversationPane, EmptyDetail, Splash } from "./conversation";
 import { DeviceGate } from "./device-gate";
+import { AddNumberGate } from "./add-number";
+import { isPhonePlaceholderEmail } from "@saas/contracts/auth";
 import { DeviceProvider } from "./device-provider";
 import { MessengerProvider } from "./messenger-provider";
 import { NavRail, TabBar } from "./nav";
@@ -98,8 +100,11 @@ export function WorkspaceShell({ orgSlug }: { orgSlug: string }) {
     );
   }
 
+  // A phone-only account's email is a placeholder (up-phone): never shown.
+  const user = isPhonePlaceholderEmail(profile.data.email) ? { ...profile.data, email: "" } : profile.data;
   return (
-    <WorkspaceProvider value={{ org, user: profile.data }}>
+    <AddNumberGate phones={profile.data.phones} userId={profile.data.id} onAdded={() => profile.reload()}>
+    <WorkspaceProvider value={{ org, user }}>
       <PhotoProvider key={org.id} orgId={org.id}>
       <AttachmentProvider orgId={org.id}>
       <LastOrgRecorder />
@@ -116,6 +121,7 @@ export function WorkspaceShell({ orgSlug }: { orgSlug: string }) {
         </AttachmentProvider>
       </PhotoProvider>
     </WorkspaceProvider>
+    </AddNumberGate>
   );
 }
 

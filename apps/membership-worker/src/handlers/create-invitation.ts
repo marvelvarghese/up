@@ -14,9 +14,11 @@ import {
 import { successResponse, errorResponse, validationError } from "../http.js";
 import { parseOrgPublicId, orgPublicId, invitationPublicId, generateInvitationToken } from "../ids.js";
 import { enqueueNotification, buildIdempotencyKey, type EnqueueNotificationResult } from "@saas/notifications-client";
+import { isPhonePlaceholderEmail, phoneInvitationAddress } from "@saas/contracts/auth";
 import { buildJoinLink } from "@saas/contracts/people";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const PHONE_RE = /^\+[1-9]\d{7,14}$/;
 const INVITATION_EXPIRY_DAYS = 7;
 const MEMBERS_LIMIT_ENTITLEMENT_KEY = "limit.members";
 
@@ -124,10 +126,18 @@ export async function handleCreateInvitation(
     return validationError(requestId, { body: ["Request body must be a JSON object"] });
   }
 
-  const { email, role } = body as { email?: unknown; role?: unknown };
+  const { email, phone, role } = body as { email?: unknown; phone?: unknown; role?: unknown };
 
+  // An invitation names an email address, or a mobile number (up-phone PH-4).
+  // A number is filed under the address `+447700900123@phone.up.invalid`,
+  // which the person's verified number matches and no inbox ever does.
   const fields: Record<string, string[]> = {};
-  if (typeof email !== "string" || !EMAIL_RE.test(email.trim())) {
+  const byPhone = phone !== undefined;
+  const phoneE164 = typeof phone === "string" ? phone.replace(/[\s().-]/g, "") : "";
+  if (byPhone) {
+    if (email !== undefined) fields.email = ["Give an email address or a phone number, not both"];
+    if (!PHONE_RE.test(phoneE164)) fields.phone = ["A mobile number with its country code is required"];
+  } else if (typeof email !== "string" || !EMAIL_RE.test(email.trim()) || isPhonePlaceholderEmail(email)) {
     fields.email = ["A valid email address is required"];
   }
   if (typeof role !== "string" || !(ORGANIZATION_ROLES as readonly string[]).includes(role)) {
@@ -137,7 +147,7 @@ export async function handleCreateInvitation(
     return validationError(requestId, fields);
   }
 
-  const validEmail = (email as string).trim();
+  const validEmail = byPhone ? phoneInvitationAddress(phoneE164) : (email as string).trim();
   const validRole = role as string;
 
   if (!deps && !env.PLATFORM_DB) {
@@ -320,7 +330,10 @@ export async function handleCreateInvitation(
       // (`delivery: { mode: "local_debug", token }`), and the join link of
       // the email, which rides in `ephemeralTemplateData` and is rendered
       // once and never stored (see `joinLinkData`).
-      if (!isDebug) {
+      // An invitation to a number is not emailed or texted (up-phone Q3): the
+      // inviter shares the link, and the person sees it when they sign in
+      // with that number.
+      if (!isDebug && !byPhone) {
         const enqueueFn = deps?.enqueueNotification ?? enqueueNotification;
         // The workspace's name, so the email can say where the invitation is
         // to. Best-effort: without it the email says "a workspace".
@@ -372,6 +385,9 @@ export async function handleCreateInvitation(
       const responseData: Record<string, unknown> = { invitation: publicInv };
       if (isDebug) {
         responseData.delivery = { mode: "local_debug", token: rawToken };
+      } else if (byPhone) {
+        // Nobody else will deliver it: the inviter gets the link to share.
+        responseData.delivery = { mode: "share", token: rawToken };
       }
 
       return successResponse(responseData, requestId, 201);
@@ -441,7 +457,7 @@ export async function handleCreateInvitation(
     // explicitly injected a notifications client. The default deps path
     // (older unit tests that predate notifications) MUST NOT attempt an
     // enqueue. DEBUG_DELIVERY short-circuit matches the real path.
-    if (!isDebug && deps?.enqueueNotification) {
+    if (!isDebug && !byPhone && deps?.enqueueNotification) {
       const orgResult = await repo.getOrganizationById?.(orgUuid);
       const orgName = orgResult?.ok ? orgResult.value.name : null;
       const ephemeral = joinLinkData(env, orgPublicId(orgUuid), rawToken);
@@ -484,6 +500,8 @@ export async function handleCreateInvitation(
     const responseData: Record<string, unknown> = { invitation: publicInv };
     if (isDebug) {
       responseData.delivery = { mode: "local_debug", token: rawToken };
+    } else if (byPhone) {
+      responseData.delivery = { mode: "share", token: rawToken };
     }
 
     return successResponse(responseData, requestId, 201);

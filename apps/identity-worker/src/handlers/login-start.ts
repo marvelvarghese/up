@@ -1,5 +1,6 @@
 import type { Env } from "../env.js";
 import type { LoginStartResponse } from "@saas/contracts/auth";
+import { isPhonePlaceholderEmail } from "@saas/contracts/auth";
 import type { IdentityRepository } from "@saas/db/identity";
 import { createSqlExecutor } from "@saas/db/d1";
 import { createIdentityRepository } from "@saas/db/identity";
@@ -59,7 +60,10 @@ export async function handleLoginStart(
   }
 
   const { email } = body as { email: unknown };
-  if (typeof email !== "string" || !EMAIL_RE.test(email.trim())) {
+  // A phone-only account's placeholder (`…@phone.up.invalid`, up-phone) is
+  // not an address anyone can receive a code at, and where codes are handed
+  // back (DEBUG_DELIVERY) it must not become a way into that account.
+  if (typeof email !== "string" || !EMAIL_RE.test(email.trim()) || isPhonePlaceholderEmail(email.trim())) {
     return validationError(requestId, { email: ["A valid email address is required"] });
   }
 

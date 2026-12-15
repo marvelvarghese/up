@@ -52,7 +52,14 @@ export class MockApi {
   readonly requests: RecordedRequest[] = [];
   readonly unhandled: string[] = [];
   readonly blocked: string[] = [];
-  user = { id: SELF_ID, email: "asha@example.com", displayName: "Asha Rao" as string | null, lastOrgSlug: null as string | null };
+  user = {
+    id: SELF_ID,
+    email: "asha@example.com",
+    displayName: "Asha Rao" as string | null,
+    lastOrgSlug: null as string | null,
+    /** The account's numbers (up-phone PH-4); left out, as older servers do, unless a test sets it. */
+    phones: undefined as string[] | undefined,
+  };
   organizations: { id: string; name: string; slug: string; createdAt: string }[];
   people: MockPerson[] = [
     { userId: SELF_ID, displayName: "Asha Rao", email: "asha@example.com", role: "owner" },
@@ -183,6 +190,24 @@ export class MockApi {
       if (method === "PATCH") Object.assign(this.user, body);
       return { data: { user: this.user } };
     }
+    // Add a number (up-phone PH-4): the code is always 482913.
+    if (path === "/v1/auth/phone/add/start" && method === "POST") {
+      return {
+        data: {
+          challengeId: "chl_add",
+          expiresAt: "2026-12-10T10:05:00.000Z",
+          resendAfter: "2026-12-10T10:00:30.000Z",
+          maskedPhone: "+44 •••• ••0123",
+          delivery: { mode: "local_debug", code: "482913" },
+        },
+      };
+    }
+    if (path === "/v1/auth/phone/add/verify" && method === "POST") {
+      const { code } = body as { code: string };
+      if (code !== "482913") return { error: "invalid_code", status: 400, message: "That code isn't right" };
+      this.user.phones = [...(this.user.phones ?? []), "+447700900123"];
+      return { data: { phone: "+447700900123" } };
+    }
     if (path === "/v1/invitations/mine" && method === "GET") {
       return this.options.myInvitations ? { data: this.options.myInvitations } : notFound;
     }
@@ -232,10 +257,10 @@ export class MockApi {
     if (rest === "/invitations") {
       if (method === "GET") return { data: { invitations: this.invitations } };
       if (method === "POST") {
-        const { email, role } = body as { email: string; role: string };
+        const { email, phone, role } = body as { email?: string; phone?: string; role: string };
         const invitation = {
           id: `inv_${String(++this.serial).padStart(32, "0")}`,
-          email,
+          email: phone ? `${phone}@phone.up.invalid` : email!,
           role,
           status: "pending",
           invitedBy: SELF_ID,
@@ -245,7 +270,7 @@ export class MockApi {
           revokedAt: null,
         };
         this.invitations.push(invitation);
-        return { data: { invitation, delivery: { mode: "local_debug", token: "ab".repeat(32) } }, status: 201 };
+        return { data: { invitation, delivery: { mode: phone ? "share" : "local_debug", token: "ab".repeat(32) } }, status: 201 };
       }
     }
 

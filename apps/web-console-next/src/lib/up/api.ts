@@ -1,3 +1,4 @@
+import { isPhonePlaceholderEmail } from "@saas/contracts/auth";
 /**
  * The messenger's own calls for routes `@saas/sdk` has no client for yet:
  * the workspace directory, an account's pending invitations, and leaving a
@@ -76,7 +77,8 @@ export async function fetchDirectory(transport: TransportPort, orgId: string): P
     members.push({
       userId,
       displayName: text(r.displayName),
-      email: text(r.email),
+      // A phone-only account's placeholder (up-phone) is not an address to show.
+      email: isPhonePlaceholderEmail(text(r.email)) ? null : text(r.email),
       role: text(r.role) ?? "viewer",
       joinedAt: text(r.joinedAt) ?? "",
       about: typeof r.about === "string" ? r.about : "",

@@ -25,6 +25,8 @@ export interface AuthUser {
    * fetch it (`/v1/auth/profile/photo?v=…`) and its version; null when none.
    */
   photo?: { url: string; version: string } | null;
+  /** The account's verified numbers (E.164), on `GET /v1/auth/profile` only (up-phone PH-4). */
+  phones?: string[];
 }
 
 export interface LoginStartResponse {
@@ -52,6 +54,22 @@ export const PHONE_PLACEHOLDER_EMAIL_DOMAIN = "phone.up.invalid";
 /** True when an account's email is the placeholder of a phone-only account. */
 export function isPhonePlaceholderEmail(email: string | null | undefined): boolean {
   return typeof email === "string" && email.toLowerCase().endsWith(`@${PHONE_PLACEHOLDER_EMAIL_DOMAIN}`);
+}
+
+/**
+ * The address an invitation to a number is filed under (up-phone PH-4):
+ * `+447700900123@phone.up.invalid`. Invitations are keyed by address, and
+ * this one can never be an inbox, so it is never emailed.
+ */
+export function phoneInvitationAddress(e164: string): string {
+  return `${e164}@${PHONE_PLACEHOLDER_EMAIL_DOMAIN}`;
+}
+
+/** The number an invitation address names, or null for an email address. */
+export function phoneOfInvitationAddress(address: string | null | undefined): string | null {
+  if (!isPhonePlaceholderEmail(address)) return null;
+  const local = address!.slice(0, address!.indexOf("@"));
+  return /^\+[1-9]\d{7,14}$/.test(local) ? local : null;
 }
 
 export type SignInMethod = "phone" | "email" | "oauth";

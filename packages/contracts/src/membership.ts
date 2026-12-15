@@ -53,10 +53,14 @@ export interface ListMembersResponse {
 export const ORGANIZATION_ROLES = ["owner", "admin", "builder", "viewer", "billing_admin"] as const;
 export type InvitationRole = (typeof ORGANIZATION_ROLES)[number];
 
-export interface CreateInvitationRequest {
-  email: string;
-  role: InvitationRole;
-}
+/**
+ * An invitation names an email address, or a mobile number in E.164 (up-phone
+ * PH-4). A number's invitation is not emailed or texted: the response carries
+ * `delivery: { mode: "share", token }` for the inviter to pass on.
+ */
+export type CreateInvitationRequest =
+  | { email: string; phone?: never; role: InvitationRole }
+  | { phone: string; email?: never; role: InvitationRole };
 
 export interface PublicInvitation {
   id: string;
