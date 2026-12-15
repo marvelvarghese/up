@@ -99,3 +99,8 @@ const SUBJECT_ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
 export function isSubjectId(value: string): boolean {
   return SUBJECT_ID_RE.test(value);
 }
+
+/** An org's UUID → its public id, `org_<32 hex>`: how mesh credentials name the workspace. */
+export function orgPublicId(uuid: string): string {
+  return `org_${uuidToHex(uuid)}`;
+}

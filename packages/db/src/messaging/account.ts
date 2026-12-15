@@ -9,6 +9,7 @@
 //                                revoked or not; their public keys with them
 //   messaging_prekeys            ON DELETE CASCADE from the devices
 //   messaging_push_subscriptions ON DELETE CASCADE from the devices
+//   messaging_mesh_credentials   ON DELETE CASCADE from the devices (up-mesh)
 //   messaging_device_links       link requests the member started
 //   messaging_status_items       Status the member posted
 //   messaging_conversation_members  the member's place in every conversation
@@ -71,6 +72,7 @@ export function createMessagingAccountRepository(executor: SqlExecutor): Messagi
         // are deleted by name too, so nothing depends on foreign keys being on.
         { text: "DELETE FROM messaging_prekeys WHERE device_id IN (SELECT id FROM messaging_devices WHERE user_id = $1) RETURNING 1", params: [userId] },
         { text: "DELETE FROM messaging_push_subscriptions WHERE device_id IN (SELECT id FROM messaging_devices WHERE user_id = $1) RETURNING 1", params: [userId] },
+        { text: "DELETE FROM messaging_mesh_credentials WHERE user_id = $1 RETURNING 1", params: [userId] },
         { text: "DELETE FROM messaging_devices WHERE user_id = $1 RETURNING 1", params: [userId] },
       ]);
       return {
@@ -78,7 +80,7 @@ export function createMessagingAccountRepository(executor: SqlExecutor): Messagi
         statusItems: results[1]!.rowCount,
         conversationMemberships: results[2]!.rowCount,
         conversations: results[3]!.rowCount,
-        devices: results[6]!.rowCount,
+        devices: results[7]!.rowCount,
       };
     },
   };

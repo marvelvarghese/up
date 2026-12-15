@@ -737,3 +737,106 @@ export interface CreateAttachmentResponse {
   /** Stored bytes. */
   size: number;
 }
+
+// ── Mesh (up-mesh MS-4) ─────────────────────────────────────
+//
+// Offline, phones cannot ask the server who is a member. They ask while
+// online and carry the answer: a MESH CREDENTIAL per device, signed by the
+// environment's mesh signing key (Ed25519), and an OFFLINE PACK with the
+// public keys a phone needs to start a session with any device of the
+// workspace, plus the devices revoked recently. Design: specs/epics/up-mesh.
+
+export const MESH_LIMITS = {
+  /** How long a credential is accepted by peers. */
+  credentialLifetimeDays: 14,
+  /** A Noise static public key (X25519): 32 bytes, base64. */
+  linkKeyBytes: 32,
+  /** How far back the pack's revocation list reaches: a credential's lifetime, plus a day. */
+  revocationWindowDays: 15,
+} as const;
+
+export const MESH_ERROR_CODES = {
+  /** No mesh signing key is configured in this environment: the mesh is off. */
+  unavailable: "mesh_unavailable",
+} as const;
+
+/** A device's request for a credential: the Noise static public key it will prove in each link handshake. */
+export interface IssueMeshCredentialRequest {
+  /** base64 (standard, padded) of the 32-byte X25519 public key. */
+  linkKey: string;
+}
+
+/**
+ * What a credential says. Signed as the exact UTF-8 bytes of `payload` in
+ * `MeshCredential` (base64url of this object's JSON), so a verifier never
+ * re-serialises anything.
+ */
+export interface MeshCredentialClaims {
+  v: 1;
+  /** The workspace, as its public id (`org_…`). Peers compare it for equality. */
+  org: string;
+  /** The member (`usr_…`). */
+  user: string;
+  /** The device (`dev_…`). */
+  device: string;
+  /** The device's libsignal identity public key, base64 (33 bytes). */
+  identityKey: string;
+  /** The device's Noise static public key, base64 (32 bytes). */
+  linkKey: string;
+  /** Signing key id (see `MeshSigningKey.keyId`). */
+  kid: string;
+  /** Seconds since the epoch. */
+  iat: number;
+  exp: number;
+}
+
+export interface MeshCredential {
+  /** base64url (no padding) of the UTF-8 JSON of `MeshCredentialClaims`. The signed bytes are this string's ASCII. */
+  payload: string;
+  /** base64url (no padding) of the 64-byte Ed25519 signature over `payload`. */
+  signature: string;
+  /** The claims, decoded, for the caller's convenience. Peers verify `payload`, never this. */
+  claims: MeshCredentialClaims;
+}
+
+export interface MeshSigningKey {
+  keyId: string;
+  /** base64 (standard, padded) of the raw 32-byte Ed25519 public key. */
+  publicKey: string;
+}
+
+/** A device's public keys for a session started offline: no one-time prekey (design §5). */
+export interface OfflinePackDevice {
+  userId: string;
+  deviceId: string;
+  deviceNumber: number;
+  registrationId: number;
+  identityKey: string;
+  signedPreKey: SignedPreKey;
+  kyberLastResortPreKey: KyberPreKey;
+}
+
+/** The server-signed list of devices revoked recently; phones gossip it to each other (risk MS-C). */
+export interface MeshRevocationClaims {
+  v: 1;
+  org: string;
+  kid: string;
+  iat: number;
+  /** `dev_…` ids. */
+  devices: string[];
+}
+
+export interface MeshRevocationList {
+  payload: string;
+  signature: string;
+  claims: MeshRevocationClaims;
+}
+
+export interface OfflinePackResponse {
+  /** The workspace's public id, as credentials name it. */
+  org: string;
+  generatedAt: string;
+  signingKeys: MeshSigningKey[];
+  devices: OfflinePackDevice[];
+  revocations: MeshRevocationList;
+}

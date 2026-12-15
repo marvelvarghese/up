@@ -91,6 +91,9 @@ Caveats that matter:
 - Inspect by NAME only: `orun secrets list --org <ws> --project` and
   `--env stage|prod`. No tooling in this repo ever prints a secret value,
   and no document in `ai/context/` may contain one.
+- **Generated at deploy**: `MESH_SIGNING_KEY` on messaging-worker (up-mesh),
+  created by its pre-deploy when absent and never replaced; see the
+  messaging-worker runbook.
 - Post-bootstrap runtime secrets (OAuth keys, Stripe, …) are seeded with
   `orun secrets set <KEY> --org <ws> --env <env>` — wire-now-seed-later;
   nothing blocks on them.

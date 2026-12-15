@@ -124,6 +124,7 @@ describe("messaging migration", () => {
       "231_messaging_status_items",
       "240_messaging_device_links",
       "250_messaging_push_subscriptions",
+      "260_messaging_mesh_credentials",
     ]);
     for (const id of ids.slice(ids.indexOf(MIGRATION_ID))) {
       const m = manifest.migrations.find((x) => x.id === id)!;
@@ -590,6 +591,7 @@ describe("messaging migration 201: conversations", () => {
       "messaging_conversations",
       "messaging_device_links",
       "messaging_devices",
+      "messaging_mesh_credentials",
       "messaging_prekeys",
       "messaging_push_subscriptions",
       "messaging_status_items",

@@ -31,6 +31,9 @@ import {
   type SendMessageResponse,
   type SocketTicketResponse,
   type UpdateConversationMembersRequest,
+  type IssueMeshCredentialRequest,
+  type MeshCredential,
+  type OfflinePackResponse,
 } from "@saas/contracts/messaging";
 
 import type { BinaryResponse, RequestOptions, Transport } from "./transport.js";
@@ -379,6 +382,26 @@ export class MessagingClient {
       { method: "POST", path: `${base(orgId)}/devices/${encodeURIComponent(deviceId)}/acks`, body: { ids } },
       opts,
     );
+  }
+
+  // ── Mesh (up-mesh MS-4) ───────────────────────────────────
+
+  /** POST /v1/organizations/:orgId/devices/:deviceId/mesh-credential */
+  issueMeshCredential(
+    orgId: string,
+    deviceId: string,
+    body: IssueMeshCredentialRequest,
+    opts: RequestOptions = {},
+  ): Promise<MeshCredential> {
+    return this.transport.request<MeshCredential>(
+      { method: "POST", path: `${base(orgId)}/devices/${encodeURIComponent(deviceId)}/mesh-credential`, body },
+      opts,
+    );
+  }
+
+  /** GET /v1/organizations/:orgId/mesh/offline-pack */
+  getOfflinePack(orgId: string, opts: RequestOptions = {}): Promise<OfflinePackResponse> {
+    return this.transport.request<OfflinePackResponse>({ method: "GET", path: `${base(orgId)}/mesh/offline-pack` }, opts);
   }
 
   // ── Web Push (UP5) ────────────────────────────────────────

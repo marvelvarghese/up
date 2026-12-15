@@ -15,6 +15,10 @@ export interface Env {
   VAPID_PUBLIC_KEY?: string;
   VAPID_PRIVATE_KEY?: string;
   VAPID_SUBJECT?: string;
+  /** Mesh signing key (up-mesh MS-4): base64 PKCS#8 of an Ed25519 private key.
+   *  Generated at deploy by tooling/deploy/mesh-signing-key.mjs when absent,
+   *  never committed and never printed. Absent: the mesh routes answer 503. */
+  MESH_SIGNING_KEY?: string;
   /** Test-only hook for intercepting outbound Web Push HTTP calls. */
   PUSH_FETCH?: typeof fetch;
   ENVIRONMENT: string;

@@ -307,6 +307,7 @@ describe("what the server holds after a conversation", () => {
       "messaging_conversations",
       "messaging_device_links",
       "messaging_devices",
+      "messaging_mesh_credentials",
       "messaging_prekeys",
       "messaging_push_subscriptions",
       "messaging_status_items",
@@ -396,6 +397,17 @@ describe("what the server holds after a conversation", () => {
         expires_at: isTimestamp,
         approved_at: nullable(isTimestamp),
       },
+      // Mesh credentials (up-mesh MS-4): ids, a Noise static PUBLIC key, the
+      // signing key's id and two times. The signed bytes are never stored.
+      messaging_mesh_credentials: {
+        device_id: isUuid,
+        org_id: (v) => v === ORG_A,
+        user_id: isUser,
+        link_key: (v) => typeof v === "string" && Buffer.from(v, "base64").length === 32,
+        key_id: (v) => typeof v === "string" && /^msk_[A-Za-z0-9_-]+$/.test(v),
+        issued_at: isTimestamp,
+        expires_at: isTimestamp,
+      },
       // Web Push subscriptions (UP5): endpoint + public push keys only.
       messaging_push_subscriptions: {
         device_id: isUuid,
@@ -411,7 +423,7 @@ describe("what the server holds after a conversation", () => {
 
     for (const table of messagingTables) {
       const rows = h.database.db.prepare(`SELECT * FROM ${table}`).all() as Array<Record<string, unknown>>;
-      if (table !== "messaging_device_links" && table !== "messaging_push_subscriptions") {
+      if (!["messaging_device_links", "messaging_push_subscriptions", "messaging_mesh_credentials"].includes(table)) {
         expect(rows.length).toBeGreaterThan(0);
       }
       for (const row of rows) {

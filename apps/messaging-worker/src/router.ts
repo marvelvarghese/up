@@ -29,6 +29,7 @@ import {
   handlePutPushSubscription,
 } from "./handlers/push.js";
 import { handleCreateAttachment, handleDeleteAttachment, handleGetAttachment } from "./handlers/attachments.js";
+import { handleIssueMeshCredential, handleOfflinePack } from "./handlers/mesh.js";
 import { errorResponse, notFound, methodNotAllowed } from "./http.js";
 import {
   generateRequestId,
@@ -73,8 +74,10 @@ const DEVICE_LINK_APPROVE_RE = /^\/v1\/organizations\/([^/]+)\/devices\/links\/(
 const DEVICE_RE = /^\/v1\/organizations\/([^/]+)\/devices\/([^/]+)$/;
 const DEVICE_PREKEYS_RE = /^\/v1\/organizations\/([^/]+)\/devices\/([^/]+)\/prekeys$/;
 const DEVICE_PREKEY_COUNT_RE = /^\/v1\/organizations\/([^/]+)\/devices\/([^/]+)\/prekeys\/count$/;
-const DEVICE_SUB_RE = /^\/v1\/organizations\/([^/]+)\/devices\/([^/]+)\/(socket|socket-tickets|acks|push-subscription)$/;
+const DEVICE_SUB_RE = /^\/v1\/organizations\/([^/]+)\/devices\/([^/]+)\/(socket|socket-tickets|acks|push-subscription|mesh-credential)$/;
 const PUSH_CONFIG_RE = /^\/v1\/organizations\/([^/]+)\/push\/config$/;
+// Mesh (up-mesh MS-4): the offline pack. The credential is a DEVICE_SUB_RE route.
+const MESH_PACK_RE = /^\/v1\/organizations\/([^/]+)\/mesh\/offline-pack$/;
 const MEMBER_BUNDLES_RE = /^\/v1\/organizations\/([^/]+)\/members\/([^/]+)\/prekey-bundles$/;
 const CONVERSATIONS_RE = /^\/v1\/organizations\/([^/]+)\/conversations$/;
 const CONVERSATION_RE = /^\/v1\/organizations\/([^/]+)\/conversations\/([^/]+)$/;
@@ -94,7 +97,8 @@ type Matched =
   | { route: "device"; orgId: string; deviceId: string }
   | { route: "prekeys"; orgId: string; deviceId: string }
   | { route: "prekey-count"; orgId: string; deviceId: string }
-  | { route: "socket" | "socket-tickets" | "acks" | "push-subscription"; orgId: string; deviceId: string }
+  | { route: "socket" | "socket-tickets" | "acks" | "push-subscription" | "mesh-credential"; orgId: string; deviceId: string }
+  | { route: "mesh-pack"; orgId: string }
   | { route: "push-config"; orgId: string }
   | { route: "bundles"; orgId: string; userId: string }
   | { route: "conversations"; orgId: string }
@@ -153,7 +157,7 @@ function matchRoute(pathname: string): Matched | null | undefined {
   if (m) {
     const orgId = parseOrgPublicId(m[1]!);
     const deviceId = parseDevicePublicId(m[2]!);
-    const route = m[3] as "socket" | "socket-tickets" | "acks" | "push-subscription";
+    const route = m[3] as "socket" | "socket-tickets" | "acks" | "push-subscription" | "mesh-credential";
     return orgId && deviceId ? { route, orgId, deviceId } : null;
   }
 
@@ -161,6 +165,12 @@ function matchRoute(pathname: string): Matched | null | undefined {
   if (m) {
     const orgId = parseOrgPublicId(m[1]!);
     return orgId ? { route: "push-config", orgId } : null;
+  }
+
+  m = pathname.match(MESH_PACK_RE);
+  if (m) {
+    const orgId = parseOrgPublicId(m[1]!);
+    return orgId ? { route: "mesh-pack", orgId } : null;
   }
 
   m = pathname.match(CONVERSATIONS_RE);
@@ -309,6 +319,14 @@ export async function route(request: Request, env: Env, ctx?: ExecutionContext):
         if (request.method === "DELETE") {
           return handleDeletePushSubscription(env, requestId, actor, matched.orgId, matched.deviceId);
         }
+        return methodNotAllowed(requestId);
+      case "mesh-credential":
+        if (request.method === "POST") {
+          return handleIssueMeshCredential(request, env, requestId, actor, matched.orgId, matched.deviceId);
+        }
+        return methodNotAllowed(requestId);
+      case "mesh-pack":
+        if (request.method === "GET") return handleOfflinePack(env, requestId, actor, matched.orgId);
         return methodNotAllowed(requestId);
       case "push-config":
         if (request.method === "GET") {

@@ -70,6 +70,12 @@ export const RETENTION_RULES: readonly RetentionRule[] = [
     days: 0,
   },
   {
+    table: "messaging_mesh_credentials",
+    rule: "mesh credentials, 1 day after they expire",
+    where: "expires_at < $1",
+    days: 1,
+  },
+  {
     table: "messaging_prekeys",
     rule: "one-time prekeys, 7 days after they were handed out",
     where: "consumed_at IS NOT NULL AND consumed_at < $1",
