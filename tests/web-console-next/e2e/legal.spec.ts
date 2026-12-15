@@ -24,9 +24,12 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
     const apiCalls: string[] = [];
     await context.route("**/v1/**", (route) => {
       const url = route.request().url();
-      // The sign-in page asks which sign-in providers exist; nothing else may call the API.
+      // The sign-in page asks which sign-in providers and methods exist; nothing else may call the API.
       if (/\/v1\/auth\/oauth\/providers$/.test(url)) {
         return route.fulfill({ json: { data: { providers: [] }, meta: { requestId: "req_e2e" } } });
+      }
+      if (/\/v1\/auth\/methods$/.test(url)) {
+        return route.fulfill({ json: { data: { methods: ["phone", "email", "oauth"] }, meta: { requestId: "req_e2e" } } });
       }
       apiCalls.push(url);
       return route.abort();
