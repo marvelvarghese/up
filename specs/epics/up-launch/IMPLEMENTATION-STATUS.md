@@ -101,8 +101,9 @@ the code departed from the epic's README.
 
 **Departures and gaps**
 
-- Attachments in R2 are not deleted with the account (up-hardening R6). R2 is
-  not bound in stage or prod yet, so nothing is stored there.
+- (Closed.) Attachments in R2 are deleted with the account since
+  up-messenger UP-20 (#28), and R2 has been bound in stage and prod since
+  2026-12-15 (#42).
 - A deleted person's opaque id stays in their workspaces' audit entries until
   those age out (365 days). Audit entries hold no email.
 - There is one retention job, not one per worker. The database is shared, and

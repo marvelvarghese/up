@@ -78,8 +78,8 @@ and deletes on its uploader's word (up-messenger UP-20):
   because the other members still have the message. A photo's preview
   travels inside the message, never in R2.
 
-The R2 bucket is not bound in stage or prod yet: the deploy token cannot
-reach R2 (the UP-15 fallback), so nothing is stored there today.
+The buckets have been bound in stage and prod since 2026-12-15 (up-messenger
+UP-15, #42).
 
 ### Mail (notifications)
 

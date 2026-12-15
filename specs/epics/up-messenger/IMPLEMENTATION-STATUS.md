@@ -11,7 +11,7 @@ the code departed from `design.md`.
 | UP2 — people (UP-6) | Built: a directory every member can read, invitations a signed-in person can see and accept without a token, leaving, plan limits that fit a messenger, and identity-worker taken off the public internet. Not live until merged: the merge applies migrations 210 and 220 and deploys six Workers | UP-6 |
 | UP3 — one-to-one messages | Built: the server half (UP-5) and the client half (UP-7: the chat, encrypt and send with the device-list retry, live receive, ticks, safety numbers; the lab page removed). Every "done when" line that can be true before a deploy is true; the two about prod need a live environment | UP-5, UP-7 |
 | UP4 — groups and a second device | Built: groups (UP-13, #15 — verified live on stage: 801 ms sender-key delivery, encrypted rename, Groups chip, sender names & avatars) and device linking (UP-14 — QR/code ECDH-wrapped identity handover, Settings → Linked devices, live revoke) | UP-13 #15, UP-14 |
-| UP5 — attachments and push | Built: Web Push wake-ups and the installable PWA (UP-16, #18); encrypted attachments — images, files, voice notes, 25 MB cap (UP-15, #21); attachment clean-up and photo previews (UP-20). Deployed, but **running on the fallback**: R2 is enabled and both buckets exist, but the workspace's Cloudflare deploy token has no R2 permission (`Authentication error [code: 10000]`), so the deploy leaves storage unbound and uploads answer 503 | UP-16 #18, UP-15 #21, UP-20 |
+| UP5 — attachments and push | Built: Web Push wake-ups and the installable PWA (UP-16, #18); encrypted attachments — images, files, voice notes, 25 MB cap (UP-15, #21); attachment clean-up and photo previews (UP-20). Live on stage and prod since 2026-12-15: the pre-deploy checks each bucket with a bucket-scoped R2 token and keeps the binding (#42); upload, download and delete verified on stage | UP-16 #18, UP-15 #21 #42, UP-20 |
 | UP6 — the chat feels finished | Built: replies with quotes, reactions, the read-receipts toggle and typing (UP-17, #19); local search, pin/mute/archive and disappearing messages (UP-18, #20). Recorded here by UP-15; not re-verified on stage by it | UP-17 #19, UP-18 #20 |
 | UP7 — the sign-in screen (UP-8) | Built: the login page is a WhatsApp-style welcome, email, six-box code and "Profile info" flow; onboarding and `/join` restyled to match; the "Bearer token" tab removed. Not live until merged | UP-8 |
 | UP7 — profiles and Status | Server half built (UP-9): profile photos and the about line, end-to-end encrypted Status that expires after 24 hours, the membership batch check, and the members-list fix. Migrations 230 and 231. Not live until merged; the client half (uploading a photo, encrypting Status, sending its key) is a separate task | UP-9 |
@@ -1661,7 +1661,7 @@ binds it. Read the pre-deploy step's log to see which happened.
 
 | Line | State |
 |---|---|
-| an image sent on prod opens for the recipient, and the stored object does not decode as an image | True in tests (`tests/web-console-next/src/up/attachments.test.ts`: Asha → Ben, byte-identical after decrypting, ciphertext does not start with the PNG magic). On prod: needs the merge to deploy |
+| an image sent on prod opens for the recipient, and the stored object does not decode as an image | True in tests (`tests/web-console-next/src/up/attachments.test.ts`: Asha → Ben, byte-identical after decrypting, ciphertext does not start with the PNG magic). Live: storage verified on stage on 2026-12-15 (below); a photo opening for a second person on stage or prod is not yet checked |
 | an upload over 25 MB is refused before it is stored | True: edge and worker tests (`messaging-facade-up5.test.ts`, `attachments.test.ts`) |
 | a 30-second voice note records, sends and plays back on the other side | Send and receive of a 30 s note is tested; recording and playback need a browser with a microphone on stage |
 | storage is R2 with a scoped token, or a documented fallback | R2 through the workspace's Cloudflare connection, with the fallback above |
@@ -1738,7 +1738,7 @@ the two checks above with `up-test-a` and `up-test-b`.
 | account deletion deletes the account's uploads and reports them | `tests/messaging-worker/src/account-deletion.test.ts` (paged listing, with and without metadata in the listing; Bob's stay) |
 | a ≤ 16 KiB encrypted preview, shown at once, file fetched when on screen | `tests/web-console-next/e2e/attachments.spec.ts`: downloads held, the bubble shows a `data:` preview, the one download starts, then the full photo replaces it at 1200 × 800; Chromium, WebKit, phone Safari |
 | a bad preview is dropped, not the message; old messages still show | `tests/web-console-next/src/up/attachments.test.ts` |
-| live | Not possible yet: attachments answer 503 until the deploy token gets R2 permission |
+| live | Storage verified on stage on 2026-12-15, after the R2 token (UP-15 follow-up, #42): upload, download and uploader delete all answer as designed |
 
 **Departures and gaps**
 
@@ -1765,4 +1765,18 @@ checks its bucket with it (`wrangler r2 bucket info`) and keeps the binding;
 the Worker itself still deploys with the deploy token, as opensplit's
 receipts bucket does. Without the R2 token, or if it cannot reach the
 bucket, the fallback is unchanged.
+
+**Live, 2026-12-15.** The merge of #42 deployed messaging-worker to stage
+and prod; its pre-deploy logged "up-attachments-stage exists (checked with
+the R2 token)" and the same for prod, so both environments now run with the
+`ATTACHMENTS` binding. On stage, signed in as `up-test-a@example.com` in
+`up-test-group`, with the requests the app makes:
+
+- `POST …/attachments` with 200,000 random bytes: **201**, size 200000.
+- `GET …/attachments/{id}`: **200**, byte-for-byte identical.
+- `DELETE …/attachments/{id}` as the uploader: **200**; a `GET` afterwards: **404**.
+
+Not yet checked live: a photo opening for a second person (the browser had
+one test account signed in; the two-browser e2e test covers it against the
+fake API), a voice note recorded in a real browser, and any upload on prod.
 
