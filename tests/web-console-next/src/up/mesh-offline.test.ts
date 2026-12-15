@@ -21,8 +21,8 @@ import { directConversationId } from "@web-console-next/lib/up/mesh/offline-pack
 import type { PeerUpEvent, UpMeshPlugin } from "@web-console-next/lib/up/mesh/plugin";
 import { decodeEnvelopeBody, encodeEnvelopeBody } from "@web-console-next/lib/up/mesh/envelope-body";
 import { Messenger } from "@web-console-next/lib/up/messenger";
-import { FakeUpServer } from "../../e2e/fake-up-server";
-import { ASHA, BEN, addDevice, settle, stopAll, thread, type TestDevice } from "./chat-harness";
+import { FAKE_ORG_UUID, FakeUpServer } from "../../e2e/fake-up-server";
+import { ASHA, BEN, CHIARA, addDevice, connect, settle, stopAll, thread, type TestDevice } from "./chat-harness";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const pkg = path.resolve(here, "../../../../packages/crypto/pkg");
@@ -30,7 +30,7 @@ const glue = (await import(path.join(pkg, "up_crypto.js"))) as CryptoModule & { 
 glue.initSync({ module: readFileSync(path.join(pkg, "up_crypto_bg.wasm")) });
 const mc = meshCrypto(glue);
 
-const ORG_UUID = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+const ORG_UUID = FAKE_ORG_UUID;
 const ORG = `org_${ORG_UUID.replace(/-/g, "")}`;
 
 /** Two native plugins on one radio: what apps/mobile's UpMesh does, in memory. */
@@ -42,14 +42,21 @@ class FakeRadio {
     this.plugins.set(name, p);
     return p;
   }
+  private readonly linked = new Set<string>();
+  /** Every phone that has started is in range of every other. */
   started(): void {
     const up = [...this.plugins.values()].filter((p) => p.on);
-    if (up.length !== 2) return;
-    const [a, b] = up as [FakePlugin, FakePlugin];
-    setTimeout(() => {
-      b.emit("peerUp", { peer: a.name, initiator: false, mtu: 185, transport: "lan" });
-      a.emit("peerUp", { peer: b.name, initiator: true, mtu: 185, transport: "lan" });
-    }, 0);
+    for (const a of up) {
+      for (const b of up) {
+        const pair = [a.name, b.name].sort().join("|");
+        if (a === b || this.linked.has(pair)) continue;
+        this.linked.add(pair);
+        setTimeout(() => {
+          b.emit("peerUp", { peer: a.name, initiator: false, mtu: 185, transport: "lan" });
+          a.emit("peerUp", { peer: b.name, initiator: true, mtu: 185, transport: "lan" });
+        }, 0);
+      }
+    }
   }
   deliver(from: string, to: string, data: string): void {
     this.carried.push(Buffer.from(data, "base64"));
@@ -174,7 +181,7 @@ async function offlinePhone(device: TestDevice, radio: FakeRadio, pack: () => Of
       },
       getOfflinePack: async () => pack(),
     },
-    onEnvelope: (envelope) => messenger.receive(envelope),
+    onEnvelope: (envelope) => messenger.receive(envelope, { road: "mesh" }),
     // The stand-in crypto's first messages are JSON, not libsignal's protobuf.
     preKeyIdentity: fakePreKeyIdentity,
   });
@@ -190,7 +197,101 @@ function fakePreKeyIdentity(body: Uint8Array): Uint8Array | null {
   }
 }
 
+/** The workspace's members, as the fake server knows them. */
+const people = () => [
+  { userId: ASHA, displayName: "Asha", email: "asha@example.com", role: "owner" },
+  { userId: BEN, displayName: "Ben", email: "ben@example.com", role: "viewer" },
+  { userId: CHIARA, displayName: "Chiara", email: "chiara@example.com", role: "viewer" },
+];
+
 afterEach(() => stopAll());
+
+describe("up-mesh MS-9: one outbox, two roads", () => {
+  it("a message sent offline over the mesh reaches every recipient device exactly once when the server is back", async () => {
+    const server = new FakeUpServer(people());
+    const asha = await addDevice(server, ASHA, { connect: false });
+    const ben = await addDevice(server, BEN, { connect: false });
+    const benLaptop = await addDevice(server, BEN, { connect: false, sameIdentityAs: ben }); // Ben's linked laptop: not in the mesh
+    const radio = new FakeRadio();
+    const pack = () => packFor([asha, ben, benLaptop]);
+    const online = { value: true };
+    const ashaMesh = await offlinePhone(asha, radio, pack, online);
+    const benMesh = await offlinePhone(ben, radio, pack, online);
+    online.value = false;
+    await ashaMesh.start();
+    await benMesh.start();
+    await settle([asha, ben], 10);
+
+    const conversation = await asha.messenger.openDirect(BEN);
+    const sent = await asha.messenger.sendText(conversation.id, "From the valley, no signal");
+    await settle([asha, ben]);
+    expect((await thread(ben, conversation.id)).filter((m) => m.id === sent!.id)).toHaveLength(1);
+    expect(await thread(benLaptop, conversation.id)).toEqual([]);
+    expect(asha.store.outbox().some((e) => e.id === sent!.id && e.meshCarried)).toBe(true); // still owed to the server
+
+    // The internet comes back: the same ciphertexts go to the server, which delivers to every device.
+    online.value = true;
+    connect(server, ben);
+    connect(server, benLaptop);
+    connect(server, asha);
+    asha.messenger.pump();
+    await settle([asha, ben, benLaptop], 80);
+
+    expect(asha.store.outbox().filter((e) => e.id === sent!.id)).toEqual([]);
+    expect((await thread(ben, conversation.id)).filter((m) => m.id === sent!.id)).toHaveLength(1); // the repeat was dropped
+    const onLaptop = (await thread(benLaptop, conversation.id)).filter((m) => m.id === sent!.id);
+    expect(onLaptop.map((m) => [m.body, m.road])).toEqual([["From the valley, no signal", undefined]]);
+    const mine = (await thread(asha, conversation.id)).find((m) => m.id === sent!.id);
+    expect(mine?.status === "delivered" || mine?.status === "read").toBe(true); // ticks from both roads merged, never lower
+    expect(mine?.road).toBe("mesh");
+    await ashaMesh.stop();
+    await benMesh.stop();
+  }, 30_000);
+});
+
+describe("up-mesh MS-9: a group over the mesh", () => {
+  it("a group of three, made online, chats with no internet: sender keys and all", async () => {
+    const server = new FakeUpServer(people());
+    const asha = await addDevice(server, ASHA);
+    const ben = await addDevice(server, BEN);
+    const chiara = await addDevice(server, CHIARA);
+    const radio = new FakeRadio();
+    const pack = () => packFor([asha, ben, chiara]);
+    const online = { value: true };
+    const meshes = [await offlinePhone(asha, radio, pack, online), await offlinePhone(ben, radio, pack, online), await offlinePhone(chiara, radio, pack, online)];
+    // The phones were online when the group was made.
+    for (const d of [asha, ben, chiara]) connect(server, d);
+    const group = await asha.messenger.createGroup({ name: "Trek", memberIds: [BEN, CHIARA] });
+    await settle([asha, ben, chiara], 60);
+    expect(ben.store.conversation(group.id)?.kind).toBe("group");
+    expect(chiara.store.conversation(group.id)?.kind).toBe("group");
+
+    // Then the signal went.
+    online.value = false;
+    for (const d of [asha, ben, chiara]) d.socket?.stop();
+    for (const m of meshes) await m.start();
+    await settle([asha, ben, chiara], 10);
+    expect(meshes.map((m) => m.status.nearby)).toEqual([2, 2, 2]);
+
+    const a = await asha.messenger.sendText(group.id, "Camp at the lake?");
+    await settle([asha, ben, chiara], 60);
+    const b = await ben.messenger.sendText(group.id, "Yes, by six");
+    await settle([asha, ben, chiara], 60);
+    const c = await chiara.messenger.sendText(group.id, "Bringing the stove");
+    await settle([asha, ben, chiara], 60);
+
+    for (const d of [asha, ben, chiara]) {
+      const bodies = (await thread(d, group.id)).filter((m) => m.kind === "text").map((m) => m.body).sort();
+      expect(bodies).toEqual(["Bringing the stove", "Camp at the lake?", "Yes, by six"]);
+    }
+    for (const [d, sent] of [[asha, a], [ben, b], [chiara, c]] as const) {
+      const mine = (await thread(d, group.id)).find((m) => m.id === sent!.id);
+      expect(mine?.road).toBe("mesh");
+      expect(mine?.status === "delivered" || mine?.status === "read").toBe(true);
+    }
+    for (const m of meshes) await m.stop();
+  }, 30_000);
+});
 
 describe("up-mesh MS-6: a chat with no internet", () => {
   it("computes a direct conversation's id exactly as the server does", async () => {
@@ -214,7 +315,7 @@ describe("up-mesh MS-6: a chat with no internet", () => {
   });
 
   it("starts a conversation offline from the pack, and both sides see two ticks", async () => {
-    const server = new FakeUpServer();
+    const server = new FakeUpServer(people());
     const asha = await addDevice(server, ASHA, { connect: false });
     const ben = await addDevice(server, BEN, { connect: false });
     const radio = new FakeRadio();
@@ -241,6 +342,8 @@ describe("up-mesh MS-6: a chat with no internet", () => {
     expect(atBen.map((m) => m.body)).toContain("Anyone there? No signal here.");
     const mine = (await thread(asha, conversation.id)).find((m) => m.id === sent!.id);
     expect(mine?.status).toBe("delivered"); // two ticks: Ben's receipt came back over the mesh
+    expect(mine?.road).toBe("mesh");
+    expect(atBen.find((m) => m.id === sent!.id)?.road).toBe("mesh");
 
     const reply = await ben.messenger.sendText(conversation.id, "Here! Two tents over.");
     await settle([asha, ben]);
@@ -258,7 +361,7 @@ describe("up-mesh MS-6: a chat with no internet", () => {
   }, 30_000);
 
   it("does not carry anything without a pack and a credential (never online)", async () => {
-    const server = new FakeUpServer();
+    const server = new FakeUpServer(people());
     const asha = await addDevice(server, ASHA, { connect: false });
     const radio = new FakeRadio();
     const runtime = new MeshRuntime({

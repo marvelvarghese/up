@@ -56,7 +56,7 @@ export interface MeshRuntimeDeps {
   plugin: UpMeshPlugin;
   crypto: MeshCrypto;
   now?: () => number;
-  /** An envelope that arrived over the mesh, for the messenger. */
+  /** An envelope that arrived over the mesh, for the messenger (`messenger.receive(e, { road: "mesh" })`). */
   onEnvelope(envelope: ReceivedEnvelope): Promise<void>;
   /** The identity key a first (prekey) message names. Default: libsignal's PreKeySignalMessage. */
   preKeyIdentity?: (ciphertext: Uint8Array) => Uint8Array | null;
@@ -92,6 +92,11 @@ export class MeshRuntime {
 
   get running(): boolean {
     return this.node !== null;
+  }
+
+  /** Devices with an open, verified link to this phone right now. */
+  nearbyDevices(): string[] {
+    return this.node?.openPeers().map((p) => p.claims.device) ?? [];
   }
 
   /** While online: a link key if there is none, a fresh credential and pack when due. Never throws. */

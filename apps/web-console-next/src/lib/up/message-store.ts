@@ -63,6 +63,8 @@ export interface StoredMessage {
   expiresAt?: string;
   /** An encrypted image, file or voice note (UP5). `body` is its caption or label. */
   attachment?: AttachmentRef;
+  /** Carried over the offline mesh (up-mesh MS-9): received over it, or sent over it first. */
+  road?: "mesh";
 }
 
 export interface LastMessage {
@@ -148,6 +150,11 @@ export interface OutboxRecord {
    */
   attempt: PreparedSend | null;
   tries: number;
+  /**
+   * The mesh carried this attempt to the phones nearby (up-mesh MS-9). The
+   * entry stays until the server takes it too, for the devices not nearby.
+   */
+  meshCarried?: boolean;
 }
 
 /**

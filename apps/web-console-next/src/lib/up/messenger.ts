@@ -219,6 +219,13 @@ export type MessengerEvent =
 
 /** libsignal's CiphertextMessageType. */
 export const PREKEY_MESSAGE_TYPE = 3;
+
+/**
+ * The error code of a send the server could not take but the offline mesh
+ * carried to the phones nearby (up-mesh MS-9). The outbox keeps the entry for
+ * the server road, which still owes the devices that were not nearby.
+ */
+export const MESH_CARRIED = "mesh_carried";
 /** Sending stops after this many tries in a row that the server refused with a reason (409, 502). */
 const MAX_PREPARED_TRIES = 4;
 
@@ -358,6 +365,9 @@ export class Messenger {
   private readonly typingByConversation = new Map<string, Map<string, number>>();
   private readonly typingTimers = new Map<string, unknown>();
   private readonly lastTypingSentAt = new Map<string, number>();
+
+  /** The road of the envelope being received (set only inside `receive`'s serial section). */
+  private incomingRoad: "mesh" | null = null;
 
   constructor(private readonly deps: MessengerDeps) {
     this._readReceiptsEnabled = deps.readReceiptsEnabled ?? true;
@@ -1449,17 +1459,26 @@ export class Messenger {
 
   private async drain(lane: Lane): Promise<void> {
     const done = new Set<string>();
+    let owed = false;
     for (;;) {
       if (this.stopped) return;
       const entry = this.deps.store
         .outbox()
         .find((candidate) => !done.has(candidate.id) && laneOf(candidate) === lane);
-      if (!entry) return;
+      if (!entry) {
+        if (owed) this.scheduleRetry();
+        return;
+      }
       done.add(entry.id);
       const outcome = await this.deliver(entry);
       if (outcome === "later") {
         this.scheduleRetry();
         return;
+      }
+      if (outcome === "carried") {
+        // The mesh has it; the server road still owes it. Do not hold up what is behind it.
+        owed = true;
+        continue;
       }
       this.failures = 0;
     }
@@ -1468,8 +1487,9 @@ export class Messenger {
   /**
    * Try one outbox entry (receipts of one conversation travel together).
    * "done": sent, failed for good, or waiting on the member. "later": try again after a pause.
+   * "carried": the mesh carried it and the server road is down: try again later, but go on to the next.
    */
-  private async deliver(first: OutboxRecord): Promise<"done" | "later"> {
+  private async deliver(first: OutboxRecord): Promise<"done" | "later" | "carried"> {
     let entry = first;
     let merged: string[] = [entry.id];
     // Receipts not yet tried, for the same conversation, go as one message.
@@ -1542,6 +1562,14 @@ export class Messenger {
           entry = await this.clearAttempt(entry);
           continue;
         }
+        if (status === 0 && code === MESH_CARRIED && !entry.meshCarried) {
+          // The mesh took it to the phones nearby: one tick and the road mark now; the server road later.
+          const carried = { ...entry, meshCarried: true };
+          await this.serial(() => this.deps.store.commit({ outbox: [carried] }));
+          if (entry.payload.kind === "text") await this.markCarried(entry);
+          return "carried";
+        }
+        if (status === 0 && entry.meshCarried) return "carried";
         if (status === 0 || status >= 500 || status === 429) return "later";
         await this.finish(merged, entry, "failed");
         return "done";
@@ -1575,6 +1603,25 @@ export class Messenger {
       if (!message || message.status === status) return null;
       if (status !== "failed" && status !== "blocked" && statusRank(message.status) >= statusRank(status)) return null;
       const next = { ...message, status };
+      const conversation = this.deps.store.conversation(entry.conversationId);
+      const changes: StoreChanges = { messages: [next] };
+      if (conversation?.last?.id === next.id) changes.conversations = [{ ...conversation, last: { ...conversation.last, status } }];
+      await this.deps.store.commit(changes);
+      return next;
+    });
+    if (changed) {
+      this.emitMessages([changed]);
+      this.emit({ type: "conversations" });
+    }
+  }
+
+  /** A message the mesh carried: at least one tick, and the mesh's mark. */
+  private async markCarried(entry: OutboxRecord): Promise<void> {
+    const changed = await this.serial(async () => {
+      const message = await this.deps.store.message(entry.id);
+      if (!message) return null;
+      const status: MessageStatus = message.status && statusRank(message.status) >= statusRank("sent") ? message.status : "sent";
+      const next: StoredMessage = { ...message, status, road: "mesh" };
       const conversation = this.deps.store.conversation(entry.conversationId);
       const changes: StoreChanges = { messages: [next] };
       if (conversation?.last?.id === next.id) changes.conversations = [{ ...conversation, last: { ...conversation.last, status } }];
@@ -1887,8 +1934,16 @@ export class Messenger {
    * produced is durably stored: the caller acks it then, and not before.
    * Rejects (and the caller does not ack) only when storing failed.
    */
-  receive(envelope: ReceivedEnvelope): Promise<void> {
-    return this.serial(() => this.receiveOne(envelope));
+  /** `road`: how it came (up-mesh MS-9). Default: the server. */
+  receive(envelope: ReceivedEnvelope, options: { road?: "mesh" } = {}): Promise<void> {
+    return this.serial(async () => {
+      this.incomingRoad = options.road ?? null;
+      try {
+        await this.receiveOne(envelope);
+      } finally {
+        this.incomingRoad = null;
+      }
+    });
   }
 
   private async receiveOne(envelope: ReceivedEnvelope): Promise<void> {
@@ -2010,6 +2065,7 @@ export class Messenger {
           ...(payload.attachment ? { attachment: payload.attachment } : {}),
           ...(fromSelf ? { status: "sent" as const } : {}),
           ...(sendReadNow ? { readReceiptSent: true } : {}),
+          ...(this.incomingRoad ? { road: this.incomingRoad } : {}),
         };
         const unread = !fromSelf && !viewingNow ? 1 : 0;
         current = this.withLast(current, message, unread);

@@ -164,7 +164,7 @@ export function MessengerProvider({ children }: { children: React.ReactNode }) {
               issueMeshCredential: (id, body) => messaging().issueMeshCredential(orgId, id, body),
               getOfflinePack: () => messaging().getOfflinePack(orgId),
             },
-            onEnvelope: (envelope) => created.receive(envelope),
+            onEnvelope: (envelope) => created.receive(envelope, { road: "mesh" }),
           });
           if (cancelled) return;
           meshRef.current = runtime;
