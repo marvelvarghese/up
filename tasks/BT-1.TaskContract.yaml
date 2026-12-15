@@ -1,0 +1,14 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: BT-1
+  title: "Bots: the spec"
+spec:
+  goal: "The up-bots doc set and task contracts are on main."
+  affects:
+    - "specs/epics/up-bots/**"
+    - "tasks/BT-*.TaskContract.yaml"
+    - "tasks/BT-1.TaskContract.yaml"
+  doneWhen:
+    - "the doc set and the BT task contracts are merged"
+  gates: []

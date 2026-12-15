@@ -1,0 +1,27 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: BT-7
+  title: "Bots: MCP tools, access and limits"
+spec:
+  goal: "AI bots use MCP connections restricted to allowed tools; owners limit who may use a bot; people block and report bots."
+  affects:
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "packages/db/**"
+    - "apps/api-edge/**"
+    - "apps/bots-worker/**"
+    - "tests/**"
+    - "specs/epics/up-bots/**"
+    - "intent.yaml"
+    - ".github/workflows/**"
+    - "apps/bot-studio/**"
+    - "apps/web-console-next/**"
+    - "apps/admin-worker/**"
+    - "tasks/BT-7.TaskContract.yaml"
+  doneWhen:
+    - "the Messages API request carries only allowlisted MCP tools"
+    - "presets come read-only"
+    - "a person outside a listed bot is refused; per-person limits apply"
+    - "block and report work; an admin can suspend a bot"
+  gates: []

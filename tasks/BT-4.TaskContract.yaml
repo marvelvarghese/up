@@ -1,0 +1,23 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: BT-4
+  title: "Bots: the Bot API"
+spec:
+  goal: "Bot code talks to Up with a token: getUpdates or webhooks, sendMessage, buttons and commands."
+  affects:
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "packages/db/**"
+    - "apps/api-edge/**"
+    - "apps/bots-worker/**"
+    - "tests/**"
+    - "specs/epics/up-bots/**"
+    - "intent.yaml"
+    - ".github/workflows/**"
+    - "tasks/BT-4.TaskContract.yaml"
+  doneWhen:
+    - "a script using getUpdates answers a person on stage"
+    - "webhooks deliver with the secret header and retry"
+    - "rate limits answer 429 with retry_after"
+  gates: []
