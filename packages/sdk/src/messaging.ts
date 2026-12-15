@@ -35,6 +35,8 @@ import {
   type MeshCredential,
   type OfflinePackResponse,
   type MeshBridgeRequest,
+  type PutNativePushRequest,
+  type PutNativePushResponse,
   type MeshBridgeResponse,
 } from "@saas/contracts/messaging";
 
@@ -409,6 +411,22 @@ export class MessagingClient {
   /** POST /v1/organizations/:orgId/mesh/bridge (up-mesh MS-10): hand over envelopes the mesh carried for others. */
   bridgeMeshPackets(orgId: string, body: MeshBridgeRequest, opts: RequestOptions = {}): Promise<MeshBridgeResponse> {
     return this.transport.request<MeshBridgeResponse>({ method: "POST", path: `${base(orgId)}/mesh/bridge`, body }, opts);
+  }
+
+  /** PUT /v1/organizations/:orgId/devices/:deviceId/native-push (up-mesh MS-12): the app's APNs or FCM token. */
+  putNativePush(orgId: string, deviceId: string, body: PutNativePushRequest, opts: RequestOptions = {}): Promise<PutNativePushResponse> {
+    return this.transport.request<PutNativePushResponse>(
+      { method: "PUT", path: `${base(orgId)}/devices/${encodeURIComponent(deviceId)}/native-push`, body },
+      opts,
+    );
+  }
+
+  /** DELETE /v1/organizations/:orgId/devices/:deviceId/native-push */
+  deleteNativePush(orgId: string, deviceId: string, opts: RequestOptions = {}): Promise<{ removed: boolean }> {
+    return this.transport.request<{ removed: boolean }>(
+      { method: "DELETE", path: `${base(orgId)}/devices/${encodeURIComponent(deviceId)}/native-push` },
+      opts,
+    );
   }
 
   // ── Web Push (UP5) ────────────────────────────────────────

@@ -84,6 +84,7 @@ export function MessengerProvider({ children }: { children: React.ReactNode }) {
     if (!deviceId || !deviceNumber || !crypto || !session) return;
     let cancelled = false;
     let built: { messenger: Messenger; socket: MailboxSocket; store: MessageStore; mesh?: MeshRuntime } | null = null;
+    let stopNativePush: (() => void) | null = null;
     const messaging = () => clientRef.current.messaging;
     const orgId = org.id;
 
@@ -182,6 +183,13 @@ export function MessengerProvider({ children }: { children: React.ReactNode }) {
           await runtime.refresh();
           await runtime.start();
         }
+        // Native push (MS-12): the server can wake this phone with a content-free "New message".
+        const { startNativePush } = await import("@/lib/up/native-push");
+        if (!cancelled) {
+          stopNativePush = await startNativePush({
+            register: (body) => messaging().putNativePush(orgId, deviceId, body),
+          });
+        }
       }
     })().catch((error: unknown) => {
       if (!cancelled) setFailed(error instanceof Error ? error.message : String(error));
@@ -220,6 +228,7 @@ export function MessengerProvider({ children }: { children: React.ReactNode }) {
       setConnection("stopped");
       meshRef.current = null;
       setMesh(null);
+      stopNativePush?.();
       if (built) {
         void built.mesh?.stop();
         built.socket.stop();

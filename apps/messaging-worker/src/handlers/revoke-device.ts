@@ -1,6 +1,6 @@
 import type { RevokeDeviceResponse } from "@saas/contracts/messaging";
 import { createSqlExecutor } from "@saas/db/d1";
-import { createMessagingRepository, createPushSubscriptionRepository } from "@saas/db/messaging";
+import { createMessagingRepository, createNativePushRepository, createPushSubscriptionRepository } from "@saas/db/messaging";
 import type { Env } from "../env.js";
 import type { ActorContext } from "../router.js";
 import { authorizeMember } from "../authz.js";
@@ -46,6 +46,7 @@ export async function handleRevokeDevice(
 
     const { device, newlyRevoked } = result.value;
     await createPushSubscriptionRepository(executor).deleteByDeviceId(device.id);
+    await createNativePushRepository(executor).removeByDeviceId(device.id);
     if (newlyRevoked) {
       await recordDeviceEvent(executor, {
         type: "device.revoked",

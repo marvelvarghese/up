@@ -282,5 +282,14 @@ export const manifest: MigrationManifest = {
       description:
         "The bridge (up-mesh MS-10) — each device's Ed25519 public key for signing what it sends into the offline mesh, kept with its mesh credential so the server can check the sender of an envelope another phone carried",
     },
+    {
+      id: "280_messaging_native_push",
+      context: "messaging",
+      path: "280_messaging_native_push/up.sql",
+      checksum:
+        "2e274e42b1d805734d762d610f5d179b1060b32f22275b094e529721dfb57a4d",
+      description:
+        "Native push (up-mesh MS-12) — a device's APNs or FCM token for content-free wake-ups of the native app, beside Web Push",
+    },
   ],
 };

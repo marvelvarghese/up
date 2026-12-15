@@ -94,6 +94,12 @@ Caveats that matter:
 - **Generated at deploy**: `MESH_SIGNING_KEY` on messaging-worker (up-mesh),
   created by its pre-deploy when absent and never replaced; see the
   messaging-worker runbook.
+- **Native push (optional, up-mesh MS-12)** on messaging-worker, set by the
+  owner when the app ships: `APNS_KEY_P8`, `APNS_KEY_ID`, `APNS_TEAM_ID`,
+  `APNS_TOPIC` (`com.sourceplane.up`), `APNS_ENVIRONMENT` (`sandbox` for
+  development builds) and `FCM_SERVICE_ACCOUNT`. Unset, nothing is sent.
+  The store builds' signing secrets are GitHub repository secrets, listed in
+  `.github/workflows/mobile-release.yml`.
 - Post-bootstrap runtime secrets (OAuth keys, Stripe, …) are seeded with
   `orun secrets set <KEY> --org <ws> --env <env>` — wire-now-seed-later;
   nothing blocks on them.

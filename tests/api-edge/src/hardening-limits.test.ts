@@ -38,6 +38,7 @@ const ROUTES: Array<[pattern: string, method: string, path: string]> = [
   ["DEVICE_MESH_CREDENTIAL_RE", "POST", `${B}/devices/dev_${HEX}/mesh-credential`],
   ["MESH_OFFLINE_PACK_RE", "GET", `${B}/mesh/offline-pack`],
   ["MESH_BRIDGE_RE", "POST", `${B}/mesh/bridge`],
+  ["DEVICE_NATIVE_PUSH_RE", "PUT", `${B}/devices/dev_${HEX}/native-push`],
   ["MEMBER_PREKEY_BUNDLES_RE", "GET", `${B}/members/usr_${HEX}/prekey-bundles`],
   ["CONVERSATIONS_RE", "GET", `${B}/conversations`],
   ["CONVERSATIONS_RE", "POST", `${B}/conversations`],
