@@ -54,6 +54,7 @@ rest.
 | `messaging_devices` | each device's public identity key, name, number | while the account exists (a revoked device's row stays so its number is never reused) | account deletion |
 | `messaging_prekeys` | public prekeys | until 7 days after a one-time key is handed out; signed and last-resort keys while the device exists | sweep; account deletion |
 | `messaging_push_subscriptions` | a device's Web Push endpoint | while the device is active | revocation; account deletion |
+| `messaging_mesh_credentials` | the mesh credential last issued to a device: its Noise static public key, signing key id, times (up-mesh) | until 1 day after it expires (14 days after issue) | sweep; account deletion |
 | `messaging_device_links` | a pending device link (ephemeral public keys, wrapped identity) | until it expires (minutes) | sweep; account deletion |
 | `messaging_conversations` | a conversation's id, kind and creator | while it has a member | account deletion of its last member |
 | `messaging_conversation_members` | who is in which conversation | while the account exists | account deletion |

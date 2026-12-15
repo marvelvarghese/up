@@ -65,3 +65,12 @@ export type {
   PushSubscriptionRepository,
 } from "./push.js";
 export type { SqlExecutor, SqlExecutorResult, SqlRow } from "../d1/executor.js";
+export { createMeshRepository } from "./mesh.js";
+export type {
+  MeshCredentialRecord,
+  MeshRepository,
+  MeshResult,
+  OfflinePackDevice,
+  OfflinePackKey,
+  OfflinePackRows,
+} from "./mesh.js";

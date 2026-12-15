@@ -14,7 +14,7 @@ function randomHex(bytes: number): string {
 }
 
 export interface DeviceAuditInput {
-  type: "device.registered" | "device.revoked";
+  type: "device.registered" | "device.revoked" | "mesh.credential_issued";
   orgId: string;
   actor: ActorContext;
   deviceId: string;
@@ -129,5 +129,48 @@ export async function recordConversationEvent(executor: SqlExecutor, input: Conv
         conversationId: publicId,
       }),
     );
+  }
+}
+
+export interface MeshPackAuditInput {
+  orgId: string;
+  actor: ActorContext;
+  requestId: string;
+  occurredAt: Date;
+  /** Counts only. */
+  payload: Record<string, number>;
+}
+
+/**
+ * Who fetched the workspace's offline pack (up-mesh MS-4): the public keys
+ * of every device. Best-effort, like the device events.
+ */
+export async function recordMeshPackEvent(executor: SqlExecutor, input: MeshPackAuditInput): Promise<void> {
+  try {
+    const result = await createEventsRepository(executor).appendEventWithAudit({
+      event: {
+        id: randomHex(16),
+        type: "mesh.pack_fetched",
+        version: 1,
+        source: "messaging-worker",
+        occurredAt: input.occurredAt,
+        actorType: input.actor.subjectType,
+        actorId: input.actor.subjectId,
+        orgId: input.orgId,
+        subjectKind: "workspace",
+        subjectId: input.orgId,
+        subjectName: null,
+        requestId: input.requestId,
+        payload: input.payload,
+      },
+      audit: {
+        id: randomHex(16),
+        category: "messaging",
+        description: "Mesh offline pack fetched",
+      },
+    });
+    if (!result.ok) throw new Error(result.error.kind);
+  } catch {
+    console.warn(JSON.stringify({ level: "warn", msg: "messaging.audit_append_failed", type: "mesh.pack_fetched", requestId: input.requestId }));
   }
 }

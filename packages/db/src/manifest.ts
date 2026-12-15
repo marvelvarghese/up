@@ -264,5 +264,14 @@ export const manifest: MigrationManifest = {
       description:
         "Web Push subscriptions per active device (up-messenger UP5) — endpoint and public Web Push keys for content-free wake-up notifications; no message data",
     },
+    {
+      id: "260_messaging_mesh_credentials",
+      context: "messaging",
+      path: "260_messaging_mesh_credentials/up.sql",
+      checksum:
+        "bba6aa50826ab809752f59417002ffb652b3a1a59d14da2c5e305406aeecdd12",
+      description:
+        "Mesh credentials (up-mesh MS-4) — the server-signed statement that a device belongs to an active member of one workspace, rebuilt from these columns: device, workspace, member, the device's Noise static public key, signing key id and times; no private key",
+    },
   ],
 };

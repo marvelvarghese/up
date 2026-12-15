@@ -126,6 +126,20 @@ Signs: `prekeys_exhausted` lines.
   `PUT /devices/{dev}/prekeys` succeeds (not 503: migrations; not 413: a
   client sending more than 200 keys).
 
+## Mesh signing key (up-mesh)
+
+`MESH_SIGNING_KEY` signs the mesh credentials phones show each other offline
+and the revocation lists they gossip. The deploy creates it when the Worker
+has none (`tooling/deploy/mesh-signing-key.mjs`, in `preDeployCommand`) and
+never replaces one. Without it, `POST …/devices/{dev}/mesh-credential` and
+`GET …/mesh/offline-pack` answer 503 `mesh_unavailable` and the app keeps
+working online.
+
+- Check by name: `pnpm exec wrangler secret list --config wrangler.jsonc --env prod`.
+- **Do not rotate casually.** A new key makes every credential phones carry
+  unverifiable until they are online again. To rotate on purpose: delete the
+  secret and redeploy; phones pick up the new key with their next offline pack.
+
 ## Common failures
 
 - **Missing `WIRING_*` secret at deploy**: the infrastructure terraform

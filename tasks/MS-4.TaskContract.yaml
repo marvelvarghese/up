@@ -17,6 +17,8 @@ spec:
     - "specs/epics/up-hardening/**"
     - "specs/epics/up-launch/retention.md"
     - "tests/**"
+    - "tooling/deploy/**"
+    - "tasks/MS-4.TaskContract.yaml"
     - "pnpm-lock.yaml"
     - "specs/epics/up-mesh/**"
     - "default/up/messaging-worker"

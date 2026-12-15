@@ -106,6 +106,13 @@ describe("messaging-worker deployment config", () => {
     expect(read("apps/messaging-worker/component.yaml")).toContain("tooling/deploy/r2-attachments.mjs");
   });
 
+  it("generates the mesh signing key at deploy when the environment has none (up-mesh MS-4)", () => {
+    const component = read("apps/messaging-worker/component.yaml");
+    expect(component).toContain("tooling/deploy/mesh-signing-key.mjs --config wrangler.jsonc --env prod");
+    // The key is a secret, never a var in the committed template.
+    expect(read("apps/messaging-worker/wrangler.template.jsonc")).not.toContain("MESH_SIGNING_KEY");
+  });
+
   it.each(["stage", "prod"])("is not publicly routable in %s", (env) => {
     expect(template.env[env]!.workers_dev).toBe(false);
   });

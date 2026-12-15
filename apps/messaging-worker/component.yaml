@@ -100,7 +100,8 @@ spec:
     deployCommand: pnpm exec wrangler deploy --config wrangler.jsonc --env prod
     # UP5: make sure each environment's attachments bucket exists, or drop
     # the binding so messaging still deploys (attachments then answer 503).
-    preDeployCommand: node ../../tooling/deploy/r2-attachments.mjs --config wrangler.jsonc
+    # up-mesh MS-4: generate the environment's mesh signing key if it has none.
+    preDeployCommand: node ../../tooling/deploy/r2-attachments.mjs --config wrangler.jsonc && node ../../tooling/deploy/mesh-signing-key.mjs --config wrangler.jsonc --env prod
     migrationCommand: "echo 'No migrations configured.'"
     smokeCommand: "echo 'No smoke test configured.'"
   labels:
