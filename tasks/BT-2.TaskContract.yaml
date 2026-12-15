@@ -16,6 +16,9 @@ spec:
     - "intent.yaml"
     - ".github/workflows/**"
     - "tasks/BT-2.TaskContract.yaml"
+    - "pnpm-lock.yaml"
+    - ".gitignore"
+    - "tooling/**"
   doneWhen:
     - "apps/bots-worker deploys to stage and prod"
     - "an owner creates, edits, rotates the token of, and deletes a bot through /v1/bots"

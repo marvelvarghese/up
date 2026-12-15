@@ -12,6 +12,8 @@ export interface Env {
   INTEGRATIONS_WORKER?: Fetcher;
   // Up messenger: devices, prekeys and prekey bundles (apps/messaging-worker).
   MESSAGING_WORKER?: Fetcher;
+  // Bots (up-bots): the registry, bot chats, the Bot API (apps/bots-worker).
+  BOTS_WORKER?: Fetcher;
   // Optional KV binding backing the Stripe-style idempotency replay store
   // (Task 0095). Absent on `dev` (no live worker) and absent on the older
   // verify-only stages. When unbound, `replayOrExecute` degrades to a

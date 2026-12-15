@@ -300,5 +300,14 @@ export const manifest: MigrationManifest = {
       description:
         "Sign in with a mobile number (up-phone PH-2) — texted six-digit codes, hashed, for a number that may not have an account yet; a number itself is an auth identity with provider 'phone'",
     },
+    {
+      id: "300_bots_core",
+      context: "bots",
+      path: "300_bots_core/up.sql",
+      checksum:
+        "73fae0d492a13fc67eaa24f5b1bbe5fa70b9390d56398f845b4c2baf09bd09b4",
+      description:
+        "Bots (up-bots BT-2) — the registry: a public @name ending in bot, its owner, profile and photo, its command menu, and the SHA-256 of its token (never the token)",
+    },
   ],
 };

@@ -21,6 +21,7 @@ import {
 } from "./integrations-facade";
 import { isAccountRoute, handleAccountRoute } from "./account-facade";
 import { isMessagingRoute, handleMessagingRoute } from "./messaging-facade";
+import { isBotsRoute, handleBotsRoute } from "./bots-facade";
 import { isSoloMode, isSoloSuppressed } from "./solo-mode";
 
 // Durable Object class backing the PERF5 Stage B rate-limit counters. Must be
@@ -73,6 +74,9 @@ export default {
       response = await handleMeteringRoute(request, env, requestId, url.pathname);
     } else if (isBillingRoute(url.pathname)) {
       response = await handleBillingRoute(request, env, requestId, url.pathname);
+    } else if (isBotsRoute(url.pathname)) {
+      // Bots (up-bots): the registry and, later, bot chats.
+      response = await handleBotsRoute(request, env, requestId, url.pathname);
     } else if (isMessagingRoute(url.pathname)) {
       // Devices, prekeys, bundles, conversations, sends and the device
       // socket. Matched before the org facade: the bundle route lives under

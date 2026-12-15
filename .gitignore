@@ -39,3 +39,4 @@ apps/admin-worker/wrangler.jsonc
 apps/integrations-worker/wrangler.jsonc
 apps/webhooks-worker/wrangler.jsonc
 apps/messaging-worker/wrangler.jsonc
+apps/bots-worker/wrangler.jsonc

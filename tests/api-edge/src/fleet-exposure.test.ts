@@ -96,6 +96,7 @@ describe("only api-edge and the web app are public", () => {
     expect(privateWorkers).toEqual([
       "admin-worker",
       "billing-worker",
+      "bots-worker",
       "config-worker",
       "events-worker",
       "identity-worker",
