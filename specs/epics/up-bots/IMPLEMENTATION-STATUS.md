@@ -6,7 +6,7 @@ the code departed from `design.md`.
 | Milestone | State | PR |
 |---|---|---|
 | BT0: the spec | Merged | #47 |
-| BT1: talk to a bot | In progress: the registry (BT-2) | #53 |
+| BT1: talk to a bot | In progress: the registry (BT-2) | #52 |
 | BT2: Bot Studio | Not started | |
 | BT3: AI bots | Not started | |
 | BT4: tools and limits | Not started | |
