@@ -6,7 +6,7 @@ the code departed from `design.md`.
 | Milestone | State | PR |
 |---|---|---|
 | UP0 — the spec | | |
-| UP1 — the crypto core | In review (UP-2). Built, tested in CI and in a browser; not yet on stage | #4 |
+| UP1 — the crypto core | Merged (UP-2); deployed with the console, and used by every chat on stage since UP3 | #4 |
 | UP2 — devices and keys | Built: the server half (UP-3) and the client half (UP-4: the messenger shell and first run). Two "done when" lines can only be checked on stage, after the merge deploys | UP-3 #5, UP-4 |
 | UP2 — people (UP-6) | Built: a directory every member can read, invitations a signed-in person can see and accept without a token, leaving, plan limits that fit a messenger, and identity-worker taken off the public internet. Not live until merged: the merge applies migrations 210 and 220 and deploys six Workers | UP-6 |
 | UP3 — one-to-one messages | Built: the server half (UP-5) and the client half (UP-7: the chat, encrypt and send with the device-list retry, live receive, ticks, safety numbers; the lab page removed). Every "done when" line that can be true before a deploy is true; the two about prod need a live environment | UP-5, UP-7 |
@@ -1661,7 +1661,7 @@ binds it. Read the pre-deploy step's log to see which happened.
 
 | Line | State |
 |---|---|
-| an image sent on prod opens for the recipient, and the stored object does not decode as an image | True in tests (`tests/web-console-next/src/up/attachments.test.ts`: Asha → Ben, byte-identical after decrypting, ciphertext does not start with the PNG magic). Live: storage verified on stage on 2026-12-15 (below); a photo opening for a second person on stage or prod is not yet checked |
+| an image sent on prod opens for the recipient, and the stored object does not decode as an image | True in tests (`tests/web-console-next/src/up/attachments.test.ts`: Asha → Ben, byte-identical after decrypting, ciphertext does not start with the PNG magic). Live: storage verified on stage on 2026-12-15 (below); on stage, a photo from `up-test-a` opened for `up-test-b` on 2026-12-15 (below); prod not yet checked |
 | an upload over 25 MB is refused before it is stored | True: edge and worker tests (`messaging-facade-up5.test.ts`, `attachments.test.ts`) |
 | a 30-second voice note records, sends and plays back on the other side | Send and receive of a 30 s note is tested; recording and playback need a browser with a microphone on stage |
 | storage is R2 with a scoped token, or a documented fallback | R2 through the workspace's Cloudflare connection, with the fallback above |
@@ -1776,7 +1776,17 @@ the R2 token)" and the same for prod, so both environments now run with the
 - `GET …/attachments/{id}`: **200**, byte-for-byte identical.
 - `DELETE …/attachments/{id}` as the uploader: **200**; a `GET` afterwards: **404**.
 
-Not yet checked live: a photo opening for a second person (the browser had
-one test account signed in; the two-browser e2e test covers it against the
-fake API), a voice note recorded in a real browser, and any upload on prod.
+**A photo to a second person, stage, 2026-12-15.** `up-test-b` started over
+on a fresh headless Chromium (with the owner's approval: its only earlier
+device was a browser that no longer exists), and `up-test-a`, in the browser
+pane, sent it a 1200 × 800 PNG of 1,006,607 bytes through the attach
+button. A's own bubble showed it at once. On B: the chat list read
+"📷 Photo"; the bubble showed the preview first (`data-loaded="preview"`),
+then the full photo from a `blob:` URL at 1200 × 800 after downloading and
+decrypting; no page errors. The test file was then deleted by its uploader
+(200, then 404 on a read).
+
+Not yet checked live: a voice note recorded in a real browser, and any
+upload on prod. `up-test-b`'s only device is now that closed headless
+browser, so the next check with it starts over again.
 

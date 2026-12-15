@@ -7,7 +7,7 @@ the code departed from the epic's README.
 |---|---|---|
 | LN-1 — real mail domain, prod sign-in | Not started: needs a domain verified in Cloudflare Email Service | |
 | LN-2 — custom domain | Not started: needs the domain's zone in the Cloudflare account | |
-| LN-3 — landing page, privacy policy, terms | In review: written for SourcePlane Technologies Pvt Ltd under Indian law, contact marvel.varghese@sourceplane.ai | |
+| LN-3 — landing page, privacy policy, terms | Merged: written for SourcePlane Technologies Pvt Ltd under Indian law, contact marvel.varghese@sourceplane.ai | #31 |
 | LN-4 — account deletion, data retention | Merged | #27 |
 
 ## LN-3 — landing page, privacy policy and terms
