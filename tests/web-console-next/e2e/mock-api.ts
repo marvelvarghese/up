@@ -61,6 +61,8 @@ export class MockApi {
     phones: undefined as string[] | undefined,
   };
   organizations: { id: string; name: string; slug: string; createdAt: string }[];
+  /** What GET /v1/auth/methods answers (up-phone); ["phone"] is phone only. */
+  methods: string[] = ["phone", "email", "oauth"];
   people: MockPerson[] = [
     { userId: SELF_ID, displayName: "Asha Rao", email: "asha@example.com", role: "owner" },
     { userId: "usr_000000000000000000000000000000b1", displayName: "Ben Okafor", email: "ben@example.com", role: "viewer" },
@@ -185,7 +187,7 @@ export class MockApi {
   ): { data: unknown; status?: number } | { error: string; status: number; message: string } | null {
     const notFound = { error: "not_found", status: 404, message: "Not found" } as const;
     if (path === "/v1/auth/oauth/providers") return { data: { providers: [] } };
-    if (path === "/v1/auth/methods") return { data: { methods: ["phone", "email", "oauth"] } };
+    if (path === "/v1/auth/methods") return { data: { methods: this.methods } };
     if (path === "/v1/auth/profile") {
       if (method === "PATCH") Object.assign(this.user, body);
       return { data: { user: this.user } };
