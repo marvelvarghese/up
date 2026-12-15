@@ -4,6 +4,13 @@
 // wrangler.jsonc binds one in, creating it with the run's brokered Cloudflare
 // credentials.
 //
+// THE R2 TOKEN. The deploy token (Orunbase's `workers-deploy` template)
+// carries no R2 permission: it can deploy a Worker that binds a bucket, but
+// cannot see one. CLOUDFLARE_R2_TOKEN, brokered from the `r2-data` template
+// and limited to the up-attachments buckets, is what this script checks a
+// bucket with (`wrangler r2 bucket info`). Without it, the deploy token is
+// tried as before.
+//
 // THE FALLBACK. When a bucket cannot be listed or created (R2 not enabled on
 // the account, or a token without R2 scope), the binding line for that
 // environment is removed from the rendered config, so the deploy still
@@ -32,6 +39,12 @@ function wrangler(...rest) {
   return execFileSync("pnpm", ["exec", "wrangler", ...rest], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 }
 
+/** Wrangler under the bucket-scoped R2 token, never printed. */
+function wranglerR2(...rest) {
+  const env = { ...process.env, CLOUDFLARE_API_TOKEN: process.env.CLOUDFLARE_R2_TOKEN };
+  return execFileSync("pnpm", ["exec", "wrangler", ...rest], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env });
+}
+
 const ANSI_RE = /\u001b\[[0-9;]*m/g;
 
 /**
@@ -51,6 +64,17 @@ function reason(error) {
 }
 
 function ensureBucket(name) {
+  if (process.env.CLOUDFLARE_R2_TOKEN) {
+    try {
+      wranglerR2("r2", "bucket", "info", name);
+      console.log(`r2-attachments: ${name} exists (checked with the R2 token)`);
+      return true;
+    } catch (error) {
+      console.log(`r2-attachments: ${name} not reachable with the R2 token`);
+      for (const line of reason(error)) console.log(`r2-attachments:   ${line}`);
+      return false;
+    }
+  }
   try {
     const listed = wrangler("r2", "bucket", "list");
     if (new RegExp(`(^|\\s)name:\\s+${name}\\s*$`, "m").test(listed) || listed.includes(`"${name}"`)) {

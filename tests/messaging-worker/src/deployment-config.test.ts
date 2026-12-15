@@ -104,6 +104,11 @@ describe("messaging-worker deployment config", () => {
       { binding: "ATTACHMENTS", bucket_name: `up-attachments-${env}` },
     ]);
     expect(read("apps/messaging-worker/component.yaml")).toContain("tooling/deploy/r2-attachments.mjs");
+    // The deploy token has no R2 permission; the bucket-scoped r2-data token checks the bucket.
+    expect(read("apps/messaging-worker/component.yaml")).toContain(
+      'CLOUDFLARE_R2_TOKEN: "secret://ws_T1HM788Z/up/{{ .environment }}/CLOUDFLARE_R2_TOKEN"',
+    );
+    expect(read("tooling/deploy/r2-attachments.mjs")).toContain('"r2", "bucket", "info"');
   });
 
   it("generates the mesh signing key at deploy when the environment has none (up-mesh MS-4)", () => {

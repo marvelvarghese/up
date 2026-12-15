@@ -48,6 +48,11 @@ spec:
   secretEnv:
     WIRING_CLOUDFLARE_D1_STAGE: "secret://ws_T1HM788Z/up/stage/WIRING_CLOUDFLARE_D1"
     WIRING_CLOUDFLARE_D1_PROD: "secret://ws_T1HM788Z/up/prod/WIRING_CLOUDFLARE_D1"
+    # The attachments buckets are checked with their own token: the deploy
+    # token (workers-deploy) has no R2 permission. Brokered from the r2-data
+    # template, limited to up-attachments-stage and -prod; read only by
+    # tooling/deploy/r2-attachments.mjs.
+    CLOUDFLARE_R2_TOKEN: "secret://ws_T1HM788Z/up/{{ .environment }}/CLOUDFLARE_R2_TOKEN"
 
   subscribe:
     environments:
