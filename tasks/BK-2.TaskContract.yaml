@@ -1,0 +1,20 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: BK-2
+  title: "Backup: the encrypted backup file"
+spec:
+  goal: "Settings makes a passphrase-encrypted .upbackup of the history, downloaded in the browser or shared through the phone's share sheet."
+  affects:
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "apps/web-console-next/**"
+    - "apps/mobile/**"
+    - "tests/**"
+    - "specs/epics/up-backup/**"
+    - "pnpm-lock.yaml"
+    - "tasks/BK-2.TaskContract.yaml"
+  doneWhen:
+    - "the writer streams the format with chunk binding and an end marker"
+    - "Settings \u2192 Chats \u2192 Backup downloads in the browser and opens the share sheet in the app"
+  gates: []

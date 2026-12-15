@@ -1,0 +1,20 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: BK-3
+  title: "Backup: restore"
+spec:
+  goal: "A backup file restores into a device signed in as the same person, merging without deleting."
+  affects:
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "apps/web-console-next/**"
+    - "apps/mobile/**"
+    - "tests/**"
+    - "specs/epics/up-backup/**"
+    - "pnpm-lock.yaml"
+    - "tasks/BK-3.TaskContract.yaml"
+  doneWhen:
+    - "a backup from one browser restores in another"
+    - "a wrong passphrase, a truncated file or another user's file fails and writes nothing"
+  gates: []
