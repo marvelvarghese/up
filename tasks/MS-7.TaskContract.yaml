@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: MS-7
+  title: "Mesh: the Bluetooth LE transport"
+spec:
+  goal: "Phones with no network at all chat over Bluetooth, iPhone to Android."
+  affects:
+    - "apps/mobile/**"
+    - "packages/mesh/**"
+    - "specs/epics/up-mesh/**"
+    - "default/up/mobile"
+    - "default/up/mesh"
+  doneWhen:
+    - "an iPhone and an Android phone in airplane mode with Bluetooth on chat directly"
+    - "MTU negotiation and fragmentation work on both platforms"
+    - "the PR records what still works with the screen off on each platform"
+  gates: []

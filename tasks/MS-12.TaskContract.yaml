@@ -1,0 +1,29 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: MS-12
+  title: "Mesh: native push and store builds"
+spec:
+  goal: "The native app is installable from TestFlight and Play internal testing and wakes on a content-free push."
+  affects:
+    - "apps/mobile/**"
+    - "apps/messaging-worker/**"
+    - "apps/notifications-worker/**"
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "intent.yaml"
+    - ".github/workflows/**"
+    - "ai/context/operations.md"
+    - "README.md"
+    - "specs/epics/up-mesh/**"
+    - "default/up/mobile"
+    - "default/up/messaging-worker"
+    - "default/up/messaging-worker-tests"
+    - "default/up/notifications-worker"
+    - "default/up/contracts"
+    - "default/up/sdk"
+  doneWhen:
+    - "APNs and FCM pushes are content-free and reach a closed app"
+    - "signed release builds upload to TestFlight and Play internal testing from CI"
+    - "the epic's status file has a row per milestone and the epic is marked completed"
+  gates: []

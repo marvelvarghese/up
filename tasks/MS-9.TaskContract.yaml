@@ -1,0 +1,23 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: MS-9
+  title: "Mesh: one outbox, two roads; groups over the mesh"
+spec:
+  goal: "Sending does not depend on which road is up, and groups work offline."
+  affects:
+    - "apps/web-console-next/**"
+    - "packages/mesh/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "specs/epics/up-mesh/**"
+    - "default/up/web-console-next"
+    - "default/up/web-console-next-tests"
+    - "default/up/mesh"
+    - "default/up/sdk"
+  doneWhen:
+    - "a message sent while flipping online and offline appears exactly once on every recipient device"
+    - "ticks from both roads merge"
+    - "a group of three chats over the mesh with no internet"
+    - "messages delivered over the mesh carry the road mark"
+  gates: []

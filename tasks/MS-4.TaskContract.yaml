@@ -1,0 +1,38 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: MS-4
+  title: "Mesh: mesh credentials and offline packs"
+spec:
+  goal: "A device online can get a signed mesh credential and an offline pack, so peers can prove workspace membership to each other offline."
+  affects:
+    - "apps/messaging-worker/**"
+    - "apps/api-edge/**"
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "packages/db/**"
+    - "infra/**"
+    - "intent.yaml"
+    - "ai/context/operations.md"
+    - "specs/epics/up-hardening/**"
+    - "specs/epics/up-launch/retention.md"
+    - "tests/**"
+    - "pnpm-lock.yaml"
+    - "specs/epics/up-mesh/**"
+    - "default/up/messaging-worker"
+    - "default/up/messaging-worker-tests"
+    - "default/up/api-edge"
+    - "default/up/api-edge-tests"
+    - "default/up/contracts"
+    - "default/up/contracts-tests"
+    - "default/up/sdk"
+    - "default/up/db"
+    - "default/up/db-migrate"
+    - "default/up/db-tests"
+  doneWhen:
+    - "a numbered migration adds mesh_credential, registered with its checksum"
+    - "the credential, offline-pack and signing-keys routes exist with an authorization test each"
+    - "the offline pack consumes no one-time prekeys and lists revoked devices"
+    - "MESH_SIGNING_KEY is set per environment by name, never printed"
+    - "the retention table covers mesh credentials"
+  gates: []

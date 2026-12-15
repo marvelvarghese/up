@@ -1,0 +1,32 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: MS-10
+  title: "Mesh: the bridge"
+spec:
+  goal: "Messages queued in an offline mesh reach the server as soon as any phone in it is online."
+  affects:
+    - "apps/messaging-worker/**"
+    - "apps/api-edge/**"
+    - "apps/web-console-next/**"
+    - "packages/mesh/**"
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "ai/context/operations.md"
+    - "specs/epics/up-hardening/**"
+    - "specs/epics/up-mesh/**"
+    - "default/up/messaging-worker"
+    - "default/up/messaging-worker-tests"
+    - "default/up/api-edge"
+    - "default/up/api-edge-tests"
+    - "default/up/web-console-next"
+    - "default/up/mesh"
+    - "default/up/contracts"
+    - "default/up/sdk"
+  doneWhen:
+    - "POST /mesh/bridge accepts envelopes only with a valid sender credential and sender signature"
+    - "A offline, B bridging, D online: A's message reaches D"
+    - "delivery metrics are labelled by road"
+    - "an authorization test covers the bridge route"
+  gates: []

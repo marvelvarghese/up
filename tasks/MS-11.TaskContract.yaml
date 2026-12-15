@@ -1,0 +1,26 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: MS-11
+  title: "Mesh: threat model, metadata hardening, panic wipe, battery"
+spec:
+  goal: "The mesh's security and cost claims are written down and tested."
+  affects:
+    - "specs/epics/up-hardening/**"
+    - "packages/mesh/**"
+    - "packages/crypto/**"
+    - "apps/mobile/**"
+    - "apps/web-console-next/**"
+    - "tests/**"
+    - "specs/epics/up-mesh/**"
+    - "default/up/mesh"
+    - "default/up/crypto"
+    - "default/up/mobile"
+    - "default/up/web-console-next"
+    - "default/up/web-console-next-tests"
+  doneWhen:
+    - "the threat model has a mesh section and every limit it names has a test"
+    - "recipient hints rotate daily, verified by test"
+    - "panic wipe leaves nothing readable on reopen"
+    - "the PR states and meets a measured battery budget on one iPhone and one Android"
+  gates: []
