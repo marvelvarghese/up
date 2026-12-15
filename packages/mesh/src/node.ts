@@ -21,7 +21,17 @@
  */
 
 import type { MeshCredentialClaims } from "@saas/contracts/messaging";
-import { BROADCAST_HINT, DEFAULT_TTL, HINT_BYTES, ID_BYTES, MAX_PACKET_BYTES, PacketKind } from "./constants";
+import {
+  BROADCAST_HINT,
+  DEFAULT_TTL,
+  HINT_BYTES,
+  ID_BYTES,
+  MAX_FUTURE_SECONDS,
+  MAX_PACKET_BYTES,
+  PEER_PACKETS_PER_MINUTE,
+  PacketKind,
+  STORE_MAX_AGE_MS,
+} from "./constants";
 import { concat, equal, randomBytes } from "./bytes";
 import type { MeshTrust } from "./credential";
 import type { MeshCrypto } from "./crypto";
@@ -59,8 +69,10 @@ export interface MeshNodeOptions {
   onPacket?: (packet: MeshPacket, from: MeshCredentialClaims) => void;
   onPeerOpen?: (peer: string, claims: MeshCredentialClaims) => void;
   onPeerClosed?: (peer: string, reason: LinkCloseReason) => void;
-  /** Store-and-forward limits. Default 12 hours, 8 MB. */
+  /** Store-and-forward limits. Default 12 hours, 8 MB, 2 MB a neighbour. */
   store?: RelayStoreOptions;
+  /** Packets one neighbour may send in a minute before its link is closed. Default 600. */
+  peerPacketsPerMinute?: number;
 }
 
 export class MeshNode {
@@ -71,6 +83,8 @@ export class MeshNode {
   private readonly store: RelayStore;
   private readonly now: () => number;
   private hints: Uint8Array[] = [];
+  /** Packets per neighbour in the current minute. */
+  private readonly rate = new Map<string, { windowStart: number; count: number }>();
   private hintsDay = Number.NaN;
 
   constructor(private readonly o: MeshNodeOptions) {
@@ -107,6 +121,7 @@ export class MeshNode {
       onClose: (reason) => {
         if (this.links.get(peer) !== link) return;
         this.links.delete(peer);
+        this.rate.delete(peer);
         this.o.transport.disconnect?.(peer);
         this.o.onPeerClosed?.(peer, reason);
       },
@@ -184,6 +199,17 @@ export class MeshNode {
     const from = link?.peer;
     if (!link || !from) return;
     const now = this.now();
+    // A neighbour that floods loses its link (MS-11).
+    const r = this.rate.get(peer);
+    if (!r || now - r.windowStart >= 60_000) this.rate.set(peer, { windowStart: now, count: 1 });
+    else if (++r.count > (this.o.peerPacketsPerMinute ?? PEER_PACKETS_PER_MINUTE)) {
+      link.close("rate_limited");
+      return;
+    }
+    // No more hops than the mesh allows, and nothing from too far in the future or the past.
+    if (packet.ttl > DEFAULT_TTL) packet = { ...packet, ttl: DEFAULT_TTL };
+    const ageSeconds = Math.floor(now / 1000) - packet.created;
+    if (ageSeconds < -MAX_FUTURE_SECONDS || ageSeconds * 1000 > STORE_MAX_AGE_MS) return;
     switch (packet.kind) {
       case PacketKind.announce: {
         // Link-local: ask for what we have not seen.
@@ -217,7 +243,7 @@ export class MeshNode {
         }
         if (this.acked.seen(packet.id, now)) return;
         const onward = this.relay(peer, packet);
-        if (onward) this.store.put(onward, now);
+        if (onward) this.store.put(onward, now, from.device);
       }
     }
   }

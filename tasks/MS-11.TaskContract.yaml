@@ -7,6 +7,7 @@ spec:
   goal: "The mesh's security and cost claims are written down and tested."
   affects:
     - "specs/epics/up-hardening/**"
+    - "tasks/MS-11.TaskContract.yaml"
     - "packages/mesh/**"
     - "packages/crypto/**"
     - "apps/mobile/**"

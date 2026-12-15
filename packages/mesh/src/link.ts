@@ -42,6 +42,8 @@ export type LinkCloseReason =
   | "handshake_timeout"
   | "decrypt_failed"
   | "bad_frame"
+  /** The neighbour sent more packets than a phone accepts from one neighbour (MS-11). */
+  | "rate_limited"
   | "closed";
 
 export interface LinkIdentity {

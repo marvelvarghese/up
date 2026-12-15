@@ -173,7 +173,7 @@ test("photos and about reach others; Status posts encrypted, rings, views and 'V
   });
   await expect(asha.page.getByTestId("chat-row").filter({ hasText: "Ben Okafor" }).getByTestId("chat-row-unread")).toHaveText("1");
   await asha.page.getByTestId("chat-row").filter({ hasText: "Ben Okafor" }).click();
-  await expect(asha.page.getByText("Love the new photo!")).toBeVisible();
+  await expect(asha.page.getByTestId("bubble-text").filter({ hasText: "Love the new photo!" })).toBeVisible();
   await asha.page.getByTestId("composer-input").fill("Thanks! Taken this morning");
   await asha.page.getByTestId("composer-input").press("Enter");
   await shot(asha.page, "chat-list-photos-desktop-light");

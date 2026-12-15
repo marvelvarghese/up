@@ -9,6 +9,7 @@ import { Messenger } from "@/lib/up/messenger";
 import { MailboxSocket, type ConnectionState } from "@/lib/up/mailbox-socket";
 import { personName } from "@/lib/up/people";
 import { upPlatform } from "@/lib/up/platform";
+import { onPanicWipe } from "@/lib/up/panic-wipe";
 import { meshAwareApi } from "@/lib/up/mesh/mesh-api";
 import type { MeshRuntime, MeshStatus } from "@/lib/up/mesh/mesh-runtime";
 import { useDevice } from "./device-provider";
@@ -186,6 +187,14 @@ export function MessengerProvider({ children }: { children: React.ReactNode }) {
       if (!cancelled) setFailed(error instanceof Error ? error.message : String(error));
     });
 
+    // A panic wipe closes everything that holds the message database open first.
+    const offPanic = onPanicWipe(async () => {
+      cancelled = true;
+      await built?.mesh?.stop();
+      built?.socket.stop();
+      built?.messenger.stop();
+      built?.store.close();
+    });
     const online = () => socketRef.current?.reconnectNow();
     window.addEventListener("online", online);
     const pruneTimer = window.setInterval(() => {
@@ -201,6 +210,7 @@ export function MessengerProvider({ children }: { children: React.ReactNode }) {
     }, 30_000);
     return () => {
       cancelled = true;
+      offPanic();
       window.removeEventListener("online", online);
       window.clearInterval(pruneTimer);
       window.clearInterval(meshTimer);

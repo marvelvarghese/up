@@ -44,5 +44,13 @@ export const BROADCAST_HINT = new Uint8Array(HINT_BYTES);
 export const STORE_MAX_AGE_MS = 12 * 3_600_000;
 export const STORE_MAX_BYTES = 8 * 1024 * 1024;
 
+/** MS-11 limits (threat model, mesh section). */
+/** Packets one neighbour may send this phone in a minute; past it the link closes. */
+export const PEER_PACKETS_PER_MINUTE = 600;
+/** Bytes of the relay store one neighbour's packets may fill. */
+export const STORE_MAX_BYTES_PER_PEER = 2 * 1024 * 1024;
+/** A packet dated further ahead than this (by the sender's clock) is dropped. */
+export const MAX_FUTURE_SECONDS = 10 * 60;
+
 /** How long a credential may be "from the future" (phones' clocks disagree). */
 export const CLOCK_SKEW_SECONDS = 10 * 60;

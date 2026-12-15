@@ -84,7 +84,13 @@ export interface Joined {
   opened: string[];
 }
 
-export async function join(net: SimNetwork, p: Phone, signer: Signer, org = ORG): Promise<Joined> {
+export async function join(
+  net: SimNetwork,
+  p: Phone,
+  signer: Signer,
+  org = ORG,
+  options: { clockOffsetMs?: number; peerPacketsPerMinute?: number } = {},
+): Promise<Joined> {
   const trust = new MeshTrust(org, [signer.key], mc);
   const j: Joined = { node: undefined as unknown as MeshNode, trust, received: [], closed: [], opened: [] };
   j.node = new MeshNode({
@@ -93,7 +99,8 @@ export async function join(net: SimNetwork, p: Phone, signer: Signer, org = ORG)
     trust,
     crypto: mc,
     transport: net.transport(p.name),
-    now: net.now,
+    now: options.clockOffsetMs ? () => net.now() + options.clockOffsetMs! : net.now,
+    ...(options.peerPacketsPerMinute ? { peerPacketsPerMinute: options.peerPacketsPerMinute } : {}),
     onPacket: (packet, from) => j.received.push({ body: packet.body, from: from.device }),
     onPeerOpen: (_peer, claims) => j.opened.push(claims.device),
     onPeerClosed: (_peer, reason) => j.closed.push(reason),

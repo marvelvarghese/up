@@ -206,6 +206,43 @@ test.describe("at 1280 px", () => {
     expect(problems).toEqual([]);
   });
 
+  test("panic wipe (MS-11): three taps on the mark and nothing readable is left on reopen", async ({ context, page }) => {
+    const api = new MockApi({ directory: true });
+    // Signed in once, by hand: the usual init script would sign the page in again after the wipe.
+    await api.install(context);
+    await page.goto("/login");
+    await page.evaluate(() => window.localStorage.setItem("up.next.token", "e2e-mock-session"));
+    await enter(page);
+    // The message store opens a moment after the shell shows (later in WebKit): wait for both databases.
+    const databases = () => page.evaluate(async () => ((await indexedDB.databases?.()) ?? []).map((d) => d.name));
+    await expect.poll(databases, { timeout: 15_000 }).toContain("up-crypto");
+    await expect
+      .poll(async () => (await databases()).some((name) => name?.startsWith("up-messages.")), { timeout: 15_000 })
+      .toBe(true);
+
+    await page.getByTestId("open-settings").click();
+    await page.getByTestId("settings-link-about").click();
+    const mark = page.getByTestId("panic-mark");
+    await mark.click();
+    await mark.click();
+    await mark.click();
+    await expect(page).toHaveURL(/\/login$/, { timeout: 15_000 });
+
+    // Reopen: no keys, no history, no token; signed out (the landing page, not the messenger).
+    await page.goto("/");
+    await page.waitForLoadState("networkidle");
+    await expect(page).not.toHaveURL(/\/w\//);
+    await expect(page.getByTestId("messenger-shell")).toHaveCount(0);
+    const after = await page.evaluate(async () => ({
+      databases: ((await indexedDB.databases?.()) ?? []).map((d) => d.name),
+      stored: localStorage.length,
+      caches: typeof caches === "undefined" ? 0 : (await caches.keys()).length,
+    }));
+    expect(after.databases.filter((name) => name === "up-crypto" || name?.startsWith("up-messages."))).toEqual([]);
+    expect(after.stored).toBe(0);
+    expect(after.caches).toBe(0);
+  });
+
   test("the server's device number becomes the device's address, and low keys are topped back up to 100", async ({ context, page }) => {
     const api = new MockApi({ directory: true, deviceNumber: 5 });
     await signedIn(context, api);
