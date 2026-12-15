@@ -192,6 +192,54 @@ export class Fingerprint {
 }
 
 /**
+ * One side of the XX handshake. The initiator writes first.
+ */
+export class NoiseHandshake {
+    free(): void;
+    [Symbol.dispose](): void;
+    /**
+     * The handshake hash: identical on both sides of one handshake.
+     */
+    handshakeHash(): Uint8Array | undefined;
+    /**
+     * Ends the handshake; this object is spent afterwards.
+     */
+    intoTransport(): NoiseTransport;
+    isFinished(): boolean;
+    /**
+     * `static_private`: this phone's 32-byte link key. `prologue`: bytes both
+     * sides must agree on (the mesh binds the protocol version and the
+     * workspace), or the handshake fails.
+     */
+    constructor(initiator: boolean, static_private: Uint8Array | number[], prologue: Uint8Array | number[]);
+    /**
+     * Reads the peer's handshake message and returns its payload.
+     */
+    readMessage(message: Uint8Array | number[]): Uint8Array;
+    /**
+     * The peer's static public key, once the handshake has proven it.
+     */
+    remoteStatic(): Uint8Array | undefined;
+    /**
+     * The next handshake message, carrying `payload` (encrypted from the
+     * second message on; the mesh sends its credential in messages 2 and 3).
+     */
+    writeMessage(payload: Uint8Array | number[]): Uint8Array;
+}
+
+/**
+ * The encrypted link after the handshake. Messages must be decrypted in the
+ * order they were encrypted (the link is a reliable, ordered channel).
+ */
+export class NoiseTransport {
+    private constructor();
+    free(): void;
+    [Symbol.dispose](): void;
+    decrypt(ciphertext: Uint8Array | number[]): Uint8Array;
+    encrypt(plaintext: Uint8Array | number[]): Uint8Array;
+}
+
+/**
  * The public half of a one-time EC prekey, as a server stores it.
  */
 export class PublicPreKey {
@@ -237,9 +285,27 @@ export class SignedPublicPreKey {
 export function compareFingerprints(mine: Uint8Array | number[], scanned: Uint8Array | number[]): boolean;
 
 /**
+ * Verifies an Ed25519 signature (the mesh credential and the revocation
+ * list, both signed by the environment's MESH_SIGNING_KEY). False on any
+ * malformed input; never throws.
+ */
+export function ed25519Verify(public_key: Uint8Array | number[], message: Uint8Array | number[], signature: Uint8Array | number[]): boolean;
+
+/**
  * The libsignal tag this module was built from.
  */
 export function libsignalVersion(): string;
+
+/**
+ * A new X25519 static key pair for the mesh link: 64 bytes, the private key
+ * then the public key. The private half never leaves the phone.
+ */
+export function noiseGenerateKeyPair(): Uint8Array;
+
+/**
+ * The name of the handshake, for logs and tests.
+ */
+export function noisePattern(): string;
 
 /**
  * Runs once when the module is instantiated: a Rust panic is otherwise an
@@ -263,6 +329,8 @@ export interface InitOutput {
     readonly __wbg_get_signedpublicprekey_keyId: (a: number) => number;
     readonly __wbg_get_signedpublicprekey_publicKey: (a: number) => [number, number];
     readonly __wbg_get_signedpublicprekey_signature: (a: number) => [number, number];
+    readonly __wbg_noisehandshake_free: (a: number, b: number) => void;
+    readonly __wbg_noisetransport_free: (a: number, b: number) => void;
     readonly __wbg_publicprekey_free: (a: number, b: number) => void;
     readonly __wbg_set_ciphertext_body: (a: number, b: number, c: number) => void;
     readonly __wbg_set_ciphertext_messageType: (a: number, b: number) => void;
@@ -304,7 +372,19 @@ export interface InitOutput {
     readonly cryptostore_setAppData: (a: number, b: number, c: number) => [number, number];
     readonly cryptostore_setLocalDeviceId: (a: number, b: number) => [number, number];
     readonly cryptostore_trustIdentity: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number];
+    readonly ed25519Verify: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly libsignalVersion: () => [number, number];
+    readonly noiseGenerateKeyPair: () => [number, number, number, number];
+    readonly noisePattern: () => [number, number];
+    readonly noisehandshake_handshakeHash: (a: number) => [number, number];
+    readonly noisehandshake_intoTransport: (a: number) => [number, number, number];
+    readonly noisehandshake_isFinished: (a: number) => number;
+    readonly noisehandshake_new: (a: number, b: number, c: number, d: number, e: number) => [number, number, number];
+    readonly noisehandshake_readMessage: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly noisehandshake_remoteStatic: (a: number) => [number, number];
+    readonly noisehandshake_writeMessage: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly noisetransport_decrypt: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly noisetransport_encrypt: (a: number, b: number, c: number) => [number, number, number, number];
     readonly start: () => void;
     readonly __wbindgen_exn_store: (a: number) => void;
     readonly __externref_table_alloc: () => number;

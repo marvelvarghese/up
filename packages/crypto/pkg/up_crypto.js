@@ -701,6 +701,183 @@ export class Fingerprint {
 if (Symbol.dispose) Fingerprint.prototype[Symbol.dispose] = Fingerprint.prototype.free;
 
 /**
+ * One side of the XX handshake. The initiator writes first.
+ */
+export class NoiseHandshake {
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        NoiseHandshakeFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_noisehandshake_free(ptr, 0);
+    }
+    /**
+     * The handshake hash: identical on both sides of one handshake.
+     * @returns {Uint8Array | undefined}
+     */
+    handshakeHash() {
+        const ret = wasm.noisehandshake_handshakeHash(this.__wbg_ptr);
+        let v1;
+        if (ret[0] !== 0) {
+            v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+            wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        }
+        return v1;
+    }
+    /**
+     * Ends the handshake; this object is spent afterwards.
+     * @returns {NoiseTransport}
+     */
+    intoTransport() {
+        const ret = wasm.noisehandshake_intoTransport(this.__wbg_ptr);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return NoiseTransport.__wrap(ret[0]);
+    }
+    /**
+     * @returns {boolean}
+     */
+    isFinished() {
+        const ret = wasm.noisehandshake_isFinished(this.__wbg_ptr);
+        return ret !== 0;
+    }
+    /**
+     * `static_private`: this phone's 32-byte link key. `prologue`: bytes both
+     * sides must agree on (the mesh binds the protocol version and the
+     * workspace), or the handshake fails.
+     * @param {boolean} initiator
+     * @param {Uint8Array | number[]} static_private
+     * @param {Uint8Array | number[]} prologue
+     */
+    constructor(initiator, static_private, prologue) {
+        const val3 = +initiator;
+        let ptr0, len0, ptr1, len1;
+        try {
+            ptr0 = passArray8ToWasm0(static_private, wasm.__wbindgen_malloc);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = passArray8ToWasm0(prologue, wasm.__wbindgen_malloc);
+            len1 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
+            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+            throw e;
+        }
+        const ret = wasm.noisehandshake_new(val3, ptr0, len0, ptr1, len1);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        this.__wbg_ptr = ret[0];
+        NoiseHandshakeFinalization.register(this, this.__wbg_ptr, this);
+        return this;
+    }
+    /**
+     * Reads the peer's handshake message and returns its payload.
+     * @param {Uint8Array | number[]} message
+     * @returns {Uint8Array}
+     */
+    readMessage(message) {
+        const ptr0 = passArray8ToWasm0(message, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.noisehandshake_readMessage(this.__wbg_ptr, ptr0, len0);
+        if (ret[3]) {
+            throw takeFromExternrefTable0(ret[2]);
+        }
+        var v2 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        return v2;
+    }
+    /**
+     * The peer's static public key, once the handshake has proven it.
+     * @returns {Uint8Array | undefined}
+     */
+    remoteStatic() {
+        const ret = wasm.noisehandshake_remoteStatic(this.__wbg_ptr);
+        let v1;
+        if (ret[0] !== 0) {
+            v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+            wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        }
+        return v1;
+    }
+    /**
+     * The next handshake message, carrying `payload` (encrypted from the
+     * second message on; the mesh sends its credential in messages 2 and 3).
+     * @param {Uint8Array | number[]} payload
+     * @returns {Uint8Array}
+     */
+    writeMessage(payload) {
+        const ptr0 = passArray8ToWasm0(payload, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.noisehandshake_writeMessage(this.__wbg_ptr, ptr0, len0);
+        if (ret[3]) {
+            throw takeFromExternrefTable0(ret[2]);
+        }
+        var v2 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        return v2;
+    }
+}
+if (Symbol.dispose) NoiseHandshake.prototype[Symbol.dispose] = NoiseHandshake.prototype.free;
+
+/**
+ * The encrypted link after the handshake. Messages must be decrypted in the
+ * order they were encrypted (the link is a reliable, ordered channel).
+ */
+export class NoiseTransport {
+    static __wrap(ptr) {
+        const obj = Object.create(NoiseTransport.prototype);
+        obj.__wbg_ptr = ptr;
+        NoiseTransportFinalization.register(obj, obj.__wbg_ptr, obj);
+        return obj;
+    }
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        NoiseTransportFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_noisetransport_free(ptr, 0);
+    }
+    /**
+     * @param {Uint8Array | number[]} ciphertext
+     * @returns {Uint8Array}
+     */
+    decrypt(ciphertext) {
+        const ptr0 = passArray8ToWasm0(ciphertext, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.noisetransport_decrypt(this.__wbg_ptr, ptr0, len0);
+        if (ret[3]) {
+            throw takeFromExternrefTable0(ret[2]);
+        }
+        var v2 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        return v2;
+    }
+    /**
+     * @param {Uint8Array | number[]} plaintext
+     * @returns {Uint8Array}
+     */
+    encrypt(plaintext) {
+        const ptr0 = passArray8ToWasm0(plaintext, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.noisetransport_encrypt(this.__wbg_ptr, ptr0, len0);
+        if (ret[3]) {
+            throw takeFromExternrefTable0(ret[2]);
+        }
+        var v2 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        return v2;
+    }
+}
+if (Symbol.dispose) NoiseTransport.prototype[Symbol.dispose] = NoiseTransport.prototype.free;
+
+/**
  * The public half of a one-time EC prekey, as a server stores it.
  */
 export class PublicPreKey {
@@ -855,6 +1032,34 @@ export function compareFingerprints(mine, scanned) {
 }
 
 /**
+ * Verifies an Ed25519 signature (the mesh credential and the revocation
+ * list, both signed by the environment's MESH_SIGNING_KEY). False on any
+ * malformed input; never throws.
+ * @param {Uint8Array | number[]} public_key
+ * @param {Uint8Array | number[]} message
+ * @param {Uint8Array | number[]} signature
+ * @returns {boolean}
+ */
+export function ed25519Verify(public_key, message, signature) {
+    let ptr0, len0, ptr1, len1, ptr2, len2;
+    try {
+        ptr0 = passArray8ToWasm0(public_key, wasm.__wbindgen_malloc);
+        len0 = WASM_VECTOR_LEN;
+        ptr1 = passArray8ToWasm0(message, wasm.__wbindgen_malloc);
+        len1 = WASM_VECTOR_LEN;
+        ptr2 = passArray8ToWasm0(signature, wasm.__wbindgen_malloc);
+        len2 = WASM_VECTOR_LEN;
+    } catch (e) {
+        if (ptr2) { wasm.__wbindgen_free(ptr2, len2 * 1, 1); }
+        if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
+        if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+        throw e;
+    }
+    const ret = wasm.ed25519Verify(ptr0, len0, ptr1, len1, ptr2, len2);
+    return ret !== 0;
+}
+
+/**
  * The libsignal tag this module was built from.
  * @returns {string}
  */
@@ -863,6 +1068,38 @@ export function libsignalVersion() {
     let deferred1_1;
     try {
         const ret = wasm.libsignalVersion();
+        deferred1_0 = ret[0];
+        deferred1_1 = ret[1];
+        return getStringFromWasm0(ret[0], ret[1]);
+    } finally {
+        wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+    }
+}
+
+/**
+ * A new X25519 static key pair for the mesh link: 64 bytes, the private key
+ * then the public key. The private half never leaves the phone.
+ * @returns {Uint8Array}
+ */
+export function noiseGenerateKeyPair() {
+    const ret = wasm.noiseGenerateKeyPair();
+    if (ret[3]) {
+        throw takeFromExternrefTable0(ret[2]);
+    }
+    var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+    return v1;
+}
+
+/**
+ * The name of the handshake, for logs and tests.
+ * @returns {string}
+ */
+export function noisePattern() {
+    let deferred1_0;
+    let deferred1_1;
+    try {
+        const ret = wasm.noisePattern();
         deferred1_0 = ret[0];
         deferred1_1 = ret[1];
         return getStringFromWasm0(ret[0], ret[1]);
@@ -891,6 +1128,9 @@ function __wbg_get_imports() {
         __wbg_error_27bf4b3840640c13: function(arg0, arg1) {
             console.error(getStringFromWasm0(arg0, arg1));
         },
+        __wbg_getRandomValues_2dd18d196cda08aa: function() { return handleError(function (arg0, arg1) {
+            globalThis.crypto.getRandomValues(getArrayU8FromWasm0(arg0, arg1));
+        }, arguments); },
         __wbg_getRandomValues_5d8c030b527203a6: function() { return handleError(function (arg0, arg1) {
             globalThis.crypto.getRandomValues(getArrayU8FromWasm0(arg0, arg1));
         }, arguments); },
@@ -926,6 +1166,12 @@ const CryptoStoreFinalization = (typeof FinalizationRegistry === 'undefined')
 const FingerprintFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_fingerprint_free(ptr, 1));
+const NoiseHandshakeFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_noisehandshake_free(ptr, 1));
+const NoiseTransportFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_noisetransport_free(ptr, 1));
 const PublicPreKeyFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_publicprekey_free(ptr, 1));

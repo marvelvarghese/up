@@ -7,7 +7,7 @@ the code departed from `design.md`.
 |---|---|---|
 | MS0: the spec | Merged | #29 |
 | MS1: Up in your pocket | In progress: the static bundle (MS-2) merged; the native shells (MS-3) next | #30 |
-| MS2: no internet, same room | In progress: mesh credentials and offline packs (MS-4) built | MS-4 |
+| MS2: no internet, same room | In progress: mesh credentials and offline packs (MS-4) merged; the mesh protocol (MS-5) built; the LAN transport (MS-6) next | #32, MS-5 |
 | MS3: Bluetooth and hops | Not started | |
 | MS4: offline and online are one app | Not started | |
 | MS5: ready for the stores | Not started | |
@@ -49,7 +49,29 @@ icons. Nothing in it is fetched from a server, so it opens with no network.
   HD-3 authorization table and the edge's route table, the no-plaintext and
   retention tests taught the new table.
 
+## MS-5: the mesh protocol
+
+- `packages/crypto` gains Noise XX (`snow`, X25519 + ChaCha20-Poly1305 +
+  SHA-256 only) and Ed25519 verification (`ed25519-dalek`). The module is
+  rebuilt reproducibly (same sha256 twice) and grew 264 → 295 KB gzipped.
+- `packages/mesh`: the packet codec and padding buckets, fragments (MTU down
+  to 20), dedupe (exact set + rotating Bloom filters), daily recipient hints,
+  `MeshTrust` (credential and revocation-list checks), `MeshLink` (the
+  handshake and encrypted frames), `MeshNode` (links, dedupe, delivery) and
+  `SimNetwork`, a virtual-clock radio network for tests.
+- Tests (31, against the real WebAssembly): a 2 KB packet over a 185-byte MTU;
+  a packet arriving twice delivered once; packets on the wire only in padding
+  buckets; links refused for another workspace (by credential and by
+  prologue), an expired, revoked, forged or stolen credential; a lost chunk
+  closes the link; a stalled handshake times out.
+
 ## Departures from the design
+
+- **MS-5: Ed25519 verification is in the WebAssembly module**, not WebCrypto
+  (the design left it unsaid): the iOS 16 WebView has no Ed25519.
+- **MS-5: a link that drops a chunk closes** instead of retrying: Noise
+  transport nonces must arrive in order, and the radios' own links are
+  reliable, so a gap means a fault; the phones relink.
 
 - **design §3: no separate signing-keys route.** The signing keys travel in
   the offline pack (and every credential names its key id), so

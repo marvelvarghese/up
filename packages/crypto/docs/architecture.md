@@ -79,3 +79,17 @@ store.encrypt()   ──call──────▶  runs it                     �
   the fix when UP2 uploads real prekey batches.
 - The base keys seen with a last-resort Kyber key are kept for ever.
 - A browser that evicts IndexedDB destroys the device (design UP-E).
+
+## The mesh link (up-mesh MS-5)
+
+The same module carries what the offline mesh needs from Rust:
+
+- `NoiseHandshake` / `NoiseTransport`: `Noise_XX_25519_ChaChaPoly_SHA256`
+  through the `snow` crate (only its X25519, ChaCha20-Poly1305 and SHA-256
+  primitives are compiled in), and `noiseGenerateKeyPair` for the link key.
+- `ed25519Verify`: the check of the server-signed mesh credential and
+  revocation list (`ed25519-dalek`, strict verification). In Rust rather than
+  WebCrypto, because the iOS 16 WebView has no Ed25519 in WebCrypto.
+
+The rules about who may link live in `packages/mesh`; this module only does
+the cryptography. It added about 31 KB gzipped to the module.
