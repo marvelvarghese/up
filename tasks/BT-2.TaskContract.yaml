@@ -19,6 +19,7 @@ spec:
     - "pnpm-lock.yaml"
     - ".gitignore"
     - "tooling/**"
+    - "apps/policy-worker/component.yaml"
   doneWhen:
     - "apps/bots-worker deploys to stage and prod"
     - "an owner creates, edits, rotates the token of, and deletes a bot through /v1/bots"

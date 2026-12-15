@@ -17,7 +17,16 @@ import { handleProfilePhoto } from "./handlers/profile-photo.js";
 import { handleMemberPhoto } from "./handlers/member-photo.js";
 import { INTERNAL_USERS_BATCH_PATH } from "@saas/contracts/people";
 import { errorResponse, notFound, methodNotAllowed, arrivedOnPublicHostname } from "./http.js";
-import { handlePhone, handleSignInMethods } from "./handlers/phone.js";
+import { handlePhone, handleSignInMethods, signInMethods } from "./handlers/phone.js";
+
+/** Which retired method a path signs in with, or null (up-phone PH-5). */
+export function retiredSignIn(pathname: string, methods: readonly string[]): "email" | "oauth" | null {
+  if (!methods.includes("email") && (pathname === "/v1/auth/login/start" || pathname === "/v1/auth/login/complete")) {
+    return "email";
+  }
+  if (!methods.includes("oauth") && /^\/v1\/auth\/oauth\/[^/]+\/(start|callback)$/.test(pathname)) return "oauth";
+  return null;
+}
 
 const PHONE_ROUTES: Record<string, "start" | "verify" | "add_start" | "add_verify"> = {
   "/v1/auth/phone/start": "start",
@@ -68,6 +77,19 @@ export async function route(request: Request, env: Env): Promise<Response> {
     if (url.pathname === "/v1/auth/methods") {
       if (request.method !== "GET") return methodNotAllowed(requestId);
       return handleSignInMethods(env, requestId);
+    }
+    // Phone only (up-phone PH-5): with SIGNIN_METHODS leaving out email or
+    // oauth, their sign-in routes refuse new sign-ins. Sessions they made
+    // before keep working; nothing else changes.
+    const retired = retiredSignIn(url.pathname, signInMethods(env));
+    if (retired) {
+      return errorResponse(
+        "sign_in_method_retired",
+        "Up signs in with your mobile number now.",
+        410,
+        requestId,
+        { method: retired },
+      );
     }
     const phoneAction = PHONE_ROUTES[url.pathname];
     if (phoneAction) {

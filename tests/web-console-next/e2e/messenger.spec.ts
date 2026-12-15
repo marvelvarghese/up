@@ -465,6 +465,22 @@ test.describe("phone numbers (up-phone PH-4)", () => {
   });
 });
 
+test.describe("phone only (up-phone PH-5)", () => {
+  test.use({ viewport: DESKTOP });
+
+  test("an account with no number can't skip adding one", async ({ context, page }) => {
+    const api = new MockApi({ directory: true });
+    api.user.phones = [];
+    api.methods = ["phone"];
+    await signedIn(context, api);
+    await page.goto("/");
+    await expect(page.getByTestId("add-number-gate")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText("Up signs you in with your mobile number now.")).toBeVisible();
+    await expect(page.getByTestId("add-number-skip")).toHaveCount(0);
+    await expect(page.getByTestId("messenger-shell")).toHaveCount(0);
+  });
+});
+
 test.describe("a new account", () => {
   test.use({ viewport: DESKTOP });
 
