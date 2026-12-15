@@ -8,7 +8,7 @@ the code departed from `design.md`.
 | PH0: the spec | Merged | #46 |
 | PH1: sign in with a code by text | Built: the routes (PH-2) and the page (PH-3). A real text on stage waits for the owner's Twilio secrets; test numbers sign in today | #49, #50 |
 | PH2: everyone has a number | Built (PH-4) | #51 |
-| PH3: phone only | Not started | |
+| PH3: phone only | Built (PH-5): the switch is in place and off everywhere (`SIGNIN_METHODS=phone,email,oauth`). Turning it on per environment is the owner's step after a real text arrives (runbook) | #53 |
 
 ## PH-2: the routes
 
@@ -101,3 +101,17 @@ the code departed from `design.md`.
 - **Membership asks identity for the caller's numbers** (the internal batch
   route with `includePhones`, one person at a time) rather than the edge
   forwarding them on every request.
+
+## PH-5: the phone-only switch
+
+- `SIGNIN_METHODS` is a plain variable per environment in
+  `apps/identity-worker/wrangler.template.jsonc`, `phone,email,oauth` on dev,
+  stage and prod. With `phone`, `/v1/auth/login/start`, `/login/complete` and
+  the OAuth start and callback routes answer `410 sign_in_method_retired`,
+  `GET /v1/auth/oauth/providers` lists none, the page shows only the number,
+  and the add-your-number screen has no "Not now".
+- The runbook (`apps/identity-worker/docs/runbook.md`) says how to set the
+  Twilio secrets, check a real text, count the accounts with no number, and
+  flip the switch in a pull request.
+- Tests: `tests/identity-worker/src/phone-only.test.ts` (3) and an e2e for
+  the gate with no way to skip.
