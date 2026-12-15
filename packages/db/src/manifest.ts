@@ -291,5 +291,14 @@ export const manifest: MigrationManifest = {
       description:
         "Native push (up-mesh MS-12) — a device's APNs or FCM token for content-free wake-ups of the native app, beside Web Push",
     },
+    {
+      id: "290_identity_phone",
+      context: "identity",
+      path: "290_identity_phone/up.sql",
+      checksum:
+        "9647bfcf56d7d2664fa04a2c2901a8f34e4bd02f32db8dcff348655fda5450df",
+      description:
+        "Sign in with a mobile number (up-phone PH-2) — texted six-digit codes, hashed, for a number that may not have an account yet; a number itself is an auth identity with provider 'phone'",
+    },
   ],
 };

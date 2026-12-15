@@ -17,6 +17,14 @@ import { handleProfilePhoto } from "./handlers/profile-photo.js";
 import { handleMemberPhoto } from "./handlers/member-photo.js";
 import { INTERNAL_USERS_BATCH_PATH } from "@saas/contracts/people";
 import { errorResponse, notFound, methodNotAllowed, arrivedOnPublicHostname } from "./http.js";
+import { handlePhone, handleSignInMethods } from "./handlers/phone.js";
+
+const PHONE_ROUTES: Record<string, "start" | "verify" | "add_start" | "add_verify"> = {
+  "/v1/auth/phone/start": "start",
+  "/v1/auth/phone/verify": "verify",
+  "/v1/auth/phone/add/start": "add_start",
+  "/v1/auth/phone/add/verify": "add_verify",
+};
 
 const ORG_API_KEYS_RE = /^\/v1\/organizations\/[^/]+\/api-keys$/;
 const ORG_API_KEY_ID_RE = /^\/v1\/organizations\/[^/]+\/api-keys\/[^/]+$/;
@@ -54,6 +62,17 @@ export async function route(request: Request, env: Env): Promise<Response> {
     if (url.pathname === INTERNAL_USERS_BATCH_PATH) {
       if (request.method !== "POST") return methodNotAllowed(requestId);
       return handleInternalUsersBatch(request, env, requestId);
+    }
+
+    // Sign in with a mobile number (up-phone PH-2).
+    if (url.pathname === "/v1/auth/methods") {
+      if (request.method !== "GET") return methodNotAllowed(requestId);
+      return handleSignInMethods(env, requestId);
+    }
+    const phoneAction = PHONE_ROUTES[url.pathname];
+    if (phoneAction) {
+      if (request.method !== "POST") return methodNotAllowed(requestId);
+      return handlePhone(request, env, requestId, phoneAction);
     }
 
     if (url.pathname === "/v1/auth/login/start") {
