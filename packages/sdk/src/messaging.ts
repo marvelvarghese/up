@@ -106,6 +106,18 @@ export class MessagingClient {
     return this.transport.requestBinary({ path: `${base(orgId)}/attachments/${encodeURIComponent(attachmentId)}` }, opts);
   }
 
+  /**
+   * DELETE /v1/organizations/:orgId/attachments/:attachmentId — its uploader
+   * only (UP-20). Anyone else, and an attachment already gone, get `404`:
+   * treat that as done.
+   */
+  deleteAttachment(orgId: string, attachmentId: string, opts: RequestOptions = {}): Promise<{ deleted: true }> {
+    return this.transport.request<{ deleted: true }>(
+      { method: "DELETE", path: `${base(orgId)}/attachments/${encodeURIComponent(attachmentId)}` },
+      opts,
+    );
+  }
+
   /** DELETE /v1/organizations/:orgId/status/:statusId — the author only (403 for anyone else). */
   deleteStatus(orgId: string, statusId: string, opts: RequestOptions = {}): Promise<DeleteStatusResponse> {
     return this.transport.request<DeleteStatusResponse>(

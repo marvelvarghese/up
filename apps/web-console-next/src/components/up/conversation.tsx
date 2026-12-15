@@ -13,8 +13,8 @@ import { bubbleTime, layoutThread, type ThreadItem } from "@/lib/up/thread-layou
 import { MAX_REPLY_EXCERPT_LENGTH, type ReplyQuote } from "@/lib/up/wire";
 import { GroupAvatar, PersonAvatar } from "./avatar";
 import { AttachmentView, ImageLightbox, useAttachmentCache, useVoiceRecorder } from "./attachments";
-import { ATTACHMENT_MAX_BYTES, attachmentLabel, cleanMime, cleanName, formatDuration, kindOf } from "@/lib/up/attachments";
-import { loadImage } from "@/lib/up/image";
+import { ATTACHMENT_MAX_BYTES, attachmentLabel, cleanMime, cleanName, formatDuration, kindOf, makeThumbnail } from "@/lib/up/attachments";
+import { canvasEncoder, loadImage } from "@/lib/up/image";
 import { useContact, useConversations, useMessenger, useThread, useTyping } from "./messenger-provider";
 import { Ticks } from "./ticks";
 import { UpMark } from "./up-mark";
@@ -902,6 +902,7 @@ export interface AttachInput {
   width?: number;
   height?: number;
   durationMs?: number;
+  thumbnail?: string;
 }
 
 async function readPicked(file: File): Promise<AttachInput> {
@@ -916,6 +917,11 @@ async function readPicked(file: File): Promise<AttachInput> {
       const image = await loadImage(file);
       input.width = image.naturalWidth;
       input.height = image.naturalHeight;
+      // The preview rides in the encrypted message (UP-20); none if it cannot be made.
+      const thumbnail = await makeThumbnail(
+        canvasEncoder(image, { sx: 0, sy: 0, width: image.naturalWidth, height: image.naturalHeight }),
+      );
+      if (thumbnail) input.thumbnail = thumbnail;
     } catch {
       // Not decodable here: send it as a file instead.
       return { ...input, kind: "file", mime: cleanMime(file.type, "file") };

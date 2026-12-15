@@ -342,14 +342,21 @@ export class MessageStore {
    * Delete every disappearing message whose `expiresAt <= nowIso` and update
    * affected conversation previews (UP6).
    */
-  async pruneExpiredMessages(nowIso: string): Promise<{ conversationId: string; ids: string[] }[]> {
+  async pruneExpiredMessages(
+    nowIso: string,
+  ): Promise<{ conversationId: string; ids: string[]; ownAttachments: string[] }[]> {
     const records = await this.backend.getAll("messages");
     const expiredByConv = new Map<string, string[]>();
+    const ownAttachmentsByConv = new Map<string, string[]>();
     const allExpiredIds: string[] = [];
     for (const record of records) {
       const value = await this.open<StoredMessage>("messages", record);
       if (!value || !value.expiresAt || value.expiresAt > nowIso) continue;
       allExpiredIds.push(value.id);
+      // The attachments this device's member uploaded: theirs to delete (UP-20).
+      if (value.mine && value.attachment) {
+        ownAttachmentsByConv.set(value.conversationId, [...(ownAttachmentsByConv.get(value.conversationId) ?? []), value.attachment.id]);
+      }
       const list = expiredByConv.get(value.conversationId) ?? [];
       list.push(value.id);
       expiredByConv.set(value.conversationId, list);
@@ -383,7 +390,11 @@ export class MessageStore {
       deleteMessages: allExpiredIds,
       ...(updatedConvs.length > 0 ? { conversations: updatedConvs } : {}),
     });
-    return [...expiredByConv.entries()].map(([conversationId, ids]) => ({ conversationId, ids }));
+    return [...expiredByConv.entries()].map(([conversationId, ids]) => ({
+      conversationId,
+      ids,
+      ownAttachments: ownAttachmentsByConv.get(conversationId) ?? [],
+    }));
   }
 
   hasEnvelope(id: string): Promise<boolean> {

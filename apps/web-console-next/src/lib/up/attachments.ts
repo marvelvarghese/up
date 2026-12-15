@@ -20,6 +20,7 @@
  */
 
 import { fromBase64, toBase64 } from "./base64";
+import { encodeToFit, type Encoder } from "./image";
 
 export const ATTACHMENT_FORMAT = "up-attachment:v1";
 /** The largest file a member may send, before sealing (matches the server's limit). */
@@ -30,6 +31,14 @@ const IV_BYTES = 12;
 export const MAX_ATTACHMENT_NAME = 200;
 /** Longest voice note, in milliseconds. */
 export const MAX_VOICE_MS = 15 * 60 * 1000;
+/**
+ * A photo's preview (UP-20): a small JPEG or WebP carried inside the
+ * encrypted message, so the chat shows the picture before (or without)
+ * downloading the file. At most this many bytes.
+ */
+export const THUMBNAIL_MAX_BYTES = 16 * 1024;
+/** The preview's longer side, tried largest first until it fits. */
+export const THUMBNAIL_SIZES = [320, 256, 200, 160, 128, 96] as const;
 
 export type AttachmentKind = "image" | "file" | "voice";
 
@@ -53,6 +62,8 @@ export interface AttachmentRef {
   height?: number;
   /** Voice notes: length in milliseconds. */
   durationMs?: number;
+  /** Images: a JPEG or WebP preview of at most THUMBNAIL_MAX_BYTES, standard base64 (UP-20). */
+  thumbnail?: string;
 }
 
 export class AttachmentError extends Error {
@@ -101,7 +112,49 @@ export function validateAttachmentRef(value: unknown): AttachmentRef {
     if (typeof d !== "number" || !Number.isInteger(d) || d < 0 || d > MAX_VOICE_MS) throw new AttachmentError("bad duration");
     ref.durationMs = d;
   }
+  // A preview that is not one is dropped, not the message: the photo itself
+  // still opens. Clients older than UP-20 send none and ignore it.
+  if (ref.kind === "image" && typeof r.thumbnail === "string" && isThumbnail(r.thumbnail)) ref.thumbnail = r.thumbnail;
   return ref;
+}
+
+const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
+
+/** Base64 of a JPEG or WebP of at most THUMBNAIL_MAX_BYTES. */
+export function isThumbnail(value: string): boolean {
+  if (value.length % 4 !== 0 || value.length > Math.ceil(THUMBNAIL_MAX_BYTES / 3) * 4 || !BASE64.test(value)) return false;
+  let bytes: Uint8Array;
+  try {
+    bytes = fromBase64(value);
+  } catch {
+    return false;
+  }
+  return bytes.length <= THUMBNAIL_MAX_BYTES && thumbnailType(bytes) !== null;
+}
+
+/** The preview's type, from its first bytes; null when it is neither JPEG nor WebP. */
+export function thumbnailType(bytes: Uint8Array): "image/jpeg" | "image/webp" | null {
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
+  const ascii = (from: number, to: number) => String.fromCharCode(...bytes.subarray(from, to));
+  if (bytes.length >= 12 && ascii(0, 4) === "RIFF" && ascii(8, 12) === "WEBP") return "image/webp";
+  return null;
+}
+
+/** A `data:` URL for a validated preview (the page's policy allows `data:` images). */
+export function thumbnailUrl(thumbnail: string): string | null {
+  if (!isThumbnail(thumbnail)) return null;
+  return `data:${thumbnailType(fromBase64(thumbnail))};base64,${thumbnail}`;
+}
+
+/** Make a photo's preview with `encode` (the browser's canvas): base64, or undefined when none fits. */
+export async function makeThumbnail(encode: Encoder): Promise<string | undefined> {
+  try {
+    const encoded = await encodeToFit(encode, { maxBytes: THUMBNAIL_MAX_BYTES, sizes: THUMBNAIL_SIZES });
+    const thumbnail = toBase64(new Uint8Array(await encoded.blob.arrayBuffer()));
+    return isThumbnail(thumbnail) ? thumbnail : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function pad(bytes: Uint8Array): Uint8Array {

@@ -14,6 +14,7 @@ import { bindingsMissing, unavailable } from "./shared.js";
 //
 //   POST /v1/organizations/{org}/attachments        store one ciphertext (raw body)
 //   GET  /v1/organizations/{org}/attachments/{id}   fetch it back
+//   DELETE /v1/organizations/{org}/attachments/{id} its uploader removes it (UP-20)
 //
 // END-TO-END ENCRYPTED. The body is AES-256-GCM ciphertext sealed in the
 // sender's browser; its key, name, type and size go to the recipients inside
@@ -30,6 +31,11 @@ import { bindingsMissing, unavailable } from "./shared.js";
 //
 // NOTHING ELSE IS KEPT. No audit event, no log line, no database row: the R2
 // object (keyed by workspace) and its uploader in custom metadata.
+//
+// GOING AWAY (UP-20). The server cannot tell which message an attachment
+// belongs to, so it deletes on its uploader's word: the sender's client asks
+// when its own disappearing message expires, and deleting an account deletes
+// everything that account uploaded (`deleteUploadsBy`).
 
 function objectKey(orgId: string, attachmentId: string): string {
   return `${orgId}/${attachmentId}`;
@@ -124,3 +130,61 @@ export async function handleGetAttachment(
     },
   });
 }
+
+/**
+ * DELETE /v1/organizations/{org}/attachments/{id} — its uploader only.
+ * Anyone else, and an id that is gone (deleted already, or never there),
+ * get the same 404: which attachments exist is not theirs to learn. The
+ * client treats 404 as done.
+ */
+export async function handleDeleteAttachment(
+  env: Env,
+  requestId: string,
+  actor: ActorContext,
+  orgId: string,
+  attachmentId: string,
+): Promise<Response> {
+  if (bindingsMissing(env)) return unavailable(requestId);
+  if (!env.ATTACHMENTS) return storageMissing(requestId);
+  const authorized = await authorizeMember(env, actor, orgId, requestId);
+  if (!authorized.ok) return authorized.response;
+
+  const key = objectKey(orgId, attachmentId);
+  const head = await env.ATTACHMENTS.head(key);
+  if (!head || head.customMetadata?.uploader !== actor.subjectId) {
+    return errorResponse("not_found", "Not found", 404, requestId);
+  }
+  await env.ATTACHMENTS.delete(key);
+  return successResponse({ deleted: true }, requestId);
+}
+
+/**
+ * Delete every attachment `userId` uploaded in these workspaces (account
+ * deletion, up-launch LN-4). Lists each workspace's objects with their
+ * custom metadata and deletes the uploader's, a page at a time. Resolves
+ * with how many went.
+ */
+export async function deleteUploadsBy(bucket: R2Bucket, userId: string, orgIds: Iterable<string>): Promise<number> {
+  // Every page is listed before anything is deleted, so deleting never
+  // moves the listing under its own cursor.
+  const mine: string[] = [];
+  for (const orgId of new Set(orgIds)) {
+    let cursor: string | undefined;
+    do {
+      // `include` is the runtime's (workers-types does not declare it yet);
+      // an object listed without its metadata is asked for it one by one.
+      const options = { prefix: `${orgId}/`, include: ["customMetadata"], ...(cursor ? { cursor } : {}) };
+      const page = await bucket.list(options as R2ListOptions);
+      for (const object of page.objects) {
+        const meta = object.customMetadata ?? (await bucket.head(object.key))?.customMetadata;
+        if (meta?.uploader === userId) mine.push(object.key);
+      }
+      cursor = page.truncated ? page.cursor : undefined;
+    } while (cursor);
+  }
+  for (let i = 0; i < mine.length; i += DELETE_BATCH) await bucket.delete(mine.slice(i, i + DELETE_BATCH));
+  return mine.length;
+}
+
+/** R2 deletes at most this many keys in one call. */
+const DELETE_BATCH = 1000;

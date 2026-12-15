@@ -1,0 +1,33 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: UP-20
+  title: "UP5: attachment clean-up and photo thumbnails"
+spec:
+  goal: "Attachments do not outlive what they belong to, and a photo shows at once from a small encrypted preview instead of waiting for the whole file."
+  affects:
+    - "apps/api-edge/**"
+    - "apps/messaging-worker/**"
+    - "apps/web-console-next/**"
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "specs/epics/**"
+    - "tasks/**"
+    - "tests/**"
+    - "default/up/api-edge"
+    - "default/up/api-edge-tests"
+    - "default/up/contracts"
+    - "default/up/contracts-tests"
+    - "default/up/messaging-worker"
+    - "default/up/messaging-worker-tests"
+    - "default/up/sdk"
+    - "default/up/web-console-next"
+    - "default/up/web-console-next-tests"
+  doneWhen:
+    - "DELETE /v1/organizations/{org}/attachments/{id} removes an attachment, for its uploader only; anyone else, a repeat and an unknown id get the same 404, which the client treats as done"
+    - "a sender's own disappearing message with an attachment deletes that attachment from the server when it expires"
+    - "deleting an account deletes every attachment the account uploaded, in every workspace, and the deletion reports how many"
+    - "a photo message carries an encrypted JPEG preview of at most 16 KiB; the chat shows it at once and fetches the full photo only when the bubble comes into view"
+    - "a message from a client without previews still shows its photo; a preview that fails validation is dropped, not the message"
+    - "unit and e2e tests cover each of the above; the retention document says what is deleted when"
+  gates: []

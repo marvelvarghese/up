@@ -11,7 +11,7 @@ the code departed from `design.md`.
 | UP2 — people (UP-6) | Built: a directory every member can read, invitations a signed-in person can see and accept without a token, leaving, plan limits that fit a messenger, and identity-worker taken off the public internet. Not live until merged: the merge applies migrations 210 and 220 and deploys six Workers | UP-6 |
 | UP3 — one-to-one messages | Built: the server half (UP-5) and the client half (UP-7: the chat, encrypt and send with the device-list retry, live receive, ticks, safety numbers; the lab page removed). Every "done when" line that can be true before a deploy is true; the two about prod need a live environment | UP-5, UP-7 |
 | UP4 — groups and a second device | Built: groups (UP-13, #15 — verified live on stage: 801 ms sender-key delivery, encrypted rename, Groups chip, sender names & avatars) and device linking (UP-14 — QR/code ECDH-wrapped identity handover, Settings → Linked devices, live revoke) | UP-13 #15, UP-14 |
-| UP5 — attachments and push | Built: Web Push wake-ups and the installable PWA (UP-16, #18), and encrypted attachments — images, files, voice notes, 25 MB cap (UP-15, #21: deployed to stage and prod 2026-12-11, but **running on the fallback**: the deploy could not create the R2 buckets, so uploads answer 503 until R2 is available to the workspace's Cloudflare token) | UP-16 #18, UP-15 #21 |
+| UP5 — attachments and push | Built: Web Push wake-ups and the installable PWA (UP-16, #18); encrypted attachments — images, files, voice notes, 25 MB cap (UP-15, #21); attachment clean-up and photo previews (UP-20). Deployed, but **running on the fallback**: R2 is enabled and both buckets exist, but the workspace's Cloudflare deploy token has no R2 permission (`Authentication error [code: 10000]`), so the deploy leaves storage unbound and uploads answer 503 | UP-16 #18, UP-15 #21, UP-20 |
 | UP6 — the chat feels finished | Built: replies with quotes, reactions, the read-receipts toggle and typing (UP-17, #19); local search, pin/mute/archive and disappearing messages (UP-18, #20). Recorded here by UP-15; not re-verified on stage by it | UP-17 #19, UP-18 #20 |
 | UP7 — the sign-in screen (UP-8) | Built: the login page is a WhatsApp-style welcome, email, six-box code and "Profile info" flow; onboarding and `/join` restyled to match; the "Bearer token" tab removed. Not live until merged | UP-8 |
 | UP7 — profiles and Status | Server half built (UP-9): profile photos and the about line, end-to-end encrypted Status that expires after 24 hours, the membership batch check, and the members-list fix. Migrations 230 and 231. Not live until merged; the client half (uploading a photo, encrypting Status, sending its key) is a separate task | UP-9 |
@@ -1668,10 +1668,10 @@ binds it. Read the pre-deploy step's log to see which happened.
 
 **Known gaps**
 
-- Attachments are never deleted: not when the message is deleted or
+- (Closed by UP-20, below.) Attachments are never deleted: not when the message is deleted or
   disappears, and not on a schedule. An R2 lifecycle rule or a sweep is
   hardening work.
-- No thumbnails: a photo downloads in full before it shows, and each device
+- (Closed by UP-20, below.) No thumbnails: a photo downloads in full before it shows, and each device
   downloads it once per page load (object URLs are not persisted).
 - Images are sent as picked; nothing is re-encoded or resized.
 
@@ -1700,3 +1700,55 @@ give the workspace's Cloudflare API token "Workers R2 Storage: Edit" (a
 missing permission shows as 10000). The next messaging-worker deploy then
 creates both buckets and binds them; no code change is needed. Then re-run
 the two checks above with `up-test-a` and `up-test-b`.
+
+## UP5 — attachment clean-up and photo previews (UP-20)
+
+**What shipped**
+
+- `DELETE /v1/organizations/{org}/attachments/{id}`: the uploader only (the
+  object's `uploader` metadata). Anyone else, a repeat and an unknown id all
+  get the same 404, so the route says nothing about what exists; the client
+  treats 404 as done. The edge allows the method; the route tables in both
+  test suites list it.
+- When a member's own disappearing message with an attachment expires,
+  their device deletes the attachment (`Messenger.pruneExpired`). Recipients
+  never try. A failed delete is retried on each later sweep while the page
+  is open.
+- Account deletion (`DELETE /v1/me/messaging-data`) deletes every
+  attachment the account uploaded, in every workspace it had a device in:
+  every page of the workspace's objects is listed first, then the uploader's
+  are deleted, a thousand at a time. The count is reported as `attachments`.
+  Where the listing comes back without metadata, each object is looked up.
+  A failure stops the deletion before the rows go, so a retry repeats it.
+- Photo previews: the sender's browser makes a WebP (or JPEG) of at most
+  16 KiB, 320 px on its longer side at best, and it travels in the
+  encrypted message as `attachment.thumbnail`. The chat shows it at once and
+  downloads the photo itself only when the bubble comes within 400 px of the
+  screen, so opening a long chat no longer fetches every picture in it. A
+  preview that is not a JPEG or WebP of at most 16 KiB is dropped and the
+  message kept; messages from older clients have none and work as before.
+- `specs/epics/up-launch/retention.md` says what deletes an attachment.
+
+**Checks**
+
+| Done when | Evidence |
+|---|---|
+| uploader-only delete; others and repeats 404 | `tests/messaging-worker/src/attachments.test.ts` (4 tests) |
+| a sender's expired disappearing attachment is deleted from the server | `tests/web-console-next/src/up/attachments.test.ts` (with a failed first try retried; the recipient never asks) |
+| account deletion deletes the account's uploads and reports them | `tests/messaging-worker/src/account-deletion.test.ts` (paged listing, with and without metadata in the listing; Bob's stay) |
+| a ≤ 16 KiB encrypted preview, shown at once, file fetched when on screen | `tests/web-console-next/e2e/attachments.spec.ts`: downloads held, the bubble shows a `data:` preview, the one download starts, then the full photo replaces it at 1200 × 800; Chromium, WebKit, phone Safari |
+| a bad preview is dropped, not the message; old messages still show | `tests/web-console-next/src/up/attachments.test.ts` |
+| live | Not possible yet: attachments answer 503 until the deploy token gets R2 permission |
+
+**Departures and gaps**
+
+- Deleting on expiry is best-effort. The queue lives in the page: if the
+  device is offline at expiry and the tab is closed before it reconnects,
+  the file stays until the account is deleted. Making it durable means a
+  non-message entry in the outbox; not done.
+- Nothing deletes an attachment whose message was deleted "for me" (the
+  other members still have it), and there is no age limit: photos are not
+  kept on the device, so chat history needs the server's copy.
+- A photo's file is still downloaded once per page load: decrypted files
+  are not kept on the device.
+

@@ -51,6 +51,7 @@ const ROUTES: Row[] = [
   { pattern: "STATUS_ITEM_RE", method: "DELETE", path: `/v1/organizations/${ORG}/status/${STS}` },
   { pattern: "ATTACHMENTS_RE", method: "POST", path: `/v1/organizations/${ORG}/attachments` },
   { pattern: "ATTACHMENT_RE", method: "GET", path: `/v1/organizations/${ORG}/attachments/${ATT}` },
+  { pattern: "ATTACHMENT_RE", method: "DELETE", path: `/v1/organizations/${ORG}/attachments/${ATT}` },
   // LN-4: the caller's own data in every workspace; no workspace in the path,
   // so "non-member" does not apply (see account-deletion.test.ts).
   { pattern: "MY_MESSAGING_DATA_RE", method: "DELETE", path: "/v1/me/messaging-data" },

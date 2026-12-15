@@ -3,7 +3,7 @@
 import * as React from "react";
 import { FileText, Download, Loader2, AlertTriangle } from "lucide-react";
 import { useSession } from "@/lib/session";
-import { AttachmentCache, formatBytes, formatDuration, type AttachmentRef } from "@/lib/up/attachments";
+import { AttachmentCache, formatBytes, formatDuration, thumbnailUrl, type AttachmentRef } from "@/lib/up/attachments";
 
 const Ctx = React.createContext<AttachmentCache | null>(null);
 
@@ -34,11 +34,11 @@ export function useAttachmentCache(): AttachmentCache | null {
 
 type State = { url: string } | { error: true } | null;
 
-function useAttachmentUrl(ref: AttachmentRef): State {
+function useAttachmentUrl(ref: AttachmentRef, enabled = true): State {
   const cache = React.useContext(Ctx);
   const [state, setState] = React.useState<State>(null);
   React.useEffect(() => {
-    if (!cache) return;
+    if (!cache || !enabled) return;
     let live = true;
     setState(null);
     cache.url(ref).then(
@@ -48,35 +48,86 @@ function useAttachmentUrl(ref: AttachmentRef): State {
     return () => {
       live = false;
     };
-  }, [cache, ref]);
+  }, [cache, ref, enabled]);
   return state;
+}
+
+/**
+ * True once `element` has come near the viewport (UP-20): a photo's file is
+ * downloaded only then, so opening a long chat does not fetch every picture
+ * in its history. Without IntersectionObserver, at once.
+ */
+function useSeen(element: React.RefObject<HTMLElement | null>): boolean {
+  const [seen, setSeen] = React.useState(false);
+  React.useEffect(() => {
+    if (seen) return;
+    const node = element.current;
+    if (!node || typeof IntersectionObserver === "undefined") {
+      setSeen(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) setSeen(true);
+      },
+      { rootMargin: "400px 0px" },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [element, seen]);
+  return seen;
+}
+
+/** A photo: its preview at once, the file once the bubble is near the screen. */
+function ImageAttachment({ attachment, onOpenImage }: { attachment: AttachmentRef; onOpenImage?: ((url: string) => void) | undefined }) {
+  const box = React.useRef<HTMLDivElement>(null);
+  const seen = useSeen(box);
+  const state = useAttachmentUrl(attachment, seen);
+  const failed = state !== null && "error" in state;
+  const url = state !== null && "url" in state ? state.url : null;
+  const preview = React.useMemo(() => (attachment.thumbnail ? thumbnailUrl(attachment.thumbnail) : null), [attachment.thumbnail]);
+
+  const w = attachment.width ?? 320;
+  const h = attachment.height ?? 240;
+  const scale = Math.min(1, 280 / w, 320 / h);
+  const size = { width: Math.round(w * scale), height: Math.round(h * scale) };
+  const shown = url ?? preview;
+  return (
+    <div
+      ref={box}
+      className="relative mb-1 overflow-hidden rounded-md bg-black/5 dark:bg-white/10"
+      style={size}
+      data-testid="bubble-image"
+      data-loaded={url ? "full" : preview ? "preview" : "none"}
+    >
+      {shown ? (
+        <button type="button" className="block h-full w-full" onClick={() => url && onOpenImage?.(url)} aria-label="Open photo" disabled={!url}>
+          <img src={shown} alt="Photo" className="h-full w-full object-cover" />
+        </button>
+      ) : null}
+      {!url && (
+        <div className={`absolute inset-0 grid place-items-center ${shown ? "" : "text-muted-foreground"}`}>
+          {failed ? (
+            <AlertTriangle className={`h-5 w-5 ${shown ? "rounded-full bg-black/50 p-0.5 text-white" : ""}`} aria-label="Couldn't open this photo" />
+          ) : (
+            <Loader2 className={`h-5 w-5 animate-spin ${shown ? "rounded-full bg-black/40 p-0.5 text-white" : ""}`} aria-label="Loading" />
+          )}
+        </div>
+      )}
+    </div>
+  );
 }
 
 /** The attachment part of a bubble: an image, a voice note player, or a file row. */
 export function AttachmentView({ attachment, onOpenImage }: { attachment: AttachmentRef; onOpenImage?: (url: string) => void }) {
+  if (attachment.kind === "image") return <ImageAttachment attachment={attachment} onOpenImage={onOpenImage} />;
+  return <FileOrVoiceAttachment attachment={attachment} />;
+}
+
+function FileOrVoiceAttachment({ attachment }: { attachment: AttachmentRef }) {
   const state = useAttachmentUrl(attachment);
   const failed = state !== null && "error" in state;
   const url = state !== null && "url" in state ? state.url : null;
-
-  if (attachment.kind === "image") {
-    const w = attachment.width ?? 320;
-    const h = attachment.height ?? 240;
-    const scale = Math.min(1, 280 / w, 320 / h);
-    const box = { width: Math.round(w * scale), height: Math.round(h * scale) };
-    return (
-      <div className="mb-1 overflow-hidden rounded-md bg-black/5 dark:bg-white/10" style={box} data-testid="bubble-image">
-        {url ? (
-          <button type="button" className="block h-full w-full" onClick={() => onOpenImage?.(url)} aria-label="Open photo">
-            <img src={url} alt="Photo" className="h-full w-full object-cover" />
-          </button>
-        ) : (
-          <div className="grid h-full w-full place-items-center text-muted-foreground">
-            {failed ? <AlertTriangle className="h-5 w-5" aria-label="Couldn't open this photo" /> : <Loader2 className="h-5 w-5 animate-spin" aria-label="Loading" />}
-          </div>
-        )}
-      </div>
-    );
-  }
 
   if (attachment.kind === "voice") {
     return (
