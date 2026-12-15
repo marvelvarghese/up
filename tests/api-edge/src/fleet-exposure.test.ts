@@ -71,10 +71,23 @@ function shippedConfig(app: string): Wrangler | null {
   return null;
 }
 
-const apps = fs.readdirSync(APPS).filter((app) => fs.statSync(path.join(APPS, app)).isDirectory()).sort();
+// Apps that are not Workers: the native shell (up-mesh MS-3) is a Capacitor
+// project that ships to the app stores and serves nothing.
+const NATIVE_APPS = ["mobile"];
+const apps = fs
+  .readdirSync(APPS)
+  .filter((app) => fs.statSync(path.join(APPS, app)).isDirectory() && !NATIVE_APPS.includes(app))
+  .sort();
 const privateWorkers = apps.filter((app) => !PUBLIC_WORKERS.includes(app));
 
 describe("only api-edge and the web app are public", () => {
+  it("the native app is not a Worker and deploys nothing", () => {
+    for (const app of NATIVE_APPS) {
+      expect(fs.existsSync(path.join(APPS, app, "capacitor.config.ts"))).toBe(true);
+      expect(shippedConfig(app)).toBeNull();
+    }
+  });
+
   it("every app is a Worker this test can read", () => {
     for (const app of apps) expect([app, shippedConfig(app) !== null]).toEqual([app, true]);
     expect(apps).toEqual(expect.arrayContaining(PUBLIC_WORKERS));
@@ -145,7 +158,7 @@ describe("nothing depends on identity-worker having a public address", () => {
 
   it("no committed file names its workers.dev address", () => {
     const offenders: string[] = [];
-    const skip = new Set(["node_modules", ".git", ".next", ".open-next", "dist", ".turbo", ".wrangler", "pkg", "target"]);
+    const skip = new Set(["node_modules", ".git", ".next", ".open-next", "dist", ".turbo", ".wrangler", "pkg", "target", "build", ".gradle", "out-mobile"]);
     const walk = (dir: string) => {
       for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
         if (skip.has(entry.name)) continue;

@@ -52,6 +52,7 @@ import { useSession } from "@/lib/session";
 import { isNotFound, leaveWorkspace } from "@/lib/up/api";
 import { buildInfo, integrityToHex, LICENCE_NAME, LICENCE_SPDX, SOURCE_REPOSITORY_URL } from "@/lib/up/build-info";
 import { checkRunningBuild, loadedAssets, type BuildCheck } from "@/lib/up/build-check";
+import { platformLabel, upPlatform } from "@/lib/up/platform";
 import { ABOUT_MAX, ABOUT_PRESETS, canAdminister, personName, roleLabel, validateAbout } from "@/lib/up/people";
 import type { Encoded } from "@/lib/up/image";
 import { SETTINGS_SECTIONS, settingsPath, workspacePath, type SettingsSection } from "@/lib/up/routes";
@@ -1001,6 +1002,9 @@ function AboutSection() {
 
       <Panel title="This build">
         <dl className="space-y-3 text-sm">
+          <Row label="App">
+            <span data-testid="about-platform">{platformLabel(upPlatform())}</span>
+          </Row>
           <Row label="Build">
             {info.shortCommit ? (
               <code className="font-mono text-xs" data-testid="about-build" title={info.commit ?? undefined}>

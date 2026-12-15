@@ -18,6 +18,10 @@ const WORKERS_ORIGINS: Record<string, string> = {
 
 const LOCALHOST_RE = /^https?:\/\/localhost(:\d+)?$/;
 const VITE_DEV_RE = /^https?:\/\/127\.0\.0\.1(:\d+)?$/;
+// The native app (up-mesh MS-3): Capacitor serves the bundle from
+// capacitor://localhost on iOS (Android's https://localhost is covered by
+// LOCALHOST_RE). Every call still needs the member's bearer token.
+const CAPACITOR_IOS_ORIGIN = "capacitor://localhost";
 
 const ALLOWED_HEADERS = [
   "authorization",
@@ -43,6 +47,7 @@ export function isAllowedOrigin(origin: string | null, env: Env): boolean {
 
   if (LOCALHOST_RE.test(origin)) return true;
   if (VITE_DEV_RE.test(origin)) return true;
+  if (origin === CAPACITOR_IOS_ORIGIN) return true;
 
   const environment = env.ENVIRONMENT;
   const customDomain = env.CONSOLE_CUSTOM_DOMAIN;

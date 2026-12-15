@@ -74,6 +74,13 @@ describe("api-edge cors", () => {
       expect(isAllowedOrigin("https://feat-branch-42.up-web-console-stage.pages.dev", prodEnv)).toBe(false);
     });
 
+    it("allows the native app's iOS origin, and no other capacitor:// origin (up-mesh MS-3)", () => {
+      expect(isAllowedOrigin("capacitor://localhost", prodEnv)).toBe(true);
+      expect(isAllowedOrigin("capacitor://evil.example", prodEnv)).toBe(false);
+      expect(isAllowedOrigin("capacitor://localhost.evil.example", prodEnv)).toBe(false);
+      expect(isAllowedOrigin("https://localhost", prodEnv)).toBe(true);
+    });
+
     it("allows localhost origins", () => {
       expect(isAllowedOrigin("http://localhost:5173", prodEnv)).toBe(true);
     });

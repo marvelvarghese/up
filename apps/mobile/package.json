@@ -1,0 +1,28 @@
+{
+  "name": "@saas/mobile",
+  "version": "0.0.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "bundle": "pnpm --filter @saas/web-console-next build:mobile",
+    "bundle:stage": "UP_MOBILE_ENV=stage pnpm --filter @saas/web-console-next build:mobile",
+    "sync": "cap sync",
+    "build": "pnpm bundle && cap sync",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.mjs",
+    "android:debug": "cd android && ./gradlew assembleDebug",
+    "ios:sim": "xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath ios/build CODE_SIGNING_ALLOWED=NO build"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/ios": "^9.2.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.2.0",
+    "@saas/tsconfig": "workspace:*",
+    "@types/node": "^22.9.0",
+    "typescript": "^5.8.3"
+  }
+}
