@@ -1752,3 +1752,17 @@ the two checks above with `up-test-a` and `up-test-b`.
 - A photo's file is still downloaded once per page load: decrypted files
   are not kept on the device.
 
+### UP5 — the R2 token (UP-15 follow-up)
+
+The deploy token is brokered from Orunbase's `workers-deploy` template,
+which carries no R2 permission: every deploy failed to see the buckets
+(`Authentication error [code: 10000]`) and fell back to running without
+storage. A second workspace-shared secret, `CLOUDFLARE_R2_TOKEN`, is now
+brokered from the `r2-data` template, limited to `up-attachments-stage` and
+`up-attachments-prod` (created 2026-12-15 with
+`orun integrations cloudflare secret create`). messaging-worker's pre-deploy
+checks its bucket with it (`wrangler r2 bucket info`) and keeps the binding;
+the Worker itself still deploys with the deploy token, as opensplit's
+receipts bucket does. Without the R2 token, or if it cannot reach the
+bucket, the fallback is unchanged.
+
