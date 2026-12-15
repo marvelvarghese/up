@@ -18,7 +18,7 @@
  * check followed by a write cannot race another writer. Nothing here logs.
  */
 
-import type { DeviceListEntry, SendMessageRequest } from "@saas/contracts/messaging";
+import type { DeviceListEntry, OfflinePackResponse, SendMessageRequest } from "@saas/contracts/messaging";
 import type { MessageBackend, SealedRecord, SealedStore } from "./message-backend";
 import { attachmentLabel, type AttachmentRef } from "./attachments";
 import type { GroupPhoto, ReplyQuote, WirePayload } from "./wire";
@@ -172,7 +172,24 @@ export interface StatusRecord {
   viewers: { userId: string; at: string }[];
 }
 
+/**
+ * This device's place in its workspace's mesh (up-mesh MS-6), sealed like
+ * everything else here: the Noise link key, the credential the server
+ * signed for it, and the latest offline pack.
+ */
+export interface MeshStateRecord {
+  /** base64 of the 32-byte X25519 private and public link keys. */
+  linkPrivateKey: string;
+  linkPublicKey: string;
+  credential: { payload: string; signature: string; expiresAt: number } | null;
+  pack: OfflinePackResponse | null;
+  /** Epoch ms of the last pack fetch. */
+  packFetchedAt: number | null;
+}
+
 export interface StoreChanges {
+  /** The mesh state (one record), or null to forget it. */
+  mesh?: MeshStateRecord | null;
   statuses?: StatusRecord[];
   deleteStatuses?: string[];
   messages?: StoredMessage[];
@@ -186,6 +203,7 @@ export interface StoreChanges {
 }
 
 const RECORD_VERSION = 1;
+const MESH_KEY = "self";
 
 /** The sort key of a message: time, then id, so equal times keep a stable order. */
 export function messageSortKey(message: Pick<StoredMessage, "sortAt" | "id">): string {
@@ -197,6 +215,7 @@ export class MessageStore {
   private readonly contactCache = new Map<string, ContactRecord>();
   private outboxCache: OutboxRecord[] = [];
   private readonly statusCache = new Map<string, StatusRecord>();
+  private meshCache: MeshStateRecord | null = null;
 
   private constructor(
     private readonly backend: MessageBackend,
@@ -230,6 +249,8 @@ export class MessageStore {
       if (value) outbox.push(value);
     }
     store.outboxCache = sortOutbox(outbox);
+    const mesh = await backend.get("mesh", MESH_KEY);
+    if (mesh) store.meshCache = await store.open<MeshStateRecord>("mesh", mesh);
     // A redelivered envelope arrives within the server's 30 days; past that, forget it.
     const now = options.now ?? Date.now();
     await backend.pruneEnvelopes(now - 31 * 24 * 60 * 60 * 1000).catch(() => undefined);
@@ -431,12 +452,14 @@ export class MessageStore {
     for (const entry of changes.outbox ?? []) {
       put.push({ store: "outbox", record: await this.seal("outbox", entry.id, entry, { sort: entry.createdAt }) });
     }
+    if (changes.mesh) put.push({ store: "mesh", record: await this.seal("mesh", MESH_KEY, changes.mesh) });
     await this.backend.write({
       put,
       delete: [
         ...(changes.deleteMessages ?? []).map((key) => ({ store: "messages" as const, key })),
         ...(changes.deleteOutbox ?? []).map((key) => ({ store: "outbox" as const, key })),
         ...(changes.deleteStatuses ?? []).map((key) => ({ store: "status" as const, key })),
+        ...(changes.mesh === null ? [{ store: "mesh" as const, key: MESH_KEY }] : []),
       ],
       envelopes: (changes.envelopes ?? []).map((id) => ({ id, at: now })),
     });
@@ -444,12 +467,18 @@ export class MessageStore {
     for (const contact of changes.contacts ?? []) this.contactCache.set(contact.userId, contact);
     for (const status of changes.statuses ?? []) this.statusCache.set(status.id, status);
     for (const id of changes.deleteStatuses ?? []) this.statusCache.delete(id);
+    if (changes.mesh !== undefined) this.meshCache = changes.mesh;
     if (changes.outbox?.length || changes.deleteOutbox?.length) {
       const removed = new Set(changes.deleteOutbox ?? []);
       const next = new Map(this.outboxCache.filter((entry) => !removed.has(entry.id)).map((entry) => [entry.id, entry]));
       for (const entry of changes.outbox ?? []) if (!removed.has(entry.id)) next.set(entry.id, entry);
       this.outboxCache = sortOutbox([...next.values()]);
     }
+  }
+
+  /** The mesh state, if this device has joined its workspace's mesh. */
+  meshState(): MeshStateRecord | null {
+    return this.meshCache;
   }
 
   close(): void {
@@ -461,6 +490,7 @@ export class MessageStore {
     this.contactCache.clear();
     this.statusCache.clear();
     this.outboxCache = [];
+    this.meshCache = null;
     return this.backend.destroy();
   }
 }

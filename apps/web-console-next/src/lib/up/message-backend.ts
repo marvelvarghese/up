@@ -13,6 +13,7 @@
  *   outbox         one sealed record per message or receipt not yet accepted by the server
  *   status         one sealed record per Status item this device holds a key for (UP7)
  *   envelopes      ids of envelopes already processed (`env_…`), to drop redeliveries
+ *   mesh           one sealed record: this device's mesh link key, credential and offline pack (up-mesh)
  *
  * What is NOT sealed, because an index needs it: a message's conversation id
  * and its sort key (a server or local timestamp plus the message id), the
@@ -20,7 +21,7 @@
  * outbox record's creation time. The server knows all of those anyway.
  */
 
-export type SealedStore = "conversations" | "contacts" | "messages" | "outbox" | "status";
+export type SealedStore = "conversations" | "contacts" | "messages" | "outbox" | "status" | "mesh";
 
 export interface SealedRecord {
   key: string;
@@ -60,9 +61,9 @@ export interface MessageBackend {
 // IndexedDB
 // ---------------------------------------------------------------------------
 
-/** 2: the `status` store (UP7). An upgrade only adds it. */
-const VERSION = 2;
-const STORES = ["conversations", "contacts", "messages", "outbox", "status"] as const;
+/** 2: the `status` store (UP7). 3: the `mesh` store (up-mesh MS-6). An upgrade only adds stores. */
+const VERSION = 3;
+const STORES = ["conversations", "contacts", "messages", "outbox", "status", "mesh"] as const;
 
 function req<T>(request: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -183,6 +184,7 @@ export function memoryBackend(): MemoryBackend {
     messages: new Map<string, SealedRecord>(),
     outbox: new Map<string, SealedRecord>(),
     status: new Map<string, SealedRecord>(),
+    mesh: new Map<string, SealedRecord>(),
   };
   const envelopeIds = new Map<string, number>();
   let key: CryptoKey | undefined;
