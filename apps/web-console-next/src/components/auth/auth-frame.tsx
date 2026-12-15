@@ -1,4 +1,5 @@
 import * as React from "react";
+import Link from "next/link";
 import { Lock } from "lucide-react";
 import { UpMark } from "@/components/up/up-mark";
 import { cn } from "@/lib/cn";
@@ -48,6 +49,10 @@ export function AuthFrame({
         <p className="mt-6 hidden items-center justify-center gap-1.5 text-xs text-muted-foreground wide:flex">
           <Lock className="h-3.5 w-3.5" aria-hidden />
           Your messages are end-to-end encrypted. Only the people you message can read them.
+        </p>
+        <p className="pb-4 pt-2 text-center text-xs text-muted-foreground wide:pb-0 wide:pt-3">
+          <Link href="/privacy" className="hover:text-foreground">Privacy</Link> ·{" "}
+          <Link href="/terms" className="hover:text-foreground">Terms</Link>
         </p>
       </main>
     </div>
