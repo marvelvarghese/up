@@ -76,7 +76,7 @@ function allowedMethods(pathname: string): readonly string[] | null {
   if (STATUS_RE.test(pathname)) return ["GET", "POST"];
   if (STATUS_ITEM_RE.test(pathname)) return ["GET", "DELETE"];
   if (ATTACHMENTS_RE.test(pathname)) return ["POST"];
-  if (ATTACHMENT_RE.test(pathname)) return ["GET"];
+  if (ATTACHMENT_RE.test(pathname)) return ["GET", "DELETE"];
   return null;
 }
 

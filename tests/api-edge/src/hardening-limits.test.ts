@@ -47,6 +47,7 @@ const ROUTES: Array<[pattern: string, method: string, path: string]> = [
   ["STATUS_ITEM_RE", "DELETE", `${B}/status/sts_${HEX}`],
   ["ATTACHMENTS_RE", "POST", `${B}/attachments`],
   ["ATTACHMENT_RE", "GET", `${B}/attachments/att_${HEX}`],
+  ["ATTACHMENT_RE", "DELETE", `${B}/attachments/att_${HEX}`],
 ];
 
 type Call = { url: string; init: RequestInit };

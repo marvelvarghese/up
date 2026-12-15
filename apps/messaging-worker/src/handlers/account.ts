@@ -4,6 +4,7 @@ import type { Env } from "../env.js";
 import type { ActorContext } from "../router.js";
 import { errorResponse, successResponse } from "../http.js";
 import { revokeMailbox } from "../mailbox-client.js";
+import { deleteUploadsBy } from "./attachments.js";
 import { mailboxMissing, unavailable } from "./shared.js";
 
 /**
@@ -16,7 +17,11 @@ import { mailboxMissing, unavailable } from "./shared.js";
  *    every envelope waiting for it. A Mailbox that cannot be reached stops
  *    the deletion here (503) with nothing deleted from the database, so a
  *    retry finds the same devices and tries again. Revoking twice is fine.
- * 2. The rows go in one atomic batch (packages/db/src/messaging/account.ts).
+ * 2. Every attachment the caller uploaded, in every workspace they had a
+ *    device in, is deleted from R2 (UP-20). Where no bucket is bound there
+ *    is nothing to delete. A failure stops here too, before the rows go,
+ *    so a retry finds the same workspaces.
+ * 3. The rows go in one atomic batch (packages/db/src/messaging/account.ts).
  *
  * Needs no membership: the caller may already have left every workspace,
  * and this is only ever their own data. Idempotent: a second call answers
@@ -33,8 +38,11 @@ export async function handleDeleteMyMessagingData(env: Env, requestId: string, a
     for (const device of devices) {
       if (!(await revokeMailbox(env, device.orgId, device.id))) return unavailable(requestId);
     }
+    const attachments = env.ATTACHMENTS
+      ? await deleteUploadsBy(env.ATTACHMENTS, actor.subjectId, devices.map((device) => device.orgId))
+      : 0;
     const deleted = await repository.purge(actor.subjectId);
-    return successResponse({ deleted: { ...deleted, mailboxes: devices.length } }, requestId);
+    return successResponse({ deleted: { ...deleted, mailboxes: devices.length, attachments } }, requestId);
   } catch {
     return errorResponse("internal_error", "An unexpected error occurred", 500, requestId);
   } finally {

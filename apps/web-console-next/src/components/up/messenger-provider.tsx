@@ -103,6 +103,9 @@ export function MessengerProvider({ children }: { children: React.ReactNode }) {
           sendMessage: (conversationId, body, idempotencyKey) =>
             messaging().sendMessage(orgId, conversationId, body, { idempotencyKey }),
           uploadAttachment: (ciphertext) => messaging().uploadAttachment(orgId, ciphertext),
+          deleteAttachment: async (attachmentId) => {
+            await messaging().deleteAttachment(orgId, attachmentId);
+          },
         },
       });
       const socket = new MailboxSocket({

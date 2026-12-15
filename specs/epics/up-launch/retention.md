@@ -59,12 +59,25 @@ rest.
 | `messaging_conversation_members` | who is in which conversation | while the account exists | account deletion |
 | `messaging_status_items` | Status ciphertext | 24 hours | sweep (and the Status sweep); account deletion |
 | Mailbox envelopes (Durable Object storage) | message ciphertext waiting for a device | until acknowledged, at most 30 days | the Mailbox; revocation and account deletion delete a device's whole Mailbox |
-| Attachments (R2, `up-attachments-<env>`) | attachment ciphertext | see below | see below |
+| Attachments (R2, `up-attachments-<env>`) | attachment ciphertext, and its uploader's id in the object's metadata | while its message is kept | the uploader (`DELETE …/attachments/{id}`, sent by their device when their disappearing message expires); account deletion |
 
 **Attachments** are encrypted in the browser; the key is only inside the
-message. They are not yet deleted when their message expires or the account
-is deleted (up-hardening R6). The R2 bucket is not bound in stage or prod yet
-(the UP-15 fallback), so nothing is stored there today.
+message, so the server cannot tell which message an attachment belongs to
+and deletes on its uploader's word (up-messenger UP-20):
+
+- **A disappearing message.** When the sender's own copy expires, their
+  device deletes the attachment. Recipients' copies expire at about the same
+  time. The device retries a failed delete while the page is open; one that
+  never succeeds (offline at expiry, then the tab closed) leaves the file
+  until the account is deleted.
+- **Account deletion** deletes every attachment the account uploaded, in
+  every workspace it had a device in, before the account's rows go.
+- **Nothing else deletes one.** A message deleted "for me" keeps the file,
+  because the other members still have the message. A photo's preview
+  travels inside the message, never in R2.
+
+The R2 bucket is not bound in stage or prod yet: the deploy token cannot
+reach R2 (the UP-15 fallback), so nothing is stored there today.
 
 ### Mail (notifications)
 

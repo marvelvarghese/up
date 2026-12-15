@@ -19,6 +19,7 @@ import {
   type Harness,
   type RegisteredDevice,
 } from "./helpers";
+import { MemoryBucket } from "./memory-bucket";
 
 // up-launch LN-4: deleting an account removes devices, prekeys, mailboxes,
 // photos, Status and memberships; every table's retention is documented and
@@ -80,6 +81,32 @@ describe("LN-4: deleting a member's messaging data", () => {
     expect(h.database.count("messaging_devices", `user_id = '${BOB}'`)).toBe(1);
     expect(h.database.count("messaging_prekeys", `device_id = '${bobPhone.uuid}'`)).toBeGreaterThan(0);
     expect(h.database.count("messaging_conversation_members", `user_id = '${BOB}'`)).toBe(1);
+  });
+
+  it.each([
+    ["with metadata in the listing", true],
+    ["looking each object up when the listing has none", false],
+  ])("UP-20: deletes every attachment she uploaded, and none of Bob's (%s)", async (_label, listsMetadata) => {
+    const bucket = new MemoryBucket({ pageSize: 2, listsMetadata });
+    h.env.ATTACHMENTS = bucket as unknown as R2Bucket;
+    // As the upload route stores them: `<org>/<id>`, uploader in the metadata.
+    const uploaders = [ALICE, BOB, ALICE, ALICE, BOB];
+    for (const [i, who] of uploaders.entries()) {
+      await bucket.put(`${ORG_A}/att_${String(i).repeat(32)}`, new Uint8Array(randomBytes(32)), { customMetadata: { uploader: who } });
+    }
+    expect(bucket.objects.size).toBe(5);
+
+    const res = await h.call("DELETE", ME, ALICE);
+    expect(res.status).toBe(200);
+    const { data } = await json<{ data: { deleted: Record<string, number> } }>(res);
+    expect(data.deleted.attachments).toBe(3);
+    expect([...bucket.objects.values()].map((o) => o.meta.uploader)).toEqual([BOB, BOB]);
+    expect([...bucket.objects.keys()].every((key) => key.startsWith(`${ORG_A}/`))).toBe(true);
+  });
+
+  it("reports no attachments where no bucket is bound", async () => {
+    const res = await h.call("DELETE", ME, ALICE);
+    expect((await json<{ data: { deleted: Record<string, number> } }>(res)).data.deleted.attachments).toBe(0);
   });
 
   it("is idempotent: a second call deletes nothing and succeeds", async () => {

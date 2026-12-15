@@ -173,6 +173,11 @@ export interface MessengerApi {
   sendMessage(conversationId: string, body: SendMessageRequest, idempotencyKey: string): Promise<SendMessageResponse>;
   /** Store one sealed attachment (UP5); resolves to the server's id for it. */
   uploadAttachment?(ciphertext: Uint8Array): Promise<{ id: string }>;
+  /**
+   * Delete an attachment this member uploaded (UP-20). A 404 (gone already,
+   * or not theirs) rejects with an error whose `status` is 404.
+   */
+  deleteAttachment?(attachmentId: string): Promise<void>;
 }
 
 export interface MessengerDeps {
@@ -932,14 +937,40 @@ export class Messenger {
     return this.deps.store.searchMessages(query, limit, this.iso());
   }
 
-  /** Delete any disappearing messages whose timer has elapsed (UP6). */
+  /**
+   * Delete any disappearing messages whose timer has elapsed (UP6), and from
+   * the server the attachments this member sent with them (UP-20). A delete
+   * that fails is tried again on the next sweep, while this page lives.
+   */
   async pruneExpired(): Promise<void> {
     const removed = await this.serial(() => this.deps.store.pruneExpiredMessages(this.iso()));
-    if (removed.length === 0) return;
     for (const item of removed) {
-      this.emit({ type: "removed", conversationId: item.conversationId, ids: item.ids });
+      for (const id of item.ownAttachments) this.attachmentsToDelete.add(id);
     }
-    this.emit({ type: "conversations" });
+    if (removed.length > 0) {
+      for (const item of removed) {
+        this.emit({ type: "removed", conversationId: item.conversationId, ids: item.ids });
+      }
+      this.emit({ type: "conversations" });
+    }
+    await this.deleteExpiredAttachments();
+  }
+
+  /** Attachments of expired messages still to delete from the server. */
+  private readonly attachmentsToDelete = new Set<string>();
+
+  private async deleteExpiredAttachments(): Promise<void> {
+    const remove = this.deps.api.deleteAttachment;
+    if (!remove) return;
+    for (const id of [...this.attachmentsToDelete]) {
+      try {
+        await remove.call(this.deps.api, id);
+        this.attachmentsToDelete.delete(id);
+      } catch (error) {
+        // 404: gone already, which is what was wanted. Anything else: next sweep.
+        if ((error as { status?: unknown }).status === 404) this.attachmentsToDelete.delete(id);
+      }
+    }
   }
 
   async markRead(conversationId: string): Promise<void> {
@@ -1155,6 +1186,8 @@ export class Messenger {
       width?: number;
       height?: number;
       durationMs?: number;
+      /** Images: the preview, base64 (UP-20). */
+      thumbnail?: string;
     },
     options?: { caption?: string; replyTo?: ReplyQuote },
   ): Promise<{ message: StoredMessage; attachment: AttachmentRef }> {
@@ -1172,6 +1205,7 @@ export class Messenger {
       ...(file.name ? { name: file.name } : {}),
       ...(file.width && file.height ? { width: file.width, height: file.height } : {}),
       ...(file.durationMs !== undefined ? { durationMs: file.durationMs } : {}),
+      ...(file.thumbnail ? { thumbnail: file.thumbnail } : {}),
     });
     const caption = options?.caption?.trim().slice(0, MAX_TEXT_LENGTH);
     const message = await this.sendText(conversationId, caption || attachmentLabel(attachment), {

@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { ATTACHMENT_ERROR_CODES, ATTACHMENT_LIMITS, type CreateAttachmentResponse } from "@saas/contracts/messaging";
 import { route } from "@messaging-worker/router";
 import type { Env } from "@messaging-worker/env";
+import { MemoryBucket } from "./memory-bucket";
 import { ALICE, BOB, CAROL, ORG_A, ORG_A_PUBLIC, ORG_B_PUBLIC, createHarness, json, type Harness } from "./helpers";
 
 // Attachments (up-messenger UP5) through the Worker's real router, with an
@@ -10,23 +11,6 @@ import { ALICE, BOB, CAROL, ORG_A, ORG_A_PUBLIC, ORG_B_PUBLIC, createHarness, js
 
 interface ErrorBody {
   error: { code: string };
-}
-
-class MemoryBucket {
-  readonly objects = new Map<string, { bytes: Uint8Array; meta: Record<string, string> }>();
-  puts = 0;
-
-  async put(key: string, value: Uint8Array, options?: { customMetadata?: Record<string, string> }) {
-    this.puts++;
-    this.objects.set(key, { bytes: new Uint8Array(value), meta: options?.customMetadata ?? {} });
-    return {};
-  }
-
-  async get(key: string) {
-    const found = this.objects.get(key);
-    if (!found) return null;
-    return { body: new Blob([found.bytes]).stream(), size: found.bytes.byteLength };
-  }
 }
 
 const UPLOADS = (org = ORG_A_PUBLIC) => `/v1/organizations/${org}/attachments`;
@@ -143,6 +127,47 @@ describe("Attachments", () => {
 
   it("needs a signed-in actor", async () => {
     expect((await call(env, "GET", ONE(`att_${"0".repeat(32)}`), null)).status).toBe(401);
+  });
+
+  describe("UP-20: deleting", () => {
+    async function upload(by: string): Promise<string> {
+      const res = await call(env, "POST", UPLOADS(), by, new Uint8Array(randomBytes(64)));
+      return (await json<{ data: CreateAttachmentResponse }>(res)).data.id;
+    }
+
+    it("its uploader deletes it; after that it is gone for everyone", async () => {
+      const id = await upload(ALICE);
+      const res = await call(env, "DELETE", ONE(id), ALICE);
+      expect(res.status).toBe(200);
+      expect((await json<{ data: { deleted: boolean } }>(res)).data).toEqual({ deleted: true });
+      expect(bucket.objects.size).toBe(0);
+      expect((await call(env, "GET", ONE(id), BOB)).status).toBe(404);
+    });
+
+    it("nobody else may: another member gets 404 and the attachment stays", async () => {
+      const id = await upload(ALICE);
+      const res = await call(env, "DELETE", ONE(id), BOB);
+      expect(res.status).toBe(404);
+      expect(bucket.objects.size).toBe(1);
+      expect((await call(env, "GET", ONE(id), BOB)).status).toBe(200);
+    });
+
+    it("a repeat, an unknown id and another workspace's path all get the same 404", async () => {
+      const id = await upload(ALICE);
+      expect((await call(env, "DELETE", ONE(id), ALICE)).status).toBe(200);
+      expect((await call(env, "DELETE", ONE(id), ALICE)).status).toBe(404);
+      expect((await call(env, "DELETE", ONE(`att_${"0".repeat(32)}`), ALICE)).status).toBe(404);
+      const other = await upload(ALICE);
+      expect((await call(env, "DELETE", ONE(other, ORG_B_PUBLIC), ALICE)).status).toBe(404);
+      expect(bucket.objects.size).toBe(1);
+    });
+
+    it("needs a member of the workspace", async () => {
+      const id = await upload(ALICE);
+      expect((await call(env, "DELETE", ONE(id), CAROL)).status).toBe(404);
+      expect((await call(env, "DELETE", ONE(id), null)).status).toBe(401);
+      expect(bucket.objects.size).toBe(1);
+    });
   });
 
   it("answers 503 attachments_unavailable where no bucket is bound (the fallback)", async () => {

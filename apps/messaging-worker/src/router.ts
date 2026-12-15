@@ -28,7 +28,7 @@ import {
   handleGetPushConfig,
   handlePutPushSubscription,
 } from "./handlers/push.js";
-import { handleCreateAttachment, handleGetAttachment } from "./handlers/attachments.js";
+import { handleCreateAttachment, handleDeleteAttachment, handleGetAttachment } from "./handlers/attachments.js";
 import { errorResponse, notFound, methodNotAllowed } from "./http.js";
 import {
   generateRequestId,
@@ -358,6 +358,9 @@ export async function route(request: Request, env: Env, ctx?: ExecutionContext):
         return methodNotAllowed(requestId);
       case "attachment":
         if (request.method === "GET") return handleGetAttachment(env, requestId, actor, matched.orgId, matched.attachmentId);
+        if (request.method === "DELETE") {
+          return handleDeleteAttachment(env, requestId, actor, matched.orgId, matched.attachmentId);
+        }
         return methodNotAllowed(requestId);
     }
   } catch {

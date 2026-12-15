@@ -31,6 +31,12 @@ export class FakeUpNetwork {
   /** UP7: every PATCH of a profile, and every photo fetched (`viewer->owner`). */
   readonly profilePatches: { userId: string; body: unknown }[] = [];
   readonly photoFetches: string[] = [];
+  /** Attachments by id: the ciphertext and who uploaded it. Shared by everyone using these routes. */
+  readonly attachments = new Map<string, { bytes: Uint8Array; uploader: string }>();
+  /** `${userId}->${attachmentId}` for every attachment download. */
+  readonly attachmentFetches: string[] = [];
+  /** While set, attachment downloads wait for it: a test can look at the preview first. */
+  attachmentGate: Promise<void> | null = null;
 
   constructor(people: FakePerson[] = [ASHA, BEN, CHIARA]) {
     this.server = new FakeUpServer(people);
@@ -181,6 +187,34 @@ export class FakeUpNetwork {
       });
     }
     if (rest === "/invitations" && request.method() === "GET") return data({ invitations: [] });
+
+    // Attachments (UP5, UP-20): ciphertext in, ciphertext out, uploader-only delete.
+    if (rest === "/attachments" && request.method() === "POST") {
+      const bytes = request.postDataBuffer() ?? Buffer.alloc(0);
+      const id = `att_${(this.attachments.size + 1).toString(16).padStart(32, "0")}`;
+      this.attachments.set(id, { bytes: new Uint8Array(bytes), uploader: person.userId });
+      return data({ id, size: bytes.byteLength }, 201);
+    }
+    const attachmentPath = /^\/attachments\/(att_[0-9a-f]{32})$/.exec(rest);
+    if (attachmentPath) {
+      const id = attachmentPath[1]!;
+      const found = this.attachments.get(id);
+      if (request.method() === "GET") {
+        this.attachmentFetches.push(`${person.userId}->${id}`);
+        if (this.attachmentGate) await this.attachmentGate;
+        if (!found) return fail(404, "not_found", "Not found");
+        return route.fulfill({
+          status: 200,
+          headers: { ...cors, "content-type": "application/octet-stream", "cache-control": "private, max-age=31536000, immutable" },
+          body: Buffer.from(found.bytes),
+        });
+      }
+      if (request.method() === "DELETE") {
+        if (!found || found.uploader !== person.userId) return fail(404, "not_found", "Not found");
+        this.attachments.delete(id);
+        return data({ deleted: true });
+      }
+    }
 
     const result = this.server.route(person.userId, request.method(), rest, url.searchParams, body, (await request.headerValue("idempotency-key")) ?? null);
     if (result === "network") return route.abort("connectionreset");

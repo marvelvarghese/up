@@ -3,15 +3,19 @@ import {
   AttachmentCache,
   AttachmentError,
   attachmentLabel,
+  THUMBNAIL_MAX_BYTES,
+  isThumbnail,
+  makeThumbnail,
   openAttachment,
   sealAttachment,
+  thumbnailUrl,
   validateAttachmentRef,
   type AttachmentRef,
 } from "@web-console-next/lib/up/attachments";
 import { WireError, decodePayload, encodePayload, type TextPayload } from "@web-console-next/lib/up/wire";
 import { previewOf } from "@web-console-next/lib/up/message-store";
 import { FakeUpServer } from "../../e2e/fake-up-server";
-import { ASHA, BEN, addDevice, settle, stopAll, thread } from "./chat-harness";
+import { ASHA, BEN, addDevice, settle, stopAll, thread, tick } from "./chat-harness";
 
 // UP5: encrypted attachments in the browser — sealing, the wire reference, and
 // a photo sent from one member to another through the real Messenger, with a
@@ -170,3 +174,161 @@ describe("UP5 sending a photo and a voice note", () => {
     expect(await thread(asha, conv.id)).toEqual([]);
   });
 });
+
+describe("UP-20 an expired photo is deleted from the server", () => {
+  it("the sender's device deletes its own attachment when the disappearing message expires; the recipient's does not try", async () => {
+    const server = new FakeUpServer([
+      { userId: ASHA, displayName: "Asha Rao", email: "asha@example.com", role: "owner" },
+      { userId: BEN, displayName: "Ben Okafor", email: "ben@example.com", role: "viewer" },
+    ]);
+    const asha = await addDevice(server, ASHA);
+    const ben = await addDevice(server, BEN);
+    const bucket = new Map<string, Uint8Array>();
+    asha.api.uploadAttachment = async (ciphertext) => {
+      const id = `att_${(bucket.size + 1).toString(16).padStart(32, "0")}`;
+      bucket.set(id, new Uint8Array(ciphertext));
+      return { id };
+    };
+    const deletes: { by: string; id: string }[] = [];
+    let failNext = 1; // the first try fails (offline): the next sweep retries
+    asha.api.deleteAttachment = async (id) => {
+      deletes.push({ by: ASHA, id });
+      if (failNext-- > 0) throw Object.assign(new Error("offline"), { status: 0 });
+      bucket.delete(id);
+    };
+    ben.api.deleteAttachment = async (id) => {
+      deletes.push({ by: BEN, id });
+      throw Object.assign(new Error("not_found"), { status: 404 });
+    };
+
+    const conv = await asha.messenger.openDirect(BEN);
+    await asha.messenger.setDisappearing(conv.id, 30);
+    const kept = await asha.messenger.sendAttachment(conv.id, { bytes: fakePng(), kind: "image", mime: "image/png" });
+    await settle([asha, ben]);
+    expect(bucket.size).toBe(1);
+
+    // Not yet expired: nothing is deleted.
+    await asha.messenger.pruneExpired();
+    expect(deletes).toEqual([]);
+
+    for (let i = 0; i < 60; i++) tick();
+    await asha.messenger.pruneExpired();
+    await ben.messenger.pruneExpired();
+    expect(await thread(asha, conv.id)).toEqual(expect.not.arrayContaining([expect.objectContaining({ id: kept.message.id })]));
+    expect(deletes).toEqual([{ by: ASHA, id: kept.attachment.id }]);
+    expect(bucket.size).toBe(1); // that try failed
+
+    await asha.messenger.pruneExpired();
+    expect(deletes).toEqual([
+      { by: ASHA, id: kept.attachment.id },
+      { by: ASHA, id: kept.attachment.id },
+    ]);
+    expect(bucket.size).toBe(0);
+
+    // Done: later sweeps do not ask again.
+    await asha.messenger.pruneExpired();
+    expect(deletes).toHaveLength(2);
+  });
+});
+
+describe("UP-20 photo previews", () => {
+  const jpeg = (size: number) => {
+    const bytes = Buffer.alloc(size, 0x11);
+    bytes.set([0xff, 0xd8, 0xff, 0xe0]);
+    return bytes;
+  };
+  const webp = (size: number) => {
+    const bytes = Buffer.alloc(size, 0x22);
+    bytes.write("RIFF", 0, "ascii");
+    bytes.write("WEBP", 8, "ascii");
+    return bytes;
+  };
+  const ref: AttachmentRef = {
+    kind: "image",
+    id: `att_${"cd".repeat(16)}`,
+    key: Buffer.alloc(32, 7).toString("base64"),
+    digest: Buffer.alloc(32, 9).toString("base64"),
+    mime: "image/jpeg",
+    size: 2_000_000,
+    width: 4000,
+    height: 3000,
+  };
+
+  it("keeps a JPEG or WebP preview of up to 16 KiB, and it shows as a data: URL", () => {
+    for (const bytes of [jpeg(THUMBNAIL_MAX_BYTES), webp(9000)]) {
+      const thumbnail = bytes.toString("base64");
+      expect(validateAttachmentRef({ ...ref, thumbnail }).thumbnail).toBe(thumbnail);
+    }
+    expect(thumbnailUrl(jpeg(100).toString("base64"))).toMatch(/^data:image\/jpeg;base64,/);
+    expect(thumbnailUrl(webp(100).toString("base64"))).toMatch(/^data:image\/webp;base64,/);
+  });
+
+  it("drops a preview that is too big, not a picture, not base64, or on something other than a photo, and keeps the message", () => {
+    const bad = [
+      jpeg(THUMBNAIL_MAX_BYTES + 1).toString("base64"),
+      Buffer.from("<svg onload=alert(1)>").toString("base64"),
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]).toString("base64"),
+      "not base64!!",
+      "",
+    ];
+    for (const thumbnail of bad) {
+      expect(isThumbnail(thumbnail)).toBe(false);
+      const checked = validateAttachmentRef({ ...ref, thumbnail });
+      expect(checked.thumbnail).toBeUndefined();
+      expect(checked.id).toBe(ref.id);
+    }
+    const voice = validateAttachmentRef({ ...ref, kind: "voice", mime: "audio/webm", thumbnail: jpeg(100).toString("base64") });
+    expect(voice.thumbnail).toBeUndefined();
+  });
+
+  it("travels inside the encrypted text payload", () => {
+    const withPreview = { ...ref, thumbnail: jpeg(8000).toString("base64") };
+    const payload: TextPayload = {
+      v: 1,
+      id: "0123456789abcdef0123456789abcdef",
+      conversationId: "cnv_0123456789abcdef0123456789abcdef",
+      sentAt: "2026-12-11T00:00:00.000Z",
+      kind: "text",
+      body: "📷 Photo",
+      attachment: withPreview,
+    };
+    expect(decodePayload(encodePayload(payload))).toEqual(payload);
+  });
+
+  it("makes the largest preview that fits, stepping size and quality down; none when nothing fits", async () => {
+    const tried: string[] = [];
+    const encode = async (size: number, quality: number, type: "image/webp" | "image/jpeg") => {
+      tried.push(`${size}@${quality}`);
+      // Bytes shrink with size and quality; this one fits at 200 px.
+      const length = Math.round(size * size * quality * 0.4);
+      const body = type === "image/webp" ? webp(Math.max(12, length)) : jpeg(Math.max(4, length));
+      return new Blob([body], { type });
+    };
+    const thumbnail = await makeThumbnail(encode);
+    expect(thumbnail).toBeDefined();
+    expect(isThumbnail(thumbnail!)).toBe(true);
+    expect(Buffer.from(thumbnail!, "base64").length).toBeLessThanOrEqual(THUMBNAIL_MAX_BYTES);
+    expect(tried[0]).toBe("320@0.86");
+
+    const huge = async (_size: number, _quality: number, type: "image/webp" | "image/jpeg") =>
+      new Blob([jpeg(THUMBNAIL_MAX_BYTES * 4)], { type });
+    expect(await makeThumbnail(huge)).toBeUndefined();
+  });
+
+  it("goes with the photo to the recipient", async () => {
+    const server = new FakeUpServer([
+      { userId: ASHA, displayName: "Asha Rao", email: "asha@example.com", role: "owner" },
+      { userId: BEN, displayName: "Ben Okafor", email: "ben@example.com", role: "viewer" },
+    ]);
+    const asha = await addDevice(server, ASHA);
+    const ben = await addDevice(server, BEN);
+    asha.api.uploadAttachment = async () => ({ id: `att_${"ef".repeat(16)}` });
+    const conv = await asha.messenger.openDirect(BEN);
+    const thumbnail = jpeg(12_000).toString("base64");
+    await asha.messenger.sendAttachment(conv.id, { bytes: fakePng(), kind: "image", mime: "image/png", width: 30, height: 20, thumbnail });
+    await settle([asha, ben]);
+    const [photo] = await thread(ben, conv.id);
+    expect(photo?.attachment?.thumbnail).toBe(thumbnail);
+  });
+});
+
