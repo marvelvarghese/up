@@ -6,7 +6,7 @@ the code departed from the epic's README.
 | Task | State | PR |
 |---|---|---|
 | HD-1 — strict CSP, integrity, build provenance | Merged | #23 |
-| HD-2 — Firefox, Safari, mobile browsers | Built; CI runs the suite on five engines | HD-2 |
+| HD-2 — Firefox, Safari, mobile browsers | Merged; CI runs the suite on five engines | #24 |
 | HD-3 — threat model, review, abuse limits | Merged; tests only, no runtime change | #25 |
 | HD-4 — observability and runbooks | Merged | #26 |
 
