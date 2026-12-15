@@ -5,6 +5,8 @@ import { createSqlExecutor } from "@saas/db/d1";
 import { createMembershipRepository } from "@saas/db/membership";
 import { createEventsRepository } from "@saas/db/events";
 import { successResponse, errorResponse, validationError } from "../http.js";
+import { fetchUserPhones } from "../identity-client.js";
+import { isPhonePlaceholderEmail, phoneInvitationAddress } from "@saas/contracts/auth";
 import { parseOrgPublicId, orgPublicId, invitationPublicId, memberPublicId, hashToken } from "../ids.js";
 import {
   enqueueNotification,
@@ -21,6 +23,8 @@ export interface AcceptActorContext {
 const TOKEN_RE = /^[0-9a-f]{64}$/;
 
 export interface AcceptInvitationDeps {
+  /** The caller's verified numbers (up-phone PH-4): a link to an invitation for a number works for whoever holds it. */
+  fetchPhones?: (userId: string) => Promise<string[]>;
   repo: Pick<MembershipRepository, "acceptInvitation">;
   eventsRepo?: Pick<EventsRepository, "appendEventWithAudit">;
   hashToken?: (raw: string) => Promise<string>;
@@ -103,6 +107,12 @@ export async function handleAcceptInvitation(
   const roleAssignmentId = crypto.randomUUID();
   const genId = deps?.generateId ?? (() => randomHex(16));
 
+  // Every address the invitation can be for: the caller's email, and each of
+  // their verified numbers as an invitation address (up-phone PH-4).
+  const fetchPhones = deps?.fetchPhones ?? ((id: string) => fetchUserPhones(env.IDENTITY_WORKER, id, requestId));
+  const phones = deps && !deps.fetchPhones ? [] : await fetchPhones(actor.subjectId);
+  const addresses = [actor.email.toLowerCase(), ...phones.map(phoneInvitationAddress)];
+
   const executor = deps ? null : createSqlExecutor(env.PLATFORM_DB!);
   try {
     if (executor && "transaction" in executor) {
@@ -110,16 +120,29 @@ export async function handleAcceptInvitation(
         const txRepo = createMembershipRepository(txExec);
         const txEventsRepo = createEventsRepository(txExec);
 
-        const result = await txRepo.acceptInvitation({
+        let result = await txRepo.acceptInvitation({
           tokenHash,
           orgId: orgUuid,
-          emailLower: actor.email.toLowerCase(),
+          emailLower: addresses[0]!,
           memberId,
           roleAssignmentId,
           subjectId: actor.subjectId,
           subjectType: actor.subjectType,
           acceptedAt: now,
         });
+        for (const address of addresses.slice(1)) {
+          if (result.ok || result.error.kind !== "not_found") break;
+          result = await txRepo.acceptInvitation({
+            tokenHash,
+            orgId: orgUuid,
+            emailLower: address,
+            memberId,
+            roleAssignmentId,
+            subjectId: actor.subjectId,
+            subjectType: actor.subjectType,
+            acceptedAt: now,
+          });
+        }
 
         if (!result.ok) {
           return { result };
@@ -197,7 +220,10 @@ export async function handleAcceptInvitation(
       // redaction-safe, code-controlled fields are forwarded; the raw
       // token only ever appears on the inbound request and is hashed
       // before any persistence.
-      const enqueueFn = deps?.enqueueNotification ?? enqueueNotification;
+      // A phone-only account's email is a placeholder no inbox has (up-phone).
+      const enqueueFn = isPhonePlaceholderEmail(actor.email)
+        ? async () => ({ ok: false as const, reason: "no_binding" as const })
+        : (deps?.enqueueNotification ?? enqueueNotification);
       await enqueueFn(
         env,
         {
@@ -259,16 +285,29 @@ export async function handleAcceptInvitation(
     // Non-transactional path (unit tests with injected deps)
     const repo = deps ? deps.repo : createMembershipRepository(executor!);
 
-    const result = await repo.acceptInvitation({
+    let result = await repo.acceptInvitation({
       tokenHash,
       orgId: orgUuid,
-      emailLower: actor.email.toLowerCase(),
+      emailLower: addresses[0]!,
       memberId,
       roleAssignmentId,
       subjectId: actor.subjectId,
       subjectType: actor.subjectType,
       acceptedAt: now,
     });
+    for (const address of addresses.slice(1)) {
+      if (result.ok || result.error.kind !== "not_found") break;
+      result = await repo.acceptInvitation({
+        tokenHash,
+        orgId: orgUuid,
+        emailLower: address,
+        memberId,
+        roleAssignmentId,
+        subjectId: actor.subjectId,
+        subjectType: actor.subjectType,
+        acceptedAt: now,
+      });
+    }
 
     if (!result.ok) {
       const err = result.error;
@@ -331,7 +370,7 @@ export async function handleAcceptInvitation(
     // explicitly injected a notifications client. The default deps path
     // (older unit tests that predate notifications) MUST NOT attempt an
     // enqueue. Mirrors the create-invitation pattern.
-    if (deps?.enqueueNotification) {
+    if (deps?.enqueueNotification && !isPhonePlaceholderEmail(actor.email)) {
       await deps.enqueueNotification(
         env,
         {

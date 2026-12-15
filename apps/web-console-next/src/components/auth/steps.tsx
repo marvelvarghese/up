@@ -216,7 +216,8 @@ export function PhoneStep({
   number: string;
   onNumberChange: (value: string) => void;
   onSubmit: () => void;
-  onBack: () => void;
+  /** Omit for no back arrow. */
+  onBack?: () => void;
   busy: boolean;
   error: string | null;
   /** Shown while the server still offers email sign-in; null hides the link. */
@@ -235,7 +236,7 @@ export function PhoneStep({
       <StepScreen
         title="Enter your phone number"
         titleId="phone-title"
-        onBack={onBack}
+        {...(onBack ? { onBack } : {})}
         testId="phone-step"
         footer={
           <PillButton type="submit" loading={busy} data-testid="phone-next">

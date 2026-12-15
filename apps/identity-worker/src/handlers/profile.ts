@@ -1,7 +1,7 @@
 import type { Env } from "../env.js";
-import type { IdentityRepository, ProfilePhotoRepository } from "@saas/db/identity";
+import type { IdentityRepository, PhoneRepository, ProfilePhotoRepository } from "@saas/db/identity";
 import { createSqlExecutor } from "@saas/db/d1";
-import { createIdentityRepository, createProfilePhotoRepository } from "@saas/db/identity";
+import { createIdentityRepository, createPhoneRepository, createProfilePhotoRepository } from "@saas/db/identity";
 import { ownPhotoPath } from "@saas/contracts/people";
 import { validateAbout } from "../profile-photo.js";
 import { createAuthService } from "../services/auth.js";
@@ -17,6 +17,8 @@ export interface HandleProfileDeps {
   repo?: IdentityRepository;
   /** The photo table; defaults to the live one when the database is. */
   photos?: Pick<ProfilePhotoRepository, "getPhotoVersion">;
+  /** The verified numbers (up-phone PH-4); defaults to the live table when the database is. */
+  phones?: Pick<PhoneRepository, "listPhonesForUser">;
 }
 
 export async function handleProfile(
@@ -63,7 +65,16 @@ export async function handleProfile(
         const version = await timings.measure("photo", () => photos.getPhotoVersion(userUuid));
         photo = version.ok && version.value ? { url: ownPhotoPath(version.value), version: version.value } : null;
       }
-      const user = photo === undefined ? result.user : { ...result.user, photo };
+      // The person's own verified numbers (up-phone PH-4), so the client
+      // knows whether to ask them to add one.
+      const phoneRepo = deps?.phones ?? (executor ? createPhoneRepository(executor) : null);
+      let phones: string[] | undefined;
+      if (phoneRepo && userUuid) {
+        const listed = await timings.measure("phones", () => phoneRepo.listPhonesForUser(userUuid));
+        if (listed.ok) phones = listed.value;
+      }
+      const withPhoto = photo === undefined ? result.user : { ...result.user, photo };
+      const user = phones === undefined ? withPhoto : { ...withPhoto, phones };
       return withTimings(successResponse({ user }, requestId, 200), requestId, route, timings);
     }
 

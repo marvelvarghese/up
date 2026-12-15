@@ -18,7 +18,8 @@ import {
   buildIdempotencyKey,
   type EnqueueNotificationResult,
 } from "@saas/notifications-client";
-import { fetchUsersByIds, type UsersByIdResult } from "../identity-client.js";
+import { fetchUserPhones, fetchUsersByIds, type UsersByIdResult } from "../identity-client.js";
+import { isPhonePlaceholderEmail, phoneInvitationAddress } from "@saas/contracts/auth";
 import { successResponse, errorResponse } from "../http.js";
 import { orgPublicId, invitationPublicId, memberPublicId, parseInvitationPublicId } from "../ids.js";
 
@@ -75,6 +76,39 @@ export interface MyInvitationsDeps {
   ) => Promise<EnqueueNotificationResult>;
   now?: () => Date;
   generateId?: () => string;
+  /** The caller's verified numbers (up-phone PH-4); defaults to asking identity. */
+  fetchPhones?: (userId: string) => Promise<string[]>;
+}
+
+/**
+ * Every address an invitation to the caller can be filed under: their email,
+ * and `<number>@phone.up.invalid` for each verified number (up-phone PH-4).
+ */
+async function recipientAddresses(
+  env: Env,
+  requestId: string,
+  actor: InvitationActor,
+  emailLower: string,
+  deps?: MyInvitationsDeps,
+): Promise<string[]> {
+  const fetchPhones = deps?.fetchPhones ?? ((id: string) => fetchUserPhones(env.IDENTITY_WORKER, id, requestId));
+  const phones = deps && !deps.fetchPhones ? [] : await fetchPhones(actor.subjectId);
+  return [emailLower, ...phones.map(phoneInvitationAddress)];
+}
+
+/** The invitation, if it is addressed to one of the caller's addresses, and which one. */
+async function findForRecipient(
+  repo: RepoSlice,
+  invitationUuid: string,
+  addresses: string[],
+): Promise<{ found: Awaited<ReturnType<RepoSlice["getInvitationForRecipient"]>>; address: string }> {
+  let last: Awaited<ReturnType<RepoSlice["getInvitationForRecipient"]>> | null = null;
+  for (const address of addresses) {
+    const found = await repo.getInvitationForRecipient(invitationUuid, address);
+    if (found.ok || found.error.kind !== "not_found") return { found, address };
+    last = found;
+  }
+  return { found: last!, address: addresses[0]! };
 }
 
 /** Shown when the inviter's account cannot be named (an API key, or identity is unreachable). */
@@ -141,10 +175,22 @@ export async function handleListMyInvitations(
   const executor = deps ? null : createSqlExecutor(env.PLATFORM_DB!);
   try {
     const repo = deps ? deps.repo : createMembershipRepository(executor!);
-    const result = await repo.listPendingInvitationsForEmail(person.emailLower, actor.subjectId, now);
-    if (!result.ok) {
-      return errorResponse("internal_error", "An unexpected error occurred", 500, requestId);
+    const addresses = await recipientAddresses(env, requestId, actor, person.emailLower, deps);
+    type Pending = Extract<Awaited<ReturnType<RepoSlice["listPendingInvitationsForEmail"]>>, { ok: true }>["value"];
+    const rows: Pending = [];
+    const seen = new Set<string>();
+    for (const address of addresses) {
+      const listed = await repo.listPendingInvitationsForEmail(address, actor.subjectId, now);
+      if (!listed.ok) {
+        return errorResponse("internal_error", "An unexpected error occurred", 500, requestId);
+      }
+      for (const row of listed.value) {
+        if (seen.has(row.invitation.id)) continue;
+        seen.add(row.invitation.id);
+        rows.push(row);
+      }
     }
+    const result = { ok: true as const, value: rows };
 
     // Who invited me, by name: one call for every inviter on the list. If
     // identity cannot answer, the invitations are still shown, unsigned: a
@@ -242,7 +288,8 @@ export async function handleAcceptMyInvitation(
     const events = deps ? (deps.eventsRepo ?? null) : createEventsRepository(executor!);
 
     // Mine, or not there at all.
-    const found = await repo.getInvitationForRecipient(invitationUuid, person.emailLower);
+    const addresses = await recipientAddresses(env, requestId, actor, person.emailLower, deps);
+    const { found, address } = await findForRecipient(repo, invitationUuid, addresses);
     if (!found.ok) {
       if (found.error.kind === "not_found") {
         return errorResponse("not_found", "Invitation not found", 404, requestId);
@@ -271,7 +318,7 @@ export async function handleAcceptMyInvitation(
     // statement that accepts, not only in the reads above.
     const accepted = await repo.acceptInvitationById({
       invitationId: invitationUuid,
-      emailLower: person.emailLower,
+      emailLower: address,
       memberId: crypto.randomUUID(),
       roleAssignmentId: crypto.randomUUID(),
       subjectId: actor.subjectId,
@@ -283,7 +330,7 @@ export async function handleAcceptMyInvitation(
       switch (accepted.error.kind) {
         case "already_accepted": {
           // Lost a race with our own retry: answer as the winner did.
-          const again = await repo.getInvitationForRecipient(invitationUuid, person.emailLower);
+          const again = await repo.getInvitationForRecipient(invitationUuid, address);
           if (again.ok) return alreadyAccepted(repo, again.value.invitation, again.value.organization, actor, requestId);
           return errorResponse("not_found", "Invitation not found", 404, requestId);
         }
@@ -335,7 +382,8 @@ export async function handleAcceptMyInvitation(
     // The same best-effort "you have joined" email the token path sends; it
     // carries ids and a role, nothing secret.
     const enqueue = deps ? deps.enqueueNotification : enqueueNotification;
-    if (enqueue) {
+    // A phone-only account's email is a placeholder no inbox has (up-phone).
+    if (enqueue && !isPhonePlaceholderEmail(person.emailLower)) {
       await enqueue(
         env,
         {
@@ -414,7 +462,8 @@ export async function handleDeclineMyInvitation(
     const repo = deps ? deps.repo : createMembershipRepository(executor!);
     const events = deps ? (deps.eventsRepo ?? null) : createEventsRepository(executor!);
 
-    const found = await repo.getInvitationForRecipient(invitationUuid, person.emailLower);
+    const addresses = await recipientAddresses(env, requestId, actor, person.emailLower, deps);
+    const { found, address } = await findForRecipient(repo, invitationUuid, addresses);
     if (!found.ok) {
       if (found.error.kind === "not_found") {
         return errorResponse("not_found", "Invitation not found", 404, requestId);
@@ -437,13 +486,13 @@ export async function handleDeclineMyInvitation(
       return successResponse(declined, requestId, 200);
     }
 
-    const result = await repo.declineInvitation(invitationUuid, person.emailLower, now);
+    const result = await repo.declineInvitation(invitationUuid, address, now);
     if (!result.ok) {
       if (result.error.kind === "not_found") {
         // Changed under us between the read and the write: it is no longer
         // pending either way, which is what the caller asked for unless it was
         // accepted meanwhile.
-        const again = await repo.getInvitationForRecipient(invitationUuid, person.emailLower);
+        const again = await repo.getInvitationForRecipient(invitationUuid, address);
         if (again.ok && again.value.invitation.acceptedAt !== null) {
           return errorResponse("conflict", "This invitation was already accepted", 409, requestId);
         }

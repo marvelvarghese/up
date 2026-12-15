@@ -6,7 +6,7 @@ import {
   type BatchUsersResponse,
 } from "@saas/contracts/people";
 import { createSqlExecutor } from "@saas/db/d1";
-import { createIdentityRepository } from "@saas/db/identity";
+import { createIdentityRepository, createPhoneRepository, type PhoneRepository } from "@saas/db/identity";
 import { successResponse, errorResponse, validationError } from "../http.js";
 import { parseOrgPublicId, parseUserPublicId, userPublicId } from "../ids.js";
 
@@ -43,7 +43,11 @@ const ALLOWED_INTERNAL_CALLERS: ReadonlySet<string> = new Set([
 
 export interface InternalUsersBatchDeps {
   repo?: Pick<IdentityRepository, "getUsersByIds">;
+  phones?: Pick<PhoneRepository, "listPhonesForUser">;
 }
+
+/** With `includePhones`, at most this many ids: it is for "whose invitations are these", one person at a time. */
+const PHONES_BATCH_MAX = 10;
 
 export async function handleInternalUsersBatch(
   request: Request,
@@ -65,7 +69,7 @@ export async function handleInternalUsersBatch(
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     return validationError(requestId, { body: ["Must be a JSON object"] });
   }
-  const { userIds, orgId } = body as { userIds?: unknown; orgId?: unknown };
+  const { userIds, orgId, includePhones } = body as { userIds?: unknown; orgId?: unknown; includePhones?: unknown };
   if (!Array.isArray(userIds) || userIds.some((id) => typeof id !== "string")) {
     return validationError(requestId, { userIds: ["Must be an array of user ids"] });
   }
@@ -76,6 +80,10 @@ export async function handleInternalUsersBatch(
   const photoOrg = typeof orgId === "string" ? orgId : null;
   if (userIds.length > INTERNAL_USERS_BATCH_MAX) {
     return validationError(requestId, { userIds: [`At most ${INTERNAL_USERS_BATCH_MAX} ids per call`] });
+  }
+  const withPhones = includePhones === true;
+  if (withPhones && userIds.length > PHONES_BATCH_MAX) {
+    return validationError(requestId, { userIds: [`At most ${PHONES_BATCH_MAX} ids with includePhones`] });
   }
 
   // An id that is not a user id names nobody; it is dropped, as an unknown
@@ -100,6 +108,17 @@ export async function handleInternalUsersBatch(
     if (!result.ok) {
       return errorResponse("internal_error", "An unexpected error occurred", 500, requestId);
     }
+    // A person's numbers, only for the caller that asked (membership,
+    // matching invitations addressed to a number). The directory never asks.
+    const phones = new Map<string, string[]>();
+    if (withPhones) {
+      const phoneRepo = deps?.phones ?? createPhoneRepository(executor!);
+      for (const user of result.value) {
+        const listed = await phoneRepo.listPhonesForUser(user.id);
+        if (!listed.ok) return errorResponse("internal_error", "An unexpected error occurred", 500, requestId);
+        phones.set(user.id, listed.value);
+      }
+    }
     const users = result.value.map((user) => {
       const id = userPublicId(user.id);
       return {
@@ -111,6 +130,7 @@ export async function handleInternalUsersBatch(
           photoOrg && user.photoVersion
             ? { url: memberPhotoPath(photoOrg, id, user.photoVersion), version: user.photoVersion }
             : null,
+        ...(withPhones ? { phones: phones.get(user.id) ?? [] } : {}),
       };
     });
     return successResponse<BatchUsersResponse>({ users }, requestId, 200);

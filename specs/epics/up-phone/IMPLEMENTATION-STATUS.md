@@ -7,7 +7,7 @@ the code departed from `design.md`.
 |---|---|---|
 | PH0: the spec | Merged | #46 |
 | PH1: sign in with a code by text | Built: the routes (PH-2) and the page (PH-3). A real text on stage waits for the owner's Twilio secrets; test numbers sign in today | #49, #50 |
-| PH2: everyone has a number | Not started | |
+| PH2: everyone has a number | Built (PH-4) | #51 |
 | PH3: phone only | Not started | |
 
 ## PH-2: the routes
@@ -68,3 +68,36 @@ the code departed from `design.md`.
   the lockfile unchanged.
 - **The country picker is the platform's `<select>`**, so it searches by
   typing on desktop and opens the native wheel on phones.
+
+## PH-4: everyone has a number; invitations by number
+
+- `GET /v1/auth/profile` now lists the account's verified numbers
+  (`user.phones`). The messenger asks an account with none for one after
+  sign-in ("Add your mobile number", the same steps as sign-in against
+  `/v1/auth/phone/add/*`); while email sign-in is on, "Not now" waits until
+  the next session. Settings → Account → Phone number lists them and adds
+  another.
+- An invitation names an email or a number (`{ phone, role }`). Invitations
+  to a number are not emailed or texted: the inviter gets the link to share
+  (`delivery.mode = "share"`), and the person finds the invitation in Up when
+  they sign in with that number. Accepting by id and by link, and declining,
+  match the caller's email and each of their numbers.
+- A phone-only account is never emailed (the invitation-accepted email
+  skips it), its placeholder email is hidden in the console, it confirms
+  account deletion by typing DELETE, and email sign-in refuses the
+  placeholder (on stage, where email codes come back in the response, that
+  would otherwise have been a way into a phone account).
+- Tests: `tests/membership-worker/src/phone-invitations.test.ts` (7, through
+  the real edge, identity and membership on SQLite); e2e: invite by number
+  and the add-your-number screen (`e2e/messenger.spec.ts`).
+
+### Departures from `design.md`
+
+- **No migration for invitations by number** (design §7 had a
+  `phone_e164` column). An invitation to a number is filed under the address
+  `+447700900123@phone.up.invalid`, so every existing query, index and the
+  single-use, expiry and seat rules apply unchanged; `phoneOfInvitationAddress()`
+  reads the number back for display.
+- **Membership asks identity for the caller's numbers** (the internal batch
+  route with `includePhones`, one person at a time) rather than the edge
+  forwarding them on every request.

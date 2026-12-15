@@ -77,3 +77,29 @@ export async function fetchUsersByIds(
   }
   return { ok: true, users };
 }
+
+/**
+ * The verified mobile numbers on one account (up-phone PH-4), so the
+ * invitations addressed to a number can be matched to the person holding it.
+ * Fails closed to no numbers: their email invitations still show.
+ */
+export async function fetchUserPhones(
+  identityWorker: Fetcher | undefined,
+  userId: string,
+  requestId: string,
+): Promise<string[]> {
+  if (!identityWorker || !userId.startsWith("usr_")) return [];
+  try {
+    const response = await identityWorker.fetch(`https://identity.internal${INTERNAL_USERS_BATCH_PATH}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-request-id": requestId, "x-internal-caller": INTERNAL_CALLER },
+      body: JSON.stringify({ userIds: [userId], includePhones: true }),
+    });
+    if (!response.ok) return [];
+    const parsed = (await response.json()) as { data?: { users?: { id?: unknown; phones?: unknown }[] } };
+    const user = parsed.data?.users?.find((u) => u.id === userId);
+    return Array.isArray(user?.phones) ? user.phones.filter((p): p is string => typeof p === "string") : [];
+  } catch {
+    return [];
+  }
+}
