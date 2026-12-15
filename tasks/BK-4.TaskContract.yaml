@@ -1,0 +1,22 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: BK-4
+  title: "Backup: phone-to-phone transfer"
+spec:
+  goal: "Two devices of the same person move the history by QR through an encrypted relay."
+  affects:
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "apps/web-console-next/**"
+    - "apps/mobile/**"
+    - "tests/**"
+    - "specs/epics/up-backup/**"
+    - "pnpm-lock.yaml"
+    - "apps/messaging-worker/**"
+    - "apps/api-edge/**"
+    - "tasks/BK-4.TaskContract.yaml"
+  doneWhen:
+    - "the new device shows a QR, the old scans it and the history arrives"
+    - "the relay stores only ciphertext and expires in 15 minutes"
+  gates: []

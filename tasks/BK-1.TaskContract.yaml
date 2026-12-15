@@ -1,0 +1,14 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: BK-1
+  title: "Backup: the spec"
+spec:
+  goal: "The up-backup doc set and task contracts are on main."
+  affects:
+    - "specs/epics/up-backup/**"
+    - "tasks/BK-*.TaskContract.yaml"
+    - "tasks/BK-1.TaskContract.yaml"
+  doneWhen:
+    - "the doc set and the BK task contracts are merged"
+  gates: []
