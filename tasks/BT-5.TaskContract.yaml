@@ -1,0 +1,26 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: BT-5
+  title: "Bots: Bot Studio"
+spec:
+  goal: "Owners make and configure bots in a separate site."
+  affects:
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "packages/db/**"
+    - "apps/api-edge/**"
+    - "apps/bots-worker/**"
+    - "tests/**"
+    - "specs/epics/up-bots/**"
+    - "intent.yaml"
+    - ".github/workflows/**"
+    - "apps/bot-studio/**"
+    - "apps/web-console-next/**"
+    - "pnpm-workspace.yaml"
+    - "package.json"
+    - "tasks/BT-5.TaskContract.yaml"
+  doneWhen:
+    - "the Studio site deploys to its own URL on stage and prod"
+    - "an owner signs in, creates a bot, sets photo, commands and access, and reveals or rotates the token"
+  gates: []

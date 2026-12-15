@@ -1,0 +1,25 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: BT-3
+  title: "Bots: bot chats in the messenger"
+spec:
+  goal: "People open bot chats from a link or search and chat with bots in the messenger, with buttons and the command menu."
+  affects:
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "packages/db/**"
+    - "apps/api-edge/**"
+    - "apps/bots-worker/**"
+    - "tests/**"
+    - "specs/epics/up-bots/**"
+    - "intent.yaml"
+    - ".github/workflows/**"
+    - "apps/web-console-next/**"
+    - "apps/mobile/**"
+    - "tasks/BT-3.TaskContract.yaml"
+  doneWhen:
+    - "/b/<name> opens a bot chat with Start"
+    - "bot chats appear in the chat list with a badge and the not-encrypted banner"
+    - "messages and button presses reach the bot's updates"
+  gates: []

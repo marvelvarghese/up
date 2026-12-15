@@ -1,0 +1,24 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: BT-6
+  title: "Bots: AI bots"
+spec:
+  goal: "A bot answers with Claude using the owner's key, persona and knowledge, with a playground in Studio."
+  affects:
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "packages/db/**"
+    - "apps/api-edge/**"
+    - "apps/bots-worker/**"
+    - "tests/**"
+    - "specs/epics/up-bots/**"
+    - "intent.yaml"
+    - ".github/workflows/**"
+    - "apps/bot-studio/**"
+    - "tasks/BT-6.TaskContract.yaml"
+  doneWhen:
+    - "an AI bot answers with its persona and knowledge (fake Anthropic API in tests)"
+    - "the key is stored wrapped and never returned"
+    - "the playground runs the same turn"
+  gates: []

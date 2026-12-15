@@ -1,0 +1,23 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: BT-2
+  title: "Bots: the registry and tokens"
+spec:
+  goal: "A new bots worker keeps bots with public @names, tokens, commands and photos, reachable through the edge."
+  affects:
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "packages/db/**"
+    - "apps/api-edge/**"
+    - "apps/bots-worker/**"
+    - "tests/**"
+    - "specs/epics/up-bots/**"
+    - "intent.yaml"
+    - ".github/workflows/**"
+    - "tasks/BT-2.TaskContract.yaml"
+  doneWhen:
+    - "apps/bots-worker deploys to stage and prod"
+    - "an owner creates, edits, rotates the token of, and deletes a bot through /v1/bots"
+    - "anyone signed in finds a bot by name"
+  gates: []
