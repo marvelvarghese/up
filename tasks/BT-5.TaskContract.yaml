@@ -20,6 +20,8 @@ spec:
     - "pnpm-workspace.yaml"
     - "package.json"
     - "tasks/BT-5.TaskContract.yaml"
+    - "pnpm-lock.yaml"
+    - ".gitignore"
   doneWhen:
     - "the Studio site deploys to its own URL on stage and prod"
     - "an owner signs in, creates a bot, sets photo, commands and access, and reveals or rotates the token"

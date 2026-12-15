@@ -15,6 +15,7 @@ import type {
   ListBotChatsResponse,
   SendBotMessageRequest,
   StartBotChatRequest,
+  BotWebhookInfo,
 } from "@saas/contracts/bots";
 import type { BinaryResponse, RequestOptions, Transport } from "./transport.js";
 
@@ -147,5 +148,21 @@ export class BotsClient {
 
   leaveChat(botId: string, opts: RequestOptions = {}): Promise<{ left: true }> {
     return this.transport.request<{ left: true }>({ method: "DELETE", path: `/v1/bots/chats/${encodeURIComponent(botId)}` }, opts);
+  }
+
+  /** The bot's webhook, as its owner sets it in Studio (BT-5). The secret is never read back. */
+  getWebhook(botId: string, opts: RequestOptions = {}): Promise<BotWebhookInfo> {
+    return this.transport.request<BotWebhookInfo>({ method: "GET", path: `/v1/bots/${encodeURIComponent(botId)}/webhook` }, opts);
+  }
+
+  setWebhook(
+    botId: string,
+    input: { url: string | null; secretToken?: string; dropPending?: boolean },
+    opts: RequestOptions = {},
+  ): Promise<BotWebhookInfo> {
+    return this.transport.request<BotWebhookInfo>(
+      { method: "PUT", path: `/v1/bots/${encodeURIComponent(botId)}/webhook`, body: input },
+      opts,
+    );
   }
 }

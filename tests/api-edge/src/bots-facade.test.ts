@@ -26,3 +26,15 @@ describe("bots routes at the edge", () => {
     expect(isBotsRoute(`/bot${token}/getMe`)).toBe(false);
   });
 });
+
+import { isAllowedOrigin } from "../../../apps/api-edge/src/cors";
+
+describe("Bot Studio's origin (BT-5)", () => {
+  it("is allowed by the edge of its own environment only", () => {
+    const studio = (env: string) => `https://up-bot-studio-${env}.cookpool.workers.dev`;
+    expect(isAllowedOrigin(studio("stage"), { ENVIRONMENT: "stage" } as never)).toBe(true);
+    expect(isAllowedOrigin(studio("prod"), { ENVIRONMENT: "prod" } as never)).toBe(true);
+    expect(isAllowedOrigin(studio("stage"), { ENVIRONMENT: "prod" } as never)).toBe(false);
+    expect(isAllowedOrigin("https://up-bot-studio-stage.evil.workers.dev", { ENVIRONMENT: "stage" } as never)).toBe(false);
+  });
+});

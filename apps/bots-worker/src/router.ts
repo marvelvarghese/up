@@ -19,6 +19,7 @@ import {
 } from "./handlers/registry.js";
 import { leaveChat, listChats, pressButton, readMessages, sendMessage, startChat } from "./handlers/chats.js";
 import { handleBotApi, parseBotApiPath } from "./handlers/bot-api.js";
+import { getWebhook, putWebhook } from "./handlers/owner-webhook.js";
 
 const BOTS = "/v1/bots";
 const SEARCH = "/v1/bots/search";
@@ -27,6 +28,7 @@ const BOT_RE = /^\/v1\/bots\/(bot_[0-9a-f]{32})$/;
 const TOKEN_RE = /^\/v1\/bots\/(bot_[0-9a-f]{32})\/token$/;
 const COMMANDS_RE = /^\/v1\/bots\/(bot_[0-9a-f]{32})\/commands$/;
 const PHOTO_RE = /^\/v1\/bots\/(bot_[0-9a-f]{32})\/photo$/;
+const WEBHOOK_RE = /^\/v1\/bots\/(bot_[0-9a-f]{32})\/webhook$/;
 const CHATS = "/v1/bots/chats";
 const CHAT_RE = /^\/v1\/bots\/chats\/(bot_[0-9a-f]{32})$/;
 const CHAT_START_RE = /^\/v1\/bots\/chats\/(bot_[0-9a-f]{32})\/start$/;
@@ -141,6 +143,13 @@ export async function route(request: Request, env: Env, deps: RouteDeps = {}): P
     if ((m = COMMANDS_RE.exec(pathname))) {
       if (method !== "PUT") return methodNotAllowed(requestId);
       return await setCommands(request, requestId, actor, m[1]!, d);
+    }
+    if ((m = WEBHOOK_RE.exec(pathname))) {
+      const inboxes = deps.inboxes ?? env.BOT_INBOX;
+      if (!inboxes) return errorResponse("internal_error", "Bot inboxes unavailable", 503, requestId);
+      if (method === "GET") return await getWebhook(requestId, actor, m[1]!, { repo, inboxes });
+      if (method === "PUT") return await putWebhook(request, requestId, actor, m[1]!, { repo, inboxes });
+      return methodNotAllowed(requestId);
     }
     if ((m = PHOTO_RE.exec(pathname))) {
       if (method === "GET") return await getPhoto(request, requestId, m[1]!, d);

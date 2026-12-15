@@ -1,0 +1,70 @@
+apiVersion: sourceplane.io/v1
+kind: Component
+metadata:
+  name: bot-studio
+  description: Up Bot Studio (up-bots) — the separate site where people make and configure bots; a Vite single-page app served as Workers static assets
+spec:
+  type: cloudflare-workers-assets-turbo
+  lifecycle: production
+  owner: platform
+  docs:
+    overview: docs/overview.md
+    pages:
+      - { path: docs/architecture.md, role: architecture, title: Architecture }
+      - { path: docs/runbook.md, role: runbook, title: Runbook }
+  domain: starter-ui
+  path: apps/bot-studio
+  # Studio calls only api-edge at runtime; nothing it deploys waits on it.
+  subscribe:
+    environments:
+      - name: dev
+        profile: verify
+      - name: stage
+        dependencyRules:
+          - mode: advisory
+            when:
+              triggerRef: github-pull-request
+        profile: verify
+        profileRules:
+          - profile: deploy
+            when:
+              triggerRef: github-push-main
+      - name: prod
+        dependencyRules:
+          - mode: advisory
+            when:
+              triggerRef: github-pull-request
+        profile: verify
+        profileRules:
+          - profile: deploy
+            when:
+              triggerRef: github-push-main
+  parameters:
+    nodeVersion: "22"
+    pnpmVersion: "10.12.1"
+
+    workspaceDir: ../..
+    appDir: .
+
+    turboFilter: "@saas/bot-studio"
+    wranglerConfig: wrangler.jsonc
+
+    # worker/index.ts adds the security headers and serves dist/ (the Vite
+    # build) through the ASSETS binding, index.html for every unknown path.
+    workerEntrypoint: worker/index.ts
+    assetsDir: dist
+
+    # up-bot-studio-{dev,stage,prod}: the app finds its api-edge from its name.
+    workerName: up-bot-studio
+    environmentAwareWorkerName: true
+    workersDevSubdomain: cookpool
+
+    installCommand: pnpm install --frozen-lockfile
+    buildCommand: pnpm exec turbo run build --filter=@saas/bot-studio
+
+    smokeCommand: "html=$(curl -sfL \"${DEPLOYED_URL}/\") && echo \"${html}\" | grep -q '<title>Up Bot Studio</title>'"
+  labels:
+    team: platform
+    layer: delivery
+    surface: bot-studio
+    runtime: cloudflare
