@@ -108,6 +108,9 @@ export interface FakeDeviceLink {
 
 const LINK_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 
+/** The workspace the fake server plays (its internal UUID): direct conversation ids are derived from it. */
+export const FAKE_ORG_UUID = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+
 export class FakeUpServer {
   readonly people = new Map<string, FakePerson>();
   /** UP7: about lines and photos by person, and live Status items (ciphertext only). */
@@ -301,7 +304,8 @@ export class FakeUpServer {
     const other = String(body.userId);
     if (other === caller || !this.isMember(other)) return fail(404, "not_found", "Not found");
     const pair = [caller, other].sort();
-    const id = `cnv_${createHash("sha256").update(`direct:${pair.join(":")}`).digest("hex").slice(0, 32)}`;
+    // messaging-worker's directConversationId: the same two members always get the same id (the mesh relies on it).
+    const id = `cnv_${createHash("sha256").update(`up:direct:v1\n${FAKE_ORG_UUID}\n${pair[0]}\n${pair[1]}`).digest("hex").slice(0, 32)}`;
     const existing = this.conversations.get(id);
     if (existing) return ok({ conversation: this.publicConversation(existing) });
     const conversation: FakeConversation = { id, kind: "direct", createdBy: caller, createdAt: this.iso(), members: pair };

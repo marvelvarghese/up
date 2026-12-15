@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowDown, ArrowLeft, ChevronDown, Copy, LockKeyhole, Mic, Paperclip, Reply, RotateCw, SendHorizontal, ShieldAlert, Smile, Timer, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, ChevronDown, Copy, LockKeyhole, Mic, Paperclip, Radio, Reply, RotateCw, SendHorizontal, ShieldAlert, Smile, Timer, Trash2, X } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/cn";
@@ -763,6 +763,11 @@ function Bubble({
           </>
         )}
         <span className="absolute bottom-1 right-2 flex items-center gap-0.5 text-[11px] leading-none text-muted-foreground">
+          {message.road === "mesh" && (
+            <span title="Carried over the offline mesh" aria-label="Over the mesh" data-testid="road-mesh">
+              <Radio className="h-3 w-3" aria-hidden />
+            </span>
+          )}
           <time dateTime={message.sentAt} data-testid="bubble-time">
             {time}
           </time>

@@ -9,7 +9,7 @@ the code departed from `design.md`.
 | MS1: Up in your pocket | Built and merged: the static bundle (MS-2) and the native shells (MS-3); the airplane-mode check on a real phone is still to do | #30, #33 |
 | MS2: no internet, same room | Built and merged: credentials and packs (MS-4), the protocol (MS-5), the LAN transport and the first mesh chat (MS-6); the hotspot check on real phones is still to do | #32, #34, #35 |
 | MS3: Bluetooth and hops | Built: the Bluetooth LE transport (MS-7) and relay with store-and-forward (MS-8); the phone checks (iPhone ↔ Android over Bluetooth, three phones in a line) are still to do | #36, #37 |
-| MS4: offline and online are one app | Not started | |
+| MS4: offline and online are one app | In progress: one outbox, two roads, and groups over the mesh (MS-9) built; the bridge (MS-10) next | #38 |
 | MS5: ready for the stores | Not started | |
 
 ## MS-2: the messenger as a static, offline-first bundle
@@ -142,7 +142,39 @@ icons. Nothing in it is fetched from a server, so it opens with no network.
   is delivered after 12 hours; the byte cap drops the oldest; a 20-phone mesh
   with 10 % loss delivers every message to its phone exactly once.
 
+## MS-9: one outbox, two roads
+
+- When the server cannot be reached and the mesh carries a send, the
+  messenger shows it sent (one tick) with the mesh's mark, and keeps the
+  outbox entry, with the same ciphertexts, for the server road: the devices
+  that were not nearby get it from the server when it is back. A device that
+  gets it both ways gets the same ciphertext twice and libsignal drops the
+  repeat, so it shows once. Online, a send the server took is also offered to
+  recipient devices that are nearby right now.
+- A carried entry no longer holds up the entries behind it (receipts would
+  otherwise wait for the server).
+- A direct conversation started offline is opened on the server by its first
+  send there (the same id), under a key derived from the attempt's.
+- The road mark (a small radio) on messages received or first sent over the
+  mesh. Ticks from both roads merge and never go down.
+- Groups: a group made online chats offline: sender-key messages and the
+  pairwise distribution travel over the mesh to each member device.
+- The fake server derives direct conversation ids exactly as messaging-worker
+  does.
+- Tests (`mesh-offline.test.ts`): offline, Asha's message reaches Ben's
+  phone over the mesh; online again, the outbox delivers the same ciphertexts
+  through the server, Ben's linked laptop gets it once, Ben's phone still
+  shows it once, and Asha's ticks merge; a group of three chats over the mesh
+  with no internet, every message on every phone, two ticks each.
+
 ## Departures from the design
+
+- **MS-9: group messages cross the mesh as one packet per member device**,
+  not one broadcast packet (design §7). A broadcast would reach phones that
+  are not in the group and make them try; per-device packets are simpler and
+  exact, at the cost of N copies of the ciphertext on the air.
+- **MS-9: groups cannot be made or changed offline**, as risk MS-F already
+  said: creating one needs the server's id.
 
 - **MS-6: a message the mesh carried is not also sent to the server** when it
   comes back: the recipient's other devices and the sender's own see it only
