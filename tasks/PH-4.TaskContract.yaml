@@ -1,0 +1,22 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PH-4
+  title: "Phone: existing accounts add a number; invitations by number"
+spec:
+  goal: "Every account has a verified number, and a workspace invites people by their number."
+  affects:
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "packages/db/**"
+    - "apps/api-edge/**"
+    - "tests/**"
+    - "specs/epics/up-phone/**"
+    - "apps/identity-worker/**"
+    - "apps/membership-worker/**"
+    - "apps/web-console-next/**"
+    - "tasks/PH-4.TaskContract.yaml"
+  doneWhen:
+    - "an email-only account adds a number after sign-in or in Settings and then signs in with it"
+    - "an invitation addressed to a number appears in /v1/invitations/mine for the person who verified it"
+  gates: []

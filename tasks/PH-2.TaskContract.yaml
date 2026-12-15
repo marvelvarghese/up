@@ -1,0 +1,24 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: PH-2
+  title: "Phone: sign in with a code by text (the routes)"
+spec:
+  goal: "A number signs in with a texted six-digit code: phone identities, SMS challenges, rate limits, the Twilio adapter and test numbers."
+  affects:
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "packages/db/**"
+    - "apps/api-edge/**"
+    - "tests/**"
+    - "specs/epics/up-phone/**"
+    - "apps/identity-worker/**"
+    - "apps/notifications-worker/**"
+    - "packages/notifications-client/**"
+    - "tasks/PH-2.TaskContract.yaml"
+  doneWhen:
+    - "POST /v1/auth/phone/start and /verify sign a test number in on stage"
+    - "codes are hashed, expire in five minutes and burn after five wrong tries; the per-number and per-IP limits answer 429"
+    - "the notifications worker sends SMS through a provider adapter, Twilio first"
+    - "GET /v1/auth/methods reports the enabled methods"
+  gates: []
