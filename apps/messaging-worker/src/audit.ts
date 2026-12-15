@@ -145,6 +145,37 @@ export interface MeshPackAuditInput {
  * Who fetched the workspace's offline pack (up-mesh MS-4): the public keys
  * of every device. Best-effort, like the device events.
  */
+/** A bridge handed envelopes another phone carried to the server (up-mesh MS-10): counts only. */
+export async function recordMeshBridgeEvent(executor: SqlExecutor, input: MeshPackAuditInput): Promise<void> {
+  try {
+    const result = await createEventsRepository(executor).appendEventWithAudit({
+      event: {
+        id: randomHex(16),
+        type: "mesh.bridged",
+        version: 1,
+        source: "messaging-worker",
+        occurredAt: input.occurredAt,
+        actorType: input.actor.subjectType,
+        actorId: input.actor.subjectId,
+        orgId: input.orgId,
+        subjectKind: "workspace",
+        subjectId: input.orgId,
+        subjectName: null,
+        requestId: input.requestId,
+        payload: input.payload,
+      },
+      audit: {
+        id: randomHex(16),
+        category: "messaging",
+        description: "Mesh envelopes bridged to the server",
+      },
+    });
+    if (!result.ok) throw new Error(result.error.kind);
+  } catch {
+    console.warn(JSON.stringify({ level: "warn", msg: "messaging.audit_append_failed", type: "mesh.bridged", requestId: input.requestId }));
+  }
+}
+
 export async function recordMeshPackEvent(executor: SqlExecutor, input: MeshPackAuditInput): Promise<void> {
   try {
     const result = await createEventsRepository(executor).appendEventWithAudit({

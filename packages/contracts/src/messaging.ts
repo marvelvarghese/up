@@ -764,6 +764,12 @@ export const MESH_ERROR_CODES = {
 export interface IssueMeshCredentialRequest {
   /** base64 (standard, padded) of the 32-byte X25519 public key. */
   linkKey: string;
+  /**
+   * base64 of the device's 32-byte Ed25519 public key for signing what it
+   * sends into the mesh (MS-10). Without one, a bridge cannot carry its
+   * envelopes to the server.
+   */
+  signKey?: string;
 }
 
 /**
@@ -839,4 +845,83 @@ export interface OfflinePackResponse {
   signingKeys: MeshSigningKey[];
   devices: OfflinePackDevice[];
   revocations: MeshRevocationList;
+}
+
+// ---------------------------------------------------------------------------
+// The bridge (up-mesh MS-10)
+// ---------------------------------------------------------------------------
+
+export const MESH_BRIDGE_LIMITS = {
+  /** Packets in one bridge request. */
+  maxPackets: 50,
+  /** An Ed25519 public key, raw. */
+  signKeyBytes: 32,
+} as const;
+
+/**
+ * One envelope that travelled the offline mesh, as a phone with signal hands
+ * it to the server on its sender's behalf. Everything the sender signed, plus
+ * the packet's recipient hint and time: the server works out the recipient
+ * device from the hint (the carrier never learns who it is for).
+ */
+export interface MeshBridgePacket {
+  /** base64 of the packet's 16-byte recipient hint. */
+  hint: string;
+  /** The packet's `created` (seconds): which days' hints to try. */
+  created: number;
+  conversationId: string;
+  senderUserId: string;
+  senderDeviceId: string;
+  senderDeviceNumber: number;
+  type: number;
+  /** base64, exactly the bytes the sender encrypted. */
+  ciphertext: string;
+  sentAt: string;
+  /** base64url of the sender's Ed25519 signature over `meshEnvelopeSigningText`. */
+  signature: string;
+}
+
+/** POST /v1/organizations/{org}/mesh/bridge */
+export interface MeshBridgeRequest {
+  packets: MeshBridgePacket[];
+}
+
+export type MeshBridgeOutcome =
+  | "delivered"
+  /** Signature, credential or sender not acceptable: the carrier should drop it. */
+  | "refused"
+  /** The recipient's mailbox could not be reached: try again later. */
+  | "retry";
+
+export interface MeshBridgeResponse {
+  /** One per packet, in order. */
+  results: MeshBridgeOutcome[];
+}
+
+/**
+ * The exact text a sender signs for each envelope it puts into the mesh, and
+ * the server rebuilds to check it: the workspace, the conversation, the
+ * sending device, the recipient hint (hex), the message type, the time and
+ * the SHA-256 (hex) of the ciphertext. Nothing a carrier could change without
+ * the signature failing.
+ */
+export function meshEnvelopeSigningText(fields: {
+  org: string;
+  conversationId: string;
+  senderDeviceId: string;
+  hintHex: string;
+  type: number;
+  sentAt: string;
+  ciphertextSha256Hex: string;
+}): string {
+  return [
+    "up-mesh-envelope/v1",
+    fields.org,
+    fields.conversationId,
+    fields.senderDeviceId,
+    fields.hintHex,
+    String(fields.type),
+    fields.sentAt,
+    fields.ciphertextSha256Hex,
+  ].join("\n");
 }

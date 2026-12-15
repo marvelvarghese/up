@@ -134,7 +134,10 @@ export function MessengerProvider({ children }: { children: React.ReactNode }) {
         onConnected: () => {
           created.pump();
           void created.syncConversations().catch(() => undefined);
-          void meshRef.current?.refresh().then(() => meshRef.current?.start());
+          void meshRef.current
+            ?.refresh()
+            .then(() => meshRef.current?.start())
+            .then(() => meshRef.current?.bridge());
         },
       });
       built = { messenger: created, socket, store };
@@ -163,6 +166,7 @@ export function MessengerProvider({ children }: { children: React.ReactNode }) {
             api: {
               issueMeshCredential: (id, body) => messaging().issueMeshCredential(orgId, id, body),
               getOfflinePack: () => messaging().getOfflinePack(orgId),
+              bridge: (body) => messaging().bridgeMeshPackets(orgId, body),
             },
             onEnvelope: (envelope) => created.receive(envelope, { road: "mesh" }),
           });
@@ -191,11 +195,16 @@ export function MessengerProvider({ children }: { children: React.ReactNode }) {
     const meshTimer = window.setInterval(() => {
       void meshRef.current?.refresh();
     }, 30 * 60_000);
+    // While online, this phone is a bridge for the mesh around it (MS-10).
+    const bridgeTimer = window.setInterval(() => {
+      if (socketRef.current?.state === "open") void meshRef.current?.bridge();
+    }, 30_000);
     return () => {
       cancelled = true;
       window.removeEventListener("online", online);
       window.clearInterval(pruneTimer);
       window.clearInterval(meshTimer);
+      window.clearInterval(bridgeTimer);
       socketRef.current = null;
       setMessenger(null);
       setConnection("stopped");

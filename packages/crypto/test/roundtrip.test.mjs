@@ -10,6 +10,8 @@ import {
   CryptoStore,
   NoiseHandshake,
   compareFingerprints,
+  ed25519GenerateKeyPair,
+  ed25519Sign,
   ed25519Verify,
   libsignalVersion,
   noiseGenerateKeyPair,
@@ -411,4 +413,16 @@ test("Ed25519: a mesh credential's signature verifies, and nothing else does", (
   assert.equal(ed25519Verify(key, Buffer.from("eyJ2IjoyfQ", "ascii"), signature), false);
   assert.equal(ed25519Verify(key.subarray(0, 31), message, signature), false);
   assert.equal(ed25519Verify(key, message, new Uint8Array(64)), false);
+});
+
+test("Ed25519 signing (MS-10): what a phone signs, the server's WebCrypto verifies", async () => {
+  const pair = ed25519GenerateKeyPair();
+  assert.equal(pair.length, 64);
+  const message = new TextEncoder().encode("up-mesh-envelope/v1\norg_x");
+  const signature = ed25519Sign(pair.slice(0, 32), message);
+  assert.equal(signature.length, 64);
+  assert.equal(ed25519Verify(pair.slice(32), message, signature), true);
+  const key = await crypto.subtle.importKey("raw", pair.slice(32), { name: "Ed25519" }, false, ["verify"]);
+  assert.equal(await crypto.subtle.verify({ name: "Ed25519" }, key, signature, message), true);
+  assert.throws(() => ed25519Sign(new Uint8Array(31), message));
 });

@@ -1032,6 +1032,49 @@ export function compareFingerprints(mine, scanned) {
 }
 
 /**
+ * A new Ed25519 key pair for signing what a phone sends into the mesh
+ * (up-mesh MS-10: the bridge checks it): 64 bytes, the 32-byte seed then the
+ * public key. The seed never leaves the phone.
+ * @returns {Uint8Array}
+ */
+export function ed25519GenerateKeyPair() {
+    const ret = wasm.ed25519GenerateKeyPair();
+    if (ret[3]) {
+        throw takeFromExternrefTable0(ret[2]);
+    }
+    var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+    return v1;
+}
+
+/**
+ * Signs `message` with the key made from `seed` (Ed25519, RFC 8032).
+ * @param {Uint8Array | number[]} seed
+ * @param {Uint8Array | number[]} message
+ * @returns {Uint8Array}
+ */
+export function ed25519Sign(seed, message) {
+    let ptr0, len0, ptr1, len1;
+    try {
+        ptr0 = passArray8ToWasm0(seed, wasm.__wbindgen_malloc);
+        len0 = WASM_VECTOR_LEN;
+        ptr1 = passArray8ToWasm0(message, wasm.__wbindgen_malloc);
+        len1 = WASM_VECTOR_LEN;
+    } catch (e) {
+        if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
+        if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+        throw e;
+    }
+    const ret = wasm.ed25519Sign(ptr0, len0, ptr1, len1);
+    if (ret[3]) {
+        throw takeFromExternrefTable0(ret[2]);
+    }
+    var v3 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+    return v3;
+}
+
+/**
  * Verifies an Ed25519 signature (the mesh credential and the revocation
  * list, both signed by the environment's MESH_SIGNING_KEY). False on any
  * malformed input; never throws.

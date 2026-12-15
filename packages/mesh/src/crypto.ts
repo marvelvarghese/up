@@ -25,6 +25,9 @@ export interface MeshCrypto {
   ed25519Verify(publicKey: Uint8Array, message: Uint8Array, signature: Uint8Array): boolean;
   /** A new link key: 32 bytes private, 32 bytes public. */
   generateKeyPair(): { privateKey: Uint8Array; publicKey: Uint8Array };
+  /** A new Ed25519 key for signing what this phone sends into the mesh (MS-10): 32-byte seed, 32-byte public key. */
+  generateSignKeyPair(): { seed: Uint8Array; publicKey: Uint8Array };
+  ed25519Sign(seed: Uint8Array, message: Uint8Array): Uint8Array;
 }
 
 /** The shape of packages/crypto's wasm-bindgen glue that the mesh uses. */
@@ -32,6 +35,8 @@ export interface CryptoModule {
   NoiseHandshake: new (initiator: boolean, staticPrivate: Uint8Array, prologue: Uint8Array) => NoiseHandshakeLike;
   ed25519Verify(publicKey: Uint8Array, message: Uint8Array, signature: Uint8Array): boolean;
   noiseGenerateKeyPair(): Uint8Array;
+  ed25519GenerateKeyPair(): Uint8Array;
+  ed25519Sign(seed: Uint8Array, message: Uint8Array): Uint8Array;
 }
 
 export function meshCrypto(module: CryptoModule): MeshCrypto {
@@ -42,5 +47,10 @@ export function meshCrypto(module: CryptoModule): MeshCrypto {
       const both = module.noiseGenerateKeyPair();
       return { privateKey: both.slice(0, 32), publicKey: both.slice(32, 64) };
     },
+    generateSignKeyPair: () => {
+      const both = module.ed25519GenerateKeyPair();
+      return { seed: both.slice(0, 32), publicKey: both.slice(32, 64) };
+    },
+    ed25519Sign: (seed, message) => module.ed25519Sign(seed, message),
   };
 }

@@ -11,12 +11,16 @@
  */
 
 import type {
+  MeshBridgePacket,
+  MeshBridgeRequest,
+  MeshBridgeResponse,
   MeshCredential,
   OfflinePackResponse,
   ReceivedEnvelope,
   SendMessageRequest,
   SentEnvelope,
 } from "@saas/contracts/messaging";
+import { MESH_BRIDGE_LIMITS, meshEnvelopeSigningText } from "@saas/contracts/messaging";
 import {
   type MeshCrypto,
   MeshNode,
@@ -35,6 +39,8 @@ import { packDevice } from "./offline-pack";
 import type { UpMeshPlugin } from "./plugin";
 
 export const PACK_REFRESH_MS = 6 * 3_600_000;
+/** A packet held this long for someone not nearby is handed to the server by a phone with signal (design §8). */
+export const BRIDGE_AFTER_MS = 30_000;
 export const CREDENTIAL_REFRESH_BEFORE_MS = 3 * 86_400_000;
 
 export interface MeshStatus {
@@ -50,8 +56,10 @@ export interface MeshRuntimeDeps {
   deviceNumber: number;
   store: MessageStore;
   api: {
-    issueMeshCredential(deviceId: string, body: { linkKey: string }): Promise<MeshCredential>;
+    issueMeshCredential(deviceId: string, body: { linkKey: string; signKey?: string }): Promise<MeshCredential>;
     getOfflinePack(): Promise<OfflinePackResponse>;
+    /** MS-10: hand over envelopes the mesh carried for others. */
+    bridge?(body: MeshBridgeRequest): Promise<MeshBridgeResponse>;
   };
   plugin: UpMeshPlugin;
   crypto: MeshCrypto;
@@ -105,9 +113,15 @@ export class MeshRuntime {
     const now = this.now();
     try {
       const c = state.credential;
-      if (!c || c.expiresAt - now < CREDENTIAL_REFRESH_BEFORE_MS) {
-        const issued = await this.d.api.issueMeshCredential(this.d.deviceId, { linkKey: state.linkPublicKey });
-        state = { ...state, credential: { payload: issued.payload, signature: issued.signature, expiresAt: issued.claims.exp * 1000 } };
+      if (!c || !c.signed || c.expiresAt - now < CREDENTIAL_REFRESH_BEFORE_MS) {
+        const issued = await this.d.api.issueMeshCredential(this.d.deviceId, {
+          linkKey: state.linkPublicKey,
+          ...(state.signPublicKey ? { signKey: state.signPublicKey } : {}),
+        });
+        state = {
+          ...state,
+          credential: { payload: issued.payload, signature: issued.signature, expiresAt: issued.claims.exp * 1000, signed: Boolean(state.signPublicKey) },
+        };
         await this.d.store.commit({ mesh: state });
       }
     } catch {
@@ -126,15 +140,24 @@ export class MeshRuntime {
 
   private async ensureKey(): Promise<MeshStateRecord> {
     const held = this.d.store.meshState();
-    if (held) return held;
-    const pair = this.d.crypto.generateKeyPair();
-    const state: MeshStateRecord = {
-      linkPrivateKey: bytesToBase64(pair.privateKey),
-      linkPublicKey: bytesToBase64(pair.publicKey),
-      credential: null,
-      pack: null,
-      packFetchedAt: null,
-    };
+    if (held?.signSeed) return held;
+    const sign = this.d.crypto.generateSignKeyPair();
+    const signKeys = { signSeed: bytesToBase64(sign.seed), signPublicKey: bytesToBase64(sign.publicKey) };
+    let state: MeshStateRecord;
+    if (held) {
+      // From before MS-10: add a sign key; the next refresh re-issues the credential with it.
+      state = { ...held, ...signKeys };
+    } else {
+      const pair = this.d.crypto.generateKeyPair();
+      state = {
+        linkPrivateKey: bytesToBase64(pair.privateKey),
+        linkPublicKey: bytesToBase64(pair.publicKey),
+        ...signKeys,
+        credential: null,
+        pack: null,
+        packFetchedAt: null,
+      };
+    }
     await this.d.store.commit({ mesh: state });
     return state;
   }
@@ -202,21 +225,99 @@ export class MeshRuntime {
     const pack = this.pack();
     if (!node || !pack) return [];
     const day = utcDay(this.now());
+    const seed = this.d.store.meshState()?.signSeed;
     const taken: SentEnvelope[] = [];
     for (const envelope of request.envelopes) {
+      const to = await recipientHint(pack.org, envelope.deviceId, day);
+      const ciphertext = base64ToBytes(envelope.ciphertext);
+      // Signed, so a phone with signal can hand it to the server on our behalf (MS-10).
+      const signature = seed
+        ? toBase64Url(
+            this.d.crypto.ed25519Sign(
+              base64ToBytes(seed),
+              new TextEncoder().encode(
+                meshEnvelopeSigningText({
+                  org: pack.org,
+                  conversationId,
+                  senderDeviceId: this.d.deviceId,
+                  hintHex: hex(to),
+                  type: envelope.type,
+                  sentAt,
+                  ciphertextSha256Hex: hex(new Uint8Array(await crypto.subtle.digest("SHA-256", ciphertext as BufferSource))),
+                }),
+              ),
+            ),
+          )
+        : undefined;
       const body = encodeEnvelopeBody({
         conversationId,
         senderUserId: this.d.userId,
         senderDeviceId: this.d.deviceId,
         senderDeviceNumber: this.d.deviceNumber,
         type: envelope.type,
-        ciphertext: base64ToBytes(envelope.ciphertext),
+        ciphertext,
         sentAt,
+        ...(signature ? { signature } : {}),
       });
-      const { packet, links } = node.send({ kind: PacketKind.envelope, to: await recipientHint(pack.org, envelope.deviceId, day), body });
+      const { packet, links } = node.send({ kind: PacketKind.envelope, to, body });
       if (links > 0) taken.push({ deviceId: envelope.deviceId, id: `env_${hex(packet.id)}` });
     }
     return taken;
+  }
+
+  /**
+   * The bridge (design §8): while this phone has signal, hand the server the
+   * envelopes it has held for 30 s or more for phones that are not nearby.
+   * Each one the server takes (or refuses for good) is dropped here, and an
+   * ack tells the rest of the mesh. Returns how many were delivered.
+   */
+  async bridge(): Promise<number> {
+    const node = this.node;
+    const pack = this.pack();
+    const send = this.d.api.bridge;
+    if (!node || !pack || !send) return 0;
+    const day = utcDay(this.now());
+    const nearby = new Set<string>();
+    for (const device of this.nearbyDevices()) {
+      for (const d of [day - 1, day, day + 1]) nearby.add(hex(await recipientHint(pack.org, device, d)));
+    }
+    const candidates: Array<{ id: Uint8Array; packet: MeshBridgePacket }> = [];
+    for (const held of node.heldEnvelopes(BRIDGE_AFTER_MS)) {
+      if (nearby.has(hex(held.to))) continue; // its phone is in range: the mesh will get it there
+      const e = decodeEnvelopeBody(held.body);
+      if (!e?.signature || e.senderDeviceId === this.d.deviceId) continue; // our own go by the outbox
+      candidates.push({
+        id: held.id,
+        packet: {
+          hint: bytesToBase64(held.to),
+          created: held.created,
+          conversationId: e.conversationId,
+          senderUserId: e.senderUserId,
+          senderDeviceId: e.senderDeviceId,
+          senderDeviceNumber: e.senderDeviceNumber,
+          type: e.type,
+          ciphertext: bytesToBase64(e.ciphertext),
+          sentAt: e.sentAt,
+          signature: e.signature,
+        },
+      });
+    }
+    let delivered = 0;
+    for (let i = 0; i < candidates.length; i += MESH_BRIDGE_LIMITS.maxPackets) {
+      const batch = candidates.slice(i, i + MESH_BRIDGE_LIMITS.maxPackets);
+      let response: MeshBridgeResponse;
+      try {
+        response = await send({ packets: batch.map((c) => c.packet) });
+      } catch {
+        return delivered; // offline again: next time
+      }
+      response.results.forEach((outcome, j) => {
+        if (outcome === "retry") return;
+        if (outcome === "delivered") delivered++;
+        node.acknowledge(batch[j]!.id);
+      });
+    }
+    return delivered;
   }
 
   private async receive(packetId: Uint8Array, body: Uint8Array): Promise<void> {
@@ -250,4 +351,8 @@ export class MeshRuntime {
     this.current = next;
     for (const l of this.listeners) l(next);
   }
+}
+
+function toBase64Url(bytes: Uint8Array): string {
+  return bytesToBase64(bytes).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }

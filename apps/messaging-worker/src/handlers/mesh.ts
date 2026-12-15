@@ -6,7 +6,7 @@ import type {
   OfflinePackDevice,
   OfflinePackResponse,
 } from "@saas/contracts/messaging";
-import { MESH_ERROR_CODES, MESH_LIMITS } from "@saas/contracts/messaging";
+import { MESH_BRIDGE_LIMITS, MESH_ERROR_CODES, MESH_LIMITS } from "@saas/contracts/messaging";
 import { createSqlExecutor } from "@saas/db/d1";
 import { createMeshRepository, createMessagingRepository } from "@saas/db/messaging";
 import type { Env } from "../env.js";
@@ -59,6 +59,26 @@ export async function handleIssueMeshCredential(
   if (!linkKeyOk) {
     return validationError(requestId, { linkKey: [`Must be base64 of a ${MESH_LIMITS.linkKeyBytes}-byte X25519 public key`] });
   }
+  // MS-10: the Ed25519 key the device signs its mesh envelopes with, so a bridge can hand them over.
+  let signKey: string | null = null;
+  if (raw.signKey !== undefined) {
+    const candidate = typeof raw.signKey === "string" ? raw.signKey.trim() : "";
+    let signKeyOk = false;
+    if (BASE64_RE.test(candidate)) {
+      try {
+        const bytes = base64ToBytes(candidate);
+        signKeyOk = bytes.length === MESH_BRIDGE_LIMITS.signKeyBytes;
+        // It must be a usable Ed25519 public key.
+        if (signKeyOk) await crypto.subtle.importKey("raw", bytes, { name: "Ed25519" }, false, ["verify"]);
+      } catch {
+        signKeyOk = false;
+      }
+    }
+    if (!signKeyOk) {
+      return validationError(requestId, { signKey: [`Must be base64 of a ${MESH_BRIDGE_LIMITS.signKeyBytes}-byte Ed25519 public key`] });
+    }
+    signKey = candidate;
+  }
 
   if (bindingsMissing(env)) return unavailable(requestId);
   const authorized = await authorizeMember(env, actor, orgId, requestId);
@@ -80,6 +100,7 @@ export async function handleIssueMeshCredential(
       orgId,
       userId: actor.subjectId,
       linkKey,
+      signKey,
       keyId: signer.keyId,
       issuedAt,
       expiresAt,

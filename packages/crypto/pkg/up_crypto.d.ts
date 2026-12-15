@@ -285,6 +285,18 @@ export class SignedPublicPreKey {
 export function compareFingerprints(mine: Uint8Array | number[], scanned: Uint8Array | number[]): boolean;
 
 /**
+ * A new Ed25519 key pair for signing what a phone sends into the mesh
+ * (up-mesh MS-10: the bridge checks it): 64 bytes, the 32-byte seed then the
+ * public key. The seed never leaves the phone.
+ */
+export function ed25519GenerateKeyPair(): Uint8Array;
+
+/**
+ * Signs `message` with the key made from `seed` (Ed25519, RFC 8032).
+ */
+export function ed25519Sign(seed: Uint8Array | number[], message: Uint8Array | number[]): Uint8Array;
+
+/**
  * Verifies an Ed25519 signature (the mesh credential and the revocation
  * list, both signed by the environment's MESH_SIGNING_KEY). False on any
  * malformed input; never throws.
@@ -372,6 +384,8 @@ export interface InitOutput {
     readonly cryptostore_setAppData: (a: number, b: number, c: number) => [number, number];
     readonly cryptostore_setLocalDeviceId: (a: number, b: number) => [number, number];
     readonly cryptostore_trustIdentity: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number];
+    readonly ed25519GenerateKeyPair: () => [number, number, number, number];
+    readonly ed25519Sign: (a: number, b: number, c: number, d: number) => [number, number, number, number];
     readonly ed25519Verify: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly libsignalVersion: () => [number, number];
     readonly noiseGenerateKeyPair: () => [number, number, number, number];

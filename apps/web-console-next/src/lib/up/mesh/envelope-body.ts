@@ -19,6 +19,12 @@ export interface MeshEnvelope {
   ciphertext: Uint8Array;
   /** When the sender queued it (ISO). */
   sentAt: string;
+  /**
+   * base64url of the sender's Ed25519 signature over `meshEnvelopeSigningText`
+   * (MS-10): what lets a phone with signal hand it to the server on the
+   * sender's behalf. Absent from phones without a sign key.
+   */
+  signature?: string;
 }
 
 interface Header {
@@ -29,12 +35,22 @@ interface Header {
   n: number;
   t: number;
   s: string;
+  g?: string;
 }
 
 const MAX_HEADER = 1024;
 
 export function encodeEnvelopeBody(e: MeshEnvelope): Uint8Array {
-  const header: Header = { v: 1, c: e.conversationId, u: e.senderUserId, d: e.senderDeviceId, n: e.senderDeviceNumber, t: e.type, s: e.sentAt };
+  const header: Header = {
+    v: 1,
+    c: e.conversationId,
+    u: e.senderUserId,
+    d: e.senderDeviceId,
+    n: e.senderDeviceNumber,
+    t: e.type,
+    s: e.sentAt,
+    ...(e.signature ? { g: e.signature } : {}),
+  };
   const head = new TextEncoder().encode(JSON.stringify(header));
   if (head.length > MAX_HEADER) throw new Error("envelope header too large");
   const out = new Uint8Array(2 + head.length + e.ciphertext.length);
@@ -75,7 +91,8 @@ export function decodeEnvelopeBody(body: Uint8Array): MeshEnvelope | null {
     h.t < 0 ||
     h.t > 255 ||
     typeof h.s !== "string" ||
-    Number.isNaN(Date.parse(h.s))
+    Number.isNaN(Date.parse(h.s)) ||
+    (h.g !== undefined && (typeof h.g !== "string" || !/^[A-Za-z0-9_-]{86}$/.test(h.g)))
   ) {
     return null;
   }
@@ -87,5 +104,6 @@ export function decodeEnvelopeBody(body: Uint8Array): MeshEnvelope | null {
     type: h.t,
     sentAt: h.s,
     ciphertext: body.slice(2 + length),
+    ...(h.g ? { signature: h.g } : {}),
   };
 }

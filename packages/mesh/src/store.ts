@@ -54,6 +54,12 @@ export class RelayStore {
     this.total -= h.bytes;
   }
 
+  /** What is held now, oldest first, with when it was stored. */
+  entries(nowMs: number): Array<{ packet: MeshPacket; storedAt: number }> {
+    this.expire(nowMs);
+    return [...this.held.values()].map((h) => ({ packet: h.packet, storedAt: h.storedAt }));
+  }
+
   /** Ids held now, oldest first. */
   ids(nowMs: number): Uint8Array[] {
     this.expire(nowMs);

@@ -273,5 +273,14 @@ export const manifest: MigrationManifest = {
       description:
         "Mesh credentials (up-mesh MS-4) — the server-signed statement that a device belongs to an active member of one workspace, rebuilt from these columns: device, workspace, member, the device's Noise static public key, signing key id and times; no private key",
     },
+    {
+      id: "270_messaging_mesh_sign_keys",
+      context: "messaging",
+      path: "270_messaging_mesh_sign_keys/up.sql",
+      checksum:
+        "1a5d2ccb09284ffb562f800c70a7fe996a0c7be7570f52792e038d125616f070",
+      description:
+        "The bridge (up-mesh MS-10) — each device's Ed25519 public key for signing what it sends into the offline mesh, kept with its mesh credential so the server can check the sender of an envelope another phone carried",
+    },
   ],
 };

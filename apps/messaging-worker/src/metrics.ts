@@ -20,6 +20,8 @@ export const METRICS = {
     labels: {
       outcome: ["ok", "delivery_incomplete", "bad_request", "forbidden", "not_found", "conflict", "stale_devices", "rate_limited", "too_large", "unavailable", "error"],
       kind: ["message", "ephemeral"],
+      /** up-mesh MS-10: sent by its own device, or carried by the mesh and handed over by a bridge. */
+      road: ["server", "bridge"],
     },
     numbers: ["envelopes", "live", "ms"],
   },

@@ -126,6 +126,22 @@ Signs: `prekeys_exhausted` lines.
   `PUT /devices/{dev}/prekeys` succeeds (not 503: migrations; not 413: a
   client sending more than 200 keys).
 
+## The mesh bridge (up-mesh MS-10)
+
+`POST …/mesh/bridge`: a phone with signal hands over envelopes the offline
+mesh carried for other members. Each is checked against its SENDER's mesh
+sign key (`messaging_mesh_credentials.sign_key`, sent with the credential
+request), the sender's membership of the conversation, and the recipient
+hint (the server finds the device; the carrier does not know it). A direct
+chat started offline is opened here. The Mailbox stores each once
+(`sendKey` = `mesh:` + SHA-256 of the signature), however many phones bridge
+it. Results per packet: `delivered`, `refused` (drop it), `retry`.
+
+- Watch: `metric = send`, `road = bridge` (observability.md); audit events
+  `mesh.bridged` (counts only).
+- Everything refused: the senders' phones have credentials from before
+  MS-10 (no sign key); they re-issue within a day while online.
+
 ## Mesh signing key (up-mesh)
 
 `MESH_SIGNING_KEY` signs the mesh credentials phones show each other offline
