@@ -196,6 +196,117 @@ export function EmailStep({
   );
 }
 
+// ── 2. Your number (up-phone) ──────────────────────────────────────────────
+
+export function PhoneStep({
+  countries,
+  country,
+  onCountryChange,
+  number,
+  onNumberChange,
+  onSubmit,
+  onBack,
+  busy,
+  error,
+  onUseEmail,
+}: {
+  countries: { iso: string; dial: string; name: string; flag: string }[];
+  country: string;
+  onCountryChange: (iso: string) => void;
+  number: string;
+  onNumberChange: (value: string) => void;
+  onSubmit: () => void;
+  onBack: () => void;
+  busy: boolean;
+  error: string | null;
+  /** Shown while the server still offers email sign-in; null hides the link. */
+  onUseEmail: (() => void) | null;
+}) {
+  const chosen = countries.find((c) => c.iso === country);
+  return (
+    <form
+      noValidate
+      className="flex flex-1 flex-col"
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSubmit();
+      }}
+    >
+      <StepScreen
+        title="Enter your phone number"
+        titleId="phone-title"
+        onBack={onBack}
+        testId="phone-step"
+        footer={
+          <PillButton type="submit" loading={busy} data-testid="phone-next">
+            Next
+          </PillButton>
+        }
+      >
+        <p className="mx-auto max-w-[19rem] text-balance text-center text-sm leading-relaxed text-muted-foreground" id="phone-help">
+          Up will text you a 6-digit code to check your number. Carrier charges may apply.
+        </p>
+        <div className="mx-auto mt-8 w-full max-w-[19rem]">
+          <label htmlFor="phone-country" className="block text-xs font-medium text-up-accent">
+            Country
+          </label>
+          <select
+            id="phone-country"
+            value={country}
+            onChange={(e) => onCountryChange(e.currentTarget.value)}
+            data-testid="phone-country"
+            className="mt-1 h-11 w-full rounded-none border-0 border-b-2 border-up-accent bg-transparent px-0.5 text-base text-foreground focus:outline-none"
+          >
+            {countries.map((c) => (
+              <option key={c.iso} value={c.iso}>
+                {`${c.flag} ${c.name} (+${c.dial})`}
+              </option>
+            ))}
+          </select>
+          <label htmlFor="phone" className="mt-5 block text-xs font-medium text-up-accent">
+            Phone number
+          </label>
+          <div className="mt-1 flex items-end gap-3">
+            <span className="h-11 shrink-0 border-b-2 border-up-accent px-1 pt-2.5 text-base tabular-nums text-foreground" data-testid="phone-dial">
+              +{chosen?.dial ?? ""}
+            </span>
+            <input
+              id="phone"
+              name="phone"
+              type="tel"
+              inputMode="tel"
+              autoComplete="tel-national"
+              autoFocus
+              required
+              value={number}
+              onChange={(e) => onNumberChange(e.currentTarget.value)}
+              placeholder="Phone number"
+              aria-invalid={error ? true : undefined}
+              aria-describedby="phone-help phone-error"
+              data-testid="phone-input"
+              className={cn(
+                "h-11 min-w-0 flex-1 rounded-none border-0 border-b-2 bg-transparent px-0.5 text-base tabular-nums text-foreground placeholder:text-muted-foreground/70",
+                "focus:outline-none focus-visible:outline-none",
+                error ? "border-destructive" : "border-up-accent",
+              )}
+            />
+          </div>
+          <div className="mt-3">
+            <FieldError id="phone-error" message={error} testId="phone-error" />
+          </div>
+          {onUseEmail && (
+            <p className="mt-4 text-center text-sm">
+              <button type="button" onClick={onUseEmail} className={linkButton} data-testid="use-email">
+                Sign in with email instead
+              </button>
+            </p>
+          )}
+        </div>
+      </StepScreen>
+    </form>
+  );
+}
+
 // ── 3. Code ────────────────────────────────────────────────────────────────
 
 /** The test environment's code, when the API handed one back. Dismissible. */
@@ -224,6 +335,7 @@ export function DebugCodeNote({ code, onDismiss }: { code: string | null; onDism
 
 export function CodeStep({
   email,
+  kind = "email",
   digits,
   onDigits,
   onComplete,
@@ -237,7 +349,10 @@ export function CodeStep({
   debugCode,
   onDismissDebug,
 }: {
+  /** Where the code went: the email address, or the number as typed. */
   email: string;
+  /** How it went: by email, or by text (up-phone). */
+  kind?: "email" | "phone";
   digits: CodeDigits;
   onDigits: (digits: string[]) => void;
   onComplete: (code: string) => void;
@@ -253,15 +368,22 @@ export function CodeStep({
   debugCode: string | null;
   onDismissDebug: () => void;
 }) {
+  const phone = kind === "phone";
   return (
-    <StepScreen title="Verify your email" titleId="code-title" onBack={onWrongEmail} backLabel="Change email" testId="code-step">
+    <StepScreen
+      title={phone ? "Verify your number" : "Verify your email"}
+      titleId="code-title"
+      onBack={onWrongEmail}
+      backLabel={phone ? "Change number" : "Change email"}
+      testId="code-step"
+    >
       <p className="mx-auto max-w-[20rem] text-balance text-center text-sm leading-relaxed text-muted-foreground">
-        Enter the 6-digit code we sent to
+        {phone ? "Enter the 6-digit code we texted to" : "Enter the 6-digit code we sent to"}
         <strong className="block font-medium text-foreground [overflow-wrap:anywhere]" data-testid="code-email">
           {email}
         </strong>
-        <button type="button" onClick={onWrongEmail} className={linkButton} data-testid="wrong-email">
-          Wrong email?
+        <button type="button" onClick={onWrongEmail} className={linkButton} data-testid={phone ? "wrong-number" : "wrong-email"}>
+          {phone ? "Wrong number?" : "Wrong email?"}
         </button>
       </p>
       <form
