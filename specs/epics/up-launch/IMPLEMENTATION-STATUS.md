@@ -7,8 +7,47 @@ the code departed from the epic's README.
 |---|---|---|
 | LN-1 — real mail domain, prod sign-in | Not started: needs a domain verified in Cloudflare Email Service | |
 | LN-2 — custom domain | Not started: needs the domain's zone in the Cloudflare account | |
-| LN-3 — landing page, privacy policy, terms | Not started: needs the legal entity named in the terms | |
+| LN-3 — landing page, privacy policy, terms | In review: written for SourcePlane Technologies Pvt Ltd under Indian law; the contact email is still to be named | |
 | LN-4 — account deletion, data retention | Merged | #27 |
+
+## LN-3 — landing page, privacy policy and terms
+
+**What shipped**
+
+- **`/`** shows a visitor with no session the landing page: what Up is and
+  how its encryption works, with Sign in and Get started leading to
+  `/login`. A signed-in visitor still goes straight to their workspace.
+- **`/privacy`** and **`/terms`** are public server-rendered pages, with no
+  call to the API. The sign-in screens link to both.
+- **The company and its details** live in one place,
+  `apps/web-console-next/src/lib/legal/index.ts`: SourcePlane Technologies
+  Pvt Ltd, registered in India, effective 15 December 2026.
+- **What the server stores** is a list in the same module, and the privacy
+  policy's tables are rendered from it. `tests/web-console-next/src/legal.test.ts`
+  holds it to `retention.md`: every table on the retention page is in the
+  policy, the policy names no table the page does not, and Mailbox envelopes
+  and attachments are covered. The retention page is itself held to the
+  migrations, so a new table cannot reach the database without reaching the
+  policy. Every kind of message content the policy lists is called
+  encrypted, as `tests/messaging-worker/src/no-plaintext.test.ts` requires.
+
+**Checks**
+
+| Done when | Evidence |
+|---|---|
+| landing page, privacy policy and terms reachable without signing in | `tests/web-console-next/e2e/legal.spec.ts`, at 1280 and 390 px: no session, no API call besides the sign-in page's provider list, no console error; Chromium, WebKit, phone Safari |
+| the policy lists exactly what the server stores, matching the no-plaintext test | `tests/web-console-next/src/legal.test.ts` (6 tests) |
+
+**Departures and gaps**
+
+- **No contact email yet.** `LEGAL.contactEmail` is null, and the pages say
+  a contact address will be published before launch. Setting it is a
+  one-line change.
+- **The governing law (India) is inferred** from the "Pvt Ltd" form.
+- The documents are plain templates written from the retention page. They
+  have not been reviewed by a lawyer.
+- The minimum age (18) is a choice made for these documents; the product
+  does not check age.
 
 ## LN-4 — account deletion and data retention
 
