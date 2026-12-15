@@ -8,7 +8,7 @@ the code departed from `design.md`.
 | MS0: the spec | Merged | #29 |
 | MS1: Up in your pocket | Built and merged: the static bundle (MS-2) and the native shells (MS-3); the airplane-mode check on a real phone is still to do | #30, #33 |
 | MS2: no internet, same room | Built and merged: credentials and packs (MS-4), the protocol (MS-5), the LAN transport and the first mesh chat (MS-6); the hotspot check on real phones is still to do | #32, #34, #35 |
-| MS3: Bluetooth and hops | Built: the Bluetooth LE transport (MS-7), relay with store-and-forward (MS-8), and the iPhone's background relay (MS-13); the phone checks (iPhone ↔ Android over Bluetooth, three phones in a line, a pocketed iPhone relaying) are still to do | #36, #37, #42 |
+| MS3: Bluetooth and hops | Built: the Bluetooth LE transport (MS-7), relay with store-and-forward (MS-8), and the iPhone's background relay (MS-13); the phone checks (iPhone ↔ Android over Bluetooth, three phones in a line, a pocketed iPhone relaying) are still to do | #36, #37, #45 |
 | MS4: offline and online are one app | Built: one outbox, two roads and groups (MS-9), the bridge (MS-10) | #38, #39 |
 | MS5: ready for the stores | Built: hardening (MS-11), native push and the release workflow (MS-12). Waiting on the owner: Apple and Google developer accounts, signing secrets and push keys; then the store uploads and the push to a closed app can be checked | #40, #41 |
 
