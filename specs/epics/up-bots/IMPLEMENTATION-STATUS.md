@@ -6,7 +6,7 @@ the code departed from `design.md`.
 | Milestone | State | PR |
 |---|---|---|
 | BT0: the spec | Merged | #47 |
-| BT1: talk to a bot | In progress: the registry (BT-2) | #52 |
+| BT1: talk to a bot | In progress: the registry (BT-2), bot chats (BT-3) | #52, #54 |
 | BT2: Bot Studio | Not started | |
 | BT3: AI bots | Not started | |
 | BT4: tools and limits | Not started | |
@@ -30,3 +30,33 @@ the code departed from `design.md`.
   free number after up-phone's `290`.
 - **Names starting `up_` are reserved** as well as the listed ones; "upbot"-like
   names such as "UpdateBot" stay open.
+
+## BT-3: bot chats in the messenger
+
+- Two Durable Objects in the bots worker (`src/objects.ts`): **BotChat**, one
+  per person and bot, the chat's messages numbered from 1 (the newest 1,000
+  kept; numbering carries on after a clear); **BotInbox**, one per bot, its
+  pending updates in Telegram's shape, kept 24 hours (read by the Bot API,
+  BT-4).
+- Migration `310_bots_chats`: `bots_chats`, a person's chats with the opaque
+  number each bot knows them by (`chat_id` to the bot). Clearing a chat hides
+  it and keeps the number.
+- Routes: `GET /v1/bots/chats`, and per bot `start` (`/start [payload]`),
+  `messages` (a page, or what's new, held up to 25 s), send, `callback` (only
+  a button the bot sent on that message), and `DELETE` to clear.
+- The messenger: `/w/{workspace}/b/{name}` opens a bot chat (the "not
+  end-to-end encrypted" banner, the bot's description and Start, bubbles,
+  inline buttons, the `/` command menu, Clear chat); bot chats are listed at
+  the top of the chat list, and searching `@…` or `…bot` finds bots;
+  `/b/{name}` (and `?start=`) opens it from a link.
+- Tests: `tests/bots-worker/src/chats.test.ts` (8, the Durable Objects on
+  SQLite) and `e2e/bots.spec.ts` (2).
+
+### Departures from `design.md`
+
+- **A held poll, not a socket** (design §3 had `/socket`). A browser can't
+  send the session on a WebSocket, and the messenger's socket needs a ticket
+  dance; bot chats instead poll `messages?after=&wait=20`, which the
+  BotChat holds open until the bot answers. Answers still appear at once.
+- **Bot chats are grouped at the top of the chat list**, not interleaved by
+  time with encrypted chats, which come from the device's own store.

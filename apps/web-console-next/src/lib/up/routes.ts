@@ -41,6 +41,11 @@ export function chatPath(orgSlug: string, chatId: string): string {
   return `/w/${enc(orgSlug)}/c/${enc(chatId)}`;
 }
 
+/** A bot chat (up-bots BT-3): `/w/{workspace}/b/{username}`. Bots aren't workspace-scoped; the shell is. */
+export function botChatPath(orgSlug: string, username: string): string {
+  return `${workspacePath(orgSlug)}/b/${encodeURIComponent(username)}`;
+}
+
 export type ChatPanel = "info" | "safety";
 
 export function chatPanelPath(orgSlug: string, chatId: string, panel: ChatPanel): string {
@@ -61,6 +66,7 @@ export type DetailPane =
   /** Nothing open: the lock mark and the line about encryption. */
   | { kind: "empty" }
   | { kind: "chat"; chatId: string }
+  | { kind: "bot"; username: string }
   /** The Status tab on a wide screen: a hint beside the list (the viewer is full screen). */
   | { kind: "status" }
   | { kind: "settings"; section: SettingsSection };
@@ -104,6 +110,15 @@ export function shellView(orgSlug: string, segments: readonly string[]): ShellVi
       phonePane: "detail",
       backHref: workspacePath(orgSlug),
     };
+  }
+  if (first === "b" && second) {
+    let username = second;
+    try {
+      username = decodeURIComponent(second);
+    } catch {
+      /* keep it as written */
+    }
+    return { list: "chats", detail: { kind: "bot", username }, phonePane: "detail", backHref: workspacePath(orgSlug) };
   }
   if (first === "status") {
     return { list: "status", detail: { kind: "status" }, phonePane: "list", backHref: workspacePath(orgSlug) };

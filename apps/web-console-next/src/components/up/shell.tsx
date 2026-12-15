@@ -28,6 +28,7 @@ import { StatusProvider } from "./status-provider";
 import { SettingsDetail, SettingsMenuPane } from "./settings";
 import { UpMark } from "./up-mark";
 import { WorkspaceProvider } from "./workspace-context";
+import { BotConversationPane } from "./bot-conversation";
 
 /**
  * The signed-in home: Up, for one workspace (design §3.1).
@@ -145,7 +146,10 @@ function Panes({ orgSlug }: { orgSlug: string }) {
         )}
       >
         {view.list === "chats" ? (
-          <ChatListPane activeChatId={view.detail.kind === "chat" ? view.detail.chatId : null} />
+          <ChatListPane
+            activeChatId={view.detail.kind === "chat" ? view.detail.chatId : null}
+            activeBot={view.detail.kind === "bot" ? view.detail.username : null}
+          />
         ) : view.list === "status" ? (
           <StatusListPane />
         ) : (
@@ -156,6 +160,8 @@ function Panes({ orgSlug }: { orgSlug: string }) {
       <main data-testid="detail-pane" className={cn(paneVisibility("detail", view.phonePane), "relative min-w-0 flex-1 flex-col")}>
         {view.detail.kind === "chat" ? (
           <ConversationPane key={view.detail.chatId} chatId={view.detail.chatId} backHref={workspacePath(orgSlug)} />
+        ) : view.detail.kind === "bot" ? (
+          <BotConversationPane key={view.detail.username} username={view.detail.username} backHref={workspacePath(orgSlug)} />
         ) : view.detail.kind === "status" ? (
           <StatusDetail />
         ) : view.detail.kind === "settings" ? (

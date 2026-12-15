@@ -309,5 +309,14 @@ export const manifest: MigrationManifest = {
       description:
         "Bots (up-bots BT-2) — the registry: a public @name ending in bot, its owner, profile and photo, its command menu, and the SHA-256 of its token (never the token)",
     },
+    {
+      id: "310_bots_chats",
+      context: "bots",
+      path: "310_bots_chats/up.sql",
+      checksum:
+        "664621d79c3690fa02350798662674fc1846dbb1e798e7729ed4a001b1bc39c1",
+      description:
+        "Bot chats (up-bots BT-3) — which people have a chat with which bot, the opaque number each bot knows a person by, and the last message for the chat list; the messages live in a Durable Object per chat",
+    },
   ],
 };

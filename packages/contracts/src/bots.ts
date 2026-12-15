@@ -119,3 +119,71 @@ export const BOT_ERROR_CODES = {
 export function botPhotoPath(botId: string, version: string): string {
   return `/v1/bots/${botId}/photo?v=${encodeURIComponent(version)}`;
 }
+
+// ── Bot chats (BT-3) ─────────────────────────────────────────
+//
+// One chat per person and bot. Messages are numbered per chat (`id`, from 1),
+// as Telegram's message_id is. NOT END-TO-END ENCRYPTED.
+
+export const BOT_CHAT_LIMITS = {
+  textMax: 4096,
+  callbackDataMaxBytes: 64,
+  buttonTextMax: 64,
+  buttonsMaxRows: 8,
+  buttonsMaxPerRow: 8,
+  /** The newest messages a chat keeps; older ones are dropped. */
+  keep: 1000,
+  page: 50,
+  /** Seconds a `wait` poll may hold. */
+  waitMaxSeconds: 25,
+  chatsListMax: 200,
+} as const;
+
+/** One button of an inline keyboard: it either sends `callbackData` to the bot, or opens `url`. */
+export type BotButton = { text: string; callbackData: string } | { text: string; url: string };
+
+export interface BotChatMessage {
+  id: number;
+  from: "user" | "bot";
+  text: string;
+  buttons?: BotButton[][];
+  replyTo?: number;
+  createdAt: string;
+  editedAt?: string;
+}
+
+export interface BotChatSummary {
+  bot: PublicBot;
+  lastMessageAt: string;
+  lastText: string;
+  lastFrom: "user" | "bot";
+}
+
+export interface ListBotChatsResponse {
+  chats: BotChatSummary[];
+}
+
+export interface BotChatMessagesResponse {
+  messages: BotChatMessage[];
+  /** The highest message id in this chat (0 when empty), for the next `after` poll. */
+  latest: number;
+}
+
+export interface SendBotMessageRequest {
+  text: string;
+  replyTo?: number;
+  /** The person's name as the bot sees it (Telegram's first_name); the person's own display name. */
+  name?: string;
+}
+
+export interface BotCallbackRequest {
+  messageId: number;
+  data: string;
+  name?: string;
+}
+
+export interface StartBotChatRequest {
+  /** A deep-link payload (`/b/weatherbot?start=paris`): sent as `/start paris`. */
+  payload?: string;
+  name?: string;
+}
