@@ -24,15 +24,25 @@ export const PADDING_BUCKETS = [256, 512, 1024, 2048, 4096] as const;
 export const MAX_PACKET_BYTES = 4096 - 2;
 
 export const PacketKind = {
+  /** A libsignal envelope for one device (or, with a broadcast hint, a group). */
   envelope: 1,
+  /** "Packet <id> reached its device": relays drop their stored copy. Flooded. */
   ack: 2,
+  /** Link-local: the ids this phone holds for others, offered to a new neighbour. */
   announce: 3,
+  /** A signed revocation list, gossiped (MS-11). */
   packGossip: 4,
+  /** Link-local: the ids from an announce this phone has not seen. */
+  want: 5,
 } as const;
 export type PacketKind = (typeof PacketKind)[keyof typeof PacketKind];
 
 /** A hint of all zeroes: a packet for every member (a group fan-out). */
 export const BROADCAST_HINT = new Uint8Array(HINT_BYTES);
+
+/** Store-and-forward (design §6): how long, and how much, a phone holds for others. */
+export const STORE_MAX_AGE_MS = 12 * 3_600_000;
+export const STORE_MAX_BYTES = 8 * 1024 * 1024;
 
 /** How long a credential may be "from the future" (phones' clocks disagree). */
 export const CLOCK_SKEW_SECONDS = 10 * 60;

@@ -16,8 +16,12 @@ What it does today:
   padded to 256 / 512 / 1024 / 2048 / 4096 bytes, encrypted per link.
 - **Fragments** for small radio MTUs (down to 20 bytes), **dedupe** so a
   packet is delivered once, and daily-rotating **recipient hints**.
-- **A simulated radio network** (`@saas/mesh/testing`) for tests.
-
-Next: relay and store-and-forward (MS-8), the transports (MS-6 LAN, MS-7 BLE).
+- **Relay** (MS-8): a packet not for this phone is flooded on, `ttl − 1`, to
+  every link but the one it came on, and **held** for up to 12 hours / 8 MB
+  for phones not in range yet. A new link swaps id lists (`announce` /
+  `want`) so only missing packets cross. A delivered envelope floods an
+  `ack` back, and every phone holding a copy drops it.
+- **A simulated radio network** (`@saas/mesh/testing`) for tests: a lost
+  chunk drops the connection, which comes back, as the real transports do.
 
 Pages: [architecture](architecture.md), [runbook](runbook.md).

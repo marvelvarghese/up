@@ -151,15 +151,16 @@ export class MeshRuntime {
       trust,
       crypto: this.d.crypto,
       now: this.now,
-      transport: { send: (peer, chunk) => void plugin.send({ peer, data: bytesToBase64(chunk) }).catch(() => undefined) },
+      transport: {
+        send: (peer, chunk) => void plugin.send({ peer, data: bytesToBase64(chunk) }).catch(() => undefined),
+        // A link the page closed (a refused credential, a broken frame): drop it so the phones link again.
+        disconnect: (peer) => void plugin.disconnect({ peer }).catch(() => undefined),
+      },
       onPacket: (packet) => {
         if (packet.kind === PacketKind.envelope) void this.receive(packet.id, packet.body);
       },
       onPeerOpen: () => this.set({ state: "on", nearby: node.openPeers().length }),
-      onPeerClosed: (peer) => {
-        void plugin.disconnect({ peer }).catch(() => undefined);
-        this.set({ state: "on", nearby: node.openPeers().length });
-      },
+      onPeerClosed: () => this.set({ state: "on", nearby: node.openPeers().length }),
     });
     await node.ready();
     this.trust = trust;
@@ -188,8 +189,8 @@ export class MeshRuntime {
 
   /**
    * Offers each envelope of a send to the phones around. Returns the ones a
-   * link took (an envelope for a device that is not nearby is not carried
-   * yet: relaying and store-and-forward are MS-8).
+   * link took. Each is also held here (and by every phone that relays it) for
+   * up to 12 hours, for a device that is not in range yet (MS-8).
    */
   async send(conversationId: string, request: SendMessageRequest, sentAt: string): Promise<SentEnvelope[]> {
     const node = this.node;

@@ -140,7 +140,7 @@ describe("who may link (design §3)", () => {
   async function attempt(build: (net: SimNetwork) => Promise<void>) {
     const net = new SimNetwork();
     await build(net);
-    net.connect("ana", "mal", { mtu: 185 });
+    net.connect("ana", "mal", { mtu: 185, relinkMs: 600_000 });
     net.run(1000);
     return net;
   }
@@ -221,7 +221,7 @@ describe("who may link (design §3)", () => {
     const t = Math.floor(net.now() / 1000);
     const mal = await join(net, phone(s, "mal", net.now(), { iat: t - 20 * 86_400, exp: t - 1 }), s);
     const ana = await join(net, phone(s, "ana", net.now()), s);
-    net.connect("mal", "ana");
+    net.connect("mal", "ana", { relinkMs: 600_000 });
     net.run(1000);
     expect(ana.closed).toEqual(["expired"]);
     expect(ana.opened).toEqual([]);
@@ -246,7 +246,7 @@ describe("revocation lists", () => {
 });
 
 describe("faults on a link", () => {
-  it("a lost chunk closes the link instead of delivering anything wrong", async () => {
+  it("a lost chunk closes the link; it comes back and the store delivers both packets, intact and once", async () => {
     const net = new SimNetwork({ seed: 7 });
     const s = newSigner();
     const ana = await join(net, phone(s, "ana", net.now()), s);
@@ -265,18 +265,19 @@ describe("faults on a link", () => {
     ana.node.send({ kind: PacketKind.envelope, to: BROADCAST_HINT, body: randomBytes(1500) });
     ana.node.send({ kind: PacketKind.envelope, to: BROADCAST_HINT, body: randomBytes(1500) });
     net.run(40_000);
-    expect(ben.received.length).toBeLessThanOrEqual(1);
-    for (const r of ben.received) expect(r.body.length).toBe(1500);
+    expect([...ana.closed, ...ben.closed].some((r) => r === "decrypt_failed" || r === "bad_frame" || r === "closed")).toBe(true);
+    expect(ben.received.map((r) => r.body.length)).toEqual([1500, 1500]);
+    expect(Buffer.from(ben.received[0]!.body).equals(Buffer.from(ben.received[1]!.body))).toBe(false);
   });
 
   it("a handshake that never finishes is abandoned", async () => {
     const net = new SimNetwork();
     const s = newSigner();
     const ana = await join(net, phone(s, "ana", net.now()), s);
-    await join(net, phone(s, "ben", net.now()), s);
-    // Ben's side comes up, but every chunk to Ana is lost.
-    net.connect("ben", "ana", { loss: 0 });
-    (net as unknown as { edges: Array<{ options: { loss: number } }> }).edges[0]!.options.loss = 1;
+    const ben = await join(net, phone(s, "ben", net.now()), s);
+    // Ben's side comes up, but nothing Ben sends ever arrives (and nothing says so).
+    (ben.node as unknown as { o: { transport: { send: () => void } } }).o.transport.send = () => undefined;
+    net.connect("ben", "ana", { relinkMs: 600_000 });
     net.run(20_000);
     expect(ana.closed).toEqual(["handshake_timeout"]);
   });
