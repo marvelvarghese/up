@@ -31,6 +31,8 @@ interface SignInMock {
   api: MockApi;
   starts: { email: string }[];
   completes: { challengeId: string; code: string }[];
+  phoneStarts: { phone: string }[];
+  phoneVerifies: { challengeId: string; code: string; displayName?: string }[];
 }
 
 /**
@@ -40,7 +42,16 @@ interface SignInMock {
  */
 async function signInMock(
   context: BrowserContext,
-  options: { displayName?: string | null; debugCode?: boolean; organizations?: MockOptions["organizations"]; myInvitations?: MockOptions["myInvitations"] } = {},
+  options: {
+    displayName?: string | null;
+    debugCode?: boolean;
+    organizations?: MockOptions["organizations"];
+    myInvitations?: MockOptions["myInvitations"];
+    /** What GET /v1/auth/methods answers (up-phone). */
+    methods?: string[];
+    /** The number already has an account (up-phone). */
+    knownNumber?: boolean;
+  } = {},
 ): Promise<SignInMock> {
   const api = new MockApi({
     directory: true,
@@ -49,7 +60,7 @@ async function signInMock(
   });
   api.user.displayName = options.displayName === undefined ? "Asha Rao" : options.displayName;
   await api.install(context);
-  const mock: SignInMock = { api, starts: [], completes: [] };
+  const mock: SignInMock = { api, starts: [], completes: [], phoneStarts: [], phoneVerifies: [] };
   const headers = {
     "access-control-allow-origin": "*",
     "access-control-allow-headers": "*",
@@ -57,6 +68,48 @@ async function signInMock(
     "content-type": "application/json",
   };
   const reply = (route: Route, status: number, payload: unknown) => route.fulfill({ status, headers, body: JSON.stringify(payload) });
+  await context.route(/\/v1\/auth\/methods$/, (route) =>
+    route.request().method() === "OPTIONS"
+      ? route.fulfill({ status: 204, headers })
+      : reply(route, 200, { data: { methods: options.methods ?? ["phone", "email", "oauth"] }, meta: { requestId: "req_e2e", cursor: null } }),
+  );
+  await context.route(/\/v1\/auth\/phone\/(start|verify)$/, async (route) => {
+    const request = route.request();
+    if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    const body = request.postDataJSON() as Record<string, string>;
+    api.requests.push({ method: request.method(), path: new URL(request.url()).pathname, body });
+    if (request.url().endsWith("/start")) {
+      mock.phoneStarts.push({ phone: body.phone! });
+      return reply(route, 200, {
+        data: {
+          challengeId: `chl_p${mock.phoneStarts.length}`,
+          expiresAt: "2026-12-10T10:05:00.000Z",
+          resendAfter: "2026-12-10T10:00:30.000Z",
+          maskedPhone: "+44 •••• ••0123",
+          delivery: options.debugCode === false ? { mode: "sms" } : { mode: "local_debug", code: CODE },
+        },
+        meta: { requestId: "req_e2e", cursor: null },
+      });
+    }
+    mock.phoneVerifies.push({ challengeId: body.challengeId!, code: body.code!, ...(body.displayName ? { displayName: body.displayName } : {}) });
+    if (body.code !== CODE) {
+      return reply(route, 400, { error: { code: "invalid_code", message: "That code isn't right", details: { attemptsLeft: 4 }, requestId: "req_e2e" } });
+    }
+    if (!options.knownNumber && !body.displayName) {
+      return reply(route, 422, { error: { code: "display_name_required", message: "Tell us your name to finish", details: {}, requestId: "req_e2e" } });
+    }
+    if (body.displayName) api.user.displayName = body.displayName;
+    return reply(route, 200, {
+      data: {
+        token: SESSION,
+        tokenType: "bearer",
+        expiresAt: "2026-12-11T10:00:00.000Z",
+        isNewUser: !options.knownNumber,
+        user: { id: api.user.id, email: api.user.email, displayName: api.user.displayName },
+      },
+      meta: { requestId: "req_e2e", cursor: null },
+    });
+  });
   await context.route(/\/v1\/auth\/login\/(start|complete)$/, async (route) => {
     const request = route.request();
     if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
@@ -95,7 +148,7 @@ function watch(page: Page): string[] {
     if (isScreenshotNoise(page, message.text())) return;
     const url = message.location().url;
     // Expected failed fetches: a wrong code (401) and routes the mock leaves at 404.
-    if (/\/v1\/(auth\/login\/complete|invitations\/mine|organizations\/[^/]+\/directory)$/.test(url)) return;
+    if (/\/v1\/(auth\/login\/complete|auth\/phone\/verify|invitations\/mine|organizations\/[^/]+\/directory)$/.test(url)) return;
     problems.push(`console: ${message.text()} (${url})`);
   });
   return problems;
@@ -104,6 +157,7 @@ function watch(page: Page): string[] {
 async function toEmail(page: Page): Promise<void> {
   await page.goto("/login");
   await page.getByTestId("welcome-start").click();
+  await page.getByTestId("use-email").click();
   await expect(page.getByRole("heading", { name: "Enter your email" })).toBeVisible();
 }
 
@@ -146,6 +200,8 @@ test.describe("sign-in at 390 px", () => {
     await shot(page, "welcome-phone");
 
     await page.getByTestId("welcome-start").click();
+    await expect(page.getByRole("heading", { name: "Enter your phone number" })).toBeVisible();
+    await page.getByTestId("use-email").click();
     await expect(page.getByText("We'll send you a 6-digit code. There's no password.")).toBeVisible();
     await expect(page.getByTestId("email-input")).toBeFocused();
     await expect(page.getByTestId("oauth-providers")).toHaveCount(0);
@@ -186,6 +242,72 @@ test.describe("sign-in at 390 px", () => {
     const named = mock.api.calls("PATCH", /^\/v1\/auth\/profile$/).filter((r) => "displayName" in ((r.body ?? {}) as object));
     expect(named.map((r) => r.body)).toEqual([{ displayName: "Asha Rao" }]);
     expect(await page.evaluate(() => window.localStorage.getItem("up.next.token"))).toBe(SESSION);
+    expect(problems).toEqual([]);
+  });
+
+  test("phone: number, texted code, then a name for a new account, then the messenger (up-phone)", async ({ context, page }) => {
+    const mock = await signInMock(context, { displayName: null });
+    const problems = watch(page);
+    await page.goto("/login");
+    await page.getByTestId("welcome-start").click();
+    await expect(page.getByRole("heading", { name: "Enter your phone number" })).toBeVisible();
+    await expect(page.getByTestId("phone-input")).toBeFocused();
+
+    // A UK number typed the national way, with its trunk 0.
+    await page.getByTestId("phone-country").selectOption("GB");
+    await expect(page.getByTestId("phone-dial")).toHaveText("+44");
+    await page.getByTestId("phone-input").fill("12");
+    await page.getByTestId("phone-next").click();
+    await expect(page.getByTestId("phone-error")).toContainText("doesn't look like a mobile number");
+    expect(mock.phoneStarts).toHaveLength(0);
+    await page.getByTestId("phone-input").fill("07700 900123");
+    await shot(page, "phone-step");
+    await page.getByTestId("phone-next").click();
+
+    await expect(page.getByRole("heading", { name: "Verify your number" })).toBeVisible();
+    expect(mock.phoneStarts).toEqual([{ phone: "+447700900123" }]);
+    await expect(page.getByTestId("code-email")).toHaveText("+44 7700 900123");
+    await expect(page.getByTestId("debug-code")).toContainText(CODE);
+    await shot(page, "phone-code-step");
+
+    // A wrong code, then the right one; a new number goes to the name step.
+    await pasteInto(page, 1, "111111");
+    await expect(page.getByTestId("code-error")).toContainText("That code isn't right");
+    await pasteInto(page, 1, CODE);
+    await expect(page.getByRole("heading", { name: "Profile info" })).toBeVisible();
+    await page.getByTestId("name-input").fill("Asha Rao");
+    await page.getByTestId("name-next").click();
+    await expect(page).toHaveURL(new RegExp(`${HOME}$`));
+    expect(mock.phoneVerifies).toEqual([
+      { challengeId: "chl_p1", code: "111111" },
+      { challengeId: "chl_p1", code: CODE },
+      { challengeId: "chl_p1", code: CODE, displayName: "Asha Rao" },
+    ]);
+    expect(await page.evaluate(() => window.localStorage.getItem("up.next.token"))).toBe(SESSION);
+    expect(problems).toEqual([]);
+  });
+
+  test("phone: a known number goes straight in, and phone-only hides the email link (up-phone)", async ({ context, page }) => {
+    const mock = await signInMock(context, { knownNumber: true, methods: ["phone"] });
+    const problems = watch(page);
+    await page.goto("/login");
+    await page.getByTestId("welcome-start").click();
+    await expect(page.getByRole("heading", { name: "Enter your phone number" })).toBeVisible();
+    await expect(page.getByTestId("use-email")).toHaveCount(0);
+    await page.getByTestId("phone-country").selectOption("US");
+    // A number typed with its own + wins over the country picker.
+    await page.getByTestId("phone-input").fill("+44 7700 900123");
+    await page.getByTestId("phone-next").click();
+    await expect(page.getByRole("heading", { name: "Verify your number" })).toBeVisible();
+    expect(mock.phoneStarts).toEqual([{ phone: "+447700900123" }]);
+
+    // "Wrong number?" goes back with the number kept.
+    await page.getByTestId("wrong-number").click();
+    await expect(page.getByTestId("phone-input")).toHaveValue("+44 7700 900123");
+    await page.getByTestId("phone-next").click();
+    await pasteInto(page, 1, CODE);
+    await expect(page).toHaveURL(new RegExp(`${HOME}$`));
+    expect(mock.phoneVerifies.map((v) => v.displayName)).toEqual([undefined]);
     expect(problems).toEqual([]);
   });
 

@@ -178,6 +178,7 @@ export class MockApi {
   ): { data: unknown; status?: number } | { error: string; status: number; message: string } | null {
     const notFound = { error: "not_found", status: 404, message: "Not found" } as const;
     if (path === "/v1/auth/oauth/providers") return { data: { providers: [] } };
+    if (path === "/v1/auth/methods") return { data: { methods: ["phone", "email", "oauth"] } };
     if (path === "/v1/auth/profile") {
       if (method === "PATCH") Object.assign(this.user, body);
       return { data: { user: this.user } };
