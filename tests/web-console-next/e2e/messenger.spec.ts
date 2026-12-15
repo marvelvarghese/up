@@ -213,9 +213,12 @@ test.describe("at 1280 px", () => {
     await page.goto("/login");
     await page.evaluate(() => window.localStorage.setItem("up.next.token", "e2e-mock-session"));
     await enter(page);
-    const before = await page.evaluate(async () => ((await indexedDB.databases?.()) ?? []).map((d) => d.name));
-    expect(before).toContain("up-crypto");
-    expect(before.some((name) => name?.startsWith("up-messages."))).toBe(true);
+    // The message store opens a moment after the shell shows (later in WebKit): wait for both databases.
+    const databases = () => page.evaluate(async () => ((await indexedDB.databases?.()) ?? []).map((d) => d.name));
+    await expect.poll(databases, { timeout: 15_000 }).toContain("up-crypto");
+    await expect
+      .poll(async () => (await databases()).some((name) => name?.startsWith("up-messages.")), { timeout: 15_000 })
+      .toBe(true);
 
     await page.getByTestId("open-settings").click();
     await page.getByTestId("settings-link-about").click();
