@@ -47,8 +47,13 @@ function commitOf() {
   return null;
 }
 
-export function writeBuildHashes(appDir) {
-  const assets = path.join(appDir, ".open-next", "assets");
+/**
+ * `assetsDir` defaults to the web build's `.open-next/assets`; the native
+ * app's bundle (up-mesh MS-3) passes `out-mobile`, so its About panel can
+ * check itself the same way.
+ */
+export function writeBuildHashes(appDir, assetsDir = path.join(appDir, ".open-next", "assets"), label = "Console") {
+  const assets = assetsDir;
   if (!fs.existsSync(assets)) {
     console.log(`· build-hashes: no ${assets}; nothing to hash`);
     return null;
@@ -72,7 +77,7 @@ export function writeBuildHashes(appDir) {
     fs.appendFileSync(
       summary,
       [
-        "### Console build hashes (HD-1)",
+        `### ${label} build hashes (HD-1)`,
         "",
         `Commit: \`${manifest.commit ?? "unknown"}\`  `,
         `Digest: \`sha256:${digest}\` over ${lines.length} files`,

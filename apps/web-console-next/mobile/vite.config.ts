@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { rmSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { defineConfig, type Plugin } from "vite";
 import { DEFAULT_APP_CONFIG, DEPLOY_ENVIRONMENTS, apiEdgeWorkersDevUrl } from "../src/lib/app-config";
 import { mobileCsp } from "./csp";
@@ -65,9 +65,17 @@ function cspPlugin(): Plugin {
         `<meta http-equiv="Content-Security-Policy" content="${policy}" />\n    <meta name="up-style-nonce" content="${styleNonce}" />`,
       );
     },
-    closeBundle() {
+    async closeBundle() {
       // Cloudflare's headers file and the web push service worker are the web's.
       for (const file of ["_headers"]) rmSync(path.join(appRoot, "out-mobile", file), { force: true });
+      // HD-1 for the app: hash every file in the bundle into /up-build.json,
+      // so Settings → About can check what this phone is running.
+      // Loaded at run time (a plain Node script, not part of this config's bundle).
+      const script = pathToFileURL(path.join(appRoot, "scripts", "build-hashes.mjs")).href;
+      const { writeBuildHashes } = (await import(script)) as {
+        writeBuildHashes: (app: string, assets: string, label: string) => unknown;
+      };
+      writeBuildHashes(appRoot, path.join(appRoot, "out-mobile"), "Mobile app");
     },
   };
 }

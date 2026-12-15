@@ -6,7 +6,7 @@ the code departed from `design.md`.
 | Milestone | State | PR |
 |---|---|---|
 | MS0: the spec | Merged | #29 |
-| MS1: Up in your pocket | In progress: the static bundle (MS-2) merged; the native shells (MS-3) next | #30 |
+| MS1: Up in your pocket | Built: the static bundle (MS-2) and the native shells (MS-3); the airplane-mode check on a real phone is still to do | #30, MS-3 |
 | MS2: no internet, same room | In progress: mesh credentials and offline packs (MS-4) merged; the mesh protocol (MS-5) built; the LAN transport (MS-6) next | #32, MS-5 |
 | MS3: Bluetooth and hops | Not started | |
 | MS4: offline and online are one app | Not started | |
@@ -29,6 +29,23 @@ icons. Nothing in it is fetched from a server, so it opens with no network.
   it: `/` goes to sign-in, and a deep link to a chat without a session goes to
   sign-in too. No console errors and no CSP violations. The signed-in flow on the
   bundle is checked on a phone in MS-3.
+
+## MS-3: the native shells
+
+- `apps/mobile`: Capacitor 9, app id `com.sourceplane.up`, iOS 16+ with Swift
+  Package Manager, Android API 26+. `webDir` is the MS-2 bundle.
+- The bundle now writes its own `/up-build.json` (HD-1), and Settings → About
+  names the platform ("Up for iOS", "Up for Android", "Up for the web").
+- The API edge allows `capacitor://localhost` (iOS); Android's
+  `https://localhost` was already allowed.
+- Icons and splash screens are drawn from the mark's geometry
+  (`apps/mobile/scripts/icons.swift`).
+- CI: `.github/workflows/mobile.yml` builds an Android debug APK and an iOS
+  simulator app on every PR that touches the app or its bundle, and keeps
+  both as run artifacts for 14 days.
+- **Not verified here:** the airplane-mode cold start and an online
+  send/receive on a physical phone. Both builds were made and the bundle was
+  exercised in a browser; nobody has yet held the app on a phone.
 
 ## MS-4: mesh credentials and offline packs
 
@@ -66,6 +83,12 @@ icons. Nothing in it is fetched from a server, so it opens with no network.
   closes the link; a stalled handshake times out.
 
 ## Departures from the design
+
+- **MS-3: `apps/mobile` has no `component.yaml`.** It deploys nothing, and an
+  Orun component without a deploy target would only add an empty lane; its
+  builds run as plain Actions (`mobile.yml`), like the messenger's e2e suite.
+- **MS-3: Swift Package Manager, not CocoaPods**, for the iOS shell
+  (Capacitor 9's default; no Ruby toolchain on CI or laptops).
 
 - **MS-5: Ed25519 verification is in the WebAssembly module**, not WebCrypto
   (the design left it unsaid): the iOS 16 WebView has no Ed25519.

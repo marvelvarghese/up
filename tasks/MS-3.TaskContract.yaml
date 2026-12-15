@@ -8,6 +8,10 @@ spec:
   affects:
     - "apps/mobile/**"
     - "apps/web-console-next/**"
+    - "apps/api-edge/src/cors.ts"
+    - "tests/api-edge/**"
+    - "tests/web-console-next/**"
+    - "tasks/MS-3.TaskContract.yaml"
     - "intent.yaml"
     - ".github/workflows/**"
     - "pnpm-workspace.yaml"
