@@ -104,6 +104,10 @@
         {
           "binding": "MESSAGING_WORKER",
           "service": "up-messaging-worker-stage"
+        },
+        {
+          "binding": "BOTS_WORKER",
+          "service": "up-bots-worker-stage"
         }
       ],
       "durable_objects": {
@@ -178,6 +182,10 @@
         {
           "binding": "MESSAGING_WORKER",
           "service": "up-messaging-worker-prod"
+        },
+        {
+          "binding": "BOTS_WORKER",
+          "service": "up-bots-worker-prod"
         }
       ],
       "durable_objects": {

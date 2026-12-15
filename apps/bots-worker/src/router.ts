@@ -1,0 +1,102 @@
+import type { Env } from "./env.js";
+import { createSqlExecutor } from "@saas/db/d1";
+import { createBotsRepository, type BotsRepository } from "@saas/db/bots";
+import { errorResponse, methodNotAllowed, notFound, successResponse } from "./http.js";
+import {
+  createBot,
+  deleteBot,
+  deletePhoto,
+  getByUsername,
+  getMyBot,
+  getPhoto,
+  listMyBots,
+  putPhoto,
+  rotateToken,
+  searchBots,
+  setCommands,
+  updateBot,
+  type Actor,
+} from "./handlers/registry.js";
+
+const BOTS = "/v1/bots";
+const SEARCH = "/v1/bots/search";
+const BY_USERNAME_RE = /^\/v1\/bots\/by-username\/([A-Za-z0-9_]{1,32})$/;
+const BOT_RE = /^\/v1\/bots\/(bot_[0-9a-f]{32})$/;
+const TOKEN_RE = /^\/v1\/bots\/(bot_[0-9a-f]{32})\/token$/;
+const COMMANDS_RE = /^\/v1\/bots\/(bot_[0-9a-f]{32})\/commands$/;
+const PHOTO_RE = /^\/v1\/bots\/(bot_[0-9a-f]{32})\/photo$/;
+
+/** The edge's word for who is calling; this Worker is reachable only over a service binding. */
+function resolveActor(request: Request): Actor | null {
+  const subjectId = request.headers.get("x-actor-subject-id");
+  const subjectType = request.headers.get("x-actor-subject-type");
+  if (!subjectId || !subjectType) return null;
+  return { subjectId, subjectType };
+}
+
+export interface RouteDeps {
+  repo?: BotsRepository;
+  now?: () => Date;
+}
+
+export async function route(request: Request, env: Env, deps: RouteDeps = {}): Promise<Response> {
+  const url = new URL(request.url);
+  const requestId = request.headers.get("x-request-id") ?? `req_${crypto.randomUUID().replace(/-/g, "").slice(0, 24)}`;
+  const { pathname } = url;
+  const method = request.method;
+
+  if (pathname === "/health") return successResponse({ status: "ok", service: "bots-worker" }, requestId);
+  if (!pathname.startsWith(BOTS)) return notFound(requestId, pathname);
+
+  const actor = resolveActor(request);
+  if (!actor) return errorResponse("unauthenticated", "Authentication required", 401, requestId);
+  // Bots belong to people; an API key can't own or open one.
+  if (actor.subjectType !== "user") return errorResponse("forbidden", "Bots are for signed-in people", 403, requestId);
+
+  if (!deps.repo && !env.PLATFORM_DB) return errorResponse("internal_error", "Database not configured", 503, requestId);
+  const executor = deps.repo ? null : createSqlExecutor(env.PLATFORM_DB!);
+  try {
+    const repo = deps.repo ?? createBotsRepository(executor!);
+    const d = { repo, now: deps.now ?? (() => new Date()) };
+
+    if (pathname === BOTS) {
+      if (method === "POST") return await createBot(request, requestId, actor, d);
+      if (method === "GET") return await listMyBots(requestId, actor, d);
+      return methodNotAllowed(requestId);
+    }
+    if (pathname === SEARCH) {
+      if (method !== "GET") return methodNotAllowed(requestId);
+      return await searchBots(url, requestId, d);
+    }
+    let m = BY_USERNAME_RE.exec(pathname);
+    if (m) {
+      if (method !== "GET") return methodNotAllowed(requestId);
+      return await getByUsername(requestId, m[1]!, d);
+    }
+    if ((m = BOT_RE.exec(pathname))) {
+      if (method === "GET") return await getMyBot(requestId, actor, m[1]!, d);
+      if (method === "PATCH") return await updateBot(request, requestId, actor, m[1]!, d);
+      if (method === "DELETE") return await deleteBot(requestId, actor, m[1]!, d);
+      return methodNotAllowed(requestId);
+    }
+    if ((m = TOKEN_RE.exec(pathname))) {
+      if (method !== "POST") return methodNotAllowed(requestId);
+      return await rotateToken(requestId, actor, m[1]!, d);
+    }
+    if ((m = COMMANDS_RE.exec(pathname))) {
+      if (method !== "PUT") return methodNotAllowed(requestId);
+      return await setCommands(request, requestId, actor, m[1]!, d);
+    }
+    if ((m = PHOTO_RE.exec(pathname))) {
+      if (method === "GET") return await getPhoto(request, requestId, m[1]!, d);
+      if (method === "PUT") return await putPhoto(request, requestId, actor, m[1]!, d);
+      if (method === "DELETE") return await deletePhoto(requestId, actor, m[1]!, d);
+      return methodNotAllowed(requestId);
+    }
+    return notFound(requestId, pathname);
+  } catch {
+    return errorResponse("internal_error", "An unexpected error occurred", 500, requestId);
+  } finally {
+    if (executor) await executor.dispose();
+  }
+}

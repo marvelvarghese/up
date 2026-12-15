@@ -25,6 +25,7 @@
     "./notifications": "./src/notifications.ts",
     "./integrations": "./src/integrations.ts",
     "./messaging": "./src/messaging.ts",
+    "./bots": "./src/bots.ts",
     "./idempotency": "./src/idempotency.ts"
   },
   "scripts": {

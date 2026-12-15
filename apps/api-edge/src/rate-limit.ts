@@ -67,7 +67,8 @@ export type RouteFamily =
   | "profile_photo"
   | "photos"
   | "status"
-  | "attachments";
+  | "attachments"
+  | "bots";
 
 interface BucketLimits {
   /** Bucket capacity (max tokens). */
@@ -203,6 +204,12 @@ const LIMITS: Record<RouteFamily, FamilyConfig> = {
   attachments: {
     identity: { limit: 240, windowSec: 60 },
     org: { limit: 2400, windowSec: 60 },
+  },
+  // Bots (up-bots): the registry, bot chats and Studio. Per person; bots are
+  // not workspace-scoped, so the org bucket only bounds a burst.
+  bots: {
+    identity: { limit: 120, windowSec: 60 },
+    org: { limit: 1200, windowSec: 60 },
   },
 };
 
