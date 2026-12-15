@@ -280,8 +280,14 @@ final class PeripheralSide: MeshPeerLink {
         }
     }
 
+    /// A whole frame of type "handshake" with nothing in it: no open or handshaking link accepts it.
+    static let reset = Data([0x00, 0x01])
+
     func close() {
-        // A peripheral cannot drop a central; it stops answering and the central times out.
+        // A peripheral cannot drop a central. It sends the one frame no link accepts: the
+        // central's link closes ("bad_frame" or "handshake_failed"), drops the connection
+        // and the two phones link again (MS-13: how the radio passes between page and relay).
         pending.removeAll()
+        _ = manager?.updateValue(PeripheralSide.reset, for: outbox, onSubscribedCentrals: [central])
     }
 }

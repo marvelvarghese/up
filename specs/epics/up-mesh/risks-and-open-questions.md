@@ -15,6 +15,9 @@ relaying stops, MS-11 moves the relay store and BLE forwarding into native
 Swift (packets stay opaque to it: it never needs keys) and keeps delivery in
 JavaScript. This is the biggest unknown in the epic and it is measured in
 MS3, not assumed.
+*Outcome:* the page is suspended, as feared, so MS-13 built the fallback:
+a Swift relay (`apps/mobile/ios/UpMeshCore`) that takes the Bluetooth links
+while Up is off screen. The phone measurement is still to do.
 
 **MS-B. The messenger doesn't export statically.** Middleware nonces,
 server components or dynamic routes in `(up)` may resist `output: "export"`.

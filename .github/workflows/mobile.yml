@@ -2,7 +2,8 @@ name: Native app builds
 
 # up-mesh MS-3: the Capacitor shells for iOS and Android build on every pull
 # request that touches them or the bundle they carry. Debug builds only: no
-# signing, no secret, nothing deployed. Store builds are MS-12.
+# signing, no secret, nothing deployed. Store builds are MS-12. The iOS job
+# also tests the background relay (MS-13), which needs a Mac.
 
 on:
   push:
@@ -13,6 +14,7 @@ on:
       - "packages/crypto/**"
       - "packages/sdk/**"
       - "packages/contracts/**"
+      - "packages/mesh/**"
       - "pnpm-lock.yaml"
       - ".github/workflows/mobile.yml"
   pull_request:
@@ -22,6 +24,7 @@ on:
       - "packages/crypto/**"
       - "packages/sdk/**"
       - "packages/contracts/**"
+      - "packages/mesh/**"
       - "pnpm-lock.yaml"
       - ".github/workflows/mobile.yml"
   workflow_dispatch:
@@ -78,6 +81,12 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # MS-13: the iPhone's background relay, in Swift. Its own tests, then
+      # against packages/mesh (the page's mesh, over the WebAssembly crypto).
+      - name: The relay core's tests (Swift)
+        run: swift test --package-path apps/mobile/ios/UpMeshCore
+      - name: The relay core with packages/mesh phones
+        run: pnpm --filter @saas/mesh exec vitest run test/native-relay.test.ts
       - name: The bundle (prod API) and cap sync
         working-directory: apps/mobile
         run: pnpm bundle && pnpm exec cap sync ios

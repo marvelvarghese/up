@@ -198,7 +198,9 @@ export function MessengerProvider({ children }: { children: React.ReactNode }) {
     // A panic wipe closes everything that holds the message database open first.
     const offPanic = onPanicWipe(async () => {
       cancelled = true;
-      await built?.mesh?.stop();
+      await built?.mesh?.stop({ forget: true });
+      // The iPhone's relay may hold a key from an earlier page, even if the mesh never started this time (MS-13).
+      if (upPlatform() !== "web") await (await import("@/lib/up/mesh/plugin")).clearNativeRelay();
       built?.socket.stop();
       built?.messenger.stop();
       built?.store.close();

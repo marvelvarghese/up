@@ -170,6 +170,30 @@ export class MeshNode {
     this.flood({ kind: PacketKind.ack, to: BROADCAST_HINT, body: id });
   }
 
+  /**
+   * What this phone holds for others, with when each was stored: handed to
+   * the iPhone's native relay when the page is about to be suspended (MS-13).
+   */
+  heldPackets(): Array<{ packet: MeshPacket; storedAt: number }> {
+    return this.store.entries(this.now());
+  }
+
+  /** A packet the native relay held for others while the page was suspended: hold it here, as seen (MS-13). */
+  adoptHeld(packet: MeshPacket, storedAt: number): void {
+    const now = this.now();
+    if (now - storedAt > STORE_MAX_AGE_MS) return;
+    this.dedupe.firstSighting(packet.id, now);
+    if (!this.acked.seen(packet.id, now)) this.store.put(packet, Math.min(storedAt, now));
+  }
+
+  /**
+   * A packet the native relay received for this phone while the page was
+   * suspended. True the first time (deliver it), false for one already seen.
+   */
+  acceptDelivered(packet: MeshPacket): boolean {
+    return this.dedupe.firstSighting(packet.id, this.now());
+  }
+
   /** Packets held for others, and their size. */
   get held(): { packets: number; bytes: number } {
     return { packets: this.store.size, bytes: this.store.bytes };

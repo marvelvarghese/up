@@ -12,6 +12,26 @@ export interface PeerUpEvent {
   transport: "lan" | "ble";
 }
 
+/**
+ * What the iPhone's background relay links with (MS-13): this phone's link
+ * key and credential, and the pack's signing keys and revocation list. No
+ * Signal key: the relay opens no envelope.
+ */
+export interface RelayKit {
+  org: string;
+  device: string;
+  linkPrivateKey: string;
+  credential: { payload: string; signature: string };
+  signingKeys: Array<{ keyId: string; publicKey: string }>;
+  revocations: { payload: string; signature: string } | null;
+}
+
+/** A packet held for another phone, in base64, with when it was stored (ms). */
+export interface RelayHeld {
+  packet: string;
+  storedAt: number;
+}
+
 export interface UpMeshPlugin {
   /** Default: every transport the phone has (`lan`, `ble`). Resolves with the ones that started. */
   start(options?: { transports?: Array<"lan" | "ble"> }): Promise<{ transports: string[] }>;
@@ -19,15 +39,48 @@ export interface UpMeshPlugin {
   send(options: { peer: string; data: string }): Promise<void>;
   /** Drop a connection the page has closed (a refused credential, a broken frame), so the phones can try again. */
   disconnect(options: { peer: string }): Promise<void>;
+  /** iOS (MS-13): what the background relay links with. */
+  configureRelay?(kit: RelayKit): Promise<void>;
+  /** iOS: what the page holds for others, before it is suspended. */
+  handoff?(options: { held: RelayHeld[]; seen: string[] }): Promise<void>;
+  /** iOS: what the relay held for others, and the envelope packets (base64) that arrived for this phone. */
+  takeBack?(): Promise<{ held: RelayHeld[]; delivered: string[] }>;
+  /** iOS: the relay forgets everything (the panic wipe). */
+  clearRelay?(): Promise<void>;
   addListener(event: "peerUp", listener: (e: PeerUpEvent) => void): Promise<{ remove(): Promise<void> }>;
   addListener(event: "peerDown", listener: (e: { peer: string }) => void): Promise<{ remove(): Promise<void> }>;
   addListener(event: "frame", listener: (e: { peer: string; data: string }) => void): Promise<{ remove(): Promise<void> }>;
   addListener(event: "error", listener: (e: { message: string }) => void): Promise<{ remove(): Promise<void> }>;
+  /** iOS: Up is back on screen and the relay has let go of the radio; call takeBack. */
+  addListener(event: "relayEnded", listener: (e: { held: number }) => void): Promise<{ remove(): Promise<void> }>;
 }
 
 /** The plugin in the native app; null on the web, where there is no radio to reach. */
 export async function nativeMeshPlugin(): Promise<UpMeshPlugin | null> {
   const { Capacitor, registerPlugin } = await import("@capacitor/core");
   if (!Capacitor.isNativePlatform()) return null;
-  return registerPlugin<UpMeshPlugin>("UpMesh");
+  const plugin = registerPlugin<UpMeshPlugin>("UpMesh");
+  // Only iOS has the background relay (MS-13); Android keeps the page running.
+  if (Capacitor.getPlatform() !== "ios") {
+    return withoutRelay(plugin);
+  }
+  return plugin;
+}
+
+/** The plugin without the relay's methods (they are optional: the runtime then skips the relay). */
+function withoutRelay(plugin: UpMeshPlugin): UpMeshPlugin {
+  return {
+    start: (o) => plugin.start(o),
+    stop: () => plugin.stop(),
+    send: (o) => plugin.send(o),
+    disconnect: (o) => plugin.disconnect(o),
+    addListener: ((event: string, listener: (e: never) => void) =>
+      (plugin.addListener as (e: string, l: (e: never) => void) => Promise<{ remove(): Promise<void> }>)(event, listener)) as UpMeshPlugin["addListener"],
+  };
+}
+
+/** The panic wipe: the iPhone's relay forgets its key and what it held, whether or not the mesh started this time. */
+export async function clearNativeRelay(): Promise<void> {
+  const plugin = await nativeMeshPlugin();
+  await plugin?.clearRelay?.().catch(() => undefined);
 }

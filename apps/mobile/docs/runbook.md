@@ -62,7 +62,8 @@ notification arrives and opening it shows the message.
 
 **Budget:** an hour in a 3-phone mesh with the screen off costs at most
 **4 % of the battery on Android** and **2 % on iPhone** (where the page is
-suspended in the background and only the system's Bluetooth keeps running).
+suspended in the background and the native relay runs on Bluetooth's
+wake-ups, MS-13).
 
 What spends it, and the knobs:
 
@@ -82,12 +83,28 @@ How to measure (not yet done on phones):
    iPhone: Settings → Battery, the app's share of the last hour.
 4. Record the numbers in `specs/epics/up-mesh/IMPLEMENTATION-STATUS.md`.
 
+## Check the background relay (up-mesh MS-13)
+
+Three phones, A and C out of each other's range, B an iPhone between them;
+airplane mode with Bluetooth on, all signed in to one workspace, each opened
+once online so it has its credential and pack.
+
+1. Open Up on B, then lock B's screen and put it in a pocket for a minute.
+2. Send from A to C. C gets it: B relayed it from the background.
+3. Send from A to B. B shows "Up — New message nearby" (if notifications are
+   allowed). Unlock B and open Up: the message is in the chat.
+4. Repeat the battery measurement above with B's screen off throughout.
+
+On a Mac without phones: `swift test --package-path apps/mobile/ios/UpMeshCore`
+and `pnpm --filter @saas/mesh exec vitest run test/native-relay.test.ts`.
+
 ## Panic wipe
 
 Settings → About: tap the Up mark three times (no question asked), or "Wipe
 this device…". Deletes every IndexedDB database (keys, history, the mesh's
-keys and pack), local storage (the sign-in token) and every cache, then goes
-to the sign-in screen. The account and other devices are untouched.
+keys and pack), local storage (the sign-in token) and every cache, clears the
+iPhone's background relay (its key and what it held), then goes to the
+sign-in screen. The account and other devices are untouched.
 
 ## Common failures
 

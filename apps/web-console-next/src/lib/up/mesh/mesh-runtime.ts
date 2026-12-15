@@ -8,6 +8,12 @@
  * and never sent anywhere but as its public half; the credential the server
  * signed for it (refreshed when 3 days from expiry); the offline pack
  * (refreshed every 6 hours while online).
+ *
+ * On iOS (MS-13) the page is suspended soon after Up leaves the screen, so
+ * the plugin's native relay stands in for it: the runtime gives it the link
+ * key, credential and pack (never a Signal key), and what this phone holds
+ * for others when the page is hidden; when Up returns it takes back what the
+ * relay held and delivers the envelopes that arrived for this phone.
  */
 
 import type {
@@ -28,6 +34,8 @@ import {
   PacketKind,
   base64ToBytes,
   bytesToBase64,
+  decodePacket,
+  encodePacket,
   hex,
   recipientHint,
   utcDay,
@@ -136,6 +144,68 @@ export class MeshRuntime {
     } catch {
       // keep the pack we have
     }
+    // A fresh credential or pack: the native relay links with the same.
+    if (this.node) await this.configureRelay();
+  }
+
+  /** iOS: what the background relay links with. */
+  private async configureRelay(): Promise<void> {
+    const state = this.d.store.meshState();
+    if (!this.d.plugin.configureRelay || !state?.credential || !state.pack) return;
+    await this.d.plugin
+      .configureRelay({
+        org: state.pack.org,
+        device: this.d.deviceId,
+        linkPrivateKey: state.linkPrivateKey,
+        credential: { payload: state.credential.payload, signature: state.credential.signature },
+        signingKeys: state.pack.signingKeys.map((k) => ({ keyId: k.keyId, publicKey: k.publicKey })),
+        revocations: state.pack.revocations ? { payload: state.pack.revocations.payload, signature: state.pack.revocations.signature } : null,
+      })
+      .catch(() => undefined);
+  }
+
+  /** iOS: before the page is suspended, the relay takes what this phone holds for others. */
+  async handoff(): Promise<void> {
+    const node = this.node;
+    if (!node || !this.d.plugin.handoff) return;
+    const held = node.heldPackets().map((h) => ({ packet: bytesToBase64(encodePacket(h.packet)), storedAt: h.storedAt }));
+    await this.d.plugin.handoff({ held, seen: [] }).catch(() => undefined);
+  }
+
+  /**
+   * iOS: Up is back on screen. Takes what the relay held for others (held
+   * here now, as seen) and delivers what arrived for this phone, once each.
+   * Returns how many envelopes were delivered.
+   */
+  async collectFromRelay(): Promise<number> {
+    const node = this.node;
+    if (!node || !this.d.plugin.takeBack) return 0;
+    let back: { held: Array<{ packet: string; storedAt: number }>; delivered: string[] };
+    try {
+      back = await this.d.plugin.takeBack();
+    } catch {
+      return 0;
+    }
+    for (const h of back.held) {
+      try {
+        node.adoptHeld(decodePacket(base64ToBytes(h.packet)), h.storedAt);
+      } catch {
+        // not a packet: skip it
+      }
+    }
+    let delivered = 0;
+    for (const d of back.delivered) {
+      let packet;
+      try {
+        packet = decodePacket(base64ToBytes(d));
+      } catch {
+        continue;
+      }
+      if (packet.kind !== PacketKind.envelope || !node.acceptDelivered(packet)) continue;
+      await this.receive(packet.id, packet.body);
+      delivered++;
+    }
+    return delivered;
   }
 
   private async ensureKey(): Promise<MeshStateRecord> {
@@ -201,10 +271,26 @@ export class MeshRuntime {
     await plugin.start();
     this.tickTimer = setInterval(() => node.tick(), 5_000);
     this.set({ state: "on", nearby: 0 });
+    if (plugin.configureRelay) {
+      // iOS (MS-13): the native relay stands in while the page is suspended.
+      await this.configureRelay();
+      const ended = await plugin.addListener("relayEnded", () => void this.collectFromRelay());
+      this.removers.push(() => ended.remove());
+      if (typeof document !== "undefined") {
+        const onVisibility = () => {
+          if (document.visibilityState === "hidden") void this.handoff();
+        };
+        document.addEventListener("visibilitychange", onVisibility);
+        this.removers.push(async () => document.removeEventListener("visibilitychange", onVisibility));
+      }
+      // Anything the relay kept from before this page loaded.
+      await this.collectFromRelay();
+    }
     return this.current;
   }
 
-  async stop(): Promise<void> {
+  /** `forget`: the panic wipe; the native relay forgets its key and what it held too. */
+  async stop(options: { forget?: boolean } = {}): Promise<void> {
     if (this.tickTimer) clearInterval(this.tickTimer);
     this.tickTimer = null;
     for (const remove of this.removers) await remove().catch(() => undefined);
@@ -212,6 +298,7 @@ export class MeshRuntime {
     this.node = null;
     this.trust = null;
     await this.d.plugin.stop().catch(() => undefined);
+    if (options.forget) await this.d.plugin.clearRelay?.().catch(() => undefined);
     this.set({ state: "off", nearby: 0 });
   }
 

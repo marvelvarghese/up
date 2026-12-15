@@ -8,7 +8,7 @@ the code departed from `design.md`.
 | MS0: the spec | Merged | #29 |
 | MS1: Up in your pocket | Built and merged: the static bundle (MS-2) and the native shells (MS-3); the airplane-mode check on a real phone is still to do | #30, #33 |
 | MS2: no internet, same room | Built and merged: credentials and packs (MS-4), the protocol (MS-5), the LAN transport and the first mesh chat (MS-6); the hotspot check on real phones is still to do | #32, #34, #35 |
-| MS3: Bluetooth and hops | Built: the Bluetooth LE transport (MS-7) and relay with store-and-forward (MS-8); the phone checks (iPhone ↔ Android over Bluetooth, three phones in a line) are still to do | #36, #37 |
+| MS3: Bluetooth and hops | Built: the Bluetooth LE transport (MS-7), relay with store-and-forward (MS-8), and the iPhone's background relay (MS-13); the phone checks (iPhone ↔ Android over Bluetooth, three phones in a line, a pocketed iPhone relaying) are still to do | #36, #37, #45 |
 | MS4: offline and online are one app | Built: one outbox, two roads and groups (MS-9), the bridge (MS-10) | #38, #39 |
 | MS5: ready for the stores | Built: hardening (MS-11), native push and the release workflow (MS-12). Waiting on the owner: Apple and Google developer accounts, signing secrets and push keys; then the store uploads and the push to a closed app can be checked | #40, #41 |
 
@@ -238,7 +238,46 @@ icons. Nothing in it is fetched from a server, so it opens with no network.
   developer accounts and keys (open question MS-Q5). The epic stays open
   until they are checked.
 
+## MS-13: the iPhone relays in the background
+
+Risk MS-A came true as written (the page is suspended soon after Up leaves
+the screen), so this is its fallback.
+
+- `apps/mobile/ios/UpMeshCore`: a Swift package with the relaying half of
+  packages/mesh: Noise XX written against the Noise spec on CryptoKit, the
+  credential checks, packets and padding, fragments, dedupe (exact + Bloom),
+  the relay store with MS-11's limits, announce/want and acks. It makes no
+  message and opens no envelope. The app links it as a local package.
+- The plugin hands the Bluetooth links to it when Up leaves the screen and
+  back when Up returns; the page gives it its link key, credential and pack
+  (`configureRelay`), hands over what it holds when hidden (`handoff`), and
+  on return takes back what the relay held and the envelopes that arrived
+  for this phone (`takeBack`), delivering each once. The panic wipe clears it.
+- Checked: 8 Swift tests (`swift test`); `packages/mesh/test/native-relay.test.ts`
+  links packages/mesh phones, over the WebAssembly crypto, with the Swift
+  relay through its `upmesh-peer` executable: handshakes both ways round,
+  A → C and C → A through it (fragmented at a 185-byte MTU), held for a phone
+  that arrives later, an envelope for the iPhone kept and acked, the page's
+  hand-over relayed, a revoked phone refused. The page side
+  (`mesh-offline.test.ts`, MS-13) and the simulator build pass. The Swift
+  tests and the interop test run in `mobile.yml`'s iOS job.
+- **Not done, and cannot be from here:** a pocketed iPhone relaying between
+  two phones, and the battery cost with the relay running. The steps are in
+  `apps/mobile/docs/runbook.md` ("Check the background relay").
+
 ## Departures from the design
+
+- **MS-13: the relay's rules exist twice**, in TypeScript (the page) and
+  Swift (the iPhone in the background), against design decision 1 (every
+  rule in packages/mesh). Running the WebAssembly mesh in a native
+  JavaScript runtime in the background was the alternative; iOS gives a
+  suspended app no JavaScript engine of its own to keep running, and a
+  second copy is smaller than a second runtime. The interop test holds the
+  two to the same wire.
+- **MS-13: the relay is in memory only and ends with the app.** It is not
+  persisted or relaunched by Bluetooth state restoration: keeping the link
+  key outside the sealed store would need a Keychain copy, and a phone that
+  iOS has ended relays again when Up is next opened.
 
 - **MS-12: store builds are a hand-run GitHub workflow, not Orun lanes in
   `intent.yaml`** (the plan said lanes): they deploy to the stores, not to a

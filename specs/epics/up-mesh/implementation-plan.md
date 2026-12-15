@@ -75,6 +75,17 @@ its limits, `id`-list exchange on a new link, acks travelling back.
 - a message sent while C is away is delivered when C comes back within 12 hours, without A being present
 - the simulated network test shows a 20-phone mesh with 10 % loss delivers every message once and stops relaying when TTL reaches 0
 
+**MS-13 (added after MS-12): the iPhone relays in the background.** Risk
+MS-A came true as written: iOS suspends the page soon after Up leaves the
+screen, so an iPhone relayed only while Up was open. MS-13 is the fallback
+the risk named: a Swift copy of the relay (link, packet, fragments, dedupe,
+store, acks) in `apps/mobile/ios/UpMeshCore`. While Up is on screen the page
+runs the mesh as before; when it leaves, the plugin closes the page's
+Bluetooth links and the native relay takes the next ones, with the link key,
+credential and pack the page gave it. Packets stay opaque to it: it holds no
+Signal key and opens no envelope. When Up returns the page takes back what
+the relay held for others and the envelopes that arrived for this phone.
+
 ## MS4: offline and online are one app (MS-9, MS-10)
 
 **MS-9: one outbox, two roads.** The dispatcher of design §7, merged ticks,
