@@ -1,0 +1,35 @@
+apiVersion: sourceplane.io/v1
+kind: Component
+metadata:
+  name: mesh
+  description: The Up mesh protocol (up-mesh) — packets, Noise XX links, dedupe, fragments and a simulated radio network; no native code
+spec:
+  type: turbo-package
+  lifecycle: production
+  owner: platform
+  docs:
+    overview: docs/overview.md
+    pages:
+      - { path: docs/architecture.md, role: architecture, title: Architecture }
+      - { path: docs/runbook.md, role: runbook, title: Runbook }
+  domain: up-messenger
+  subscribe:
+    environments:
+      - name: dev
+        profile: quick-check
+      - name: stage
+        profile: quick-check
+      - name: prod
+        profile: quick-check
+  parameters:
+    nodeVersion: "20"
+    pnpmVersion: "10.12.1"
+    # The tests run the real link handshake against packages/crypto's
+    # committed WebAssembly module, in a simulated network: no radio, no device.
+    buildCommand: pnpm exec turbo run build --filter=./
+    typecheckCommand: pnpm exec turbo run typecheck --filter=./
+    preBuildCommand: pnpm exec turbo run test --filter=./
+  labels:
+    team: platform
+    layer: shared
+    surface: mesh

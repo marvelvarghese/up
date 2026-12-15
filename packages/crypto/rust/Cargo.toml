@@ -22,6 +22,10 @@ prost = "0.14"
 rand = "0.9"
 uuid = "1"
 wasm-bindgen = "=0.2.130"
+# The mesh link (up-mesh MS-5): Noise XX between neighbouring phones, and the
+# Ed25519 check of the server-signed mesh credential.
+snow = { version = "0.10", default-features = false, features = ["std", "use-curve25519", "use-chacha20poly1305", "use-sha2", "use-getrandom"] }
+ed25519-dalek = { version = "2", default-features = false, features = ["std", "fast"] }
 
 # The dependency tree carries two majors of getrandom. Neither has an entropy
 # source on wasm32-unknown-unknown unless the `wasm_js` backend is switched on
@@ -29,6 +33,9 @@ wasm-bindgen = "=0.2.130"
 # (build.sh does that). It reads crypto.getRandomValues.
 getrandom = { version = "0.4", features = ["wasm_js"] }
 getrandom03 = { package = "getrandom", version = "0.3", features = ["wasm_js"] }
+# snow's resolver draws its randomness through rand_core 0.6 → getrandom 0.2,
+# whose wasm32 backend is the `js` feature.
+getrandom02 = { package = "getrandom", version = "0.2", features = ["js"] }
 
 [profile.release]
 opt-level = "z"

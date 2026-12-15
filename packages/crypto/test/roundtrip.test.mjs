@@ -5,7 +5,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { CryptoStore, compareFingerprints, libsignalVersion, pkgDir } from "./load.mjs";
+import { generateKeyPairSync, sign } from "node:crypto";
+import {
+  CryptoStore,
+  NoiseHandshake,
+  compareFingerprints,
+  ed25519Verify,
+  libsignalVersion,
+  noiseGenerateKeyPair,
+  noisePattern,
+  pkgDir,
+} from "./load.mjs";
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -365,4 +375,40 @@ test("a linked device shares the identity key pair and safety number", () => {
   assert.equal(fpPrimary.display, fpLinked.display);
 
   assert.equal(code(() => CryptoStore.createWithIdentity("alice", 2, new Uint8Array([1, 2, 3]))), "invalid_argument");
+});
+
+// up-mesh MS-5: the mesh link's Noise XX handshake and the Ed25519 check of
+// mesh credentials, in the same module.
+test("Noise XX: both sides prove their static keys and then share an encrypted channel", () => {
+  assert.equal(noisePattern(), "Noise_XX_25519_ChaChaPoly_SHA256");
+  const a = noiseGenerateKeyPair();
+  const b = noiseGenerateKeyPair();
+  assert.equal(a.length, 64);
+  const prologue = new TextEncoder().encode("up-mesh/1\u0000org_test");
+  const i = new NoiseHandshake(true, a.slice(0, 32), prologue);
+  const r = new NoiseHandshake(false, b.slice(0, 32), prologue);
+  r.readMessage(i.writeMessage(new Uint8Array()));
+  assert.deepEqual([...i.readMessage(r.writeMessage(Uint8Array.of(2)))], [2]);
+  assert.deepEqual([...r.readMessage(i.writeMessage(Uint8Array.of(3)))], [3]);
+  assert.deepEqual([...i.remoteStatic()], [...b.slice(32)]);
+  assert.deepEqual([...r.remoteStatic()], [...a.slice(32)]);
+  assert.deepEqual([...i.handshakeHash()], [...r.handshakeHash()]);
+  const ti = i.intoTransport();
+  const tr = r.intoTransport();
+  const sealed = ti.encrypt(new TextEncoder().encode("over the air"));
+  assert.equal(new TextDecoder().decode(tr.decrypt(sealed)), "over the air");
+  sealed[0] ^= 1;
+  assert.throws(() => tr.decrypt(sealed));
+  assert.throws(() => new NoiseHandshake(true, new Uint8Array(31), prologue));
+});
+
+test("Ed25519: a mesh credential's signature verifies, and nothing else does", () => {
+  const pair = generateKeyPairSync("ed25519");
+  const key = Buffer.from(pair.publicKey.export({ format: "jwk" }).x, "base64url");
+  const message = Buffer.from("eyJ2IjoxfQ", "ascii");
+  const signature = sign(null, message, pair.privateKey);
+  assert.equal(ed25519Verify(key, message, signature), true);
+  assert.equal(ed25519Verify(key, Buffer.from("eyJ2IjoyfQ", "ascii"), signature), false);
+  assert.equal(ed25519Verify(key.subarray(0, 31), message, signature), false);
+  assert.equal(ed25519Verify(key, message, new Uint8Array(64)), false);
 });

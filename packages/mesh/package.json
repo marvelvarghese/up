@@ -1,0 +1,29 @@
+{
+  "name": "@saas/mesh",
+  "version": "0.0.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "description": "The Up mesh protocol: packets, Noise links, dedupe, fragments; no radio",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./src/testing/sim.ts"
+  },
+  "scripts": {
+    "build": "tsc --noEmit",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src test",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@saas/contracts": "workspace:*"
+  },
+  "devDependencies": {
+    "@saas/crypto": "workspace:*",
+    "@saas/eslint-config": "workspace:*",
+    "@saas/tsconfig": "workspace:*",
+    "@types/node": "^22.9.0",
+    "typescript": "^5.8.3",
+    "vitest": "^2.1.9"
+  }
+}

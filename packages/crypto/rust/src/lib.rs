@@ -23,8 +23,11 @@
 
 #![deny(unsafe_code)]
 
+mod noise;
 mod state;
 mod stores;
+
+pub use noise::{NoiseHandshake, NoiseTransport};
 
 use std::future::Future;
 use std::task::{Context, Poll, Waker};
