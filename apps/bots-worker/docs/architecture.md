@@ -10,3 +10,31 @@
 Another person's bot answers exactly as a bot that doesn't exist (404).
 Deleting a bot frees its name, makes its token unusable and keeps the row,
 so its number is never reused.
+
+## Bot chats (BT-3)
+
+| Piece | Where |
+|---|---|
+| BotChat | `src/objects.ts`: one Durable Object per person and bot (`<bot uuid>:<user id>`), the messages in its SQLite, numbered from 1, the newest 1,000 kept; a poll with `wait` is held until a newer message arrives |
+| BotInbox | `src/objects.ts`: one per bot, its pending updates in Telegram's shape, kept 24 hours |
+| Index | D1 `bots_chats` (migration 310): a person's chats and the opaque number each bot knows them by |
+| Routes | `src/handlers/chats.ts`: `/v1/bots/chats`, and per bot `start`, `messages`, `callback`, `DELETE` |
+
+## The Bot API (BT-4)
+
+`/bot<token>/<method>`, forwarded by the edge with no session
+(`apps/api-edge/src/bots-facade.ts`), answered by `src/handlers/bot-api.ts`:
+`getMe`, `getUpdates` (offsets, long poll up to 50 s), `setWebhook` /
+`deleteWebhook` / `getWebhookInfo`, `sendMessage` (inline keyboards),
+`editMessageText`, `editMessageReplyMarkup`, `deleteMessage`,
+`answerCallbackQuery`, `sendChatAction`, `setMyCommands` / `getMyCommands` /
+`deleteMyCommands`. JSON, form or query parameters, as Telegram takes them.
+
+Webhooks are delivered by the BotInbox in order, with the owner's secret in
+`X-Up-Bot-Api-Secret-Token` (and `X-Telegram-Bot-Api-Secret-Token`, for
+libraries that check that name); a failure keeps the update and retries on
+the object's alarm, 10 s doubling to 10 minutes, for up to 24 hours. Only
+public HTTPS names on ports 443, 80, 88 or 8443 are accepted.
+
+Limits: 30 messages a second per bot (BotInbox), bursts of five per chat
+(BotChat); over either the call answers `429` with `retry_after`.

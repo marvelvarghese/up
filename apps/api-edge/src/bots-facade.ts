@@ -17,6 +17,42 @@ export function isBotsRoute(pathname: string): boolean {
   return BOTS_PREFIX_RE.test(pathname);
 }
 
+/** The Bot API (BT-4): `/bot<number>:<35 characters>/<method>`, Telegram's address shape. */
+const BOT_API_RE = /^\/bot\d{9,10}:[0-9A-Za-z]{35}\/[A-Za-z]{1,40}$/;
+
+export function isBotApiRoute(pathname: string): boolean {
+  return BOT_API_RE.test(pathname);
+}
+
+/**
+ * The Bot API is for bots' code, not browsers: no session, no CORS, no
+ * idempotency store. The token in the path is the credential; the bots
+ * worker checks it. Bodies (JSON or form) go through as they are, at most
+ * 64 KiB.
+ */
+export async function handleBotApiRoute(request: Request, env: Env, requestId: string, pathname: string): Promise<Response> {
+  if (request.method !== "GET" && request.method !== "POST") {
+    return Response.json({ ok: false, error_code: 405, description: "Method Not Allowed" }, { status: 405 });
+  }
+  const declared = Number(request.headers.get("content-length") ?? 0);
+  if (declared > 65_536) return Response.json({ ok: false, error_code: 413, description: "Request Entity Too Large" }, { status: 413 });
+  if (!env.BOTS_WORKER) return Response.json({ ok: false, error_code: 503, description: "Service Unavailable" }, { status: 503 });
+  const headers = new Headers({ "x-request-id": requestId });
+  const type = request.headers.get("content-type");
+  if (type) headers.set("content-type", type);
+  const url = new URL(request.url);
+  try {
+    const downstream = await env.BOTS_WORKER.fetch(new URL(pathname + url.search, "https://bots.internal").toString(), {
+      method: request.method,
+      headers,
+      ...(request.method === "POST" ? { body: request.body } : {}),
+    });
+    return new Response(downstream.body, { status: downstream.status, headers: downstream.headers });
+  } catch {
+    return Response.json({ ok: false, error_code: 503, description: "Service Unavailable" }, { status: 503 });
+  }
+}
+
 export async function handleBotsRoute(request: Request, env: Env, requestId: string, pathname: string): Promise<Response> {
   if (!["GET", "POST", "PUT", "PATCH", "DELETE"].includes(request.method)) {
     return errorResponse("unsupported", "Method not allowed", 405, requestId);
