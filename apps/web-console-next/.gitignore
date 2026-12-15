@@ -13,3 +13,6 @@ out/
 
 # TS build info
 *.tsbuildinfo
+
+# Mobile bundle (up-mesh MS-2)
+out-mobile/

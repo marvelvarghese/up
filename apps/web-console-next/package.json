@@ -9,7 +9,8 @@
     "build": "next build && opennextjs-cloudflare build --skipBuild --skipWranglerConfigCheck",
     "start": "next start -p 3001",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint src"
+    "lint": "eslint src mobile",
+    "build:mobile": "vite build --config mobile/vite.config.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.9.1",
@@ -53,6 +54,7 @@
     "postcss": "^8.4.49",
     "tailwindcss": "^3.4.14",
     "typescript": "^5.8.3",
+    "vite": "5.4.21",
     "wrangler": "^4.14.0"
   }
 }
