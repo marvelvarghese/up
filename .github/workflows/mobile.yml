@@ -66,7 +66,9 @@ jobs:
 
   ios:
     name: iOS simulator app
-    runs-on: macos-latest
+    # Intel: GitHub's arm64 macOS runners were not available (capacity), and a
+    # simulator build does not care which Mac makes it.
+    runs-on: macos-15-intel
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
