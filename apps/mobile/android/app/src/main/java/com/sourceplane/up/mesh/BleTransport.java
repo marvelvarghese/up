@@ -72,6 +72,8 @@ final class BleTransport {
     private BluetoothLeAdvertiser advertiser;
     private BluetoothLeScanner scanner;
     private boolean stopped = false;
+    /** In the background: scan and advertise in the system's low-power modes (MS-11, battery). */
+    private boolean lowPower = false;
 
     /** Central role, by the peripheral's address. */
     private final Map<String, CentralSide> outgoing = new HashMap<>();
@@ -96,6 +98,25 @@ final class BleTransport {
             manager = (BluetoothManager) context.getSystemService(Context.BLUETOOTH_SERVICE);
             if (manager == null || manager.getAdapter() == null || !manager.getAdapter().isEnabled()) return;
             startServer();
+            startScan();
+        });
+    }
+
+    /**
+     * The battery knob (MS-11): low-latency scanning and advertising while the
+     * app is in front, the low-power modes behind. Links stay up either way.
+     */
+    void setLowPower(boolean on) {
+        handler.post(() -> {
+            if (stopped || lowPower == on || manager == null) return;
+            lowPower = on;
+            try {
+                if (scanner != null) scanner.stopScan(scanCallback);
+            } catch (RuntimeException ignored) {}
+            try {
+                if (advertiser != null) advertiser.stopAdvertising(advertiseCallback);
+            } catch (RuntimeException ignored) {}
+            startAdvertising();
             startScan();
         });
     }
@@ -137,12 +158,15 @@ final class BleTransport {
         service.addCharacteristic(new BluetoothGattCharacteristic(
             TOKEN, BluetoothGattCharacteristic.PROPERTY_READ, BluetoothGattCharacteristic.PERMISSION_READ));
         server.addService(service);
+        startAdvertising();
+    }
 
+    private void startAdvertising() {
         advertiser = manager.getAdapter().getBluetoothLeAdvertiser();
         if (advertiser == null) return;
         AdvertiseSettings settings = new AdvertiseSettings.Builder()
-            .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY)
-            .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_HIGH)
+            .setAdvertiseMode(lowPower ? AdvertiseSettings.ADVERTISE_MODE_LOW_POWER : AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY)
+            .setTxPowerLevel(lowPower ? AdvertiseSettings.ADVERTISE_TX_POWER_MEDIUM : AdvertiseSettings.ADVERTISE_TX_POWER_HIGH)
             .setConnectable(true)
             .build();
         // No device name: nothing in the advertisement says who this is.
@@ -271,7 +295,9 @@ final class BleTransport {
         scanner = manager.getAdapter().getBluetoothLeScanner();
         if (scanner == null) return;
         ScanFilter filter = new ScanFilter.Builder().setServiceUuid(new ParcelUuid(SERVICE)).build();
-        ScanSettings settings = new ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build();
+        ScanSettings settings = new ScanSettings.Builder()
+            .setScanMode(lowPower ? ScanSettings.SCAN_MODE_LOW_POWER : ScanSettings.SCAN_MODE_LOW_LATENCY)
+            .build();
         scanner.startScan(Collections.singletonList(filter), settings, scanCallback);
     }
 

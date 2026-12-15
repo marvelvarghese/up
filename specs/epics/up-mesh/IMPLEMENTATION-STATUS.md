@@ -10,7 +10,7 @@ the code departed from `design.md`.
 | MS2: no internet, same room | Built and merged: credentials and packs (MS-4), the protocol (MS-5), the LAN transport and the first mesh chat (MS-6); the hotspot check on real phones is still to do | #32, #34, #35 |
 | MS3: Bluetooth and hops | Built: the Bluetooth LE transport (MS-7) and relay with store-and-forward (MS-8); the phone checks (iPhone ↔ Android over Bluetooth, three phones in a line) are still to do | #36, #37 |
 | MS4: offline and online are one app | Built: one outbox, two roads and groups (MS-9), the bridge (MS-10) | #38, #39 |
-| MS5: ready for the stores | Not started | |
+| MS5: ready for the stores | In progress: hardening, panic wipe and the battery knobs (MS-11) built; native push and store builds (MS-12) need the owner's Apple and Google accounts | #40 |
 
 ## MS-2: the messenger as a static, offline-first bundle
 
@@ -192,6 +192,28 @@ icons. Nothing in it is fetched from a server, so it opens with no network.
   tables; the messenger (A offline, B bridging, D online: A's message reaches
   D, B reads nothing and holds it no longer, D's reply reaches A when A is
   next online).
+
+## MS-11: hardening
+
+- The threat model has a mesh section (`up-hardening/threat-model.md` §6):
+  assets, actors, threats with the test that covers each, a limits table
+  with the test for each limit, and five residual risks (R9–R13).
+- New limits in `packages/mesh`, each tested (`limits.test.ts`): 600 packets
+  a minute from one neighbour (then its link closes), a neighbour's share of
+  the relay store (2 MB, its own oldest first), TTL clamped to 7, packets
+  more than 10 min ahead or 12 h old dropped; daily hint rotation checked at
+  the node.
+- Panic wipe: three taps on the Up mark in Settings → About (no question),
+  or "Wipe this device…": closes the crypto store, the message store and the
+  mesh, then deletes every IndexedDB database, local and session storage and
+  every cache. Tested by unit and in a real browser (reopen: no keys, no
+  history, no token, not signed in).
+- Battery: Android scans and advertises in low-power modes in the
+  background; the budget (4 % an hour on Android, 2 % on iPhone, screen off,
+  3-phone mesh) and how to measure it are in `apps/mobile/docs/runbook.md`.
+- **Not done:** the battery measurement on real phones; moving the IndexedDB
+  wrapping key to Keychain / Keystore (the plan's "if the spike says it is
+  safe": no spike yet).
 
 ## Departures from the design
 

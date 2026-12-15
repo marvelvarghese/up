@@ -120,3 +120,64 @@ code agree, and that each limit actually refuses.
   reputation or reporting system.
 - **R8 — Attachments currently run on the fallback** (no R2 bound): uploads
   answer 503 until the owner enables R2.
+
+## 6. The offline mesh (up-mesh)
+
+The native app can carry messages between members' phones with no internet:
+over Bluetooth LE and local Wi-Fi, through other members' phones, held for up
+to 12 hours for phones not in range, and handed to the server by any phone
+that has signal (`specs/epics/up-mesh/design.md`).
+
+**Assets added.** M1: the mesh link key (X25519) and sign key (Ed25519) on
+each phone. M2: the offline pack (every member device's public keys, the
+revocation list). M3: packets held for others in a phone's relay store.
+
+**Actors added.** N1: a stranger nearby with a radio, not a member. N2: a
+member's phone that relays or bridges (it is in the workspace, maybe not in
+the conversation). N3: a lost or seized phone. N4: a former member, or a
+revoked device.
+
+| Threat | Mitigation | Where it is tested |
+|---|---|---|
+| N1 reads or injects traffic | Every hop is Noise XX; a link opens only for a credential the server signed for this workspace, in date, not revoked, whose link key the handshake proved; the workspace is in the prologue | `packages/mesh/test/mesh.test.ts` ("who may link") |
+| N1 learns who talks to whom from the air | Packets padded to 256/512/1K/2K/4K inside link encryption; advertisements carry no name; recipient hints instead of device ids | `mesh.test.ts` (padding buckets), `tests/web-console-next/src/up/mesh-offline.test.ts` (nothing readable on the radio) |
+| N2 reads content | Content is libsignal end to end; a relay sees ciphertext | `relay.test.ts` (B carries, reads nothing) |
+| N2 learns who a packet is for | The recipient hint rotates daily and is not the device id | `limits.test.ts` (daily rotation) |
+| N2 forges or alters what it bridges | Each envelope is signed by its sender's mesh sign key, checked by the server | `tests/messaging-worker/src/mesh-bridge.test.ts` |
+| N2 floods a neighbour or fills its storage | Per-neighbour packet rate and store share; TTL clamp; age limits | `limits.test.ts` |
+| N2 replays old packets | Dedupe (exact + Bloom) for the store's lifetime; packets older than 12 h dropped; Noise nonces refuse replays on a link | `codec.test.ts`, `limits.test.ts`, `mesh.test.ts` |
+| N3 reads the phone | Everything at rest is sealed (IndexedDB, AES-GCM, non-extractable key); panic wipe deletes it all | `tests/web-console-next/src/up/panic-wipe.test.ts`, `e2e/messenger.spec.ts` (panic wipe) |
+| N4 rejoins the mesh | No new credential after revocation; the signed revocation list in every newer pack, gossiped; credentials expire in 14 days | `mesh.test.ts` (revoked), `tests/messaging-worker/src/mesh.test.ts` |
+
+### Limits (mesh)
+
+| What | Limit | Test |
+|---|---|---|
+| Hops | TTL 7; more is clamped | `packages/mesh/test/limits.test.ts`, `relay.test.ts` |
+| Packets from one neighbour | 600 a minute, then the link closes | `limits.test.ts` |
+| Relay store | 12 hours, 8 MB, oldest first | `relay.test.ts` |
+| One neighbour's share of the store | 2 MB, its own oldest first | `limits.test.ts` |
+| Packet age | at most 10 min ahead of this phone's clock, at most 12 h old | `limits.test.ts` |
+| Packet size | 4094 bytes, padded to the 5 buckets | `codec.test.ts` |
+| Fragments | 255 a frame, 8 KB reassembled, 8 at once, 30 s | `codec.test.ts`, `mesh.test.ts` (MTU 20) |
+| Handshake | 15 s | `mesh.test.ts` |
+| Credential | 14 days; revocation list covers 15 | `tests/messaging-worker/src/mesh.test.ts` |
+| Bridge request | 50 packets; a packet at most 13 h old | `tests/messaging-worker/src/mesh-bridge.test.ts` |
+
+### Residual risks (mesh)
+
+- **R9 — A relay sees the sender.** Inside the link encryption, a packet's
+  body names its conversation and sending device, so a member's phone that
+  relays it learns who sent something (not to whom, nor what).
+- **R10 — The responder's credential is shown to whoever connects.** XX
+  encrypts it, but to an unauthenticated initiator: a stranger nearby can
+  learn "a member of workspace X, device Y is here" by connecting.
+- **R11 — Revocation is only as fresh as the newest pack in range.** A
+  revoked device keeps its credential until it expires (14 days) where no
+  newer pack has been carried.
+- **R12 — On iOS the mesh runs only in the foreground.** The page that holds
+  the rules is suspended in the background, so an iPhone does not relay with
+  its screen off (risk MS-A).
+- **R13 — A lost phone with an unlocked screen** can be read before anyone
+  thinks to wipe it; the panic wipe helps only if it is used.
+

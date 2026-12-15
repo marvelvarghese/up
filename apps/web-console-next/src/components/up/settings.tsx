@@ -53,6 +53,7 @@ import { isNotFound, leaveWorkspace } from "@/lib/up/api";
 import { buildInfo, integrityToHex, LICENCE_NAME, LICENCE_SPDX, SOURCE_REPOSITORY_URL } from "@/lib/up/build-info";
 import { checkRunningBuild, loadedAssets, type BuildCheck } from "@/lib/up/build-check";
 import { platformLabel, upPlatform } from "@/lib/up/platform";
+import { panicWipe } from "@/lib/up/panic-wipe";
 import { ABOUT_MAX, ABOUT_PRESETS, canAdminister, personName, roleLabel, validateAbout } from "@/lib/up/people";
 import type { Encoded } from "@/lib/up/image";
 import { SETTINGS_SECTIONS, settingsPath, workspacePath, type SettingsSection } from "@/lib/up/routes";
@@ -962,6 +963,78 @@ function BuildIntegrity({ commit }: { commit: string | null }) {
   );
 }
 
+/** Wipes this phone and leaves for the sign-in screen (up-mesh MS-11). */
+async function wipeAndLeave(): Promise<void> {
+  await panicWipe();
+  window.location.replace("/login");
+}
+
+/**
+ * The app's mark, which is also the panic button: three taps within a second
+ * and a half wipe everything on this phone at once, with no question asked
+ * (that is what a panic button is for).
+ */
+function PanicMark() {
+  const taps = React.useRef<number[]>([]);
+  return (
+    <button
+      type="button"
+      aria-label="Up"
+      data-testid="panic-mark"
+      className="rounded-[28%] outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      onClick={() => {
+        const now = Date.now();
+        taps.current = [...taps.current.filter((t) => now - t < 1500), now];
+        if (taps.current.length >= 3) {
+          taps.current = [];
+          void wipeAndLeave();
+        }
+      }}
+    >
+      <UpMark className="h-12 w-12" />
+    </button>
+  );
+}
+
+/** The same wipe, from a button that asks first. */
+function WipePanel() {
+  const [armed, setArmed] = React.useState(false);
+  const [wiping, setWiping] = React.useState(false);
+  return (
+    <Panel title="Wipe this device">
+      <p className="text-sm text-muted-foreground">
+        Deletes your keys, every message, and the offline mesh's keys and pack from this device, then signs it out. Your
+        account and your other devices are not touched. Messages waiting for this device can no longer be read. In an
+        emergency, tap the Up mark above three times.
+      </p>
+      <div className="mt-3 flex gap-2">
+        {!armed ? (
+          <Button variant="outline" className="text-destructive" data-testid="wipe-arm" onClick={() => setArmed(true)}>
+            Wipe this device…
+          </Button>
+        ) : (
+          <>
+            <Button
+              variant="destructive"
+              data-testid="wipe-confirm"
+              disabled={wiping}
+              onClick={() => {
+                setWiping(true);
+                void wipeAndLeave();
+              }}
+            >
+              {wiping ? "Wiping…" : "Wipe everything now"}
+            </Button>
+            <Button variant="ghost" onClick={() => setArmed(false)} disabled={wiping}>
+              Cancel
+            </Button>
+          </>
+        )}
+      </div>
+    </Panel>
+  );
+}
+
 function AboutSection() {
   const info = buildInfo();
   const { state } = useDevice();
@@ -990,7 +1063,7 @@ function AboutSection() {
     <>
       <Panel>
         <div className="flex items-center gap-3">
-          <UpMark className="h-12 w-12" />
+          <PanicMark />
           <div>
             <div className="text-base font-semibold" data-testid="about-product">
               {brandName()}
@@ -1072,6 +1145,7 @@ function AboutSection() {
           Signal and does not talk to the Signal service.
         </p>
       </Panel>
+      <WipePanel />
     </>
   );
 }

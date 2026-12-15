@@ -236,6 +236,16 @@ public class UpMeshPlugin extends Plugin implements MeshHost {
     }
 
     @Override
+    protected void handleOnPause() {
+        if (ble != null) ble.setLowPower(true);
+    }
+
+    @Override
+    protected void handleOnResume() {
+        if (ble != null) ble.setLowPower(false);
+    }
+
+    @Override
     protected void handleOnDestroy() {
         stopAll();
     }

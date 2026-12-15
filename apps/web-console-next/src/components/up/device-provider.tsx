@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { onPanicWipe } from "@/lib/up/panic-wipe";
 import { openCryptoStore, type CryptoClient } from "@saas/crypto";
 import { useSession } from "@/lib/session";
 import { DeviceSession, type DeviceState } from "@/lib/up/device-session";
@@ -64,7 +65,10 @@ export function DeviceProvider({
     });
     setSession(created);
     void created.start();
+    // A panic wipe closes the crypto store (and its worker) before deleting it.
+    const offPanic = onPanicWipe(() => created.dispose());
     return () => {
+      offPanic();
       setSession(null);
       void created.dispose();
     };
