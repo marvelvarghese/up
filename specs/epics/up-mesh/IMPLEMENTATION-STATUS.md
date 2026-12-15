@@ -7,7 +7,7 @@ the code departed from `design.md`.
 |---|---|---|
 | MS0: the spec | Merged | #29 |
 | MS1: Up in your pocket | Built: the static bundle (MS-2) and the native shells (MS-3); the airplane-mode check on a real phone is still to do | #30, MS-3 |
-| MS2: no internet, same room | In progress: mesh credentials and offline packs (MS-4) merged; the mesh protocol (MS-5) built; the LAN transport (MS-6) next | #32, MS-5 |
+| MS2: no internet, same room | In progress: mesh credentials and offline packs (MS-4) and the mesh protocol (MS-5) merged; the LAN transport (MS-6) next | #32, #34 |
 | MS3: Bluetooth and hops | Not started | |
 | MS4: offline and online are one app | Not started | |
 | MS5: ready for the stores | Not started | |
