@@ -60,3 +60,34 @@ the code departed from `design.md`.
   BotChat holds open until the bot answers. Answers still appear at once.
 - **Bot chats are grouped at the top of the chat list**, not interleaved by
   time with encrypted chats, which come from the device's own store.
+
+## BT-4: the Bot API
+
+- `/bot<token>/<method>` at the edge, no session, no CORS, bodies up to
+  64 KiB (`apps/api-edge/src/bots-facade.ts`), answered by
+  `apps/bots-worker/src/handlers/bot-api.ts` in Telegram's envelope:
+  `getMe`, `getUpdates` (offsets confirm, long poll up to 50 s),
+  `setWebhook` / `deleteWebhook` / `getWebhookInfo`, `sendMessage` (inline
+  keyboards: callback and URL buttons), `editMessageText`,
+  `editMessageReplyMarkup`, `deleteMessage`, `answerCallbackQuery`,
+  `sendChatAction`, `setMyCommands` / `getMyCommands` / `deleteMyCommands`.
+  JSON, form and query parameters all work, as the Telegram libraries send them.
+- Webhooks: delivered in order by the bot's BotInbox with the owner's
+  secret in `X-Up-Bot-Api-Secret-Token` and `X-Telegram-Bot-Api-Secret-Token`;
+  a failure keeps the update and retries on the object's alarm (10 s doubling
+  to 10 minutes) until it is 24 hours old. Only public HTTPS names on ports
+  443, 80, 88 or 8443; while a webhook is set, `getUpdates` answers 409.
+- Limits: 30 messages a second per bot, bursts of five per chat; `429` with
+  `retry_after`.
+- Tests: `tests/bots-worker/src/bot-api.test.ts` (12).
+
+### Departures from `design.md`
+
+- **`answerCallbackQuery` and `sendChatAction` are accepted and do nothing
+  visible yet**: no toast, no "typing…". The person's screen has no channel
+  for them besides messages; they are a later polish.
+- **Reply keyboards are refused** (only inline keyboards), as the design's
+  out-of-scope list implies.
+- **The token is in the URL path**, as Telegram's is, so it appears in the
+  Workers request logs Cloudflare keeps for the account. Only the account's
+  owners can read those; a leaked token is rotated in Studio.
