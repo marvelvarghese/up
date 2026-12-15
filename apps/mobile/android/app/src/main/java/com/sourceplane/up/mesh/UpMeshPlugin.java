@@ -1,6 +1,8 @@
 package com.sourceplane.up.mesh;
 
+import android.Manifest;
 import android.content.Context;
+import android.os.Build;
 import android.net.nsd.NsdManager;
 import android.net.nsd.NsdServiceInfo;
 import android.net.wifi.WifiManager;
@@ -9,8 +11,11 @@ import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
+import com.getcapacitor.PermissionState;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
@@ -21,6 +26,7 @@ import java.security.SecureRandom;
 import java.util.ArrayDeque;
 import java.util.Map;
 import java.util.Set;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -36,13 +42,25 @@ import java.util.concurrent.Executors;
  * Of two phones that see each other, the one whose name sorts lower connects
  * (and starts the Noise handshake); the other accepts. On a TCP connection
  * each chunk travels as {@code length u16 (BE) | chunk}.
+ *
+ * Bluetooth LE transport: see {@link BleTransport}.
  */
-@CapacitorPlugin(name = "UpMesh")
-public class UpMeshPlugin extends Plugin {
+@CapacitorPlugin(
+    name = "UpMesh",
+    permissions = {
+        @Permission(alias = "bluetooth", strings = {
+            Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_ADVERTISE
+        }),
+        // Android 11 and older: scanning for Bluetooth LE needs location.
+        @Permission(alias = "legacyBluetooth", strings = { Manifest.permission.ACCESS_FINE_LOCATION })
+    }
+)
+public class UpMeshPlugin extends Plugin implements MeshHost {
     static final String SERVICE_TYPE = "_up-mesh._tcp";
     static final int LAN_MTU = 8192;
 
-    private final Map<String, LanPeer> peers = new ConcurrentHashMap<>();
+    private final Map<String, MeshPeerLink> peers = new ConcurrentHashMap<>();
+    private BleTransport ble;
     private final Set<String> dialled = ConcurrentHashMap.newKeySet();
     private final ArrayDeque<NsdServiceInfo> toResolve = new ArrayDeque<>();
     private boolean resolving = false;
@@ -54,9 +72,49 @@ public class UpMeshPlugin extends Plugin {
     private WifiManager.MulticastLock multicast;
     private String myName = "";
 
+    private String bluetoothAlias() {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ? "bluetooth" : "legacyBluetooth";
+    }
+
     @PluginMethod
     public void start(PluginCall call) {
+        if (wants(call, "ble") && getPermissionState(bluetoothAlias()) != PermissionState.GRANTED) {
+            requestPermissionForAlias(bluetoothAlias(), call, "afterPermission");
+            return;
+        }
+        startNow(call);
+    }
+
+    @PermissionCallback
+    private void afterPermission(PluginCall call) {
+        startNow(call);
+    }
+
+    private static boolean wants(PluginCall call, String transport) {
+        try {
+            JSArray list = call.getArray("transports");
+            if (list == null) return true;
+            List<String> names = list.toList();
+            return names.contains(transport);
+        } catch (Exception e) {
+            return true;
+        }
+    }
+
+    private void startNow(PluginCall call) {
         stopAll();
+        JSArray started = new JSArray();
+        if (wants(call, "ble") && getPermissionState(bluetoothAlias()) == PermissionState.GRANTED) {
+            ble = new BleTransport(getContext(), this);
+            ble.start();
+            started.put("ble");
+        }
+        if (!wants(call, "lan")) {
+            JSObject result = new JSObject();
+            result.put("transports", started);
+            call.resolve(result);
+            return;
+        }
         try {
             io = Executors.newCachedThreadPool();
             myName = randomName();
@@ -94,8 +152,9 @@ public class UpMeshPlugin extends Plugin {
             };
             nsd.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, discovery);
 
+            started.put("lan");
             JSObject result = new JSObject();
-            result.put("transports", new JSArray().put("lan"));
+            result.put("transports", started);
             call.resolve(result);
         } catch (IOException e) {
             stopAll();
@@ -117,18 +176,63 @@ public class UpMeshPlugin extends Plugin {
             call.reject("send needs a peer and base64 data");
             return;
         }
-        LanPeer p = peers.get(peer);
+        MeshPeerLink p = peers.get(peer);
         if (p == null) {
             call.reject("no such peer");
             return;
         }
         byte[] bytes = Base64.decode(data, Base64.DEFAULT);
-        if (bytes.length > LAN_MTU) {
+        if (bytes.length > p.mtu()) {
             call.reject("chunk larger than the MTU");
             return;
         }
         p.write(bytes);
         call.resolve();
+    }
+
+    /** The page closed a link (a refused credential, a broken frame): drop the connection so the phones can try again. */
+    @PluginMethod
+    public void disconnect(PluginCall call) {
+        String peer = call.getString("peer");
+        MeshPeerLink p = peer == null ? null : peers.get(peer);
+        if (p != null) {
+            p.close();
+            peerDown(peer);
+        }
+        call.resolve();
+    }
+
+    // ---- What every transport reports ----
+
+    @Override
+    public void register(String id, MeshPeerLink link) {
+        peers.put(id, link);
+    }
+
+    @Override
+    public void peerUp(String id, boolean initiator, int mtu, String transport) {
+        JSObject up = new JSObject();
+        up.put("peer", id);
+        up.put("initiator", initiator);
+        up.put("mtu", mtu);
+        up.put("transport", transport);
+        notifyListeners("peerUp", up);
+    }
+
+    @Override
+    public void frame(String id, byte[] chunk) {
+        JSObject frame = new JSObject();
+        frame.put("peer", id);
+        frame.put("data", Base64.encodeToString(chunk, Base64.NO_WRAP));
+        notifyListeners("frame", frame);
+    }
+
+    @Override
+    public void peerDown(String id) {
+        if (peers.remove(id) == null) return;
+        JSObject down = new JSObject();
+        down.put("peer", id);
+        notifyListeners("peerDown", down);
     }
 
     @Override
@@ -191,13 +295,8 @@ public class UpMeshPlugin extends Plugin {
     private void adopt(Socket socket, boolean initiator, String remoteName) {
         final String id = UUID.randomUUID().toString();
         final LanPeer peer = new LanPeer(socket);
-        peers.put(id, peer);
-        JSObject up = new JSObject();
-        up.put("peer", id);
-        up.put("initiator", initiator);
-        up.put("mtu", LAN_MTU);
-        up.put("transport", "lan");
-        notifyListeners("peerUp", up);
+        register(id, peer);
+        peerUp(id, initiator, LAN_MTU, "lan");
         ExecutorService pool = io;
         if (pool == null) { peer.close(); return; }
         pool.execute(() -> {
@@ -208,25 +307,21 @@ public class UpMeshPlugin extends Plugin {
                     if (length <= 0 || length > LAN_MTU) break;
                     byte[] chunk = new byte[length];
                     in.readFully(chunk);
-                    JSObject frame = new JSObject();
-                    frame.put("peer", id);
-                    frame.put("data", Base64.encodeToString(chunk, Base64.NO_WRAP));
-                    notifyListeners("frame", frame);
+                    frame(id, chunk);
                 }
             } catch (IOException ignored) {
                 // the link ended
             } finally {
                 peer.close();
-                peers.remove(id);
                 if (remoteName != null) dialled.remove(remoteName);
-                JSObject down = new JSObject();
-                down.put("peer", id);
-                notifyListeners("peerDown", down);
+                peerDown(id);
             }
         });
     }
 
     private synchronized void stopAll() {
+        if (ble != null) ble.stop();
+        ble = null;
         try {
             if (nsd != null && discovery != null) nsd.stopServiceDiscovery(discovery);
         } catch (IllegalArgumentException ignored) {}
@@ -240,7 +335,7 @@ public class UpMeshPlugin extends Plugin {
             if (server != null) server.close();
         } catch (IOException ignored) {}
         server = null;
-        for (LanPeer p : peers.values()) p.close();
+        for (MeshPeerLink p : peers.values()) p.close();
         peers.clear();
         dialled.clear();
         toResolve.clear();
@@ -266,7 +361,7 @@ public class UpMeshPlugin extends Plugin {
     }
 
     /** One TCP link: writes are serialised; reads run on the plugin's pool. */
-    static final class LanPeer {
+    static final class LanPeer implements MeshPeerLink {
         private final Socket socket;
         private final DataOutputStream out;
 
@@ -280,7 +375,10 @@ public class UpMeshPlugin extends Plugin {
             this.out = stream;
         }
 
-        synchronized void write(byte[] chunk) {
+        @Override public int mtu() { return LAN_MTU; }
+
+        @Override
+        public synchronized void write(byte[] chunk) {
             if (out == null) return;
             try {
                 out.writeShort(chunk.length);
@@ -291,7 +389,8 @@ public class UpMeshPlugin extends Plugin {
             }
         }
 
-        void close() {
+        @Override
+        public void close() {
             try {
                 socket.close();
             } catch (IOException ignored) {}

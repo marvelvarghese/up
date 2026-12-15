@@ -156,7 +156,10 @@ export class MeshRuntime {
         if (packet.kind === PacketKind.envelope) void this.receive(packet.id, packet.body);
       },
       onPeerOpen: () => this.set({ state: "on", nearby: node.openPeers().length }),
-      onPeerClosed: () => this.set({ state: "on", nearby: node.openPeers().length }),
+      onPeerClosed: (peer) => {
+        void plugin.disconnect({ peer }).catch(() => undefined);
+        this.set({ state: "on", nearby: node.openPeers().length });
+      },
     });
     await node.ready();
     this.trust = trust;

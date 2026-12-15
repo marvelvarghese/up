@@ -7,8 +7,8 @@ the code departed from `design.md`.
 |---|---|---|
 | MS0: the spec | Merged | #29 |
 | MS1: Up in your pocket | Built and merged: the static bundle (MS-2) and the native shells (MS-3); the airplane-mode check on a real phone is still to do | #30, #33 |
-| MS2: no internet, same room | Built: credentials and packs (MS-4), the protocol (MS-5), the LAN transport and the first mesh chat (MS-6); the hotspot check on real phones is still to do | #32, #34, MS-6 |
-| MS3: Bluetooth and hops | Not started | |
+| MS2: no internet, same room | Built and merged: credentials and packs (MS-4), the protocol (MS-5), the LAN transport and the first mesh chat (MS-6); the hotspot check on real phones is still to do | #32, #34, #35 |
+| MS3: Bluetooth and hops | In progress: the Bluetooth LE transport (MS-7) built; relay and store-and-forward (MS-8) next | MS-7 |
 | MS4: offline and online are one app | Not started | |
 | MS5: ready for the stores | Not started | |
 
@@ -108,6 +108,22 @@ icons. Nothing in it is fetched from a server, so it opens with no network.
 - **Not verified here:** two physical phones on a third phone's hotspot, and
   the Wi-Fi capture the plan asks for. The test's radio check stands in for
   the capture until someone runs it on phones.
+
+## MS-7: the Bluetooth LE transport
+
+- One GATT service (inbox: write without response; outbox: notify; token:
+  read), central and peripheral on iOS (CoreBluetooth) and Android (GATT
+  server + client), no name in the advertisement, a token tie-break for one
+  link per pair, MTU negotiation (Android asks for 517), flow control, and a
+  `disconnect` the page calls on a link it closed.
+- `packages/mesh` refuses a packet that cannot cross a link in 255 fragments
+  instead of breaking the link (BLE's floor MTU is 20); tested.
+- Both apps build. iOS declares the Bluetooth usage string and background
+  modes; Android asks for the Bluetooth permissions when the mesh starts.
+- **Not verified here:** an iPhone and an Android phone in airplane mode
+  chatting over Bluetooth, and screen-off behaviour. What to expect is in
+  `apps/mobile/docs/architecture.md`: on iOS the page is suspended in the
+  background, so the mesh only runs in the foreground (risk MS-A).
 
 ## Departures from the design
 
