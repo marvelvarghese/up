@@ -12,6 +12,8 @@ import Network
 /// lower connects (and so starts the Noise handshake); the other accepts.
 /// On a TCP connection each chunk travels as `length u16 (BE) | chunk`.
 ///
+/// Bluetooth transport: see BleTransport.swift.
+///
 /// JS API: start({ transports }), stop(), send({ peer, data }) with data in
 /// base64; events peerUp { peer, initiator, mtu, transport }, peerDown { peer },
 /// frame { peer, data }.
@@ -23,6 +25,7 @@ public class UpMeshPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "start", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "stop", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "send", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "disconnect", returnType: CAPPluginReturnPromise),
     ]
 
     static let serviceType = "_up-mesh._tcp"
@@ -33,13 +36,26 @@ public class UpMeshPlugin: CAPPlugin, CAPBridgedPlugin {
     private var listener: NWListener?
     private var browser: NWBrowser?
     private var myName = ""
-    private var peers: [String: LanPeer] = [:]
+    private var peers: [String: MeshPeerLink] = [:]
+    private var ble: BleTransport?
     /// Instance names we have an outgoing connection to, so a browse update does not dial twice.
     private var dialled: Set<String> = []
 
     @objc func start(_ call: CAPPluginCall) {
+        let wanted = call.getArray("transports", String.self) ?? ["lan", "ble"]
         queue.async {
             self.stopAll()
+            var started: [String] = []
+            if wanted.contains("ble") {
+                let ble = BleTransport(queue: self.queue, host: self)
+                ble.start()
+                self.ble = ble
+                started.append("ble")
+            }
+            guard wanted.contains("lan") else {
+                call.resolve(["transports": started])
+                return
+            }
             self.myName = UpMeshPlugin.randomName()
             do {
                 let params = NWParameters.tcp
@@ -63,7 +79,8 @@ public class UpMeshPlugin: CAPPlugin, CAPBridgedPlugin {
                 }
                 browser.start(queue: self.queue)
                 self.browser = browser
-                call.resolve(["transports": ["lan"]])
+                started.append("lan")
+                call.resolve(["transports": started])
             } catch {
                 call.reject("The mesh could not start: \(error.localizedDescription)")
             }
@@ -87,11 +104,23 @@ public class UpMeshPlugin: CAPPlugin, CAPBridgedPlugin {
                 call.reject("no such peer")
                 return
             }
-            guard bytes.count <= UpMeshPlugin.lanMtu else {
+            guard bytes.count <= p.mtu else {
                 call.reject("chunk larger than the MTU")
                 return
             }
             p.write(bytes)
+            call.resolve()
+        }
+    }
+
+    /// The page closed a link (a refused credential, a broken frame): drop the connection so the phones can try again.
+    @objc func disconnect(_ call: CAPPluginCall) {
+        let peer = call.getString("peer") ?? ""
+        queue.async {
+            if let p = self.peers[peer] {
+                p.close()
+                self.peerDown(peer)
+            }
             call.resolve()
         }
     }
@@ -117,21 +146,39 @@ public class UpMeshPlugin: CAPPlugin, CAPBridgedPlugin {
         let peer = LanPeer(id: id, connection: connection, queue: queue)
         peers[id] = peer
         peer.onReady = { [weak self] in
-            self?.notifyListeners("peerUp", data: ["peer": id, "initiator": initiator, "mtu": UpMeshPlugin.lanMtu, "transport": "lan"])
+            self?.peerUp(id, initiator: initiator, mtu: UpMeshPlugin.lanMtu, transport: "lan")
         }
-        peer.onChunk = { [weak self] chunk in
-            self?.notifyListeners("frame", data: ["peer": id, "data": chunk.base64EncodedString()])
-        }
+        peer.onChunk = { [weak self] chunk in self?.frame(id, chunk) }
         peer.onClose = { [weak self] wasReady in
             guard let self else { return }
-            self.peers.removeValue(forKey: id)
             if let remoteName { self.dialled.remove(remoteName) }
-            if wasReady { self.notifyListeners("peerDown", data: ["peer": id]) }
+            if wasReady { self.peerDown(id) } else { self.peers.removeValue(forKey: id) }
         }
         peer.start()
     }
 
+    // MARK: - What every transport reports (called on `queue`)
+
+    func register(_ id: String, _ link: MeshPeerLink) {
+        peers[id] = link
+    }
+
+    func peerUp(_ id: String, initiator: Bool, mtu: Int, transport: String) {
+        notifyListeners("peerUp", data: ["peer": id, "initiator": initiator, "mtu": mtu, "transport": transport])
+    }
+
+    func frame(_ id: String, _ chunk: Data) {
+        notifyListeners("frame", data: ["peer": id, "data": chunk.base64EncodedString()])
+    }
+
+    func peerDown(_ id: String) {
+        guard peers.removeValue(forKey: id) != nil else { return }
+        notifyListeners("peerDown", data: ["peer": id])
+    }
+
     private func stopAll() {
+        ble?.stop()
+        ble = nil
         listener?.cancel()
         browser?.cancel()
         listener = nil
@@ -148,9 +195,17 @@ public class UpMeshPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 }
 
+/// A link to one peer, whatever carries it.
+protocol MeshPeerLink: AnyObject {
+    var mtu: Int { get }
+    func write(_ chunk: Data)
+    func close()
+}
+
 /// One TCP link: length-prefixed chunks in both directions.
-final class LanPeer {
+final class LanPeer: MeshPeerLink {
     let id: String
+    let mtu = UpMeshPlugin.lanMtu
     private let connection: NWConnection
     private let queue: DispatchQueue
     private var ready = false

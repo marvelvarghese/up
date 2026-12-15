@@ -8,6 +8,9 @@ spec:
   affects:
     - "apps/mobile/**"
     - "packages/mesh/**"
+    - "apps/web-console-next/src/lib/up/mesh/**"
+    - "tests/web-console-next/**"
+    - "tasks/MS-7.TaskContract.yaml"
     - "specs/epics/up-mesh/**"
     - "default/up/mobile"
     - "default/up/mesh"

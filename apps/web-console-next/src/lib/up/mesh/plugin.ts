@@ -13,9 +13,12 @@ export interface PeerUpEvent {
 }
 
 export interface UpMeshPlugin {
-  start(): Promise<{ transports: string[] }>;
+  /** Default: every transport the phone has (`lan`, `ble`). Resolves with the ones that started. */
+  start(options?: { transports?: Array<"lan" | "ble"> }): Promise<{ transports: string[] }>;
   stop(): Promise<void>;
   send(options: { peer: string; data: string }): Promise<void>;
+  /** Drop a connection the page has closed (a refused credential, a broken frame), so the phones can try again. */
+  disconnect(options: { peer: string }): Promise<void>;
   addListener(event: "peerUp", listener: (e: PeerUpEvent) => void): Promise<{ remove(): Promise<void> }>;
   addListener(event: "peerDown", listener: (e: { peer: string }) => void): Promise<{ remove(): Promise<void> }>;
   addListener(event: "frame", listener: (e: { peer: string; data: string }) => void): Promise<{ remove(): Promise<void> }>;

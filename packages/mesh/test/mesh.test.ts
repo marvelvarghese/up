@@ -98,6 +98,23 @@ describe("a link between two phones of the same workspace", () => {
   });
 });
 
+describe("a link at BLE's smallest MTU (20)", () => {
+  it("carries a small packet, and refuses one too large for 255 fragments without breaking the link", async () => {
+    const net = new SimNetwork();
+    const s = newSigner();
+    const ana = await join(net, phone(s, "ana", net.now()), s);
+    const ben = await join(net, phone(s, "ben", net.now()), s);
+    net.connect("ana", "ben", { mtu: 20 });
+    net.run(2000);
+    expect(ben.opened).toEqual(["dev_ana"]);
+    expect(ana.node.send({ kind: PacketKind.envelope, to: BROADCAST_HINT, body: randomBytes(3500) }).links).toBe(0);
+    expect(ana.node.send({ kind: PacketKind.envelope, to: BROADCAST_HINT, body: randomBytes(1000) }).links).toBe(1);
+    net.run(2000);
+    expect(ben.received.map((r) => r.body.length)).toEqual([1000]);
+    expect(ana.closed).toEqual([]);
+  });
+});
+
 describe("a packet arriving twice", () => {
   it("is delivered once", async () => {
     const net = new SimNetwork();

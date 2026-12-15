@@ -42,4 +42,42 @@ dials; each chunk on the TCP stream is `length u16 | chunk`, MTU 8192.
 iOS declares `NSLocalNetworkUsageDescription` and `NSBonjourServices`;
 Android holds a Wi-Fi multicast lock while the mesh is on.
 
-Bluetooth (MS-7) and push (MS-12) come next.
+**Bluetooth LE transport (MS-7)** (`BleTransport.swift`,
+`mesh/BleTransport.java`). One GATT service, `8a3e0001-5c6b-4f1e-9d2a-7c1b3e5f0a01`:
+
+| Characteristic | | |
+|---|---|---|
+| `…0002` inbox | write without response | central → peripheral |
+| `…0003` outbox | notify | peripheral → central |
+| `…0004` token | read | 8 random bytes, new at every start |
+
+Every phone advertises the service (no name in the advertisement) and scans
+for it. A central reads the other side's token; the side with the lower token
+keeps the link and starts the handshake, the other lets go (and tries again
+after 20 s if nobody came). Android asks for an ATT MTU of 517; iOS uses what
+it negotiates. The link's MTU is the maximum write (central) or update
+(peripheral) length; the page fragments to it. Writes and notifications are
+flow-controlled (iOS: `canSendWriteWithoutResponse` / `updateValue`; Android:
+one GATT operation at a time). `disconnect({ peer })` drops a link the page
+refused.
+
+Permissions: iOS `NSBluetoothAlwaysUsageDescription` and the
+`bluetooth-central` / `bluetooth-peripheral` background modes; Android 12+
+`BLUETOOTH_SCAN` (never for location), `BLUETOOTH_CONNECT`,
+`BLUETOOTH_ADVERTISE`, asked for when the mesh starts; Android 11 and older,
+location.
+
+### With the screen off (expected; not yet measured on phones)
+
+| | iOS | Android |
+|---|---|---|
+| Existing links | kept by the system | kept while the process lives |
+| Advertising | continues, but the service moves to the "overflow" area: only iPhones scanning for it can see it | continues |
+| Scanning | continues, slower, duplicates coalesced | continues; batched by the system under Doze |
+| The page (packages/mesh) | suspended after ~30 s in the background: no handshakes, no relaying | runs until Doze or the system stops the process |
+
+So on iOS the mesh is a foreground thing today: relaying in the background
+needs the rules moved into native code (risk MS-A's fallback), and on
+Android a foreground service would keep it alive (MS-11, battery).
+
+Push (MS-12) comes next.

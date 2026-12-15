@@ -22,6 +22,13 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Up uses Bluetooth to reach members of your workspace nearby when there is no internet.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>bluetooth-central</string>
+		<string>bluetooth-peripheral</string>
+	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Up finds members of your workspace on the same Wi-Fi or hotspot, so you can message them with no internet.</string>
 	<key>NSBonjourServices</key>

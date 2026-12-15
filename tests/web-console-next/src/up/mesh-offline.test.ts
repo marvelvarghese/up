@@ -75,6 +75,7 @@ class FakePlugin implements UpMeshPlugin {
   async send(o: { peer: string; data: string }) {
     this.radio.deliver(this.name, o.peer, o.data);
   }
+  async disconnect() {}
   async addListener(event: string, listener: (e: never) => void) {
     const list = this.handlers.get(event) ?? [];
     list.push(listener);

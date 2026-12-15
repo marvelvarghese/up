@@ -66,6 +66,11 @@ export interface LinkOptions {
   onClose?: (reason: LinkCloseReason) => void;
 }
 
+/** Whether a frame of `frameBytes` can cross a link of `mtu` (whole, or in at most 255 fragments). */
+function fits(frameBytes: number, mtu: number): boolean {
+  return frameBytes + 1 <= mtu || Math.ceil(frameBytes / (mtu - 5)) <= 255;
+}
+
 export class MeshLink {
   private state: LinkState = "handshaking";
   private handshake: NoiseHandshakeLike | null;
@@ -113,11 +118,16 @@ export class MeshLink {
     this.close("bad_frame");
   }
 
-  /** Sends a packet over the open link. Returns false if the link is not open. */
+  /**
+   * Sends a packet over the open link. Returns false if the link is not open,
+   * or if the packet cannot cross it (more than 255 fragments at a tiny MTU).
+   */
   sendPacket(packet: MeshPacket): boolean {
     if (this.state !== "open" || !this.transport) return false;
-    const sealed = this.transport.encrypt(pad(encodePacket(packet)));
-    this.sendFrame(FRAME_DATA, sealed);
+    const padded = pad(encodePacket(packet));
+    // Check it fits before encrypting: a Noise nonce spent on a frame never sent would break the link.
+    if (!fits(padded.length + 16 + 1, this.o.mtu)) return false;
+    this.sendFrame(FRAME_DATA, this.transport.encrypt(padded));
     return true;
   }
 
