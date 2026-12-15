@@ -51,7 +51,30 @@ export interface UpdateBotInput {
   description?: string;
 }
 
+export interface BotChatRow {
+  botId: string;
+  userId: string;
+  chatNumber: number;
+  startedAt: Date;
+  lastMessageAt: Date;
+  lastText: string;
+  lastFrom: "user" | "bot";
+}
+
+export interface BotChatListEntry extends BotChatRow {
+  bot: Bot;
+}
+
 export interface BotsRepository {
+  /** The chat between a person and a bot, made the first time (with a fresh random number). */
+  ensureChat(botId: string, userId: string, chatNumber: number, now: Date): Promise<BotsResult<BotChatRow>>;
+  getChat(botId: string, userId: string): Promise<BotsResult<BotChatRow>>;
+  getChatByNumber(botId: string, chatNumber: number): Promise<BotsResult<BotChatRow>>;
+  touchChat(botId: string, userId: string, lastText: string, lastFrom: "user" | "bot", now: Date): Promise<BotsResult<true>>;
+  /** Clears the chat from the person's list; the row and its number stay. */
+  hideChat(botId: string, userId: string): Promise<BotsResult<true>>;
+  /** A person's bot chats, newest first, with their bots (deleted bots left out). */
+  listChatsForUser(userId: string, limit: number): Promise<BotsResult<BotChatListEntry[]>>;
   createBot(input: CreateBotInput): Promise<BotsResult<Bot>>;
   getBot(id: string): Promise<BotsResult<Bot>>;
   getBotByUsername(usernameLower: string): Promise<BotsResult<Bot>>;
@@ -96,6 +119,20 @@ function mapBot(row: SqlRow): Bot {
   };
 }
 
+function mapChat(row: SqlRow): BotChatRow {
+  return {
+    botId: row.bot_id as string,
+    userId: row.user_id as string,
+    chatNumber: Number(row.chat_number),
+    startedAt: new Date(row.started_at as string),
+    lastMessageAt: new Date(row.last_message_at as string),
+    lastText: (row.last_text as string) ?? "",
+    lastFrom: row.last_from === "bot" ? "bot" : "user",
+  };
+}
+
+const CHAT_COLUMNS = "bot_id, user_id, chat_number, started_at, last_message_at, last_text, last_from";
+
 function internal(message: string): BotsResult<never> {
   return { ok: false, error: { kind: "internal", message } };
 }
@@ -121,7 +158,87 @@ export function createBotsRepository(executor: SqlExecutor): BotsRepository {
     }
   }
 
+  async function chat(sql: string, params: unknown[]): Promise<BotsResult<BotChatRow>> {
+    try {
+      const result = await executor.execute(sql, params);
+      if (result.rowCount === 0) return notFound;
+      return { ok: true, value: mapChat(result.rows[0]!) };
+    } catch {
+      return internal("Failed to read bot chat");
+    }
+  }
+
   return {
+    async ensureChat(botId, userId, chatNumber, now) {
+      try {
+        // Made once: a second call (or a race) keeps the first number.
+        await executor.execute(
+          `INSERT INTO bots_chats (bot_id, user_id, chat_number, started_at, last_message_at)
+           VALUES ($1, $2, $3, $4, $4)
+           ON CONFLICT (bot_id, user_id) DO NOTHING`,
+          [botId, userId, chatNumber, now.toISOString()],
+        );
+      } catch (err) {
+        // The number collided with another person's: the caller picks another.
+        if (/UNIQUE/i.test(String((err as Error)?.message ?? err))) return { ok: false, error: { kind: "conflict", on: "number" } };
+        return internal("Failed to start bot chat");
+      }
+      return chat(`SELECT ${CHAT_COLUMNS} FROM bots_chats WHERE bot_id = $1 AND user_id = $2`, [botId, userId]);
+    },
+
+    getChat: (botId, userId) =>
+      chat(`SELECT ${CHAT_COLUMNS} FROM bots_chats WHERE bot_id = $1 AND user_id = $2`, [botId, userId]),
+
+    getChatByNumber: (botId, chatNumber) =>
+      chat(`SELECT ${CHAT_COLUMNS} FROM bots_chats WHERE bot_id = $1 AND chat_number = $2`, [botId, chatNumber]),
+
+    async touchChat(botId, userId, lastText, lastFrom, now) {
+      try {
+        await executor.execute(
+          `UPDATE bots_chats SET last_message_at = $3, last_text = $4, last_from = $5, hidden = 0 WHERE bot_id = $1 AND user_id = $2`,
+          [botId, userId, now.toISOString(), lastText.slice(0, 200), lastFrom],
+        );
+        return { ok: true, value: true };
+      } catch {
+        return internal("Failed to update bot chat");
+      }
+    },
+
+    async hideChat(botId, userId) {
+      try {
+        await executor.execute(
+          `UPDATE bots_chats SET hidden = 1, last_text = '' WHERE bot_id = $1 AND user_id = $2`,
+          [botId, userId],
+        );
+        return { ok: true, value: true };
+      } catch {
+        return internal("Failed to delete bot chat");
+      }
+    },
+
+    async listChatsForUser(userId, limit) {
+      try {
+        const result = await executor.execute(
+          `SELECT c.bot_id, c.user_id, c.chat_number, c.started_at, c.last_message_at, c.last_text, c.last_from,
+                  ${COLUMNS.split(", ").map((col) => `b.${col} AS b_${col}`).join(", ")}
+           FROM bots_chats c INNER JOIN bots_bots b ON b.id = c.bot_id
+           WHERE c.user_id = $1 AND c.hidden = 0 AND b.status <> 'deleted'
+           ORDER BY c.last_message_at DESC LIMIT $2`,
+          [userId, limit],
+        );
+        return {
+          ok: true,
+          value: result.rows.map((row) => {
+            const bot: SqlRow = {};
+            for (const col of COLUMNS.split(", ")) bot[col] = row[`b_${col}`];
+            return { ...mapChat(row), bot: mapBot(bot) };
+          }),
+        };
+      } catch {
+        return internal("Failed to list bot chats");
+      }
+    },
+
     async createBot(input) {
       try {
         const result = await executor.execute(

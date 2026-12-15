@@ -27,4 +27,8 @@ export const qk = {
   billingSummary: (orgId: string) => ["billingSummary", orgId] as const,
   entitlements: (orgId: string) => ["entitlements", orgId] as const,
   invoices: (orgId: string) => ["invoices", orgId] as const,
+  /** A bot by its @name (up-bots). */
+  bot: (usernameLower: string) => ["bot", usernameLower] as const,
+  /** The signed-in person's bot chats (up-bots). */
+  botChats: () => ["botChats"] as const,
 };

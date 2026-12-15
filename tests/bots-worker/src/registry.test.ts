@@ -5,62 +5,11 @@
  * limit, tokens shown once and stored hashed, rotation, menus, photos, search,
  * lookup by name, and deletion.
  */
-import { DatabaseSync } from "node:sqlite";
-import { readFileSync, readdirSync, existsSync } from "node:fs";
-import { resolve, dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
-import { D1ApiAdapter } from "@saas/db/runner";
-import type { D1Binding } from "@saas/db/d1";
+import type { DatabaseSync } from "node:sqlite";
 import { route } from "@bots-worker/router";
 import type { Env } from "@bots-worker/env";
-
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const MIGRATIONS_ROOT = resolve(__dirname, "../../..", "packages/db/src/migrations");
-
-function migrated(): DatabaseSync {
-  const db = new DatabaseSync(":memory:");
-  for (const dir of readdirSync(MIGRATIONS_ROOT).filter((d) => existsSync(join(MIGRATIONS_ROOT, d, "up.sql"))).sort()) {
-    for (const statement of D1ApiAdapter.splitStatements(readFileSync(join(MIGRATIONS_ROOT, dir, "up.sql"), "utf8"))) {
-      db.exec(statement);
-    }
-  }
-  return db;
-}
-
-/** A D1 binding over node:sqlite, with batch() atomic as D1's is. */
-function d1(db: DatabaseSync): D1Binding {
-  const prepare = (query: string) => {
-    let bound: unknown[] = [];
-    const statement = {
-      bind(...values: unknown[]) {
-        bound = values;
-        return statement;
-      },
-      all<T>() {
-        return Promise.resolve({ results: db.prepare(query).all(...(bound as never[])) as T[], success: true });
-      },
-      _run() {
-        return { results: db.prepare(query).all(...(bound as never[])), success: true };
-      },
-    };
-    return statement;
-  };
-  return {
-    prepare,
-    async batch(statements: { _run(): unknown }[]) {
-      db.exec("BEGIN");
-      try {
-        const out = statements.map((s) => s._run());
-        db.exec("COMMIT");
-        return out;
-      } catch (err) {
-        db.exec("ROLLBACK");
-        throw err;
-      }
-    },
-  } as unknown as D1Binding;
-}
+import { d1, migrated } from "./harness";
 
 const ASHA = "usr_000000000000000000000000000000a1";
 const BEN = "usr_000000000000000000000000000000b2";

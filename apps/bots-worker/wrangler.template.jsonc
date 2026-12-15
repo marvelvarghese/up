@@ -15,11 +15,29 @@
   "vars": {
     "ENVIRONMENT": "local"
   },
+  "durable_objects": {
+    "bindings": [
+      { "name": "BOT_CHAT", "class_name": "BotChat" },
+      { "name": "BOT_INBOX", "class_name": "BotInbox" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["BotChat", "BotInbox"] }
+  ],
   "env": {
     "dev": {
       "vars": {
         "ENVIRONMENT": "dev"
-      }
+      },
+      "durable_objects": {
+        "bindings": [
+          { "name": "BOT_CHAT", "class_name": "BotChat" },
+          { "name": "BOT_INBOX", "class_name": "BotInbox" }
+        ]
+      },
+      "migrations": [
+        { "tag": "v1", "new_sqlite_classes": ["BotChat", "BotInbox"] }
+      ]
     },
     "stage": {
       "workers_dev": false,
@@ -33,6 +51,15 @@
           "database_name": "up-stage",
           "database_id": "@@wiring(cloudflare-d1/stage:d1_database_id)@@"
         }
+      ],
+      "durable_objects": {
+        "bindings": [
+          { "name": "BOT_CHAT", "class_name": "BotChat" },
+          { "name": "BOT_INBOX", "class_name": "BotInbox" }
+        ]
+      },
+      "migrations": [
+        { "tag": "v1", "new_sqlite_classes": ["BotChat", "BotInbox"] }
       ]
     },
     "prod": {
@@ -47,6 +74,15 @@
           "database_name": "up-prod",
           "database_id": "@@wiring(cloudflare-d1/prod:d1_database_id)@@"
         }
+      ],
+      "durable_objects": {
+        "bindings": [
+          { "name": "BOT_CHAT", "class_name": "BotChat" },
+          { "name": "BOT_INBOX", "class_name": "BotInbox" }
+        ]
+      },
+      "migrations": [
+        { "tag": "v1", "new_sqlite_classes": ["BotChat", "BotInbox"] }
       ]
     }
   }

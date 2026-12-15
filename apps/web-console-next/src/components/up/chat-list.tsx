@@ -45,6 +45,7 @@ import { Ticks } from "./ticks";
 import { NewChatDialog } from "./new-chat-dialog";
 import { WorkspacesDialog } from "./workspaces-dialog";
 import { usePeople, useWorkspace } from "./workspace-context";
+import { BotChatsSection } from "./bot-chat-list";
 
 /**
  * The left pane (design §3.2): the member's avatar, the workspace's name, new
@@ -55,7 +56,7 @@ import { usePeople, useWorkspace } from "./workspace-context";
  * counts to give. People there is no chat with yet are reached from New chat,
  * or by searching.
  */
-export function ChatListPane({ activeChatId }: { activeChatId: string | null }) {
+export function ChatListPane({ activeChatId, activeBot = null }: { activeChatId: string | null; activeBot?: string | null }) {
   const { org, user } = useWorkspace();
   const { setToken } = useSession();
   const router = useRouter();
@@ -248,6 +249,7 @@ export function ChatListPane({ activeChatId }: { activeChatId: string | null }) 
       </div>
 
       <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto" data-testid="chat-list">
+        {filter === "all" && !showArchived && <BotChatsSection query={query} activeBot={activeBot} />}
         {loading ? (
           <div className="space-y-1 px-3 py-1" aria-hidden>
             {[0, 1, 2, 3].map((i) => (

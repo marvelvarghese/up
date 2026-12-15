@@ -17,6 +17,7 @@ import {
   updateBot,
   type Actor,
 } from "./handlers/registry.js";
+import { leaveChat, listChats, pressButton, readMessages, sendMessage, startChat } from "./handlers/chats.js";
 
 const BOTS = "/v1/bots";
 const SEARCH = "/v1/bots/search";
@@ -25,6 +26,11 @@ const BOT_RE = /^\/v1\/bots\/(bot_[0-9a-f]{32})$/;
 const TOKEN_RE = /^\/v1\/bots\/(bot_[0-9a-f]{32})\/token$/;
 const COMMANDS_RE = /^\/v1\/bots\/(bot_[0-9a-f]{32})\/commands$/;
 const PHOTO_RE = /^\/v1\/bots\/(bot_[0-9a-f]{32})\/photo$/;
+const CHATS = "/v1/bots/chats";
+const CHAT_RE = /^\/v1\/bots\/chats\/(bot_[0-9a-f]{32})$/;
+const CHAT_START_RE = /^\/v1\/bots\/chats\/(bot_[0-9a-f]{32})\/start$/;
+const CHAT_MESSAGES_RE = /^\/v1\/bots\/chats\/(bot_[0-9a-f]{32})\/messages$/;
+const CHAT_CALLBACK_RE = /^\/v1\/bots\/chats\/(bot_[0-9a-f]{32})\/callback$/;
 
 /** The edge's word for who is calling; this Worker is reachable only over a service binding. */
 function resolveActor(request: Request): Actor | null {
@@ -37,6 +43,8 @@ function resolveActor(request: Request): Actor | null {
 export interface RouteDeps {
   repo?: BotsRepository;
   now?: () => Date;
+  chats?: DurableObjectNamespace;
+  inboxes?: DurableObjectNamespace;
 }
 
 export async function route(request: Request, env: Env, deps: RouteDeps = {}): Promise<Response> {
@@ -68,6 +76,31 @@ export async function route(request: Request, env: Env, deps: RouteDeps = {}): P
       if (method !== "GET") return methodNotAllowed(requestId);
       return await searchBots(url, requestId, d);
     }
+    // A person's bot chats (BT-3).
+    if (pathname === CHATS || pathname.startsWith(`${CHATS}/`)) {
+      const chats = deps.chats ?? env.BOT_CHAT;
+      const inboxes = deps.inboxes ?? env.BOT_INBOX;
+      if (!chats || !inboxes) return errorResponse("internal_error", "Bot chats unavailable", 503, requestId);
+      const c = { ...d, chats, inboxes };
+      if (pathname === CHATS) return method === "GET" ? await listChats(requestId, actor, c) : methodNotAllowed(requestId);
+      let cm: RegExpExecArray | null;
+      if ((cm = CHAT_START_RE.exec(pathname))) {
+        return method === "POST" ? await startChat(request, requestId, actor, cm[1]!, c) : methodNotAllowed(requestId);
+      }
+      if ((cm = CHAT_MESSAGES_RE.exec(pathname))) {
+        if (method === "GET") return await readMessages(url, requestId, actor, cm[1]!, c);
+        if (method === "POST") return await sendMessage(request, requestId, actor, cm[1]!, c);
+        return methodNotAllowed(requestId);
+      }
+      if ((cm = CHAT_CALLBACK_RE.exec(pathname))) {
+        return method === "POST" ? await pressButton(request, requestId, actor, cm[1]!, c) : methodNotAllowed(requestId);
+      }
+      if ((cm = CHAT_RE.exec(pathname))) {
+        return method === "DELETE" ? await leaveChat(requestId, actor, cm[1]!, c) : methodNotAllowed(requestId);
+      }
+      return notFound(requestId, pathname);
+    }
+
     let m = BY_USERNAME_RE.exec(pathname);
     if (m) {
       if (method !== "GET") return methodNotAllowed(requestId);

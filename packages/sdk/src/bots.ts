@@ -9,8 +9,14 @@ import type {
   SetBotCommandsRequest,
   UpdateBotRequest,
   BotCommand,
+  BotCallbackRequest,
+  BotChatMessage,
+  BotChatMessagesResponse,
+  ListBotChatsResponse,
+  SendBotMessageRequest,
+  StartBotChatRequest,
 } from "@saas/contracts/bots";
-import type { RequestOptions, Transport } from "./transport.js";
+import type { BinaryResponse, RequestOptions, Transport } from "./transport.js";
 
 /**
  * Bots (up-bots BT-2): the registry. Owners make and edit their bots here
@@ -85,5 +91,61 @@ export class BotsClient {
       { method: "GET", path: `/v1/bots/search?q=${encodeURIComponent(query)}` },
       opts,
     );
+  }
+
+  /** The bot's photo, by the URL its profile gives (`/v1/bots/{id}/photo?v=…`). */
+  photo(path: string, opts: RequestOptions = {}): Promise<BinaryResponse> {
+    const [base, search] = path.split("?");
+    const query: Record<string, string> = {};
+    new URLSearchParams(search ?? "").forEach((value, key) => {
+      query[key] = value;
+    });
+    return this.transport.requestBinary({ path: base!, ...(search ? { query } : {}) }, opts);
+  }
+
+  // ── Bot chats (BT-3). Not end-to-end encrypted. ─────────────
+
+  listChats(opts: RequestOptions = {}): Promise<ListBotChatsResponse> {
+    return this.transport.request<ListBotChatsResponse>({ method: "GET", path: "/v1/bots/chats" }, opts);
+  }
+
+  startChat(botId: string, input: StartBotChatRequest = {}, opts: RequestOptions = {}): Promise<{ message: BotChatMessage }> {
+    return this.transport.request<{ message: BotChatMessage }>(
+      { method: "POST", path: `/v1/bots/chats/${encodeURIComponent(botId)}/start`, body: input },
+      opts,
+    );
+  }
+
+  /** A page of the chat (`before`), or what's newer than `after`, held up to `wait` seconds. */
+  messages(
+    botId: string,
+    query: { after?: number; before?: number; limit?: number; wait?: number } = {},
+    opts: RequestOptions = {},
+  ): Promise<BotChatMessagesResponse> {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(query)) if (value !== undefined) params.set(key, String(value));
+    const qs = params.toString();
+    return this.transport.request<BotChatMessagesResponse>(
+      { method: "GET", path: `/v1/bots/chats/${encodeURIComponent(botId)}/messages${qs ? `?${qs}` : ""}` },
+      opts,
+    );
+  }
+
+  send(botId: string, input: SendBotMessageRequest, opts: RequestOptions = {}): Promise<{ message: BotChatMessage }> {
+    return this.transport.request<{ message: BotChatMessage }>(
+      { method: "POST", path: `/v1/bots/chats/${encodeURIComponent(botId)}/messages`, body: input },
+      opts,
+    );
+  }
+
+  press(botId: string, input: BotCallbackRequest, opts: RequestOptions = {}): Promise<{ callbackId: string }> {
+    return this.transport.request<{ callbackId: string }>(
+      { method: "POST", path: `/v1/bots/chats/${encodeURIComponent(botId)}/callback`, body: input },
+      opts,
+    );
+  }
+
+  leaveChat(botId: string, opts: RequestOptions = {}): Promise<{ left: true }> {
+    return this.transport.request<{ left: true }>({ method: "DELETE", path: `/v1/bots/chats/${encodeURIComponent(botId)}` }, opts);
   }
 }

@@ -106,6 +106,7 @@ export class FakeUpNetwork {
 
     if (url.pathname === "/v1/auth/oauth/providers") return send(200, { data: { providers: [] }, meta: { requestId: "req_e2e" } });
     // Which sign-in methods are on (up-phone): all of them, as before the switch.
+    if (url.pathname === "/v1/bots/chats") return send(200, { data: { chats: [] }, meta: { requestId: "req_e2e" } });
     if (url.pathname === "/v1/auth/methods") return send(200, { data: { methods: ["phone", "email", "oauth"] }, meta: { requestId: "req_e2e" } });
     if ((await request.headerValue("authorization")) !== `Bearer ${token}`) return fail(401, "unauthenticated", "Authentication required");
 
