@@ -2,6 +2,8 @@
 
 ## Build locally
 
+Node 24 or later (the Capacitor 9 CLI refuses older).
+
 ```sh
 pnpm install
 cd apps/mobile
