@@ -147,6 +147,8 @@ revoked device.
 | N2 floods a neighbour or fills its storage | Per-neighbour packet rate and store share; TTL clamp; age limits | `limits.test.ts` |
 | N2 replays old packets | Dedupe (exact + Bloom) for the store's lifetime; packets older than 12 h dropped; Noise nonces refuse replays on a link | `codec.test.ts`, `limits.test.ts`, `mesh.test.ts` |
 | N3 reads the phone | Everything at rest is sealed (IndexedDB, AES-GCM, non-extractable key); panic wipe deletes it all | `tests/web-console-next/src/up/panic-wipe.test.ts`, `e2e/messenger.spec.ts` (panic wipe) |
+| N3 reads the iPhone's background relay (MS-13) | The relay holds the link key and credential, and packets for others, in memory only, never on disk; it holds no Signal key and opens no envelope; the panic wipe clears it | `apps/mobile/ios/UpMeshCore` tests, `tests/web-console-next/src/up/mesh-offline.test.ts` (MS-13) |
+| A relay in Swift differs from packages/mesh and lets in what the page would refuse | The same rules ported (credentials, limits, TTL clamp, ages), and tested against packages/mesh itself: links both ways, relays, holds, acks, refuses a revoked phone | `packages/mesh/test/native-relay.test.ts`, `swift test` in `apps/mobile/ios/UpMeshCore` |
 | N4 rejoins the mesh | No new credential after revocation; the signed revocation list in every newer pack, gossiped; credentials expire in 14 days | `mesh.test.ts` (revoked), `tests/messaging-worker/src/mesh.test.ts` |
 
 ### Limits (mesh)
@@ -175,9 +177,12 @@ revoked device.
 - **R11 — Revocation is only as fresh as the newest pack in range.** A
   revoked device keeps its credential until it expires (14 days) where no
   newer pack has been carried.
-- **R12 — On iOS the mesh runs only in the foreground.** The page that holds
-  the rules is suspended in the background, so an iPhone does not relay with
-  its screen off (risk MS-A).
+- **R12 — On iOS the background relay lives only as long as the app.** Since
+  MS-13 a native relay stands in for the suspended page; if iOS ends the app
+  (memory pressure, a swipe-up) it is not relaunched for Bluetooth, and the
+  phone stops relaying until Up is opened. Two copies of the relay rules
+  (TypeScript and Swift) must change together; the interop test catches a
+  wire difference, not a rule that changed in one only.
 - **R13 — A lost phone with an unlocked screen** can be read before anyone
   thinks to wipe it; the panic wipe helps only if it is used.
 

@@ -63,3 +63,4 @@ nearby phones check it offline.
 | MS-10 | MS4 | the bridge | — |
 | MS-11 | MS5 | mesh threat model, metadata hardening, panic wipe, battery | — |
 | MS-12 | MS5 | native push and store builds | an Apple Developer account, a Google Play Console account, APNs key and FCM project |
+| MS-13 | MS3 | the iPhone relays in the background (risk MS-A's fallback) | an iPhone and two other phones |

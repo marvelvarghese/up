@@ -454,3 +454,109 @@ describe("up-mesh MS-6: a chat with no internet", () => {
     expect(asha.store.meshState()?.linkPublicKey).toBeTruthy(); // the key is made and kept for next time
   });
 });
+
+/**
+ * The iOS plugin's background relay (MS-13), as the page sees it: what it is
+ * given, what it hands over when hidden, what it takes back on return. The
+ * relay itself (Swift) is tested against packages/mesh in
+ * packages/mesh/test/native-relay.test.ts.
+ */
+class RelayPlugin extends FakePlugin {
+  kits: Parameters<NonNullable<UpMeshPlugin["configureRelay"]>>[0][] = [];
+  handedOff: Array<{ packet: string; storedAt: number }> = [];
+  back: { held: Array<{ packet: string; storedAt: number }>; delivered: string[] } = { held: [], delivered: [] };
+  takenBack = 0;
+  cleared = 0;
+  constructor(name: string, radio: FakeRadio, private readonly onRadio: boolean) {
+    super(name, radio);
+  }
+  override async start() {
+    // Off the radio: as if the relay had it.
+    if (this.onRadio) return super.start();
+    this.on = true;
+    return { transports: ["ble"] };
+  }
+  async configureRelay(kit: Parameters<NonNullable<UpMeshPlugin["configureRelay"]>>[0]) {
+    this.kits.push(kit);
+  }
+  async handoff(o: { held: Array<{ packet: string; storedAt: number }>; seen: string[] }) {
+    this.handedOff = o.held;
+  }
+  async takeBack() {
+    this.takenBack++;
+    const out = this.back;
+    this.back = { held: [], delivered: [] };
+    return out;
+  }
+  async clearRelay() {
+    this.cleared++;
+  }
+}
+
+describe("up-mesh MS-13: the iPhone's background relay, from the page", () => {
+  it("gives the relay its link key, credential and pack (no Signal key), hands over what it holds, and delivers what the relay kept, once", async () => {
+    const server = new FakeUpServer(people());
+    const asha = await addDevice(server, ASHA, { connect: false });
+    const ben = await addDevice(server, BEN, { connect: false });
+    const radio = new FakeRadio();
+    const pack = () => packFor([asha, ben]);
+    const online = { value: true };
+    const ashaPlugin = new RelayPlugin(asha.deviceId, radio, false);
+    const benPlugin = new RelayPlugin(ben.deviceId, radio, true);
+    const plugins = new Map([
+      [asha.deviceId, ashaPlugin],
+      [ben.deviceId, benPlugin],
+    ]);
+    const plugin = radio.plugin.bind(radio);
+    radio.plugin = (name: string) => plugins.get(name) ?? plugin(name);
+    const ashaMesh = await offlinePhone(asha, radio, pack, online);
+    const benMesh = await offlinePhone(ben, radio, pack, online);
+    online.value = false;
+
+    await ashaMesh.start();
+    await benMesh.start();
+    // The kit: the link key and credential this phone already has, the pack's keys and revocations.
+    const state = asha.store.meshState()!;
+    expect(ashaPlugin.kits).toHaveLength(1);
+    expect(ashaPlugin.kits[0]).toEqual({
+      org: ORG,
+      device: asha.deviceId,
+      linkPrivateKey: state.linkPrivateKey,
+      credential: { payload: state.credential!.payload, signature: state.credential!.signature },
+      signingKeys: [signerKey],
+      revocations: { payload: pack().revocations.payload, signature: pack().revocations.signature },
+    });
+    expect(ashaPlugin.takenBack).toBe(1); // anything from before this page loaded
+
+    // Asha's iPhone is in a pocket: Ben sends with no link to it, and holds the packets.
+    const conversation = await ben.messenger.openDirect(ASHA);
+    await ben.messenger.sendText(conversation.id, "Meet at the north gate");
+    await settle([ben], 10);
+    await benMesh.handoff();
+    expect(benPlugin.handedOff.length).toBeGreaterThan(0);
+
+    // The relay on Asha's iPhone received them; Up comes back on screen.
+    ashaPlugin.back = { held: [], delivered: benPlugin.handedOff.map((h) => h.packet) };
+    ashaPlugin.emit("relayEnded" as never, { held: 0 } as never);
+    await settle([asha], 20);
+    expect((await thread(asha, conversation.id)).map((m) => m.body)).toEqual(["Meet at the north gate"]);
+    expect((await thread(asha, conversation.id))[0]?.road).toBe("mesh");
+
+    // The same packets again (a second take-back): delivered once.
+    ashaPlugin.back = { held: [], delivered: benPlugin.handedOff.map((h) => h.packet) };
+    expect(await ashaMesh.collectFromRelay()).toBe(0);
+
+    // What the relay held for others is held by the page now, and handed over the next time.
+    const relayHeld = benPlugin.handedOff[0]!;
+    ashaPlugin.back = { held: [relayHeld], delivered: [] };
+    await ashaMesh.collectFromRelay();
+    await ashaMesh.handoff();
+    expect(ashaPlugin.handedOff.map((h) => h.packet)).toContain(relayHeld.packet);
+
+    // The panic wipe reaches the relay.
+    await ashaMesh.stop({ forget: true });
+    expect(ashaPlugin.cleared).toBe(1);
+    await benMesh.stop();
+    expect(benPlugin.cleared).toBe(0);
+  }, 30_000);
+});

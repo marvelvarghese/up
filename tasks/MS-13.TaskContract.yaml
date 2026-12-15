@@ -1,0 +1,29 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: MS-13
+  title: "Mesh: the iPhone relays in the background"
+spec:
+  goal: "An iPhone in a pocket, with Up off screen, keeps relaying and holding the mesh's packets over Bluetooth, and hands what it carried back to the page when Up comes back (risk MS-A's fallback)."
+  affects:
+    - "apps/mobile/**"
+    - "apps/web-console-next/src/lib/up/mesh/**"
+    - "apps/web-console-next/src/lib/up/panic-wipe.ts"
+    - "apps/web-console-next/src/components/up/messenger-provider.tsx"
+    - "packages/mesh/**"
+    - "tests/**"
+    - ".github/workflows/mobile.yml"
+    - "tasks/MS-13.TaskContract.yaml"
+    - "specs/epics/up-mesh/**"
+    - "specs/epics/up-hardening/threat-model.md"
+    - "default/up/mobile"
+    - "default/up/mesh"
+    - "default/up/web-console-next"
+    - "default/up/web-console-next-tests"
+  doneWhen:
+    - "a Swift relay core in apps/mobile/ios/UpMeshCore speaks the mesh's link protocol (Noise XX, credentials, fragments, packets) and relays, holds, dedupes and acks as packages/mesh does"
+    - "a test links the Swift relay with packages/mesh phones (the WebAssembly crypto) and a message crosses it in both directions, held and forwarded when its recipient arrives later"
+    - "when Up leaves the screen on iOS the plugin hands its Bluetooth links to the native relay, and when Up returns the page takes back what the relay held and what arrived for it"
+    - "the panic wipe clears the native relay too"
+    - "the battery budget and a pocketed iPhone relaying A→C are measured on real phones (owner, with the runbook)"
+  gates: []

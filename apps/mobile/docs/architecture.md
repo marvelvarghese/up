@@ -71,13 +71,56 @@ location.
 
 | | iOS | Android |
 |---|---|---|
-| Existing links | kept by the system | kept while the process lives |
+| Existing links | the page's end when Up leaves the screen; the relay's are made anew | kept while the process lives |
 | Advertising | continues, but the service moves to the "overflow" area: only iPhones scanning for it can see it | continues |
 | Scanning | continues, slower, duplicates coalesced | continues; batched by the system under Doze |
-| The page (packages/mesh) | suspended after ~30 s in the background: no handshakes, no relaying | runs until Doze or the system stops the process |
+| Who runs the mesh | the native relay (MS-13): the page is suspended after ~30 s | the page, until Doze or the system stops the process |
+| Local network | off (iOS suspends it) | on while the process lives |
 
-So on iOS the mesh is a foreground thing today: relaying in the background
-needs the rules moved into native code (risk MS-A's fallback), and on
-Android a foreground service would keep it alive (MS-11, battery).
+## The background relay on iOS (up-mesh MS-13)
+
+iOS suspends the page soon after Up leaves the screen, so the rules in
+packages/mesh stop running. `ios/UpMeshCore` is a Swift package with the
+relaying half of packages/mesh: the Noise XX link with its credentials
+(CryptoKit: X25519, ChaCha20-Poly1305, SHA-256, Ed25519), packets and
+padding, fragments, dedupe, the relay store with its limits, announce/want
+and acks. It never makes a message and opens no envelope; it holds no Signal
+key.
+
+```
+ Up on screen                      Up off screen
+ page (packages/mesh) ── links     MeshRelay (Swift) ── links
+        ▲   configureRelay(kit)          │ held packets, envelopes for this phone
+        │   handoff(held) on hide        ▼
+        └──── takeBack() after "relayEnded" when Up returns
+```
+
+- `configureRelay(kit)`: the page gives the plugin its link private key, its
+  credential and the pack's signing keys and revocation list, when the mesh
+  starts and after each refresh. Kept in memory only.
+- When Up leaves the screen (`didEnterBackground`), the plugin ends every
+  link the page had and turns the local network off; each Bluetooth link
+  made from then on is the relay's. Ending a link where this phone is the
+  peripheral (it cannot drop a central) is done by sending the one frame no
+  link accepts, `0x00 0x01`: the other phone's link closes and it reconnects.
+- `handoff`: when the page is hidden it hands over what it holds for others,
+  so the relay offers it to phones it meets.
+- An envelope for this phone is kept for the page (512 at most) and acked,
+  and a content-free local notification ("Up — New message nearby", once a
+  minute at most) is shown if notifications are allowed.
+- When Up returns (`willEnterForeground`) the relay's links end, the local
+  network comes back, and the plugin emits `relayEnded`. The page calls
+  `takeBack()`: it holds the relay's packets for others as its own, and
+  delivers each envelope that arrived, once, exactly as one from a link.
+- The panic wipe calls `clearRelay()`: the key, the credential and
+  everything held are forgotten.
+
+If iOS ends the app altogether (memory pressure, or a swipe-up), the relay
+ends with it; it is not relaunched for Bluetooth (no state restoration).
+
+Tests: `swift test --package-path ios/UpMeshCore` (the core alone), and
+`packages/mesh/test/native-relay.test.ts`, which links packages/mesh phones
+with the relay through its `upmesh-peer` executable (both run on a Mac, in
+`mobile.yml`'s iOS job).
 
 Push (MS-12) comes next.
