@@ -18,6 +18,7 @@ import { errorResponse, successResponse, validationError } from "../http.js";
 import { conversationPublicId, devicePublicId } from "../ids.js";
 import { deliverEnvelope } from "../mailbox-client.js";
 import { isPushConfigured, notifyOfflineDevices } from "../vapid.js";
+import { isApnsConfigured, isFcmConfigured, notifyNativeDevices } from "../native-push.js";
 import { MAX_SEND_BODY_BYTES, readJsonBody, validateSendMessage } from "../validation.js";
 import { bodyError, conversationError, mailboxMissing, unavailable } from "./shared.js";
 
@@ -214,6 +215,12 @@ export async function handleSendMessage(
     const pushWork = notifyOfflineDevices(env, orgId, offlineDeviceIds);
     if (ctx) ctx.waitUntil(pushWork);
     else await pushWork;
+  }
+  // The native app's wake-up (up-mesh MS-12): the same content-free nudge, through APNs or FCM.
+  if (offlineDeviceIds.length > 0 && (isApnsConfigured(env) || isFcmConfigured(env))) {
+    const nativeWork = notifyNativeDevices(env, orgId, offlineDeviceIds);
+    if (ctx) ctx.waitUntil(nativeWork);
+    else await nativeWork;
   }
 
   // An ephemeral envelope that could not be offered is simply gone: that is

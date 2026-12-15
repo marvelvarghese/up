@@ -13,7 +13,8 @@ android {
     defaultConfig {
         applicationId "com.sourceplane.up"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 1
+        // CI's run number on release builds (up-mesh MS-12), 1 otherwise.
+        versionCode((project.findProperty("upVersionCode") ?: "1") as Integer)
         versionName "1.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
@@ -22,10 +23,24 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // Release signing (up-mesh MS-12): only from the environment CI sets from
+    // repository secrets (mobile-release.yml). Nothing here is a key.
+    signingConfigs {
+        release {
+            def keystore = System.getenv("UP_KEYSTORE_FILE")
+            if (keystore) {
+                storeFile file(keystore)
+                storePassword System.getenv("UP_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("UP_KEY_ALIAS")
+                keyPassword System.getenv("UP_KEY_PASSWORD")
+            }
+        }
+    }
     buildTypes {
         release {
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (System.getenv("UP_KEYSTORE_FILE")) signingConfig signingConfigs.release
         }
     }
 }

@@ -1,0 +1,172 @@
+name: Native app release
+
+# up-mesh MS-12: signed release builds of the app, uploaded to TestFlight and
+# Google Play's internal testing track. Run by hand (Actions → Native app
+# release → Run workflow) once the owner has added the signing secrets; each
+# store's job skips, with a notice, until its secrets exist.
+#
+# Secrets (repository secrets, never committed):
+#   Android  ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS,
+#            ANDROID_KEY_PASSWORD, PLAY_SERVICE_ACCOUNT (JSON), GOOGLE_SERVICES_JSON (FCM)
+#   iOS      IOS_DIST_CERT_P12_BASE64, IOS_DIST_CERT_PASSWORD,
+#            IOS_PROVISIONING_PROFILE_BASE64 (App Store profile with Push),
+#            APPLE_TEAM_ID, ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 (App Store Connect API key)
+#
+# Only Apple's and Google's own tools and APIs: no third-party actions handle
+# a signing key.
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "API the build talks to"
+        type: choice
+        options: [prod, stage]
+        default: prod
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    name: Android → Play internal testing
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      HAS_SECRETS: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' && secrets.PLAY_SERVICE_ACCOUNT != '' }}
+    steps:
+      - name: Signing secrets
+        if: env.HAS_SECRETS != 'true'
+        run: echo "::notice title=Android release::Skipped — add the Android signing and Play secrets (see this workflow's header)."
+      - uses: actions/checkout@v4
+        if: env.HAS_SECRETS == 'true'
+      - uses: pnpm/action-setup@v4
+        if: env.HAS_SECRETS == 'true'
+      - uses: actions/setup-node@v6
+        if: env.HAS_SECRETS == 'true'
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: actions/setup-java@v4
+        if: env.HAS_SECRETS == 'true'
+        with:
+          distribution: temurin
+          java-version: 21
+      - if: env.HAS_SECRETS == 'true'
+        run: pnpm install --frozen-lockfile
+      - name: The bundle and cap sync
+        if: env.HAS_SECRETS == 'true'
+        working-directory: apps/mobile
+        env:
+          UP_MOBILE_ENV: ${{ inputs.environment }}
+        run: pnpm --filter @saas/web-console-next build:mobile && pnpm exec cap sync android
+      - name: Firebase config (push)
+        if: env.HAS_SECRETS == 'true'
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then printf '%s' "$GOOGLE_SERVICES_JSON" > apps/mobile/android/app/google-services.json; fi
+      - name: Signed release bundle
+        if: env.HAS_SECRETS == 'true'
+        working-directory: apps/mobile/android
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          UP_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          UP_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          UP_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/up-release.jks"
+          export UP_KEYSTORE_FILE="$RUNNER_TEMP/up-release.jks"
+          ./gradlew --no-daemon bundleRelease -PupVersionCode="${{ github.run_number }}"
+      - name: Upload to Play internal testing
+        if: env.HAS_SECRETS == 'true'
+        env:
+          PLAY_SERVICE_ACCOUNT: ${{ secrets.PLAY_SERVICE_ACCOUNT }}
+        run: node apps/mobile/scripts/play-upload.mjs apps/mobile/android/app/build/outputs/bundle/release/app-release.aab
+
+  ios:
+    name: iOS → TestFlight
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    env:
+      HAS_SECRETS: ${{ secrets.IOS_DIST_CERT_P12_BASE64 != '' && secrets.ASC_KEY_P8 != '' }}
+    steps:
+      - name: Signing secrets
+        if: env.HAS_SECRETS != 'true'
+        run: echo "::notice title=iOS release::Skipped — add the iOS signing and App Store Connect secrets (see this workflow's header)."
+      - uses: actions/checkout@v4
+        if: env.HAS_SECRETS == 'true'
+      - uses: pnpm/action-setup@v4
+        if: env.HAS_SECRETS == 'true'
+      - uses: actions/setup-node@v6
+        if: env.HAS_SECRETS == 'true'
+        with:
+          node-version: 24
+          cache: pnpm
+      - if: env.HAS_SECRETS == 'true'
+        run: pnpm install --frozen-lockfile
+      - name: The bundle and cap sync
+        if: env.HAS_SECRETS == 'true'
+        working-directory: apps/mobile
+        env:
+          UP_MOBILE_ENV: ${{ inputs.environment }}
+        run: pnpm --filter @saas/web-console-next build:mobile && pnpm exec cap sync ios
+      - name: Signing identity and profile (a throwaway keychain)
+        if: env.HAS_SECRETS == 'true'
+        env:
+          CERT: ${{ secrets.IOS_DIST_CERT_P12_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
+          PROFILE: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+        run: |
+          KEYCHAIN="$RUNNER_TEMP/up-signing.keychain-db"
+          KC_PASSWORD="$(openssl rand -hex 16)"
+          security create-keychain -p "$KC_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 3600 "$KEYCHAIN"
+          security unlock-keychain -p "$KC_PASSWORD" "$KEYCHAIN"
+          printf '%s' "$CERT" | base64 -d > "$RUNNER_TEMP/dist.p12"
+          security import "$RUNNER_TEMP/dist.p12" -P "$CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KC_PASSWORD" "$KEYCHAIN" > /dev/null
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          printf '%s' "$PROFILE" | base64 -d > "$RUNNER_TEMP/up.mobileprovision"
+          UUID=$(security cms -D -i "$RUNNER_TEMP/up.mobileprovision" | plutil -extract UUID raw -)
+          cp "$RUNNER_TEMP/up.mobileprovision" "$HOME/Library/MobileDevice/Provisioning Profiles/$UUID.mobileprovision"
+          echo "UP_PROFILE_UUID=$UUID" >> "$GITHUB_ENV"
+          rm "$RUNNER_TEMP/dist.p12"
+      - name: Archive and export
+        if: env.HAS_SECRETS == 'true'
+        working-directory: apps/mobile/ios/App
+        env:
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          sed -i '' 's/<string>development<\/string>/<string>production<\/string>/' App/App.entitlements
+          xcodebuild -project App.xcodeproj -scheme App -configuration Release -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/Up.xcarchive" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="$TEAM" \
+            CODE_SIGN_IDENTITY="Apple Distribution" PROVISIONING_PROFILE="$UP_PROFILE_UUID" \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}" archive
+          cat > "$RUNNER_TEMP/export.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>teamID</key><string>$TEAM</string>
+            <key>signingStyle</key><string>manual</string>
+            <key>provisioningProfiles</key><dict><key>com.sourceplane.up</key><string>$UP_PROFILE_UUID</string></dict>
+          </dict></plist>
+          EOF
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Up.xcarchive" -exportOptionsPlist "$RUNNER_TEMP/export.plist" -exportPath "$RUNNER_TEMP/export"
+      - name: Upload to TestFlight
+        if: env.HAS_SECRETS == 'true'
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          mkdir -p "$HOME/private_keys"
+          printf '%s' "$ASC_KEY_P8" > "$HOME/private_keys/AuthKey_$ASC_KEY_ID.p8"
+          xcrun altool --upload-app -f "$RUNNER_TEMP"/export/*.ipa -t ios --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
+      - name: Forget the signing material
+        if: always() && env.HAS_SECRETS == 'true'
+        run: |
+          security delete-keychain "$RUNNER_TEMP/up-signing.keychain-db" || true
+          rm -rf "$HOME/private_keys" "$RUNNER_TEMP/up.mobileprovision"

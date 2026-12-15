@@ -64,6 +64,7 @@ export const SERVER_STORES: readonly StoredSection[] = [
       { what: "Each of your devices: its public identity key, the name you gave it and its number", kept: "While your account exists", tables: ["messaging_devices"] },
       { what: "Public keys your devices publish so others can start encrypted chats with you", kept: "Up to 7 days after one is used; the rest while the device exists", tables: ["messaging_prekeys"] },
       { what: "Where to send a push notification to a device, if you allow notifications", kept: "While the device is active", tables: ["messaging_push_subscriptions"] },
+      { what: "The app's push token for a phone (Apple's or Google's), if you allow notifications in the app", kept: "While the device is active", tables: ["messaging_native_push"] },
       { what: "If you use the app's offline mesh: each device's mesh link and signing keys (public) and when its mesh credential was issued and expires", kept: "Until a day after the credential expires (at most 15 days)", tables: ["messaging_mesh_credentials"] },
       { what: "A request to link a new device (public keys and an encrypted copy of your identity key)", kept: "A few minutes, until it expires", tables: ["messaging_device_links"] },
       { what: "Which conversations exist, of what kind, who started them and who is in them", kept: "While a conversation has members; your place in it while your account exists", tables: ["messaging_conversations", "messaging_conversation_members"] },

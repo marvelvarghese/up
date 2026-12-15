@@ -21,5 +21,17 @@ export interface Env {
   MESH_SIGNING_KEY?: string;
   /** Test-only hook for intercepting outbound Web Push HTTP calls. */
   PUSH_FETCH?: typeof fetch;
+  /**
+   * Optional native push (up-mesh MS-12), set by the workspace owner, never
+   * committed. APNs: the .p8 key (PEM), its id, the team id, the app's bundle
+   * id as topic, and "sandbox" for development builds. FCM: the service
+   * account's JSON.
+   */
+  APNS_KEY_P8?: string;
+  APNS_KEY_ID?: string;
+  APNS_TEAM_ID?: string;
+  APNS_TOPIC?: string;
+  APNS_ENVIRONMENT?: string;
+  FCM_SERVICE_ACCOUNT?: string;
   ENVIRONMENT: string;
 }

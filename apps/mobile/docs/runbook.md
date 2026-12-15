@@ -27,6 +27,37 @@ pnpm ios:sim            # needs Xcode
    digest, and the integrity check passes.
 3. Turn on airplane mode, force-quit, reopen: the chat list and history open.
 
+## Release builds and push (up-mesh MS-12)
+
+**Store builds.** Actions → *Native app release* → Run workflow. It builds a
+signed Android App Bundle and uploads it to Play's internal testing track
+(`scripts/play-upload.mjs`, the Play Developer API), and archives, signs and
+uploads the iOS app to TestFlight (`xcodebuild`, `xcrun altool` with an App
+Store Connect API key). Each job skips with a notice until its secrets exist;
+the list is at the top of `.github/workflows/mobile-release.yml`. The version
+code / build number is the workflow's run number.
+
+What the owner needs first:
+
+1. Apple: an App ID `com.sourceplane.up` with Push Notifications, an Apple
+   Distribution certificate (.p12), an App Store provisioning profile for the
+   App ID, an App Store Connect API key, and the app record in App Store
+   Connect.
+2. Google: the app in Play Console (package `com.sourceplane.up`), an upload
+   keystore, a service account with release rights, and a Firebase project
+   with an Android app (its `google-services.json`, for FCM).
+3. Push: an APNs auth key (.p8) and the FCM service account set on
+   messaging-worker (see `ai/context/operations.md`).
+
+**Push.** The app asks for notification permission after sign-in, and
+sends the token to `PUT …/devices/{dev}/native-push`. When a message is
+stored for a device with no open socket, messaging-worker sends APNs or FCM
+a notification that says only "Up — New message". A token the service calls
+gone is dropped; revoking the device drops it too.
+
+Check: with the app closed, send it a message from another device; the
+notification arrives and opening it shows the message.
+
 ## Battery budget (up-mesh MS-11)
 
 **Budget:** an hour in a 3-phone mesh with the screen off costs at most

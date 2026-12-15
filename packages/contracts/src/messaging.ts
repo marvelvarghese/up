@@ -925,3 +925,22 @@ export function meshEnvelopeSigningText(fields: {
     fields.ciphertextSha256Hex,
   ].join("\n");
 }
+
+// ---------------------------------------------------------------------------
+// Native push (up-mesh MS-12)
+// ---------------------------------------------------------------------------
+
+export const NATIVE_PUSH_LIMITS = {
+  maxTokenLength: 4096,
+} as const;
+
+/** PUT /v1/organizations/{org}/devices/{dev}/native-push: the app's push token. */
+export interface PutNativePushRequest {
+  platform: "apns" | "fcm";
+  token: string;
+}
+
+export interface PutNativePushResponse {
+  registered: true;
+  updatedAt: string;
+}

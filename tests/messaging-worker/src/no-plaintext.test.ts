@@ -308,6 +308,7 @@ describe("what the server holds after a conversation", () => {
       "messaging_device_links",
       "messaging_devices",
       "messaging_mesh_credentials",
+      "messaging_native_push",
       "messaging_prekeys",
       "messaging_push_subscriptions",
       "messaging_status_items",
@@ -404,9 +405,20 @@ describe("what the server holds after a conversation", () => {
         org_id: (v) => v === ORG_A,
         user_id: isUser,
         link_key: (v) => typeof v === "string" && Buffer.from(v, "base64").length === 32,
+        // MS-10: the Ed25519 public key the device signs its mesh envelopes with.
+        sign_key: (v) => v === null || (typeof v === "string" && Buffer.from(v, "base64").length === 32),
         key_id: (v) => typeof v === "string" && /^msk_[A-Za-z0-9_-]+$/.test(v),
         issued_at: isTimestamp,
         expires_at: isTimestamp,
+      },
+      // Native push (up-mesh MS-12): the platform's opaque push token, nothing else.
+      messaging_native_push: {
+        device_id: isUuid,
+        org_id: (v) => v === ORG_A,
+        user_id: isUser,
+        platform: (v) => v === "apns" || v === "fcm",
+        token: (v) => typeof v === "string" && /^[A-Za-z0-9:_\-.]+$/.test(v),
+        updated_at: isTimestamp,
       },
       // Web Push subscriptions (UP5): endpoint + public push keys only.
       messaging_push_subscriptions: {
@@ -423,7 +435,7 @@ describe("what the server holds after a conversation", () => {
 
     for (const table of messagingTables) {
       const rows = h.database.db.prepare(`SELECT * FROM ${table}`).all() as Array<Record<string, unknown>>;
-      if (!["messaging_device_links", "messaging_push_subscriptions", "messaging_mesh_credentials"].includes(table)) {
+      if (!["messaging_device_links", "messaging_push_subscriptions", "messaging_mesh_credentials", "messaging_native_push"].includes(table)) {
         expect(rows.length).toBeGreaterThan(0);
       }
       for (const row of rows) {

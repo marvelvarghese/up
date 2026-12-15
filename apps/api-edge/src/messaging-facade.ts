@@ -45,6 +45,8 @@ const DEVICE_MESH_CREDENTIAL_RE = new RegExp(`^${ORG}\\/devices\\/[^/]+\\/mesh-c
 const MESH_OFFLINE_PACK_RE = new RegExp(`^${ORG}\\/mesh\\/offline-pack$`);
 // up-mesh MS-10: a phone with signal hands over envelopes the offline mesh carried.
 const MESH_BRIDGE_RE = new RegExp(`^${ORG}\\/mesh\\/bridge$`);
+// up-mesh MS-12: the native app's push token.
+const DEVICE_NATIVE_PUSH_RE = new RegExp(`^${ORG}\\/devices\\/[^/]+\\/native-push$`);
 const MEMBER_PREKEY_BUNDLES_RE = new RegExp(`^${ORG}\\/members\\/[^/]+\\/prekey-bundles$`);
 const CONVERSATIONS_RE = new RegExp(`^${ORG}\\/conversations$`);
 const CONVERSATION_RE = new RegExp(`^${ORG}\\/conversations\\/[^/]+$`);
@@ -75,6 +77,7 @@ function allowedMethods(pathname: string): readonly string[] | null {
   if (DEVICE_MESH_CREDENTIAL_RE.test(pathname)) return ["POST"];
   if (MESH_OFFLINE_PACK_RE.test(pathname)) return ["GET"];
   if (MESH_BRIDGE_RE.test(pathname)) return ["POST"];
+  if (DEVICE_NATIVE_PUSH_RE.test(pathname)) return ["PUT", "DELETE"];
   if (DEVICE_RE.test(pathname)) return ["DELETE"];
   if (MEMBER_PREKEY_BUNDLES_RE.test(pathname)) return ["GET"];
   if (CONVERSATIONS_RE.test(pathname)) return ["GET", "POST"];

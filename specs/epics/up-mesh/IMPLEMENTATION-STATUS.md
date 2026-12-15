@@ -10,7 +10,7 @@ the code departed from `design.md`.
 | MS2: no internet, same room | Built and merged: credentials and packs (MS-4), the protocol (MS-5), the LAN transport and the first mesh chat (MS-6); the hotspot check on real phones is still to do | #32, #34, #35 |
 | MS3: Bluetooth and hops | Built: the Bluetooth LE transport (MS-7) and relay with store-and-forward (MS-8); the phone checks (iPhone ↔ Android over Bluetooth, three phones in a line) are still to do | #36, #37 |
 | MS4: offline and online are one app | Built: one outbox, two roads and groups (MS-9), the bridge (MS-10) | #38, #39 |
-| MS5: ready for the stores | In progress: hardening, panic wipe and the battery knobs (MS-11) built; native push and store builds (MS-12) need the owner's Apple and Google accounts | #40 |
+| MS5: ready for the stores | Built: hardening (MS-11), native push and the release workflow (MS-12). Waiting on the owner: Apple and Google developer accounts, signing secrets and push keys; then the store uploads and the push to a closed app can be checked | #40, #41 |
 
 ## MS-2: the messenger as a static, offline-first bundle
 
@@ -215,7 +215,35 @@ icons. Nothing in it is fetched from a server, so it opens with no network.
   wrapping key to Keychain / Keystore (the plan's "if the spike says it is
   safe": no spike yet).
 
+## MS-12: native push and store builds
+
+- Native push: migration `280_messaging_native_push`, `PUT` / `DELETE
+  …/devices/{dev}/native-push` (contracts, SDK, edge), and senders for APNs
+  (ES256 provider token) and FCM v1 (OAuth from a service account, RS256),
+  both content-free ("Up — New message"), alongside Web Push for devices
+  with no open socket; gone tokens are dropped, and revocation and account
+  deletion remove them. Tested with the services stubbed: tokens verify
+  against their keys, payloads carry nothing, nothing is sent unconfigured.
+- The app asks for notification permission after sign-in and registers its
+  token (`@capacitor/push-notifications`); iOS forwards the APNs token and
+  carries an `aps-environment` entitlement; Android applies Firebase only
+  when a `google-services.json` is present.
+- `.github/workflows/mobile-release.yml` (run by hand): a signed App Bundle
+  to Play internal testing (`apps/mobile/scripts/play-upload.mjs`) and a
+  signed archive to TestFlight, with Apple's and Google's own tools only;
+  each job skips until its secrets exist. The Android signing path was
+  checked locally with a throwaway keystore ("jar verified").
+- **Not done, and cannot be from here:** an upload to TestFlight or Play,
+  and a push reaching a closed app. Both need the owner's Apple and Google
+  developer accounts and keys (open question MS-Q5). The epic stays open
+  until they are checked.
+
 ## Departures from the design
+
+- **MS-12: store builds are a hand-run GitHub workflow, not Orun lanes in
+  `intent.yaml`** (the plan said lanes): they deploy to the stores, not to a
+  workspace environment, and run only when the owner chooses to ship a
+  build.
 
 - **MS-10: the sender signs with an Ed25519 key registered with its mesh
   credential, not with its libsignal identity key (XEdDSA).** A Worker can
@@ -240,6 +268,8 @@ icons. Nothing in it is fetched from a server, so it opens with no network.
 - **MS-6: a message the mesh carried is not also sent to the server** when it
   comes back: the recipient's other devices and the sender's own see it only
   once the bridge (MS-10) or "one outbox, two roads" (MS-9) land.
+  Superseded: since MS-9 the outbox keeps a mesh-carried message for the
+  server road, and since MS-10 any phone with signal bridges it.
 - **MS-6: the plugin lives in the app's own native projects**, not a separate
   `@up/capacitor-mesh` package: one app uses it, and a package would add a
   build step for nothing. Its JS interface is `src/lib/up/mesh/plugin.ts`.
