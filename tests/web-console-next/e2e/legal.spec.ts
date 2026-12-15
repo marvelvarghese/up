@@ -42,6 +42,7 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
     await expect(page.getByTestId("privacy-page")).toBeVisible();
     await expect(page).toHaveURL(/\/privacy$/);
     await expect(page.getByText("SourcePlane Technologies Pvt Ltd").first()).toBeVisible();
+    await expect(page.getByTestId("legal-contact").first()).toHaveAttribute("href", "mailto:marvel.varghese@sourceplane.ai");
     // Every kind of stored data is a row, rendered from the list legal.test.ts holds to the retention page.
     expect(await page.getByTestId("privacy-server-stores").locator("tbody tr").count()).toBeGreaterThanOrEqual(20);
 

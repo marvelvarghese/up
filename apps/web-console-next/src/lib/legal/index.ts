@@ -12,10 +12,10 @@ export const LEGAL = {
   /** Where it is registered: the terms are governed by its law. */
   country: "India",
   /**
-   * Where privacy and legal questions go. Null until the owner names one:
-   * the pages then say that contact details are still to be published.
+   * Where privacy and legal questions go. Null would make the pages say that
+   * contact details are still to be published.
    */
-  contactEmail: null as string | null,
+  contactEmail: "marvel.varghese@sourceplane.ai" as string | null,
   /** The date these documents take effect, ISO. */
   effective: "2026-12-15",
 } as const;

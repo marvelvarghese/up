@@ -7,7 +7,7 @@ the code departed from the epic's README.
 |---|---|---|
 | LN-1 — real mail domain, prod sign-in | Not started: needs a domain verified in Cloudflare Email Service | |
 | LN-2 — custom domain | Not started: needs the domain's zone in the Cloudflare account | |
-| LN-3 — landing page, privacy policy, terms | In review: written for SourcePlane Technologies Pvt Ltd under Indian law; the contact email is still to be named | |
+| LN-3 — landing page, privacy policy, terms | In review: written for SourcePlane Technologies Pvt Ltd under Indian law, contact marvel.varghese@sourceplane.ai | |
 | LN-4 — account deletion, data retention | Merged | #27 |
 
 ## LN-3 — landing page, privacy policy and terms
@@ -21,7 +21,8 @@ the code departed from the epic's README.
   call to the API. The sign-in screens link to both.
 - **The company and its details** live in one place,
   `apps/web-console-next/src/lib/legal/index.ts`: SourcePlane Technologies
-  Pvt Ltd, registered in India, effective 15 December 2026.
+  Pvt Ltd, registered in India, contact marvel.varghese@sourceplane.ai,
+  effective 15 December 2026.
 - **What the server stores** is a list in the same module, and the privacy
   policy's tables are rendered from it. `tests/web-console-next/src/legal.test.ts`
   holds it to `retention.md`: every table on the retention page is in the
@@ -40,9 +41,8 @@ the code departed from the epic's README.
 
 **Departures and gaps**
 
-- **No contact email yet.** `LEGAL.contactEmail` is null, and the pages say
-  a contact address will be published before launch. Setting it is a
-  one-line change.
+- **Contact:** privacy and legal questions go to
+  marvel.varghese@sourceplane.ai (`LEGAL.contactEmail`).
 - **The governing law (India) is inferred** from the "Pvt Ltd" form.
 - The documents are plain templates written from the retention page. They
   have not been reviewed by a lawyer.

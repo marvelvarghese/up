@@ -57,6 +57,7 @@ describe("LN-3 privacy policy", () => {
   it("names the company, its country and a date", () => {
     expect(LEGAL.company).toBe("SourcePlane Technologies Pvt Ltd");
     expect(LEGAL.country).toBe("India");
+    expect(LEGAL.contactEmail).toBe("marvel.varghese@sourceplane.ai");
     expect(LEGAL.effective).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 });
