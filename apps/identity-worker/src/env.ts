@@ -31,4 +31,12 @@ export interface Env {
   OAUTH_REDIRECT_BASE_URL?: string;
   /** Comma-separated console origins allowed as post-login redirect targets. */
   OAUTH_ALLOWED_CONSOLE_ORIGINS?: string;
+
+  // --- Sign in with a mobile number (up-phone PH-2) ---
+  /** Which sign-in methods are on: comma-separated of phone, email, oauth. Unset means all. Phone is always on. */
+  SIGNIN_METHODS?: string;
+  /** Twilio Programmable Messaging (secrets). Without all three, codes are not texted (dev and stage hand them back). */
+  TWILIO_ACCOUNT_SID?: string;
+  TWILIO_AUTH_TOKEN?: string;
+  TWILIO_MESSAGING_SERVICE_SID?: string;
 }

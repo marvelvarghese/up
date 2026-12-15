@@ -44,6 +44,70 @@ export interface LoginCompleteResponse {
   user: AuthUser;
 }
 
+// Sign in with a mobile number (up-phone PH-2).
+
+/** The domain of the placeholder email a phone-only account keeps (RFC 2606 `.invalid`): never delivered to, never shown. */
+export const PHONE_PLACEHOLDER_EMAIL_DOMAIN = "phone.up.invalid";
+
+/** True when an account's email is the placeholder of a phone-only account. */
+export function isPhonePlaceholderEmail(email: string | null | undefined): boolean {
+  return typeof email === "string" && email.toLowerCase().endsWith(`@${PHONE_PLACEHOLDER_EMAIL_DOMAIN}`);
+}
+
+export type SignInMethod = "phone" | "email" | "oauth";
+
+export interface SignInMethodsResponse {
+  methods: SignInMethod[];
+}
+
+export interface PhoneStartRequest {
+  /** The number in E.164 (`+447700900123`). The client parses and formats; the server checks the shape. */
+  phone: string;
+}
+
+export interface PhoneStartResponse {
+  challengeId: string;
+  expiresAt: string;
+  /** When "Resend" may be pressed again. */
+  resendAfter: string;
+  /** `+44 •••• ••0123`-style, for "We texted …". */
+  maskedPhone: string;
+  delivery: {
+    mode: "sms" | "local_debug";
+    /** Only in `local_debug` (dev and stage without an SMS provider, and test numbers). */
+    code?: string;
+  };
+}
+
+export interface PhoneVerifyRequest {
+  challengeId: string;
+  code: string;
+  /** Required when the number has no account yet; the name the new account starts with. */
+  displayName?: string;
+}
+
+export interface PhoneVerifyResponse extends LoginCompleteResponse {
+  isNewUser: boolean;
+}
+
+export interface PhoneAddVerifyResponse {
+  phone: string;
+}
+
+/** Error codes the phone routes add to the shared envelope. */
+export const PHONE_ERROR_CODES = {
+  invalidPhone: "invalid_phone",
+  rateLimited: "rate_limited",
+  smsUnavailable: "sms_unavailable",
+  smsFailed: "sms_failed",
+  invalidCode: "invalid_code",
+  codeExpired: "code_expired",
+  tooManyAttempts: "too_many_attempts",
+  displayNameRequired: "display_name_required",
+  phoneInUse: "phone_in_use",
+  methodRetired: "sign_in_method_retired",
+} as const;
+
 export interface SessionResponse {
   session: {
     id: string;

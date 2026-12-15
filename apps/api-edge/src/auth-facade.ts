@@ -12,6 +12,12 @@ const AUTH_ROUTES: Record<string, string> = {
   "/v1/auth/resolve": "GET",
   "/v1/auth/logout": "POST",
   "/v1/auth/security-events": "GET",
+  // Sign in with a mobile number (up-phone PH-2).
+  "/v1/auth/methods": "GET",
+  "/v1/auth/phone/start": "POST",
+  "/v1/auth/phone/verify": "POST",
+  "/v1/auth/phone/add/start": "POST",
+  "/v1/auth/phone/add/verify": "POST",
 };
 
 const AUTH_MULTI_METHOD_ROUTES: Record<string, Set<string>> = {
@@ -49,6 +55,9 @@ const FORWARDED_HEADERS = [
   "cookie",
   // A profile photo read may be conditional (UP7).
   "if-none-match",
+  // The caller's address, set by Cloudflare at the edge: identity counts
+  // texted codes per address (up-phone PH-2) and keeps only its hash.
+  "cf-connecting-ip",
 ];
 
 export function isAuthRoute(pathname: string): boolean {

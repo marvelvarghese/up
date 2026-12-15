@@ -5,6 +5,12 @@ import type {
   LoginStartResponse,
   LogoutResponse,
   OAuthProvidersResponse,
+  PhoneAddVerifyResponse,
+  PhoneStartRequest,
+  PhoneStartResponse,
+  PhoneVerifyRequest,
+  PhoneVerifyResponse,
+  SignInMethodsResponse,
   ProfileResponse,
   SessionResponse,
   UpdateProfileRequest,
@@ -67,6 +73,37 @@ export class AuthClient {
         path: "/v1/auth/login/complete",
         body: input,
       },
+      opts,
+    );
+  }
+
+  /** GET /v1/auth/methods — which sign-in methods this environment offers (up-phone). */
+  signInMethods(opts: RequestOptions = {}): Promise<SignInMethodsResponse> {
+    return this.transport.request<SignInMethodsResponse>({ method: "GET", path: "/v1/auth/methods" }, opts);
+  }
+
+  /** POST /v1/auth/phone/start — text a sign-in code to a number (E.164). */
+  phoneStart(input: PhoneStartRequest, opts: RequestOptions = {}): Promise<PhoneStartResponse> {
+    return this.transport.request<PhoneStartResponse>({ method: "POST", path: "/v1/auth/phone/start", body: input }, opts);
+  }
+
+  /** POST /v1/auth/phone/verify — the texted code, and a name for a new account; answers a session. */
+  phoneVerify(input: PhoneVerifyRequest, opts: RequestOptions = {}): Promise<PhoneVerifyResponse> {
+    return this.transport.request<PhoneVerifyResponse>({ method: "POST", path: "/v1/auth/phone/verify", body: input }, opts);
+  }
+
+  /** POST /v1/auth/phone/add/start — text a code to add a number to the signed-in account. */
+  phoneAddStart(input: PhoneStartRequest, opts: RequestOptions = {}): Promise<PhoneStartResponse> {
+    return this.transport.request<PhoneStartResponse>({ method: "POST", path: "/v1/auth/phone/add/start", body: input }, opts);
+  }
+
+  /** POST /v1/auth/phone/add/verify — the code that adds the number. */
+  phoneAddVerify(
+    input: { challengeId: string; code: string },
+    opts: RequestOptions = {},
+  ): Promise<PhoneAddVerifyResponse> {
+    return this.transport.request<PhoneAddVerifyResponse>(
+      { method: "POST", path: "/v1/auth/phone/add/verify", body: input },
       opts,
     );
   }

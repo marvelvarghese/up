@@ -35,3 +35,11 @@ export { createProfilePhotoRepository } from "./photos.js";
 
 export { createIdentityAccountRepository } from "./account.js";
 export type { IdentityPurgeCounts } from "./account.js";
+
+export { createPhoneRepository } from "./phone.js";
+export type {
+  PhoneRepository,
+  PhoneChallenge,
+  PhoneChallengePurpose,
+  CreatePhoneChallengeInput,
+} from "./phone.js";
