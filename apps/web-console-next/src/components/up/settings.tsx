@@ -61,6 +61,7 @@ import { SETTINGS_SECTIONS, settingsPath, workspacePath, type SettingsSection } 
 import { PersonAvatar, PhotoViewer } from "./avatar";
 import { AddNumberFlow } from "./add-number";
 import { BackupPanel, RestorePanel } from "./backup-settings";
+import { ReceiveTransferPanel, SendTransferPanel } from "./transfer-settings";
 import { phoneOfInvitationAddress } from "@saas/contracts/auth";
 import { PhotoCropDialog, usePicturePicker } from "./photo-crop";
 import { DetailHeader } from "./conversation";
@@ -160,6 +161,12 @@ export function SettingsDetail({ section, backHref }: { section: SettingsSection
               </Panel>
               <Panel title="Restore from a backup">
                 <RestorePanel />
+              </Panel>
+              <Panel title="Move chats to a new device">
+                <ReceiveTransferPanel />
+              </Panel>
+              <Panel title="Send to my new device">
+                <SendTransferPanel />
               </Panel>
             </>
           )}

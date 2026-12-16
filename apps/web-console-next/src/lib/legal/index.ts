@@ -46,6 +46,7 @@ export const SERVER_STORES: readonly StoredSection[] = [
       { what: "Your profile photo, if you add one", kept: "Until you replace or remove it, or delete your account", tables: ["identity_profile_photos"] },
       { what: "One record for each browser you are signed in on (the sign-in token is stored only as a hash)", kept: "Until 30 days after it expires or you sign out", tables: ["identity_sessions"] },
       { what: "Sign-in codes we email you (stored only as a hash)", kept: "Until a day after they expire", tables: ["identity_login_challenges"] },
+      { what: "Sign-in codes we text you (stored only as a hash), with the number they went to and the IP address that asked", kept: "Until a day after they expire", tables: ["identity_phone_challenges"] },
       { what: "Your sign-in history: when, whether it worked, the IP address and the browser", kept: "90 days", tables: ["identity_security_events"] },
       { what: "API keys a workspace's admins create (Up's app does not create any)", kept: "While the key exists", tables: ["identity_service_principals", "identity_api_keys"] },
     ],
@@ -71,6 +72,16 @@ export const SERVER_STORES: readonly StoredSection[] = [
       { what: "Your Status updates, encrypted", kept: "24 hours", tables: ["messaging_status_items"] },
       { what: "Encrypted messages waiting for one of your devices to collect them", kept: "Until the device collects them, at most 30 days", tables: ["mailbox:envelopes"] },
       { what: "Encrypted photos, files and voice notes you send, with a note of who uploaded each", kept: "While the message is kept; deleted when your disappearing message expires or you delete your account", tables: ["r2:attachments"] },
+      { what: "A chat backup on its way from your old device to your new one, encrypted with a key only those two devices have", kept: "Until your new device collects it, at most 15 minutes", tables: ["r2:transfers"] },
+    ],
+  },
+  {
+    title: "Bots",
+    items: [
+      { what: "The bots you make: their @username, name, description, commands, and where to deliver their messages", kept: "While the bot exists", tables: ["bots_bots", "bots_commands"] },
+      { what: "An AI bot's instructions and knowledge, its tool connections and who may use it; your AI and tool keys stored encrypted", kept: "While the bot exists", tables: ["bots_ai", "bots_mcp", "bots_access", "bots_limits"] },
+      { what: "Which bots you talk to, and the messages between you and each bot. Bot chats are not end-to-end encrypted: the bot's owner reads them", kept: "Until you clear the chat, or the bot is deleted", tables: ["bots_chats", "bots:chats"] },
+      { what: "Bots you blocked, and reports you made about a bot", kept: "Until you unblock it, or the bot is deleted", tables: ["bots_blocks", "bots_reports"] },
     ],
   },
   {

@@ -7,7 +7,7 @@ the code departed from `design.md`.
 |---|---|---|
 | BK0: the spec | Merged | #48 |
 | BK1: a backup file | Built: making one (BK-2, merged), restoring it (BK-3) | #60, #62 |
-| BK2: phone to phone | Not started | |
+| BK2: phone to phone | Built: phone-to-phone by QR (BK-4) | #64 |
 
 ## BK-2: the backup file, and making one
 
@@ -52,3 +52,39 @@ the code departed from `design.md`.
 - Tests: two more in `backup.test.ts` (into a fresh store, a second restore
   adding nothing; never replacing) and an e2e (wrong passphrase refused, then
   restored).
+
+## BK-4: phone-to-phone transfer
+
+- **New device**: Settings → Chat backup → *Receive chats on this device*
+  opens a slot on the server and shows a QR code holding the slot's id and a
+  fresh 256-bit key (and the same as text to copy). It waits, then opens what
+  arrives with that key and restores it as BK-3 does.
+- **Old device**: *Send to my new device* scans the code (where the browser
+  has `BarcodeDetector`: Chrome on Android, recent Safari) or takes it pasted,
+  seals its history as a `.upbackup` under that key (kdf `raw`) and sends it.
+- **The relay** (`apps/messaging-worker/src/handlers/backup-transfers.ts`):
+  `POST/PUT/GET/DELETE /v1/organizations/{org}/backup-transfers[/{id}]`, one
+  person's slots only (anyone else: 404), ciphertext only, filled once, taken
+  once, 15 minutes at most, at most 32 MB. A slot is deleted when taken,
+  cancelled, found expired, when its owner opens another, and when the
+  account is deleted.
+- Retention page and privacy policy list it; they now also list the phone
+  sign-in codes and the bots tables, which earlier PRs had left out.
+- Tests: `tests/messaging-worker/src/backup-transfers.test.ts` (7), the routes
+  in HD-3's authorization list, two unit tests for the code, and an e2e with
+  two browsers: code shown, a bad code refused, history moved, and the relay
+  holding a sealed `UPBK` file without the key.
+
+### Departures from `design.md`
+
+- **R2, not a Durable Object**: the relay keeps a slot as one object in the
+  existing attachments bucket under `transfers/<user>/`, its expiry in the
+  object's metadata. No new binding or class; expiry is enforced when a slot
+  is touched, and an untouched expired slot stays until its owner opens
+  another or deletes the account (it is ciphertext under a key the server
+  never had).
+- **The new device polls** every 2 seconds instead of holding a socket.
+- **Scanning needs `BarcodeDetector`**; where the browser lacks it (iOS
+  Safari before 17, Firefox), the code is copied and pasted.
+- **The account-deletion gap for bots** this task's retention rows showed
+  was closed by up-bots BT-8 (#63).

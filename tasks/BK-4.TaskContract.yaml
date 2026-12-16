@@ -16,6 +16,7 @@ spec:
     - "apps/messaging-worker/**"
     - "apps/api-edge/**"
     - "tasks/BK-4.TaskContract.yaml"
+    - "specs/epics/up-launch/retention.md"
   doneWhen:
     - "the new device shows a QR, the old scans it and the history arrives"
     - "the relay stores only ciphertext and expires in 15 minutes"

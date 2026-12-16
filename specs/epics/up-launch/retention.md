@@ -35,6 +35,7 @@ rest.
 | `identity_auth_identities` | the sign-in identities (email) | while the account exists | account deletion |
 | `identity_sessions` | one row per signed-in browser (token hashed) | until 30 days after it expires or is signed out | sweep; account deletion |
 | `identity_login_challenges` | sign-in codes (hashed) | until 1 day after they expire | sweep; account deletion |
+| `identity_phone_challenges` | text-message sign-in codes (hashed), the number they went to, the requesting IP (up-phone) | until 1 day after they expire | sweep; account deletion |
 | `identity_security_events` | sign-in history (time, outcome, IP, browser) | 90 days | sweep; account deletion |
 | `identity_service_principals`, `identity_api_keys` | API keys of a workspace (Up's console does not create them) | while the key exists | the workspace's admins |
 
@@ -61,6 +62,7 @@ rest.
 | `messaging_conversation_members` | who is in which conversation | while the account exists | account deletion |
 | `messaging_status_items` | Status ciphertext | 24 hours | sweep (and the Status sweep); account deletion |
 | Mailbox envelopes (Durable Object storage) | message ciphertext waiting for a device | until acknowledged, at most 30 days | the Mailbox; revocation and account deletion delete a device's whole Mailbox |
+| Backup transfers (R2, `up-attachments-<env>`, under `transfers/`) | a chat backup sealed under a key only the person's two devices have (up-backup) | until taken, at most 15 minutes | taking it; cancelling; opening another; found expired; account deletion |
 | Attachments (R2, `up-attachments-<env>`) | attachment ciphertext, and its uploader's id in the object's metadata | while its message is kept | the uploader (`DELETE …/attachments/{id}`, sent by their device when their disappearing message expires); account deletion |
 
 **Attachments** are encrypted in the browser; the key is only inside the
@@ -80,6 +82,18 @@ and deletes on its uploader's word (up-messenger UP-20):
 
 The buckets have been bound in stage and prod since 2026-12-15 (up-messenger
 UP-15, #42).
+
+### Bots (up-bots)
+
+| Table | What it holds | Kept | Removed by |
+|---|---|---|---|
+| `bots_bots` | a bot's @username, name, description, owner, token hash, webhook URL | while the bot exists | its owner (Bot Studio → Delete); account deletion (only the number stays) |
+| `bots_commands` | a bot's command list | while the bot exists | its owner; account deletion |
+| `bots_chats` | which people have a chat with which bot, and whether they hid it | while the bot exists | the person clearing the chat; the bot's deletion; account deletion |
+| `bots_ai` | an AI bot's instructions and knowledge, and its owner's AI key encrypted under the environment's key | while the bot exists | its owner (removing the key or the bot) |
+| `bots_mcp`, `bots_access`, `bots_limits` | an AI bot's tool connections (their secrets encrypted), who may use it, its limits | while the bot exists | its owner |
+| `bots_blocks`, `bots_reports` | who blocked a bot; reports about a bot and their reason | while the bot exists | the person unblocking; the bot's deletion |
+| Bot chats (Durable Object storage) | the messages between a person and a bot (not end-to-end encrypted: the bot's owner reads them) | while the chat exists | the person clearing the chat; the bot's deletion; account deletion |
 
 ### Mail (notifications)
 

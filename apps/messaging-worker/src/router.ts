@@ -1,3 +1,4 @@
+import { handleCancelTransfer, handleFillTransfer, handleOpenTransfer, handleTakeTransfer } from "./handlers/backup-transfers.js";
 import { emitMetric, sendOutcome } from "./metrics.js";
 import type { Env } from "./env.js";
 import { handleHealth } from "./handlers/health.js";
@@ -91,6 +92,9 @@ const STATUS_ITEM_RE = /^\/v1\/organizations\/([^/]+)\/status\/([^/]+)$/;
 // Attachments (UP5): encrypted images, files and voice notes in R2.
 const ATTACHMENTS_RE = /^\/v1\/organizations\/([^/]+)\/attachments$/;
 const ATTACHMENT_RE = /^\/v1\/organizations\/([^/]+)\/attachments\/([^/]+)$/;
+// Backup transfer (up-backup BK-4): one person's two devices, by QR code.
+const TRANSFERS_RE = /^\/v1\/organizations\/([^/]+)\/backup-transfers$/;
+const TRANSFER_RE = /^\/v1\/organizations\/([^/]+)\/backup-transfers\/([^/]+)$/;
 
 type Matched =
   | { route: "devices"; orgId: string }
@@ -112,12 +116,25 @@ type Matched =
   | { route: "status-item"; orgId: string; statusId: string }
   | { route: "attachments"; orgId: string }
   | { route: "attachment"; orgId: string; attachmentId: string }
+  | { route: "transfers"; orgId: string }
+  | { route: "transfer"; orgId: string; transferId: string }
   | { route: "my-messaging-data" };
 
 /** `undefined`: no messaging route has this shape. `null`: the shape matched
  *  but an id in it is not one, which is a 404 like any unknown resource. */
 function matchRoute(pathname: string): Matched | null | undefined {
   if (MY_MESSAGING_DATA_RE.test(pathname)) return { route: "my-messaging-data" };
+
+  let t = pathname.match(TRANSFERS_RE);
+  if (t) {
+    const orgId = parseOrgPublicId(t[1]!);
+    return orgId ? { route: "transfers", orgId } : null;
+  }
+  t = pathname.match(TRANSFER_RE);
+  if (t) {
+    const orgId = parseOrgPublicId(t[1]!);
+    return orgId ? { route: "transfer", orgId, transferId: decodeURIComponent(t[2]!) } : null;
+  }
 
   let m = pathname.match(DEVICES_RE);
   if (m) {
@@ -273,6 +290,14 @@ export async function route(request: Request, env: Env, ctx?: ExecutionContext):
     if (matched === null) return errorResponse("not_found", "Not found", 404, requestId);
 
     switch (matched.route) {
+      case "transfers":
+        if (request.method === "POST") return handleOpenTransfer(env, requestId, actor, matched.orgId);
+        return methodNotAllowed(requestId);
+      case "transfer":
+        if (request.method === "PUT") return handleFillTransfer(request, env, requestId, actor, matched.orgId, matched.transferId);
+        if (request.method === "GET") return handleTakeTransfer(env, requestId, actor, matched.orgId, matched.transferId);
+        if (request.method === "DELETE") return handleCancelTransfer(env, requestId, actor, matched.orgId, matched.transferId);
+        return methodNotAllowed(requestId);
       case "my-messaging-data":
         if (request.method === "DELETE") return handleDeleteMyMessagingData(env, requestId, actor);
         return methodNotAllowed(requestId);

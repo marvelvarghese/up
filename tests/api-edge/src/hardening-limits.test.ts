@@ -52,6 +52,10 @@ const ROUTES: Array<[pattern: string, method: string, path: string]> = [
   ["ATTACHMENTS_RE", "POST", `${B}/attachments`],
   ["ATTACHMENT_RE", "GET", `${B}/attachments/att_${HEX}`],
   ["ATTACHMENT_RE", "DELETE", `${B}/attachments/att_${HEX}`],
+  ["TRANSFERS_RE", "POST", `${B}/backup-transfers`],
+  ["TRANSFER_RE", "GET", `${B}/backup-transfers/btr_${HEX}`],
+  ["TRANSFER_RE", "PUT", `${B}/backup-transfers/btr_${HEX}`],
+  ["TRANSFER_RE", "DELETE", `${B}/backup-transfers/btr_${HEX}`],
 ];
 
 type Call = { url: string; init: RequestInit };

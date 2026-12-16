@@ -1,3 +1,4 @@
+import { deleteTransfersOf } from "./backup-transfers.js";
 import { createSqlExecutor } from "@saas/db/d1";
 import { createMessagingAccountRepository } from "@saas/db/messaging";
 import type { Env } from "../env.js";
@@ -38,6 +39,7 @@ export async function handleDeleteMyMessagingData(env: Env, requestId: string, a
     for (const device of devices) {
       if (!(await revokeMailbox(env, device.orgId, device.id))) return unavailable(requestId);
     }
+    if (env.ATTACHMENTS) await deleteTransfersOf(env.ATTACHMENTS, actor.subjectId);
     const attachments = env.ATTACHMENTS
       ? await deleteUploadsBy(env.ATTACHMENTS, actor.subjectId, devices.map((device) => device.orgId))
       : 0;
