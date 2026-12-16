@@ -62,7 +62,9 @@ spec:
     installCommand: pnpm install --frozen-lockfile
     buildCommand: pnpm exec turbo run build --filter=@saas/bot-studio
 
-    smokeCommand: "html=$(curl -sfL \"${DEPLOYED_URL}/\") && echo \"${html}\" | grep -q '<title>Up Bot Studio</title>'"
+    # A first deploy's workers.dev address takes a few seconds to answer, so
+    # the check tries for up to two minutes before it fails.
+    smokeCommand: "for i in $(seq 1 24); do html=$(curl -sfL \"${DEPLOYED_URL}/\") && echo \"${html}\" | grep -q '<title>Up Bot Studio</title>' && exit 0; sleep 5; done; exit 1"
   labels:
     team: platform
     layer: delivery
