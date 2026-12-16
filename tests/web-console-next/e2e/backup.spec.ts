@@ -28,7 +28,7 @@ test("a backup is made with a suggested passphrase and downloaded as an Up backu
   const download = page.waitForEvent("download");
   await page.getByTestId("backup-start").click();
   const file = await download;
-  expect(file.suggestedFilename()).toMatch(/^Up backup \d{4}-\d{2}-\d{2}\.upbackup$/);
+  expect(file.suggestedFilename()).toMatch(/^Up-backup-\d{4}-\d{2}-\d{2}\.upbackup$/);
   const bytes = readFileSync((await file.path())!);
   expect(bytes.subarray(0, 4).toString("latin1")).toBe("UPBK");
   await expect(page.getByTestId("backup-done")).toContainText("downloaded");

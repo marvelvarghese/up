@@ -10,7 +10,7 @@ import { useMessenger } from "./messenger-provider";
 
 /** The file the browser saves, or the phone hands to the share sheet. */
 export function backupFileName(now = new Date()): string {
-  return `Up backup ${now.toISOString().slice(0, 10)}.upbackup`;
+  return `Up-backup-${now.toISOString().slice(0, 10)}.upbackup`;
 }
 
 export const PASSPHRASE_MIN = 8;
