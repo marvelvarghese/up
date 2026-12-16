@@ -48,7 +48,7 @@ export function DetailHeader({ backHref, children, alwaysBack = false }: { backH
         aria-label="Back"
         data-testid="back"
         className={cn(
-          "grid h-9 w-9 shrink-0 place-items-center rounded-full text-muted-foreground outline-none hover:bg-up-row hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
+          "grid h-11 w-11 shrink-0 place-items-center rounded-full text-muted-foreground outline-none hover:bg-up-row hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring wide:h-9 wide:w-9",
           !alwaysBack && "wide:hidden",
         )}
       >
@@ -1118,7 +1118,7 @@ export function Composer({
         disabled={disabled}
         data-testid="emoji-button"
         onClick={() => setPicker((open) => !open)}
-        className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-muted-foreground outline-none hover:bg-up-row hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+        className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-muted-foreground outline-none wide:h-10 wide:w-10 hover:bg-up-row hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
       >
         <Smile className="h-5 w-5" />
       </button>
@@ -1131,14 +1131,14 @@ export function Composer({
             disabled={disabled || sending || voice.recording}
             data-testid="attach-button"
             onClick={() => fileInput.current?.click()}
-            className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-muted-foreground outline-none hover:bg-up-row hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+            className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-muted-foreground outline-none wide:h-10 wide:w-10 hover:bg-up-row hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
           >
             <Paperclip className="h-5 w-5" />
           </button>
         </>
       )}
       {voice.recording ? (
-        <div className="flex min-h-10 flex-1 items-center gap-3 rounded-[1.25rem] bg-up-row px-3.5 text-sm" data-testid="voice-recording">
+        <div className="flex min-h-11 flex-1 items-center gap-3 rounded-[1.375rem] bg-up-row px-4 text-sm wide:min-h-10 wide:px-3.5" data-testid="voice-recording">
           <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-destructive" aria-hidden />
           <span className="tabular-nums">{formatDuration(voice.elapsedMs)}</span>
           <button type="button" onClick={voice.cancel} className="ml-auto text-muted-foreground hover:text-foreground" data-testid="voice-cancel">
@@ -1165,7 +1165,7 @@ export function Composer({
         placeholder={disabled ? (disabledReason ?? "Message") : "Message"}
         aria-label="Message"
         data-testid="composer-input"
-        className="max-h-[120px] min-h-10 flex-1 resize-none rounded-[1.25rem] border border-transparent bg-up-row px-3.5 py-2.5 text-[16px] leading-5 wide:text-[14.5px] outline-none placeholder:text-muted-foreground focus-visible:border-up-accent disabled:cursor-not-allowed disabled:opacity-70"
+        className="max-h-[120px] min-h-11 flex-1 resize-none rounded-[1.375rem] border border-transparent bg-up-row px-4 py-3 text-[16px] wide:min-h-10 wide:px-3.5 wide:py-2.5 leading-5 wide:text-[14.5px] outline-none placeholder:text-muted-foreground focus-visible:border-up-accent disabled:cursor-not-allowed disabled:opacity-70"
       />
       )}
       {sending && <span className="grid h-10 w-6 shrink-0 place-items-center text-xs text-muted-foreground" data-testid="attach-sending" aria-label="Sending file">…</span>}
@@ -1179,7 +1179,7 @@ export function Composer({
             if (voice.recording) void finishVoice();
             else void voice.start().catch(() => setAttachError("Up can't use the microphone. Allow it in the browser's site settings."));
           }}
-          className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-up-accent text-up-accent-foreground outline-none transition-transform focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 active:scale-95 disabled:opacity-50"
+          className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-up-accent text-up-accent-foreground wide:h-10 wide:w-10 outline-none transition-transform focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 active:scale-95 disabled:opacity-50"
         >
           {voice.recording ? <SendHorizontal className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
         </button>
@@ -1190,7 +1190,7 @@ export function Composer({
           aria-label="Send"
           onClick={send}
           data-testid="composer-send"
-          className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-up-accent text-up-accent-foreground outline-none transition-transform focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 active:scale-95"
+          className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-up-accent text-up-accent-foreground wide:h-10 wide:w-10 outline-none transition-transform focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 active:scale-95"
         >
           <SendHorizontal className="h-5 w-5" />
         </button>

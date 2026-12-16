@@ -100,7 +100,7 @@ export function SettingsMenuPane({ active }: { active: SettingsSection | null })
           href={workspacePath(org.slug)}
           aria-label="Back to chats"
           data-testid="settings-back"
-          className="grid h-10 w-10 place-items-center rounded-full text-muted-foreground outline-none hover:bg-up-row hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          className="grid h-11 w-11 place-items-center rounded-full text-muted-foreground outline-none wide:h-10 wide:w-10 hover:bg-up-row hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
         >
           <ArrowLeft className="h-5 w-5" />
         </Link>

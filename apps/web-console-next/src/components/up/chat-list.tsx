@@ -148,7 +148,7 @@ export function ChatListPane({ activeChatId, activeBot = null }: { activeChatId:
           aria-label="Settings"
           title="Settings"
           data-testid="open-settings"
-          className="rounded-full outline-none ring-offset-2 ring-offset-up-pane focus-visible:ring-2 focus-visible:ring-ring"
+          className="-ml-1.5 grid h-11 w-11 place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring wide:ml-0 wide:h-auto wide:w-auto"
         >
           <PersonAvatar person={self} size="sm" />
         </Link>
@@ -615,7 +615,7 @@ export const IconButton = React.forwardRef<
     aria-label={label}
     title={label}
     className={cn(
-      "grid h-9 w-9 shrink-0 place-items-center rounded-full text-muted-foreground outline-none transition-colors hover:bg-up-row hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&_svg]:h-5 [&_svg]:w-5",
+      "grid h-11 w-11 shrink-0 place-items-center rounded-full text-muted-foreground outline-none transition-colors wide:h-9 wide:w-9 hover:bg-up-row hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&_svg]:h-5 [&_svg]:w-5",
       className,
     )}
     {...props}

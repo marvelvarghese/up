@@ -424,7 +424,7 @@ function StatusViewer({
           ))}
         </div>
         <div className="flex items-center gap-3 px-3 py-2">
-          <button type="button" aria-label="Back" className="grid h-9 w-9 place-items-center rounded-full hover:bg-white/10 wide:hidden" onClick={onClose}>
+          <button type="button" aria-label="Back" className="grid h-11 w-11 place-items-center rounded-full wide:h-9 wide:w-9 hover:bg-white/10 wide:hidden" onClick={onClose}>
             <ArrowLeft className="h-5 w-5" />
           </button>
           <PersonAvatar person={person} size="sm" className="h-9 w-9" />
@@ -443,13 +443,13 @@ function StatusViewer({
               aria-label="Delete this update"
               data-testid="status-delete"
               disabled={deleting}
-              className="grid h-9 w-9 place-items-center rounded-full hover:bg-white/10 disabled:opacity-50"
+              className="grid h-11 w-11 place-items-center rounded-full wide:h-9 wide:w-9 hover:bg-white/10 disabled:opacity-50"
               onClick={() => void remove()}
             >
               <Trash2 className="h-5 w-5" />
             </button>
           )}
-          <button type="button" aria-label="Close" data-testid="status-close" className="grid h-9 w-9 place-items-center rounded-full hover:bg-white/10" onClick={onClose}>
+          <button type="button" aria-label="Close" data-testid="status-close" className="grid h-11 w-11 place-items-center rounded-full wide:h-9 wide:w-9 hover:bg-white/10" onClick={onClose}>
             <X className="h-5 w-5" />
           </button>
         </div>
@@ -632,7 +632,7 @@ function StatusComposer({ mode, image, onClose }: { mode: "text" | "image"; imag
       style={{ backgroundColor: mode === "text" ? colour : "#000" }}
     >
       <div className="flex items-center gap-2 px-3 pt-[calc(env(safe-area-inset-top)+0.5rem)]">
-        <button type="button" aria-label="Close" className="grid h-10 w-10 place-items-center rounded-full hover:bg-white/15" onClick={onClose}>
+        <button type="button" aria-label="Close" className="grid h-11 w-11 place-items-center rounded-full wide:h-10 wide:w-10 hover:bg-white/15" onClick={onClose}>
           <X className="h-6 w-6" />
         </button>
         <div className="flex-1" />

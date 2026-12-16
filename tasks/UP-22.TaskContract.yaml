@@ -1,0 +1,16 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: UP-22
+  title: "Messenger: 44 px touch targets on phones"
+spec:
+  goal: "Every icon button people tap on a phone (the chat list's header, back arrows, the composer, bot chats and Status) is at least 44 × 44 px, the minimum Apple and Google set for touch; wide screens keep their sizes."
+  affects:
+    - "apps/web-console-next/**"
+    - "tests/**"
+    - "specs/epics/up-messenger/**"
+    - "tasks/UP-22.TaskContract.yaml"
+  doneWhen:
+    - "a browser test measures the chat list header, a chat's back arrow and composer buttons, and Settings' back arrow at 390 px and finds none under 44 px"
+    - "every existing browser test passes in every engine"
+  gates: []
