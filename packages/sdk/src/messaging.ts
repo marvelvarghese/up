@@ -5,7 +5,8 @@ import {
   type ApproveDeviceLinkRequest,
   type CreateDeviceLinkRequest,
   type CreateStatusRequest,
-  type CreateAttachmentResponse,
+  type BackupTransferSlot,
+  CreateAttachmentResponse,
   type CreateStatusResponse,
   type DeleteDeviceLinkResponse,
   type DeletePushSubscriptionResponse,
@@ -104,6 +105,36 @@ export class MessagingClient {
         path: `${base(orgId)}/attachments`,
         rawBody: { bytes: ciphertext, contentType: "application/octet-stream" },
       },
+      opts,
+    );
+  }
+
+  /** POST /v1/organizations/:orgId/backup-transfers — the new device opens a slot (up-backup BK-4). */
+  openBackupTransfer(orgId: string, opts: RequestOptions = {}): Promise<BackupTransferSlot> {
+    return this.transport.request<BackupTransferSlot>({ method: "POST", path: `${base(orgId)}/backup-transfers` }, opts);
+  }
+
+  /** PUT /v1/organizations/:orgId/backup-transfers/:id — the old device sends its sealed history, once. */
+  sendBackupTransfer(orgId: string, transferId: string, ciphertext: Uint8Array, opts: RequestOptions = {}): Promise<{ sent: true; size: number }> {
+    return this.transport.request<{ sent: true; size: number }>(
+      {
+        method: "PUT",
+        path: `${base(orgId)}/backup-transfers/${encodeURIComponent(transferId)}`,
+        rawBody: { bytes: ciphertext, contentType: "application/octet-stream" },
+      },
+      opts,
+    );
+  }
+
+  /** GET /v1/organizations/:orgId/backup-transfers/:id — `409 transfer_waiting` until sent; then the bytes, once. */
+  takeBackupTransfer(orgId: string, transferId: string, opts: RequestOptions = {}): Promise<BinaryResponse> {
+    return this.transport.requestBinary({ path: `${base(orgId)}/backup-transfers/${encodeURIComponent(transferId)}` }, opts);
+  }
+
+  /** DELETE /v1/organizations/:orgId/backup-transfers/:id — either device cancels. */
+  cancelBackupTransfer(orgId: string, transferId: string, opts: RequestOptions = {}): Promise<{ deleted: true }> {
+    return this.transport.request<{ deleted: true }>(
+      { method: "DELETE", path: `${base(orgId)}/backup-transfers/${encodeURIComponent(transferId)}` },
       opts,
     );
   }

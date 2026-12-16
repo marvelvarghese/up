@@ -58,6 +58,9 @@ const STATUS_ITEM_RE = new RegExp(`^${ORG}\\/status\\/[^/]+$`);
 // Up messenger UP5: encrypted attachments.
 const ATTACHMENTS_RE = new RegExp(`^${ORG}\\/attachments$`);
 const ATTACHMENT_RE = new RegExp(`^${ORG}\\/attachments\\/[^/]+$`);
+// Backup transfer (up-backup BK-4): ciphertext between one person's devices.
+const TRANSFERS_RE = new RegExp(`^${ORG}\\/backup-transfers$`);
+const TRANSFER_RE = new RegExp(`^${ORG}\\/backup-transfers\\/[^/]+$`);
 
 const FORWARDED_HEADERS = ["content-type", "traceparent", "idempotency-key"];
 
@@ -88,6 +91,8 @@ function allowedMethods(pathname: string): readonly string[] | null {
   if (STATUS_ITEM_RE.test(pathname)) return ["GET", "DELETE"];
   if (ATTACHMENTS_RE.test(pathname)) return ["POST"];
   if (ATTACHMENT_RE.test(pathname)) return ["GET", "DELETE"];
+  if (TRANSFERS_RE.test(pathname)) return ["POST"];
+  if (TRANSFER_RE.test(pathname)) return ["GET", "PUT", "DELETE"];
   return null;
 }
 
@@ -108,6 +113,7 @@ export function messagingRouteFamily(pathname: string): RouteFamily {
   if (DEVICE_SOCKET_RE.test(pathname)) return "messaging_socket";
   if (STATUS_RE.test(pathname) || STATUS_ITEM_RE.test(pathname)) return "status";
   if (ATTACHMENTS_RE.test(pathname) || ATTACHMENT_RE.test(pathname)) return "attachments";
+  if (TRANSFERS_RE.test(pathname) || TRANSFER_RE.test(pathname)) return "attachments";
   return "messaging";
 }
 

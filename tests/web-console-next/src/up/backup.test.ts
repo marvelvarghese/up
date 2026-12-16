@@ -233,3 +233,26 @@ describe("restoring a backup (BK-3)", () => {
     expect((await store.message("m1"))?.body).toBe("newer local text");
   });
 });
+
+describe("the transfer code (BK-4)", () => {
+  it("carries the slot and the key, and survives line breaks from a paste", async () => {
+    const { formatTransferCode, newTransferKey, parseTransferCode } = await import("@web-console-next/lib/up/backup/transfer");
+    const key = newTransferKey();
+    const code = formatTransferCode({ transferId: `btr_${"0f".repeat(16)}`, key });
+    expect(code).toMatch(/^UPMOVE:btr_[0-9a-f]{32}:[A-Za-z0-9_-]{43}$/);
+    const parsed = parseTransferCode(`${code.slice(0, 30)}\n ${code.slice(30)}`);
+    expect(parsed?.transferId).toBe(`btr_${"0f".repeat(16)}`);
+    expect(Array.from(parsed!.key)).toEqual(Array.from(key));
+    expect(parseTransferCode("UPMOVE:btr_123:abc")).toBeNull();
+    expect(parseTransferCode("https://example.com")).toBeNull();
+  });
+
+  it("a backup sealed with the transfer key opens only with it", async () => {
+    const { newTransferKey } = await import("@web-console-next/lib/up/backup/transfer");
+    const bytes = newTransferKey();
+    const { bytes: file } = await make([conversation("c1"), message("m1", "moved")], await rawKey(bytes));
+    expect(readPreamble(file).kdf).toBe("raw");
+    expect((await readBackup(file, await rawKey(bytes))).records).toHaveLength(2);
+    await expect(readBackup(file, await rawKey(newTransferKey()))).rejects.toMatchObject({ reason: "wrong_passphrase" });
+  });
+});

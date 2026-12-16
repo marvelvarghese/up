@@ -714,6 +714,29 @@ export interface DeletePushSubscriptionResponse {
 // opaque bytes in R2 under an unguessable id and serves them back to any
 // active member of the workspace.
 
+/**
+ * Phone-to-phone transfer of a chat backup (up-backup BK-4). The new device
+ * opens a slot and shows its id with a key in a QR code; the old device seals
+ * its history under that key and puts it in the slot; the new device takes
+ * it once. The server holds ciphertext only, for at most 15 minutes.
+ */
+export const BACKUP_TRANSFER_LIMITS = {
+  maxBytes: 32 * 1024 * 1024,
+  ttlSeconds: 15 * 60,
+} as const;
+
+export const BACKUP_TRANSFER_ERROR_CODES = {
+  /** The slot is open but the other device hasn't sent yet: ask again. */
+  WAITING: "transfer_waiting",
+  TOO_LARGE: "transfer_too_large",
+  ALREADY_SENT: "transfer_already_sent",
+} as const;
+
+export interface BackupTransferSlot {
+  id: string;
+  expiresAt: string;
+}
+
 export const ATTACHMENT_LIMITS = {
   /** The largest file a member may send: 25 MiB of plaintext. */
   maxPlaintextBytes: 25 * 1024 * 1024,

@@ -57,6 +57,10 @@ const ROUTES: Row[] = [
   { pattern: "ATTACHMENTS_RE", method: "POST", path: `/v1/organizations/${ORG}/attachments` },
   { pattern: "ATTACHMENT_RE", method: "GET", path: `/v1/organizations/${ORG}/attachments/${ATT}` },
   { pattern: "ATTACHMENT_RE", method: "DELETE", path: `/v1/organizations/${ORG}/attachments/${ATT}` },
+  { pattern: "TRANSFERS_RE", method: "POST", path: `/v1/organizations/${ORG}/backup-transfers` },
+  { pattern: "TRANSFER_RE", method: "GET", path: `/v1/organizations/${ORG}/backup-transfers/btr_${"0".repeat(32)}` },
+  { pattern: "TRANSFER_RE", method: "PUT", path: `/v1/organizations/${ORG}/backup-transfers/btr_${"0".repeat(32)}`, body: new Uint8Array(16) as never },
+  { pattern: "TRANSFER_RE", method: "DELETE", path: `/v1/organizations/${ORG}/backup-transfers/btr_${"0".repeat(32)}` },
   // LN-4: the caller's own data in every workspace; no workspace in the path,
   // so "non-member" does not apply (see account-deletion.test.ts).
   { pattern: "MY_MESSAGING_DATA_RE", method: "DELETE", path: "/v1/me/messaging-data" },
@@ -78,7 +82,7 @@ describe("HD-3: every messaging route is authorized", () => {
   });
 
   it.each(WORKSPACE_ROUTES.map((r) => [label(r), r] as const))("%s refuses a signed-in non-member without a 2xx", async (_name, r) => {
-    const headers: Record<string, string> = r.pattern === "ATTACHMENTS_RE" ? { "content-length": "16" } : {};
+    const headers: Record<string, string> = r.pattern === "ATTACHMENTS_RE" || (r.pattern === "TRANSFER_RE" && r.method === "PUT") ? { "content-length": "16" } : {};
     const res = await h.call(r.method, r.path, CAROL, r.body, "user", headers);
     expect(res.status).toBeGreaterThanOrEqual(400);
     // Neither a server error (which would mean the check never ran) nor anything
