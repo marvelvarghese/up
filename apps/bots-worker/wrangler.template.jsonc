@@ -52,6 +52,9 @@
           "database_id": "@@wiring(cloudflare-d1/stage:d1_database_id)@@"
         }
       ],
+      "services": [
+        { "binding": "IDENTITY_WORKER", "service": "up-identity-worker-stage" }
+      ],
       "durable_objects": {
         "bindings": [
           { "name": "BOT_CHAT", "class_name": "BotChat" },
@@ -74,6 +77,9 @@
           "database_name": "up-prod",
           "database_id": "@@wiring(cloudflare-d1/prod:d1_database_id)@@"
         }
+      ],
+      "services": [
+        { "binding": "IDENTITY_WORKER", "service": "up-identity-worker-prod" }
       ],
       "durable_objects": {
         "bindings": [

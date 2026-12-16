@@ -14,7 +14,6 @@ import type { Bot, BotsRepository, BotChatRow } from "@saas/db/bots";
 import {
   BOT_CHAT_LIMITS,
   botPhotoPath,
-  type BotButton,
   type BotChatMessage,
   type PublicBot,
 } from "@saas/contracts/bots";
@@ -33,7 +32,11 @@ export interface ChatDeps {
   ai?: Omit<AiDeps, "repo" | "now">;
   /** Runs work after the response (ctx.waitUntil); tests await it. */
   defer?: (work: Promise<unknown>) => void;
+  /** A person's verified numbers, for bots open only to listed numbers (BT-7). */
+  phonesOf?: (userId: string) => Promise<string[]>;
 }
+
+export type Refusal = { refused: Response };
 
 export function chatStub(chats: DurableObjectNamespace, botUuid: string, userId: string): DurableObjectStub {
   return chats.get(chats.idFromName(`${botUuid}:${userId}`));
@@ -97,19 +100,6 @@ async function openChat(deps: ChatDeps, bot: Bot, userId: string): Promise<BotCh
   return null;
 }
 
-async function append(
-  deps: ChatDeps,
-  botUuid: string,
-  userId: string,
-  message: { sender: "user" | "bot"; text: string; buttons?: BotButton[][]; replyTo?: number },
-): Promise<BotChatMessage> {
-  const response = await chatStub(deps.chats, botUuid, userId).fetch(`${CHAT_ORIGIN}/append`, {
-    method: "POST",
-    body: JSON.stringify(message),
-  });
-  return ((await response.json()) as { message: BotChatMessage }).message;
-}
-
 export async function pushUpdate(deps: Pick<ChatDeps, "inboxes">, botUuid: string, update: Record<string, unknown>): Promise<number> {
   const response = await inboxStub(deps.inboxes, botUuid).fetch(`${INBOX_ORIGIN}/push`, {
     method: "POST",
@@ -119,6 +109,18 @@ export async function pushUpdate(deps: Pick<ChatDeps, "inboxes">, botUuid: strin
 }
 
 const noBot = (requestId: string) => errorResponse("not_found", "Bot not found", 404, requestId);
+
+function deliveredResponse(delivered: { message: BotChatMessage } | { limited: number } | null, requestId: string): Response {
+  if (!delivered) return errorResponse("internal_error", "An unexpected error occurred", 500, requestId);
+  if ("limited" in delivered) {
+    const response = errorResponse("rate_limited", "You're writing to this bot too fast. Wait a little.", 429, requestId, {
+      retryAfterSeconds: delivered.limited,
+    });
+    response.headers.set("retry-after", String(delivered.limited));
+    return response;
+  }
+  return successResponse(delivered, requestId, 201);
+}
 
 export async function listChats(requestId: string, actor: Actor, deps: ChatDeps): Promise<Response> {
   const listed = await deps.repo.listChatsForUser(actor.subjectId, BOT_CHAT_LIMITS.chatsListMax);
@@ -135,6 +137,25 @@ export async function listChats(requestId: string, actor: Actor, deps: ChatDeps)
 }
 
 /** A person's message to the bot: stored, listed, and handed to the bot as an update. */
+/** Whether this person may write to this bot (BT-7): its access list, and their block. */
+async function mayWrite(deps: ChatDeps, bot: Bot, actor: Actor, text: string, requestId: string): Promise<Response | null> {
+  if (bot.access === "listed" && bot.ownerUserId !== actor.subjectId) {
+    const phones = deps.phonesOf ? await deps.phonesOf(actor.subjectId) : [];
+    const allowed = await deps.repo.isAllowed(bot.id, actor.subjectId, phones);
+    if (!allowed.ok) return errorResponse("internal_error", "An unexpected error occurred", 500, requestId);
+    if (!allowed.value) return errorResponse("bot_private", "This bot is private.", 403, requestId);
+  }
+  const blocked = await deps.repo.isBlocked(bot.id, actor.subjectId);
+  if (blocked.ok && blocked.value) {
+    // Start again unblocks, as on Telegram; anything else waits for that.
+    if (!/^\/start(\s|$)/.test(text)) {
+      return errorResponse("bot_blocked", "You blocked this bot. Unblock it to write to it.", 409, requestId);
+    }
+    await deps.repo.setBlocked(bot.id, actor.subjectId, false, deps.now());
+  }
+  return null;
+}
+
 async function deliverFromPerson(
   deps: ChatDeps,
   bot: Bot,
@@ -142,14 +163,21 @@ async function deliverFromPerson(
   text: string,
   name: string,
   replyTo?: number,
-): Promise<{ message: BotChatMessage } | null> {
+): Promise<{ message: BotChatMessage } | { limited: number } | null> {
   const chat = await openChat(deps, bot, actor.subjectId);
   if (!chat) return null;
-  const message = await append(deps, bot.id, actor.subjectId, {
-    sender: "user",
-    text,
-    ...(replyTo ? { replyTo } : {}),
+  const limits = await deps.repo.getLimits(bot.id);
+  const appended = await chatStub(deps.chats, bot.id, actor.subjectId).fetch(`${CHAT_ORIGIN}/append`, {
+    method: "POST",
+    body: JSON.stringify({
+      sender: "user",
+      text,
+      ...(replyTo ? { replyTo } : {}),
+      ...(limits.ok && bot.ownerUserId !== actor.subjectId ? { limits: limits.value } : {}),
+    }),
   });
+  if (appended.status === 429) return { limited: ((await appended.json()) as { retryAfter: number }).retryAfter };
+  const { message } = (await appended.json()) as { message: BotChatMessage };
   await deps.repo.touchChat(bot.id, actor.subjectId, text, "user", deps.now());
   const person = telegramPerson(chat, name);
   // An AI bot answers itself; a bot with code gets the update.
@@ -179,9 +207,11 @@ export async function startChat(request: Request, requestId: string, actor: Acto
   const payload = typeof body.payload === "string" ? body.payload.trim() : "";
   // Telegram's deep-link rule: up to 64 of A-Z, a-z, 0-9, _ and -.
   if (payload && !/^[A-Za-z0-9_-]{1,64}$/.test(payload)) return validationError(requestId, { payload: ["Up to 64 letters, digits, _ or -"] });
-  const delivered = await deliverFromPerson(deps, bot, actor, payload ? `/start ${payload}` : "/start", personName(body.name));
-  if (!delivered) return errorResponse("internal_error", "An unexpected error occurred", 500, requestId);
-  return successResponse(delivered, requestId, 201);
+  const text = payload ? `/start ${payload}` : "/start";
+  const refused = await mayWrite(deps, bot, actor, text, requestId);
+  if (refused) return refused;
+  const delivered = await deliverFromPerson(deps, bot, actor, text, personName(body.name));
+  return deliveredResponse(delivered, requestId);
 }
 
 export async function sendMessage(request: Request, requestId: string, actor: Actor, idParam: string, deps: ChatDeps): Promise<Response> {
@@ -194,9 +224,10 @@ export async function sendMessage(request: Request, requestId: string, actor: Ac
     return validationError(requestId, { text: [`1 to ${BOT_CHAT_LIMITS.textMax} characters`] });
   }
   const replyTo = Number.isSafeInteger(body.replyTo) && (body.replyTo as number) > 0 ? (body.replyTo as number) : undefined;
+  const refused = await mayWrite(deps, bot, actor, text, requestId);
+  if (refused) return refused;
   const delivered = await deliverFromPerson(deps, bot, actor, text, personName(body.name), replyTo);
-  if (!delivered) return errorResponse("internal_error", "An unexpected error occurred", 500, requestId);
-  return successResponse(delivered, requestId, 201);
+  return deliveredResponse(delivered, requestId);
 }
 
 export async function pressButton(request: Request, requestId: string, actor: Actor, idParam: string, deps: ChatDeps): Promise<Response> {
@@ -206,6 +237,8 @@ export async function pressButton(request: Request, requestId: string, actor: Ac
   if (!body) return errorResponse("bad_request", "Invalid JSON body", 400, requestId);
   const messageId = Number(body.messageId);
   const data = typeof body.data === "string" ? body.data : "";
+  const refused = await mayWrite(deps, bot, actor, "", requestId);
+  if (refused) return refused;
   const chat = await deps.repo.getChat(bot.id, actor.subjectId);
   if (!chat.ok || !Number.isSafeInteger(messageId)) return errorResponse("not_found", "Message not found", 404, requestId);
   const got = await chatStub(deps.chats, bot.id, actor.subjectId).fetch(`${CHAT_ORIGIN}/get?id=${messageId}`);
@@ -243,7 +276,8 @@ export async function readMessages(url: URL, requestId: string, actor: Actor, id
     if (value !== null && /^\d{1,12}$/.test(value)) query.set(key, value);
   }
   const response = await chatStub(deps.chats, uuid, actor.subjectId).fetch(`${CHAT_ORIGIN}/messages?${query}`);
-  return successResponse(await response.json(), requestId);
+  const blocked = await deps.repo.isBlocked(uuid, actor.subjectId);
+  return successResponse({ ...((await response.json()) as object), blocked: blocked.ok && blocked.value }, requestId);
 }
 
 export async function leaveChat(requestId: string, actor: Actor, idParam: string, deps: ChatDeps): Promise<Response> {

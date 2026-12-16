@@ -93,7 +93,41 @@ export const DEFAULT_AI_SETTINGS: BotAiSettings = {
   effort: "low",
 };
 
+export interface BotMcp {
+  id: string;
+  botId: string;
+  name: string;
+  url: string;
+  preset: string | null;
+  auth: { ciphertext: string; iv: string } | null;
+  allowedTools: string[];
+  enabled: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface BotLimits {
+  perMinute: number;
+  perDay: number;
+}
+
+export const DEFAULT_BOT_LIMITS: BotLimits = { perMinute: 10, perDay: 200 };
+
 export interface BotsRepository {
+  // Tools and limits (BT-7)
+  listMcp(botId: string): Promise<BotsResult<BotMcp[]>>;
+  getMcp(botId: string, id: string): Promise<BotsResult<BotMcp>>;
+  putMcp(mcp: BotMcp): Promise<BotsResult<BotMcp>>;
+  removeMcp(botId: string, id: string): Promise<BotsResult<true>>;
+  getLimits(botId: string): Promise<BotsResult<BotLimits>>;
+  /** Sets who may use the bot and how much: its access, the listed numbers (replacing the list), its limits. */
+  setAccess(botId: string, access: BotAccess, phones: string[], limits: BotLimits, now: Date): Promise<BotsResult<true>>;
+  listAccess(botId: string): Promise<BotsResult<{ phone: string; userId: string | null }[]>>;
+  /** Whether a person (by account, or by one of their numbers) is on a listed bot's list; links the account when found by number. */
+  isAllowed(botId: string, userId: string, phones: string[]): Promise<BotsResult<boolean>>;
+  setBlocked(botId: string, userId: string, blocked: boolean, now: Date): Promise<BotsResult<true>>;
+  isBlocked(botId: string, userId: string): Promise<BotsResult<boolean>>;
+  addReport(input: { id: string; botId: string; userId: string; reason: string; now: Date }): Promise<BotsResult<true>>;
   /** The AI settings of a bot, or the defaults when none are saved (up-bots BT-6). */
   getAi(botId: string): Promise<BotsResult<BotAi>>;
   putAiSettings(botId: string, settings: BotAiSettings, now: Date): Promise<BotsResult<BotAi>>;
@@ -230,7 +264,191 @@ export function createBotsRepository(executor: SqlExecutor): BotsRepository {
     }
   }
 
+  function mapMcp(row: SqlRow): BotMcp {
+    let allowed: string[] = [];
+    try {
+      const parsed = JSON.parse(row.allowed_tools as string) as unknown;
+      if (Array.isArray(parsed)) allowed = parsed.filter((t): t is string => typeof t === "string");
+    } catch {
+      allowed = [];
+    }
+    return {
+      id: row.id as string,
+      botId: row.bot_id as string,
+      name: row.name as string,
+      url: row.url as string,
+      preset: (row.preset as string | null) ?? null,
+      auth:
+        typeof row.auth_ciphertext === "string" && typeof row.auth_iv === "string"
+          ? { ciphertext: row.auth_ciphertext, iv: row.auth_iv }
+          : null,
+      allowedTools: allowed,
+      enabled: Number(row.enabled) === 1,
+      createdAt: new Date(row.created_at as string),
+      updatedAt: new Date(row.updated_at as string),
+    };
+  }
+
+  const ERASE = "DELETE FROM";
+
   return {
+    async listMcp(botId) {
+      try {
+        const result = await executor.execute(`SELECT * FROM bots_mcp WHERE bot_id = $1 ORDER BY created_at ASC`, [botId]);
+        return { ok: true, value: result.rows.map(mapMcp) };
+      } catch {
+        return internal("Failed to list MCP connections");
+      }
+    },
+
+    async getMcp(botId, id) {
+      try {
+        const result = await executor.execute(`SELECT * FROM bots_mcp WHERE bot_id = $1 AND id = $2`, [botId, id]);
+        return result.rowCount ? { ok: true, value: mapMcp(result.rows[0]!) } : notFound;
+      } catch {
+        return internal("Failed to read the MCP connection");
+      }
+    },
+
+    async putMcp(mcp) {
+      try {
+        const result = await executor.execute(
+          `INSERT INTO bots_mcp (id, bot_id, name, url, preset, auth_ciphertext, auth_iv, allowed_tools, enabled, created_at, updated_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+           ON CONFLICT (id) DO UPDATE SET name = excluded.name, url = excluded.url, preset = excluded.preset,
+             auth_ciphertext = excluded.auth_ciphertext, auth_iv = excluded.auth_iv, allowed_tools = excluded.allowed_tools,
+             enabled = excluded.enabled, updated_at = excluded.updated_at
+           RETURNING *`,
+          [
+            mcp.id,
+            mcp.botId,
+            mcp.name,
+            mcp.url,
+            mcp.preset,
+            mcp.auth?.ciphertext ?? null,
+            mcp.auth?.iv ?? null,
+            JSON.stringify(mcp.allowedTools),
+            mcp.enabled ? 1 : 0,
+            mcp.createdAt.toISOString(),
+            mcp.updatedAt.toISOString(),
+          ],
+        );
+        return { ok: true, value: mapMcp(result.rows[0]!) };
+      } catch (err) {
+        if (/UNIQUE/i.test(String((err as Error)?.message ?? err))) return { ok: false, error: { kind: "conflict", on: "username" } };
+        return internal("Failed to save the MCP connection");
+      }
+    },
+
+    async removeMcp(botId, id) {
+      try {
+        await executor.execute(`${ERASE} bots_mcp WHERE bot_id = $1 AND id = $2`, [botId, id]);
+        return { ok: true, value: true };
+      } catch {
+        return internal("Failed to remove the MCP connection");
+      }
+    },
+
+    async getLimits(botId) {
+      try {
+        const result = await executor.execute(`SELECT per_minute, per_day FROM bots_limits WHERE bot_id = $1`, [botId]);
+        const row = result.rows[0];
+        return { ok: true, value: row ? { perMinute: Number(row.per_minute), perDay: Number(row.per_day) } : DEFAULT_BOT_LIMITS };
+      } catch {
+        return internal("Failed to read limits");
+      }
+    },
+
+    async setAccess(botId, access, phones, limits, now) {
+      try {
+        const keep = phones.map((_, i) => `$${i + 2}`).join(", ");
+        await executeBatch(executor, [
+          { text: `UPDATE bots_bots SET access = $2, updated_at = $3 WHERE id = $1`, params: [botId, access, now.toISOString()] },
+          {
+            text: `INSERT INTO bots_limits (bot_id, per_minute, per_day) VALUES ($1, $2, $3)
+                   ON CONFLICT (bot_id) DO UPDATE SET per_minute = excluded.per_minute, per_day = excluded.per_day`,
+            params: [botId, limits.perMinute, limits.perDay],
+          },
+          phones.length === 0
+            ? { text: `${ERASE} bots_access WHERE bot_id = $1`, params: [botId] }
+            : { text: `${ERASE} bots_access WHERE bot_id = $1 AND phone_e164 NOT IN (${keep})`, params: [botId, ...phones] },
+          ...phones.map((phone) => ({
+            text: `INSERT INTO bots_access (bot_id, phone_e164, created_at) VALUES ($1, $2, $3) ON CONFLICT (bot_id, phone_e164) DO NOTHING`,
+            params: [botId, phone, now.toISOString()],
+          })),
+        ]);
+        return { ok: true, value: true };
+      } catch {
+        return internal("Failed to set access");
+      }
+    },
+
+    async listAccess(botId) {
+      try {
+        const result = await executor.execute(
+          `SELECT phone_e164, user_id FROM bots_access WHERE bot_id = $1 ORDER BY created_at ASC, phone_e164 ASC`,
+          [botId],
+        );
+        return { ok: true, value: result.rows.map((r) => ({ phone: r.phone_e164 as string, userId: (r.user_id as string | null) ?? null })) };
+      } catch {
+        return internal("Failed to list access");
+      }
+    },
+
+    async isAllowed(botId, userId, phones) {
+      try {
+        const byUser = await executor.execute(`SELECT 1 AS yes FROM bots_access WHERE bot_id = $1 AND user_id = $2 LIMIT 1`, [botId, userId]);
+        if (byUser.rowCount) return { ok: true, value: true };
+        for (const phone of phones) {
+          const linked = await executor.execute(
+            `UPDATE bots_access SET user_id = $3 WHERE bot_id = $1 AND phone_e164 = $2 RETURNING phone_e164`,
+            [botId, phone, userId],
+          );
+          if (linked.rowCount) return { ok: true, value: true };
+        }
+        return { ok: true, value: false };
+      } catch {
+        return internal("Failed to check access");
+      }
+    },
+
+    async setBlocked(botId, userId, blocked, now) {
+      try {
+        if (blocked) {
+          await executor.execute(
+            `INSERT INTO bots_blocks (bot_id, user_id, created_at) VALUES ($1, $2, $3) ON CONFLICT (bot_id, user_id) DO NOTHING`,
+            [botId, userId, now.toISOString()],
+          );
+        } else {
+          await executor.execute(`${ERASE} bots_blocks WHERE bot_id = $1 AND user_id = $2`, [botId, userId]);
+        }
+        return { ok: true, value: true };
+      } catch {
+        return internal("Failed to set the block");
+      }
+    },
+
+    async isBlocked(botId, userId) {
+      try {
+        const result = await executor.execute(`SELECT 1 AS yes FROM bots_blocks WHERE bot_id = $1 AND user_id = $2`, [botId, userId]);
+        return { ok: true, value: result.rowCount > 0 };
+      } catch {
+        return internal("Failed to read the block");
+      }
+    },
+
+    async addReport(input) {
+      try {
+        await executor.execute(
+          `INSERT INTO bots_reports (id, bot_id, user_id, reason, created_at) VALUES ($1, $2, $3, $4, $5)`,
+          [input.id, input.botId, input.userId, input.reason, input.now.toISOString()],
+        );
+        return { ok: true, value: true };
+      } catch {
+        return internal("Failed to save the report");
+      }
+    },
+
     getAi: readAi,
 
     async putAiSettings(botId, settings, now) {

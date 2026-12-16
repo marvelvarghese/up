@@ -6,5 +6,7 @@ export interface Env {
   BOT_INBOX?: DurableObjectNamespace;
   /** 32 random bytes, base64: wraps bot owners' Anthropic API keys (BT-6). Generated at deploy (tooling/deploy/bot-secrets-key.mjs). */
   BOT_SECRETS_KEY?: string;
+  /** identity-worker, for the verified numbers of a person writing to a listed bot (BT-7). */
+  IDENTITY_WORKER?: Fetcher;
   ENVIRONMENT: string;
 }

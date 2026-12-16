@@ -9,7 +9,7 @@ the code departed from `design.md`.
 | BT1: talk to a bot | Built: the registry (BT-2), bot chats (BT-3), the Bot API (BT-4) | #52, #55, #54, #56 |
 | BT2: Bot Studio | Built (BT-5) | #57 |
 | BT3: AI bots | Built (BT-6); a real reply needs an owner's Anthropic key | #58 |
-| BT4: tools and limits | Not started | |
+| BT4: tools and limits | Built (BT-7) | #61 |
 
 ## BT-2: the bots worker and the registry
 
@@ -153,3 +153,35 @@ the code departed from `design.md`.
   replies that grow by edits.
 - **AI bots don't put people's messages in their inbox**: an AI bot answers
   itself, so there is nothing for code to collect.
+
+## BT-7: tools, access and limits
+
+- Migration `330_bots_mcp_access`: `bots_mcp`, `bots_access`, `bots_limits`,
+  `bots_blocks`, `bots_reports`.
+- MCP connections (up to five a bot): a URL (public HTTPS name), an optional
+  token (wrapped like the API key, never returned), and an allowlist of tools.
+  Studio lists a server's tools over streamable HTTP (`apps/bots-worker/src/mcp.ts`)
+  and ticks only the read-only ones (a tool whose name says it changes things
+  is never ticked, whatever the server's hint). Presets: DeepWiki, Cloudflare
+  Docs, GitHub (token). A reply passes each enabled connection with at least
+  one allowed tool to Anthropic's MCP connector (beta `mcp-client-2025-11-20`)
+  with `default_config: { enabled: false }` and the allowed tools enabled:
+  nothing else exists for the bot.
+- Who may use a bot: everyone, or listed numbers (resolved through
+  identity-worker's internal batch, which now allows `bots-worker`; the bots
+  worker gains an `IDENTITY_WORKER` binding). The owner always may.
+- Per-person limits (default 10 a minute, 200 a day; not the owner), counted
+  in the chat's own object; over them, `429`.
+- Block (the bot can't message the person; the Bot API answers 403 "bot was
+  blocked by the user"; writing is refused until Start unblocks) and report
+  (kept in `bots_reports`) from the messenger.
+- Studio's Tools and Access tabs.
+- Tests: `tests/bots-worker/src/tools-access.test.ts` (8) and an e2e for
+  block, unblock and report.
+
+### Departures from `design.md`
+
+- **No admin screen for suspending bots** (design §6 had the admin worker's
+  support queue): reports are rows, and an operator suspends a bot with one
+  SQL statement (`apps/bots-worker/docs/runbook.md`).
+- **Listed access is by number** (and the owner), not by workspace.

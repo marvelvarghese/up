@@ -64,3 +64,5 @@ select { font: inherit; color: inherit; background: var(--card); border: 1px sol
 .playground { display: flex; flex-direction: column; gap: 6px; padding: 10px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; min-height: 80px; }
 .bubble { margin: 0; padding: 7px 10px; border-radius: 10px; background: var(--bg); max-width: 85%; white-space: pre-wrap; align-self: flex-start; }
 .bubble.mine { background: var(--accent-soft); align-self: flex-end; }
+.toollist { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 4px; font-size: 14px; }
+.warn { font-size: 11px; color: #92400e; background: #fef3c7; padding: 1px 5px; border-radius: 4px; }

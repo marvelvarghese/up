@@ -327,5 +327,14 @@ export const manifest: MigrationManifest = {
       description:
         "AI bots (up-bots BT-6) — how a bot answers with Claude: model, persona, greeting, knowledge, memory and effort, and the owner's Anthropic API key wrapped with AES-256-GCM (never returned)",
     },
+    {
+      id: "330_bots_mcp_access",
+      context: "bots",
+      path: "330_bots_mcp_access/up.sql",
+      checksum:
+        "0cdc5722e3ceab44c7070d1f98368238e16139c10f7eec30d02892f170225e15",
+      description:
+        "Tools and limits for bots (up-bots BT-7) — MCP connections restricted to allowed tools (server tokens wrapped), the numbers allowed to use a listed bot, per-person limits, blocks and reports",
+    },
   ],
 };

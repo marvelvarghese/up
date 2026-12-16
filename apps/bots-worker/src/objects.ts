@@ -128,7 +128,20 @@ export class BotChat {
     const now = Date.now();
 
     if (url.pathname === "/append" && request.method === "POST") {
-      const body = (await request.json()) as { sender: "user" | "bot"; text: string; buttons?: BotButton[][]; replyTo?: number };
+      const body = (await request.json()) as {
+        sender: "user" | "bot";
+        text: string;
+        buttons?: BotButton[][];
+        replyTo?: number;
+        limits?: { perMinute: number; perDay: number };
+      };
+      // How much one person may send this bot (BT-7), counted from the chat itself.
+      if (body.sender === "user" && body.limits) {
+        const count = (since: number) =>
+          Number(this.sql.exec("SELECT COUNT(*) AS n FROM messages WHERE sender = 'user' AND created_at > ?", since).toArray()[0]?.n ?? 0);
+        if (count(now - 60_000) >= body.limits.perMinute) return json({ error: "rate_limited", retryAfter: 60 }, 429);
+        if (count(now - 86_400_000) >= body.limits.perDay) return json({ error: "rate_limited", retryAfter: 3600 }, 429);
+      }
       // A bot may send a chat about one message a second, in bursts of up to
       // five (Telegram's limit): six bot messages in the last five seconds is one too many.
       if (body.sender === "bot") {
