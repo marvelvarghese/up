@@ -55,6 +55,8 @@
  * them waits until the member has looked and acknowledged.
  */
 
+import { historyRecords } from "./backup/history";
+import type { BackupRecord } from "./backup/format";
 import type {
   ConversationResponse,
   CreateConversationRequest,
@@ -940,6 +942,16 @@ export class Messenger {
       this.emit({ type: "conversations" });
       this.pump();
     }
+  }
+
+  /** The account this messenger is for. */
+  get userId(): string {
+    return this.deps.userId;
+  }
+
+  /** The history to put in a backup (up-backup BK-2): conversations, then their messages. */
+  backupHistory(): AsyncGenerator<BackupRecord> {
+    return historyRecords(this.deps.store);
   }
 
   /** Search encrypted local message history with zero server requests (UP6). */

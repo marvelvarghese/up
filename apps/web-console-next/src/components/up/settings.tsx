@@ -8,6 +8,7 @@ import { useTheme } from "next-themes";
 import {
   ArrowLeft,
   Bell,
+  HardDriveDownload,
   Camera,
   ChevronRight,
   CircleUser,
@@ -59,6 +60,7 @@ import type { Encoded } from "@/lib/up/image";
 import { SETTINGS_SECTIONS, settingsPath, workspacePath, type SettingsSection } from "@/lib/up/routes";
 import { PersonAvatar, PhotoViewer } from "./avatar";
 import { AddNumberFlow } from "./add-number";
+import { BackupPanel } from "./backup-settings";
 import { phoneOfInvitationAddress } from "@saas/contracts/auth";
 import { PhotoCropDialog, usePicturePicker } from "./photo-crop";
 import { DetailHeader } from "./conversation";
@@ -73,6 +75,7 @@ const SECTION_ICON: Record<SettingsSection, React.ComponentType<{ className?: st
   profile: CircleUser,
   devices: Laptop,
   notifications: Bell,
+  backup: HardDriveDownload,
   workspace: Users,
   appearance: Palette,
   about: Info,
@@ -150,6 +153,11 @@ export function SettingsDetail({ section, backHref }: { section: SettingsSection
           {section === "profile" && <ProfileSection />}
           {section === "devices" && <DevicesSection />}
           {section === "notifications" && <NotificationsSection />}
+          {section === "backup" && (
+            <Panel title="Back up your chats">
+              <BackupPanel />
+            </Panel>
+          )}
           {section === "workspace" && <WorkspaceSection />}
           {section === "appearance" && <AppearanceSection />}
           {section === "about" && <AboutSection />}
