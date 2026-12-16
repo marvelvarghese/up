@@ -42,3 +42,57 @@ export async function* historyRecords(store: MessageStore): AsyncGenerator<Backu
     }
   }
 }
+
+export interface RestoreOutcome {
+  conversationsAdded: number;
+  messagesAdded: number;
+  /** Already here: a restore adds what's missing and never replaces or deletes. */
+  skipped: number;
+}
+
+const BATCH = 200;
+
+/**
+ * Puts a backup's history into this device's store (up-backup BK-3): what is
+ * missing is added; nothing here is replaced or deleted. A conversation comes
+ * back without devices, so the next send asks the server who to encrypt to.
+ */
+export async function restoreHistory(store: MessageStore, records: BackupRecord[]): Promise<RestoreOutcome> {
+  const outcome: RestoreOutcome = { conversationsAdded: 0, messagesAdded: 0, skipped: 0 };
+  const conversations: ConversationRecord[] = [];
+  for (const record of records) {
+    if (record.t !== "conversation") continue;
+    const conversation = record.v as unknown as ConversationRecord;
+    if (typeof conversation.id !== "string" || store.conversation(conversation.id)) {
+      outcome.skipped++;
+      continue;
+    }
+    conversations.push({ ...portableConversation(conversation), unread: 0 });
+  }
+  if (conversations.length > 0) await store.commit({ conversations });
+  outcome.conversationsAdded = conversations.length;
+
+  let batch: StoredMessage[] = [];
+  const flush = async () => {
+    if (batch.length === 0) return;
+    await store.commit({ messages: batch });
+    outcome.messagesAdded += batch.length;
+    batch = [];
+  };
+  for (const record of records) {
+    if (record.t !== "message") continue;
+    const message = record.v as unknown as StoredMessage;
+    if (typeof message.id !== "string" || typeof message.conversationId !== "string" || !store.conversation(message.conversationId)) {
+      outcome.skipped++;
+      continue;
+    }
+    if (await store.hasMessage(message.id)) {
+      outcome.skipped++;
+      continue;
+    }
+    batch.push(message);
+    if (batch.length >= BATCH) await flush();
+  }
+  await flush();
+  return outcome;
+}

@@ -33,3 +33,28 @@ test("a backup is made with a suggested passphrase and downloaded as an Up backu
   expect(bytes.subarray(0, 4).toString("latin1")).toBe("UPBK");
   await expect(page.getByTestId("backup-done")).toContainText("downloaded");
 });
+
+test("a backup restores with its passphrase, adding nothing that's already here; a wrong passphrase is refused (BK-3)", async ({ context, page }) => {
+  const api = new MockApi({ directory: true });
+  await api.install(context);
+  await api.signIn(context);
+  await page.goto("/");
+  await expect(page.getByTestId("first-run-notice")).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId("first-run-continue").click();
+  await page.goto(`${HOME}/settings/backup`);
+  await expect(page.getByTestId("backup-panel")).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId("backup-passphrase").fill("restore me please");
+  await page.getByTestId("backup-again").fill("restore me please");
+  const download = page.waitForEvent("download");
+  await page.getByTestId("backup-start").click();
+  const path = await (await download).path();
+
+  await page.getByTestId("restore-file").setInputFiles(path!);
+  await page.getByTestId("restore-passphrase").fill("not the passphrase");
+  await page.getByTestId("restore-start").click();
+  await expect(page.getByTestId("restore-problem")).toHaveText("That passphrase doesn't open this backup.");
+
+  await page.getByTestId("restore-passphrase").fill("restore me please");
+  await page.getByTestId("restore-start").click();
+  await expect(page.getByTestId("restore-done")).toContainText("Restored 0 messages in 0 new chats");
+});

@@ -55,7 +55,7 @@
  * them waits until the member has looked and acknowledged.
  */
 
-import { historyRecords } from "./backup/history";
+import { historyRecords, restoreHistory, type RestoreOutcome } from "./backup/history";
 import type { BackupRecord } from "./backup/format";
 import type {
   ConversationResponse,
@@ -952,6 +952,13 @@ export class Messenger {
   /** The history to put in a backup (up-backup BK-2): conversations, then their messages. */
   backupHistory(): AsyncGenerator<BackupRecord> {
     return historyRecords(this.deps.store);
+  }
+
+  /** Puts a backup's history in this device's store (up-backup BK-3): adds what is missing, never replaces. */
+  async restoreBackup(records: BackupRecord[]): Promise<RestoreOutcome> {
+    const outcome = await this.serial(() => restoreHistory(this.deps.store, records));
+    this.emit({ type: "conversations" });
+    return outcome;
   }
 
   /** Search encrypted local message history with zero server requests (UP6). */

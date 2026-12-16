@@ -18,7 +18,7 @@ import {
   WORDS,
   type BackupRecord,
 } from "@web-console-next/lib/up/backup/format";
-import { historyRecords, portableConversation } from "@web-console-next/lib/up/backup/history";
+import { historyRecords, portableConversation, restoreHistory } from "@web-console-next/lib/up/backup/history";
 
 if (!globalThis.crypto?.subtle) Object.defineProperty(globalThis, "crypto", { value: webcrypto });
 
@@ -177,5 +177,59 @@ describe("what goes into a backup (BK-2)", () => {
     expect(bodies).toHaveLength(450);
     expect(bodies[0]).toBe("message 0");
     expect(bodies[449]).toBe("message 449");
+  });
+});
+
+describe("restoring a backup (BK-3)", () => {
+  const conv = (id: string): ConversationRecord => ({
+    id,
+    kind: "direct",
+    peerUserId: "usr_b",
+    memberIds: ["usr_a", "usr_b"],
+    devices: null,
+    last: null,
+    lastActivityAt: "2026-12-16T10:00:00.000Z",
+    unread: 3,
+    createdAt: "2026-12-16T09:00:00.000Z",
+  });
+  const msg = (id: string, conversationId: string, body: string): StoredMessage => ({
+    id,
+    conversationId,
+    sortAt: "2026-12-16T09:30:00.000Z",
+    kind: "text",
+    senderUserId: "usr_b",
+    mine: false,
+    body,
+    sentAt: "2026-12-16T09:30:00.000Z",
+  });
+
+  it("adds what's missing into a new device's store, and a second restore adds nothing", async () => {
+    const source = await MessageStore.open(memoryBackend(), "test.source");
+    await source.commit({ conversations: [conv("cnv_1"), conv("cnv_2")], messages: [msg("m1", "cnv_1", "one"), msg("m2", "cnv_2", "two")] });
+    const records: BackupRecord[] = [];
+    for await (const r of historyRecords(source)) records.push(r);
+
+    const fresh = await MessageStore.open(memoryBackend(), "test.fresh");
+    expect(await restoreHistory(fresh, records)).toEqual({ conversationsAdded: 2, messagesAdded: 2, skipped: 0 });
+    expect(fresh.conversations().map((c) => [c.id, c.unread])).toEqual(
+      expect.arrayContaining([
+        ["cnv_1", 0],
+        ["cnv_2", 0],
+      ]),
+    );
+    expect((await fresh.message("m2"))?.body).toBe("two");
+    expect(await restoreHistory(fresh, records)).toEqual({ conversationsAdded: 0, messagesAdded: 0, skipped: 4 });
+  });
+
+  it("never replaces what's already here, and drops messages of chats it doesn't have", async () => {
+    const store = await MessageStore.open(memoryBackend(), "test.here");
+    await store.commit({ conversations: [{ ...conv("cnv_1"), groupName: "kept" } as ConversationRecord], messages: [msg("m1", "cnv_1", "newer local text")] });
+    const outcome = await restoreHistory(store, [
+      { t: "conversation", v: conv("cnv_1") as never },
+      { t: "message", v: msg("m1", "cnv_1", "old backup text") as never },
+      { t: "message", v: msg("m9", "cnv_missing", "orphan") as never },
+    ]);
+    expect(outcome).toEqual({ conversationsAdded: 0, messagesAdded: 0, skipped: 3 });
+    expect((await store.message("m1"))?.body).toBe("newer local text");
   });
 });
