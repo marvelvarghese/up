@@ -258,7 +258,7 @@ export function BotConversationPane({ username, backHref }: { username: string; 
             void act.then((r) => setBlocked(r.blocked)).catch(() => setProblem("Couldn't change that. Try again."));
           }}
           data-testid="bot-block"
-          className="grid h-9 w-9 place-items-center rounded-full text-muted-foreground hover:bg-up-row hover:text-foreground"
+          className="grid h-11 w-11 place-items-center rounded-full text-muted-foreground hover:bg-up-row hover:text-foreground wide:h-9 wide:w-9"
         >
           <Ban className="h-4 w-4" />
         </button>
@@ -268,7 +268,7 @@ export function BotConversationPane({ username, backHref }: { username: string; 
           title="Report"
           onClick={() => setReporting(true)}
           data-testid="bot-report"
-          className="grid h-9 w-9 place-items-center rounded-full text-muted-foreground hover:bg-up-row hover:text-foreground"
+          className="grid h-11 w-11 place-items-center rounded-full text-muted-foreground hover:bg-up-row hover:text-foreground wide:h-9 wide:w-9"
         >
           <Flag className="h-4 w-4" />
         </button>
@@ -277,7 +277,7 @@ export function BotConversationPane({ username, backHref }: { username: string; 
           aria-label="Clear chat"
           onClick={() => setConfirmClear(true)}
           data-testid="bot-clear"
-          className="grid h-9 w-9 place-items-center rounded-full text-muted-foreground hover:bg-up-row hover:text-foreground"
+          className="grid h-11 w-11 place-items-center rounded-full text-muted-foreground hover:bg-up-row hover:text-foreground wide:h-9 wide:w-9"
         >
           <Trash2 className="h-4 w-4" />
         </button>
@@ -404,7 +404,7 @@ export function BotConversationPane({ username, backHref }: { username: string; 
               aria-label="Send"
               disabled={sending || !text.trim()}
               data-testid="bot-send"
-              className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-up-accent text-up-accent-foreground disabled:opacity-50"
+              className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-up-accent text-up-accent-foreground disabled:opacity-50 wide:h-10 wide:w-10"
             >
               <SendHorizontal className="h-5 w-5" />
             </button>

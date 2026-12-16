@@ -17,6 +17,7 @@ the code departed from `design.md`.
 | UP7 — profiles and Status | Server half built (UP-9): profile photos and the about line, end-to-end encrypted Status that expires after 24 hours, the membership batch check, and the members-list fix. Migrations 230 and 231. Not live until merged; the client half (uploading a photo, encrypting Status, sending its key) is a separate task | UP-9 |
 | UP3 — delivery latency (UP-11) | Causes of the ~4 s live delivery measured on stage and fixed in code (send route, Mailbox, client outbox). The "under a second on stage" line needs the deploy and a re-run of the live measurement | UP-11 |
 | Phone-first design (UP-21) | Built: Up's own palette (petrol, with amber only for the mesh), native type sizes and 16 px inputs on phones, a large-title chat list with a line saying how messages travel now (Online, Nearby mesh, Offline), grouped settings, a plain chat background and tail-less bubbles, and the welcome screen's copy fixed to say mobile number | UP-21 |
+| Touch targets (UP-22) | Built: icon buttons on phones are 44 × 44 px (header, back arrows, composer, bot chats, Status viewer), and a browser test measures them | UP-22 |
 
 ## UP1 — the crypto core (UP-2)
 
@@ -1822,3 +1823,13 @@ browser, so the next check with it starts over again.
   screen.
 - The tab bar keeps two tabs (Chats, Status); Settings stays behind the
   avatar, as UP7 decided.
+
+## UP-22: 44 px touch targets on phones
+
+A review of UP-21 against mobile design guidance found the icon buttons on
+phones at 32–40 px, under the 44 px minimum. On phones they are now 44 px:
+the chat list's avatar, New chat and menu buttons; every back arrow; the
+composer's emoji, attach, voice and send buttons and its text field; the bot
+chat's header and send buttons; the Status viewer's controls. From 641 px
+they keep their earlier sizes. `e2e/tap-targets.spec.ts` measures them at
+390 px in every engine.
