@@ -12,6 +12,11 @@ export const WORKERS_DEV_SUBDOMAIN = "cookpool";
 export const CONSOLE_WORKER_PREFIX = "up-web-console-next";
 
 /** workers.dev origin of the console for a given environment name. */
+/** Bot Studio's origin per environment (up-bots BT-5): up-bot-studio-<env>.<account>.workers.dev. */
+export function botStudioWorkersDevOrigin(environment: string): string {
+  return `https://up-bot-studio-${environment}.${WORKERS_DEV_SUBDOMAIN}.workers.dev`;
+}
+
 export function consoleWorkersDevOrigin(environment: string): string {
   return `https://${CONSOLE_WORKER_PREFIX}-${environment}.${WORKERS_DEV_SUBDOMAIN}.workers.dev`;
 }

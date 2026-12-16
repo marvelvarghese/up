@@ -187,3 +187,17 @@ export interface StartBotChatRequest {
   payload?: string;
   name?: string;
 }
+
+// ── Webhook, as the owner sees it in Bot Studio (BT-5) ───────
+
+export interface BotWebhookInfo {
+  url: string | null;
+  hasSecret: boolean;
+  /** Updates waiting to be delivered (or fetched with getUpdates). */
+  pending: number;
+  lastError: string | null;
+  lastErrorAt: string | null;
+}
+
+/** Where Bot Studio is served, per environment: up-bot-studio-<env>.<account>.workers.dev. */
+export const BOT_STUDIO_WORKER_PREFIX = "up-bot-studio";

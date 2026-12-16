@@ -1,5 +1,5 @@
 import type { Env } from "./env";
-import { consoleWorkersDevOrigin } from "./app-config";
+import { botStudioWorkersDevOrigin, consoleWorkersDevOrigin } from "./app-config";
 
 // Deploy hostnames for `apps/web-console-next` (Next.js + opennextjs/cloudflare)
 // under the cloudflare-workers-assets-turbo composition. Per-env naming via
@@ -55,12 +55,17 @@ export function isAllowedOrigin(origin: string | null, env: Env): boolean {
   if (environment === "stage" || environment === "prod") {
     if (customDomain && origin === `https://${customDomain}`) return true;
     if (origin === WORKERS_ORIGINS[environment]) return true;
+    // Bot Studio (up-bots BT-5), the same environment's only.
+    if (origin === botStudioWorkersDevOrigin(environment)) return true;
     return false;
   }
 
   if (customDomain && origin === `https://${customDomain}`) return true;
   for (const workerOrigin of Object.values(WORKERS_ORIGINS)) {
     if (origin === workerOrigin) return true;
+  }
+  for (const env of ["dev", "stage", "prod"]) {
+    if (origin === botStudioWorkersDevOrigin(env)) return true;
   }
 
   return false;
