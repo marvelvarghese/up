@@ -6,7 +6,7 @@ the code departed from `design.md`.
 | Milestone | State | PR |
 |---|---|---|
 | BK0: the spec | Merged | #48 |
-| BK1: a backup file | In progress: the file and making one (BK-2) | #60 |
+| BK1: a backup file | Built: making one (BK-2, merged), restoring it (BK-3) | #60, #62 |
 | BK2: phone to phone | Not started | |
 
 ## BK-2: the backup file, and making one
@@ -36,3 +36,19 @@ the code departed from `design.md`.
   added; where it isn't offered, the file downloads.
 - **The whole file is built in memory before it is handed over** (records are
   still read a page at a time): without attachments a history is small.
+
+## BK-3: restore
+
+- Settings → Chat backup → **Restore from a backup**: pick the file (on a
+  phone the picker reaches Drive, iCloud and Files), type its passphrase.
+  A wrong passphrase, a damaged or cut-off file, a transfer file, and another
+  account's backup are each refused with their own message, before anything
+  is written.
+- `restoreHistory` adds conversations and messages that aren't here, in
+  batches of 200; nothing here is replaced or deleted, messages of chats the
+  backup doesn't hold are dropped, and a restored chat starts with no unread
+  count and no devices (the next send asks the server who to encrypt to).
+- An empty chat list offers "Have a backup? Restore your chats".
+- Tests: two more in `backup.test.ts` (into a fresh store, a second restore
+  adding nothing; never replacing) and an e2e (wrong passphrase refused, then
+  restored).

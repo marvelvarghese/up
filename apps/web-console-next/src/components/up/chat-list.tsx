@@ -304,6 +304,12 @@ export function ChatListPane({ activeChatId, activeBot = null }: { activeChatId:
               <Button size="sm" className="mt-3" data-testid="start-chat" onClick={() => setNewChatOpen(true)}>
                 <MessageSquarePlus /> New chat
               </Button>
+              <p className="mt-3 text-xs">
+                Have a backup?{" "}
+                <Link href={settingsPath(org.slug, "backup")} className="font-medium text-up-accent underline-offset-4 hover:underline" data-testid="restore-offer">
+                  Restore your chats
+                </Link>
+              </p>
             </ListNote>
           )
         ) : (

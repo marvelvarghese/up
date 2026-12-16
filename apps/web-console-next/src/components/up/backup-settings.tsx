@@ -1,11 +1,19 @@
 "use client";
 
 import * as React from "react";
-import { Download, Loader2, Wand2 } from "lucide-react";
+import { Download, Loader2, Upload, Wand2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { PBKDF2_ITERATIONS, passphraseKey, suggestPassphrase, writeBackup } from "@/lib/up/backup/format";
+import {
+  BackupError,
+  PBKDF2_ITERATIONS,
+  passphraseKey,
+  readBackup,
+  readPreamble,
+  suggestPassphrase,
+  writeBackup,
+} from "@/lib/up/backup/format";
 import { useMessenger } from "./messenger-provider";
 
 /** The file the browser saves, or the phone hands to the share sheet. */
@@ -150,6 +158,94 @@ export function BackupPanel() {
       )}
       <Button type="button" disabled={!ready || busy} onClick={() => void backUp()} data-testid="backup-start">
         {busy ? <Loader2 className="animate-spin" /> : <Download />} Back up chats
+      </Button>
+    </div>
+  );
+}
+
+/**
+ * Restore chats from a backup file (up-backup BK-3): pick the file (on a
+ * phone the picker reaches Drive, iCloud and Files), type its passphrase.
+ * What's missing is added; nothing here is replaced or deleted.
+ */
+export function RestorePanel() {
+  const { messenger } = useMessenger();
+  const [file, setFile] = React.useState<File | null>(null);
+  const [passphrase, setPassphrase] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+  const [problem, setProblem] = React.useState<string | null>(null);
+  const [done, setDone] = React.useState<string | null>(null);
+
+  const restore = async () => {
+    if (!messenger || !file) return;
+    setBusy(true);
+    setProblem(null);
+    setDone(null);
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const pre = readPreamble(bytes);
+      if (pre.kdf !== "pbkdf2") throw new BackupError("not_a_backup", "This file is a device-to-device transfer, not a backup.");
+      const key = await passphraseKey(passphrase, pre.salt, pre.iterations);
+      const opened = await readBackup(bytes, key);
+      if (opened.header.userId !== messenger.userId) {
+        throw new BackupError("not_a_backup", "This backup belongs to another Up account.");
+      }
+      const outcome = await messenger.restoreBackup(opened.records);
+      setDone(
+        `Restored ${outcome.messagesAdded.toLocaleString()} messages in ${outcome.conversationsAdded.toLocaleString()} new chats` +
+          (outcome.skipped ? ` (${outcome.skipped.toLocaleString()} were already here).` : "."),
+      );
+      setPassphrase("");
+    } catch (err) {
+      setProblem(err instanceof BackupError ? err.message : `The backup couldn't be restored: ${(err as Error)?.message ?? "unknown error"}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="space-y-4" data-testid="restore-panel">
+      <p className="text-sm leading-relaxed text-muted-foreground">
+        Bring chats back from a backup you made on this or another device. Chats and messages already here stay as they are; only what's missing
+        is added.
+      </p>
+      <div className="space-y-1.5">
+        <Label htmlFor="restore-file">Backup file</Label>
+        <Input
+          id="restore-file"
+          type="file"
+          accept=".upbackup,application/octet-stream"
+          onChange={(e) => {
+            setFile(e.target.files?.[0] ?? null);
+            setProblem(null);
+            setDone(null);
+          }}
+          data-testid="restore-file"
+        />
+      </div>
+      <div className="space-y-1.5">
+        <Label htmlFor="restore-passphrase">Its passphrase</Label>
+        <Input
+          id="restore-passphrase"
+          type="password"
+          autoComplete="off"
+          value={passphrase}
+          onChange={(e) => setPassphrase(e.target.value)}
+          data-testid="restore-passphrase"
+        />
+      </div>
+      {problem && (
+        <p role="alert" className="text-sm text-destructive" data-testid="restore-problem">
+          {problem}
+        </p>
+      )}
+      {done && (
+        <p className="text-sm" data-testid="restore-done">
+          {done}
+        </p>
+      )}
+      <Button type="button" disabled={!file || !passphrase || busy || !messenger} onClick={() => void restore()} data-testid="restore-start">
+        {busy ? <Loader2 className="animate-spin" /> : <Upload />} Restore chats
       </Button>
     </div>
   );
