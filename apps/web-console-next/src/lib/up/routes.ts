@@ -20,6 +20,7 @@ export const SETTINGS_SECTIONS = [
   { id: "profile", label: "Profile", hint: "Name, photo and about" },
   { id: "devices", label: "Linked devices", hint: "Link a browser, sign devices out" },
   { id: "notifications", label: "Notifications", hint: "Wake-up alerts and install" },
+  { id: "backup", label: "Chat backup", hint: "Back up and restore your chats" },
   { id: "workspace", label: "Workspace", hint: "People and invitations" },
   { id: "appearance", label: "Appearance", hint: "Light, dark or system" },
   { id: "about", label: "About", hint: "Version, source and licence" },
