@@ -19,6 +19,20 @@ const config: CapacitorConfig = {
     contentInset: "never",
     limitsNavigationsToAppBoundDomains: false,
   },
+  plugins: {
+    // UP-25: the launch screen stays until the first screen has drawn
+    // (src/lib/up/native-shell.ts hides it), so the app never flashes white;
+    // if the page never says so, it goes after three seconds all the same.
+    SplashScreen: {
+      launchAutoHide: true,
+      launchShowDuration: 3000,
+    },
+    // The keyboard shrinks the page, so the composer stays above it.
+    Keyboard: {
+      resize: "native",
+      resizeOnFullScreen: true,
+    },
+  },
 };
 
 export default config;

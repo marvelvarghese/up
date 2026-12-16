@@ -12,6 +12,7 @@ import NotFound from "@/app/not-found";
 import WorkspaceLayout from "@/app/(up)/w/[orgSlug]/layout";
 import { MobileRouterProvider, matchRoute, useMobileRouter } from "./router";
 import { MobileNavigationSignal } from "./next-navigation";
+import { startNativeShell } from "@/lib/up/native-shell";
 
 /**
  * The messenger as one page, for the native app (up-mesh MS-2). The same
@@ -84,6 +85,19 @@ function styleNonce(): string | undefined {
 
 export function MobileApp() {
   const nonce = React.useMemo(styleNonce, []);
+  // The status bar, launch screen and back button of the native shell (UP-25).
+  React.useEffect(() => {
+    let stop: (() => void) | null = null;
+    let cancelled = false;
+    void startNativeShell().then((s) => {
+      if (cancelled) s();
+      else stop = s;
+    });
+    return () => {
+      cancelled = true;
+      stop?.();
+    };
+  }, []);
   return (
     <MobileRouterProvider>
       <Providers config={config} {...(nonce ? { nonce } : {})}>

@@ -28,3 +28,14 @@ test("the icons are Up's mark, not the template's", () => {
   assert.match(read("android/app/src/main/res/values/ic_launcher_background.xml"), /#4F46E5/);
   assert.ok(existsSync(new URL("../ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png", import.meta.url)));
 });
+
+test("UP-25: the launch screen waits for the first screen, with a fallback, and the keyboard resizes the page", () => {
+  const config = read("capacitor.config.ts");
+  assert.match(config, /SplashScreen:\s*\{[^}]*launchAutoHide: true[^}]*launchShowDuration: 3000/s);
+  assert.match(config, /Keyboard:\s*\{[^}]*resize: "native"/s);
+  for (const plugin of ["app", "haptics", "keyboard", "splash-screen", "status-bar"]) {
+    assert.match(read("package.json"), new RegExp(`"@capacitor/${plugin}"`));
+    assert.match(read("android/capacitor.settings.gradle"), new RegExp(`capacitor-${plugin}`));
+    assert.match(read("ios/App/CapApp-SPM/Package.swift"), new RegExp(`@capacitor/${plugin}`, "i"));
+  }
+});

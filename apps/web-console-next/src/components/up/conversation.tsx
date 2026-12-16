@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowDown, ArrowLeft, ChevronDown, Copy, LockKeyhole, Mic, Paperclip, Radio, Reply, RotateCw, SendHorizontal, ShieldAlert, Smile, Timer, Trash2, X } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
+import { tapFeedback } from "@/lib/up/native-shell";
 import { cn } from "@/lib/cn";
 import type { ConversationRecord, StoredMessage } from "@/lib/up/message-store";
 import { hueFor, personName, type Person } from "@/lib/up/people";
@@ -1024,6 +1025,7 @@ export function Composer({
     const value = text.trim();
     if (!value || !onSend) return;
     onSend(value);
+    tapFeedback();
     setText("");
     setPicker(false);
     ref.current?.focus();

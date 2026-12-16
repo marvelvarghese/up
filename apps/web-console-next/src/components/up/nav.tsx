@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { CircleDashed, MessageCircle, SlidersHorizontal, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { tapFeedback } from "@/lib/up/native-shell";
 import { navStyle, upPlatform, type NavStyle } from "@/lib/up/platform";
 import { settingsPath, statusPath, workspacePath } from "@/lib/up/routes";
 import { PersonAvatar } from "./avatar";
@@ -118,6 +119,9 @@ function TabLink({
         href={href}
         data-testid={testid}
         aria-current={active ? "page" : undefined}
+        onClick={() => {
+          if (!active) tapFeedback();
+        }}
         className={cn(
           "flex flex-1 flex-col items-center justify-center gap-0.5 rounded-full text-[11px] leading-[13px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
           active ? "bg-up-accent-soft font-semibold text-up-accent" : "font-medium text-muted-foreground",
@@ -136,6 +140,9 @@ function TabLink({
       href={href}
       data-testid={testid}
       aria-current={active ? "page" : undefined}
+      onClick={() => {
+          if (!active) tapFeedback();
+        }}
       className="flex flex-1 flex-col items-center gap-1 pt-3 text-[12px] leading-4 outline-none focus-visible:bg-up-accent-soft/50"
     >
       <span
