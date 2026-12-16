@@ -76,7 +76,9 @@ async function botRoutes(context: BrowserContext): Promise<BotMock> {
       const after = Number(url.searchParams.get("since") ?? url.searchParams.get("after") ?? -1);
       if (after >= 0) {
         // The held poll: answer with what the bot queued, or nothing after a short wait.
-        const next = mock.queue.shift() as { text: string; buttons?: unknown } | undefined;
+        // A bot answers what was said to it: never before the person's message
+        // has arrived (a poll can land between queueing the answer and the click).
+        const next = (messages.at(-1)?.from === "user" ? mock.queue.shift() : undefined) as { text: string; buttons?: unknown } | undefined;
         if (next) add("bot", next.text, next.buttons ? { buttons: next.buttons } : {});
         else await new Promise((r) => setTimeout(r, 300));
         return reply(route, 200, { messages: messages.filter((m) => m.id > after), latest: messages.length, rev: messages.length });
