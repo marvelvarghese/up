@@ -19,7 +19,7 @@ export const PillButton = React.forwardRef<
     disabled={disabled || loading}
     aria-busy={loading || undefined}
     className={cn(
-      "inline-flex h-11 w-full max-w-xs items-center justify-center gap-2 rounded-full bg-up-accent px-8 text-[15px] font-medium text-up-accent-foreground shadow-sm transition-colors",
+      "inline-flex h-12 w-full max-w-xs items-center justify-center gap-2 rounded-full bg-up-accent px-8 text-[16px] font-semibold text-up-accent-foreground shadow-sm transition-colors",
       "[@media(hover:hover)]:hover:bg-up-accent/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-up-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background",
       "disabled:cursor-not-allowed disabled:opacity-60 wide:w-auto wide:min-w-[160px]",
       className,
@@ -55,16 +55,16 @@ export function WelcomeStep({ onStart, children }: { onStart: () => void; childr
     >
       <div className="flex flex-1 flex-col items-center justify-center">
         <WelcomeArt className="h-52 w-52 wide:h-44 wide:w-44" />
-        <h1 id="welcome-title" tabIndex={-1} className="mt-10 text-[26px] font-semibold tracking-tight outline-none wide:mt-8">
+        <h1 id="welcome-title" tabIndex={-1} className="mt-10 text-[30px] font-bold leading-9 tracking-[-0.02em] outline-none wide:mt-8 wide:text-[26px]">
           Welcome to Up
         </h1>
-        <p className="mt-3 max-w-[18rem] text-balance text-[15px] leading-relaxed text-muted-foreground">
+        <p className="mt-3 max-w-[18rem] text-balance text-[16px] leading-relaxed text-muted-foreground">
           Private messages for the people you choose. End-to-end encrypted.
         </p>
       </div>
       <div className="flex w-full flex-col items-center gap-4 pt-10">
         <p className="max-w-[19rem] text-xs leading-relaxed text-muted-foreground">
-          Sign in with your email to start. By signing in you agree to the Acceptable Use Policy.
+          You'll sign in with your mobile number. By signing in you agree to the Acceptable Use Policy.
         </p>
         <PillButton type="button" onClick={onStart} data-testid="welcome-start">
           Get started

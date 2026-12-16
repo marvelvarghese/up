@@ -4,7 +4,7 @@
 
 @layer base {
   :root {
-    --font-sans: "Inter", system-ui, sans-serif;
+    --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", system-ui, sans-serif;
     --font-mono: "JetBrains Mono", ui-monospace, monospace;
 
     /* Light theme — "paper" surface */
@@ -14,7 +14,7 @@
     --card-foreground: 240 10% 4%;
     --popover: 0 0% 100%;
     --popover-foreground: 240 10% 4%;
-    --primary: 245 80% 60%;
+    --primary: 184 84% 25%;
     --primary-foreground: 0 0% 100%;
     --secondary: 240 5% 96%;
     --secondary-foreground: 240 6% 10%;
@@ -30,32 +30,35 @@
     --success-foreground: 0 0% 100%;
     --border: 240 6% 90%;
     --input: 240 6% 90%;
-    --ring: 245 80% 60%;
+    --ring: 184 84% 25%;
     --radius: 0.625rem;
 
-    /* Up, the messenger (up-messenger design §3). One accent, indigo, and the
-       few surfaces derived from it. No brand but Up's own. */
-    --up-accent: 243 75% 59%;
+    /* Up, the messenger (UP-21). Petrol for Up itself, amber only for the
+       mesh (messages carried by people nearby), and cool mist surfaces. */
+    --up-accent: 184 84% 25%;
     --up-accent-foreground: 0 0% 100%;
-    --up-accent-soft: 243 90% 96%;
-    --up-bubble-own: 243 88% 93%;
-    --up-bubble-own-foreground: 243 45% 18%;
+    --up-accent-soft: 180 35% 92%;
+    --up-bubble-own: 175 41% 89%;
+    --up-bubble-own-foreground: 184 70% 14%;
     --up-bubble-other: 0 0% 100%;
     --up-pane: 0 0% 100%;
-    --up-thread: 240 14% 96%;
-    --up-row: 240 10% 95%;
+    --up-thread: 170 15% 94%;
+    --up-row: 180 12% 94%;
+    --up-mesh: 35 100% 30%;
+    --up-mesh-soft: 39 85% 92%;
+    --up-online: 145 67% 37%;
   }
 
   .dark {
     /* Dark theme — "Linear/Vercel" carbon */
-    --background: 240 10% 4%;
+    --background: 195 18% 5%;
     --foreground: 0 0% 98%;
-    --card: 240 8% 7%;
+    --card: 195 14% 8%;
     --card-foreground: 0 0% 98%;
-    --popover: 240 8% 7%;
+    --popover: 195 14% 8%;
     --popover-foreground: 0 0% 98%;
-    --primary: 245 90% 68%;
-    --primary-foreground: 240 10% 4%;
+    --primary: 182 53% 54%;
+    --primary-foreground: 184 75% 10%;
     --secondary: 240 6% 12%;
     --secondary-foreground: 0 0% 98%;
     --muted: 240 6% 12%;
@@ -70,17 +73,20 @@
     --success-foreground: 0 0% 100%;
     --border: 240 6% 16%;
     --input: 240 6% 16%;
-    --ring: 245 90% 68%;
+    --ring: 182 53% 54%;
 
-    --up-accent: 243 85% 70%;
-    --up-accent-foreground: 240 10% 4%;
-    --up-accent-soft: 243 40% 16%;
-    --up-bubble-own: 243 45% 26%;
+    --up-accent: 182 53% 54%;
+    --up-accent-foreground: 184 75% 10%;
+    --up-accent-soft: 184 40% 14%;
+    --up-bubble-own: 183 60% 19%;
     --up-bubble-own-foreground: 0 0% 98%;
-    --up-bubble-other: 240 7% 13%;
-    --up-pane: 240 9% 7%;
-    --up-thread: 240 10% 4%;
-    --up-row: 240 7% 12%;
+    --up-bubble-other: 190 12% 13%;
+    --up-pane: 195 14% 8%;
+    --up-thread: 195 18% 5%;
+    --up-row: 195 10% 13%;
+    --up-mesh: 36 83% 65%;
+    --up-mesh-soft: 36 45% 14%;
+    --up-online: 145 55% 52%;
   }
 
   * {
@@ -135,21 +141,9 @@
     padding-right: env(safe-area-inset-right);
   }
 
-  /* Up's chat background (UP7): a faint lattice of diamonds with a dot at
-     each crossing, in the accent's tint. Up's own; not anyone's doodles. */
+  /* Up's chat background (UP-21): the plain mist of the thread, so the
+     bubbles carry the screen. */
   .up-pattern {
     background-color: hsl(var(--up-thread));
-    background-image:
-      radial-gradient(circle at center, hsl(var(--up-accent) / 0.14) 1.1px, transparent 1.7px),
-      linear-gradient(45deg, transparent calc(50% - 0.6px), hsl(var(--up-accent) / 0.06) calc(50% - 0.6px), hsl(var(--up-accent) / 0.06) calc(50% + 0.6px), transparent calc(50% + 0.6px)),
-      linear-gradient(-45deg, transparent calc(50% - 0.6px), hsl(var(--up-accent) / 0.06) calc(50% - 0.6px), hsl(var(--up-accent) / 0.06) calc(50% + 0.6px), transparent calc(50% + 0.6px));
-    background-size: 36px 36px, 36px 36px, 36px 36px;
-    background-position: 18px 18px, 0 0, 0 0;
-  }
-  .dark .up-pattern {
-    background-image:
-      radial-gradient(circle at center, hsl(var(--up-accent) / 0.16) 1.1px, transparent 1.7px),
-      linear-gradient(45deg, transparent calc(50% - 0.6px), hsl(var(--up-accent) / 0.07) calc(50% - 0.6px), hsl(var(--up-accent) / 0.07) calc(50% + 0.6px), transparent calc(50% + 0.6px)),
-      linear-gradient(-45deg, transparent calc(50% - 0.6px), hsl(var(--up-accent) / 0.07) calc(50% - 0.6px), hsl(var(--up-accent) / 0.07) calc(50% + 0.6px), transparent calc(50% + 0.6px));
   }
 }

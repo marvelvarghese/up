@@ -2,9 +2,10 @@ import * as React from "react";
 import { cn } from "@/lib/cn";
 
 /**
- * The welcome screen's picture: Up's mark (the upward chevron on indigo,
- * drawn to the same proportions as components/up/up-mark.tsx) inside quiet
- * rings, with a few members around it and a lock beside it. Original artwork,
+ * The welcome screen's picture: Up's mark (the upward chevron on petrol,
+ * drawn to the same proportions as components/up/up-mark.tsx) with the people
+ * around it linked to each other and to it, the way the mesh carries a message
+ * from phone to phone (UP-21), and a lock beside it. Original artwork,
  * in the theme's colours, so it follows light and dark.
  */
 export function WelcomeArt({ className }: { className?: string }) {
@@ -22,8 +23,17 @@ export function WelcomeArt({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 240 240" role="img" aria-label="Up" className={cn("h-56 w-56", className)} data-testid="welcome-art">
       <circle cx="120" cy="120" r="118" className="fill-up-accent-soft" />
-      <circle cx="120" cy="120" r="90" fill="none" strokeWidth="1.5" className="stroke-up-accent opacity-20" />
-      <circle cx="120" cy="120" r="62" fill="none" strokeWidth="1.5" className="stroke-up-accent opacity-30" strokeDasharray="3 6" />
+            {/* Each person linked to the next and to Up: the mesh. */}
+      {members.map((m, i) => {
+        const p = at(m.angle, 90);
+        const q = at(members[(i + 1) % members.length]!.angle, 90);
+        return (
+          <g key={`link-${m.angle}`} className="stroke-up-accent opacity-25" strokeWidth="1.5" fill="none">
+            <line x1={p.x} y1={p.y} x2={q.x} y2={q.y} strokeDasharray="2 5" strokeLinecap="round" />
+            <line x1={p.x} y1={p.y} x2={120} y2={120} />
+          </g>
+        );
+      })}
       {members.map((m) => {
         const p = at(m.angle, 90);
         return (
