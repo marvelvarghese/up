@@ -1,5 +1,5 @@
 import * as React from "react";
-import type { BotWebhookInfo, OwnedBot, BotCommand } from "@saas/contracts/bots";
+import type { BotAiView, BotWebhookInfo, OwnedBot, BotCommand } from "@saas/contracts/bots";
 import type { Up } from "@saas/sdk";
 import { client, codeOf, problemOf, saveToken, savedToken, where } from "./api";
 
@@ -466,13 +466,7 @@ function Behaviour({ up, bot }: { up: Up; bot: OwnedBot }) {
       setProblem(problemOf(err));
     }
   };
-  if (bot.kind === "ai") {
-    return (
-      <section data-testid="studio-behaviour">
-        <p className="muted">This bot answers with AI. Its persona, knowledge and model are set here once AI bots arrive in Studio.</p>
-      </section>
-    );
-  }
+  if (bot.kind === "ai") return <AiBehaviour up={up} bot={bot} />;
   return (
     <section data-testid="studio-behaviour">
       <p className="muted">
@@ -510,6 +504,193 @@ function Behaviour({ up, bot }: { up: Up; bot: OwnedBot }) {
           )}
         </dl>
       )}
+    </section>
+  );
+}
+
+const MODELS = [
+  { id: "claude-opus-5-5", label: "Claude Opus 5.5 — the most capable" },
+  { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5 — fast and capable" },
+  { id: "claude-haiku-5-5", label: "Claude Haiku 5.5 — fastest, cheapest" },
+];
+
+/** An AI bot's persona, knowledge, model, effort and key, and a playground to try it (BT-6). */
+function AiBehaviour({ up, bot }: { up: Up; bot: OwnedBot }) {
+  const [ai, setAi] = React.useState<BotAiView | null>(null);
+  const [form, setForm] = React.useState<Omit<BotAiView, "key" | "lastError" | "lastErrorAt"> | null>(null);
+  const [apiKey, setApiKey] = React.useState("");
+  const [problem, setProblem] = React.useState<string | null>(null);
+  const [saved, setSaved] = React.useState(false);
+  const [busy, setBusy] = React.useState(false);
+  const [chat, setChat] = React.useState<{ from: "user" | "bot"; text: string }[]>([]);
+  const [say, setSay] = React.useState("");
+
+  const take = (view: BotAiView) => {
+    setAi(view);
+    setForm({
+      model: view.model,
+      systemPrompt: view.systemPrompt,
+      greeting: view.greeting,
+      knowledge: view.knowledge,
+      memoryTurns: view.memoryTurns,
+      effort: view.effort,
+    });
+  };
+  React.useEffect(() => {
+    up.bots.getAi(bot.id).then(
+      (r) => take(r.ai),
+      (err) => setProblem(problemOf(err)),
+    );
+  }, [up, bot.id]);
+
+  if (!form || !ai) return <section className="muted">{problem ?? "Loading…"}</section>;
+  const set = (patch: Partial<typeof form>) => {
+    setSaved(false);
+    setForm({ ...form, ...patch });
+  };
+
+  const save = async () => {
+    setBusy(true);
+    setProblem(null);
+    try {
+      take((await up.bots.setAi(bot.id, form)).ai);
+      setSaved(true);
+    } catch (err) {
+      setProblem(problemOf(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveKey = async () => {
+    setBusy(true);
+    setProblem(null);
+    try {
+      take((await up.bots.setAiKey(bot.id, apiKey.trim())).ai);
+      setApiKey("");
+    } catch (err) {
+      setProblem(problemOf(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const tryIt = async () => {
+    const next = [...chat, { from: "user" as const, text: say.trim() }];
+    setChat(next);
+    setSay("");
+    setBusy(true);
+    try {
+      const r = await up.bots.playground(bot.id, next);
+      setChat([...next, { from: "bot", text: r.reply }]);
+    } catch (err) {
+      setChat([...next, { from: "bot", text: `(${problemOf(err)})` }]);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section data-testid="studio-ai">
+      <p className="muted">
+        This bot answers with Claude, on your own Anthropic API key: Up never pays for or sees your usage. Messages with bots aren't end-to-end
+        encrypted; they go to Anthropic to be answered.
+      </p>
+      <h2>API key</h2>
+      {ai.key ? (
+        <p data-testid="studio-ai-key-set">
+          A key ending in <code>{ai.key.last4}</code> is set.{" "}
+          <button type="button" className="link" onClick={() => void up.bots.deleteAiKey(bot.id).then((r) => take(r.ai))}>
+            Remove it
+          </button>
+        </p>
+      ) : (
+        <p className="muted">No key yet: the bot says it isn't set up.</p>
+      )}
+      <div className="row">
+        <input
+          className="grow"
+          type="password"
+          autoComplete="off"
+          placeholder="sk-ant-…"
+          value={apiKey}
+          onChange={(e) => setApiKey(e.target.value)}
+          data-testid="studio-ai-key"
+        />
+        <button type="button" disabled={busy || !apiKey.trim()} onClick={() => void saveKey()} data-testid="studio-ai-key-save">
+          {ai.key ? "Replace key" : "Save key"}
+        </button>
+      </div>
+      <p className="hint">Checked with Anthropic, then stored encrypted. It is never shown again, to you or anyone.</p>
+      {ai.lastError && (
+        <p className="problem" data-testid="studio-ai-error">
+          Last problem: {ai.lastError}
+        </p>
+      )}
+
+      <h2>Persona</h2>
+      <Field label="Model">
+        <select value={form.model} onChange={(e) => set({ model: e.target.value })} data-testid="studio-ai-model">
+          {MODELS.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.label}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <Field label="Instructions" hint="Who the bot is and how it answers. Up adds that it's a bot in a chat and should be brief.">
+        <textarea rows={6} maxLength={20000} value={form.systemPrompt} onChange={(e) => set({ systemPrompt: e.target.value })} data-testid="studio-ai-prompt" />
+      </Field>
+      <Field label="Greeting" hint="Sent when someone presses Start, without calling Claude. Optional.">
+        <textarea rows={2} maxLength={4096} value={form.greeting} onChange={(e) => set({ greeting: e.target.value })} data-testid="studio-ai-greeting" />
+      </Field>
+      <Field label="Knowledge" hint="Facts it answers from: opening hours, a menu, an FAQ. Up to 200,000 characters; cached, so it's cheap after the first message.">
+        <textarea rows={8} maxLength={200000} value={form.knowledge} onChange={(e) => set({ knowledge: e.target.value })} data-testid="studio-ai-knowledge" />
+      </Field>
+      <div className="row">
+        <Field label="Memory" hint="How many earlier messages it sees">
+          <input type="number" min={0} max={100} value={form.memoryTurns} onChange={(e) => set({ memoryTurns: Number(e.target.value) })} />
+        </Field>
+        <Field label="Effort" hint="Low is quick; high thinks harder">
+          <select value={form.effort} onChange={(e) => set({ effort: e.target.value as typeof form.effort })} data-testid="studio-ai-effort">
+            <option value="low">Low</option>
+            <option value="medium">Medium</option>
+            <option value="high">High</option>
+          </select>
+        </Field>
+      </div>
+      <Problem message={problem} />
+      <button type="button" disabled={busy} onClick={() => void save()} data-testid="studio-ai-save">
+        Save
+      </button>
+      {saved && <span className="muted"> Saved.</span>}
+
+      <h2>Playground</h2>
+      <p className="muted">Try it as people will. Uses your key; nothing here is shown to anyone.</p>
+      <div className="playground" data-testid="studio-playground">
+        {chat.map((m, i) => (
+          <p key={i} className={m.from === "user" ? "bubble mine" : "bubble"}>
+            {m.text}
+          </p>
+        ))}
+      </div>
+      <form
+        className="row"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (say.trim()) void tryIt();
+        }}
+      >
+        <input className="grow" value={say} onChange={(e) => setSay(e.target.value)} placeholder="Ask it something" data-testid="studio-playground-input" />
+        <button type="submit" disabled={busy || !say.trim() || !ai.key}>
+          Send
+        </button>
+        {chat.length > 0 && (
+          <button type="button" className="link" onClick={() => setChat([])}>
+            Clear
+          </button>
+        )}
+      </form>
     </section>
   );
 }

@@ -150,6 +150,8 @@ export interface BotChatMessage {
   replyTo?: number;
   createdAt: string;
   editedAt?: string;
+  /** In a `since` poll only: the bot deleted it. */
+  deleted?: true;
 }
 
 export interface BotChatSummary {
@@ -167,6 +169,8 @@ export interface BotChatMessagesResponse {
   messages: BotChatMessage[];
   /** The highest message id in this chat (0 when empty), for the next `after` poll. */
   latest: number;
+  /** The chat's revision: poll with `since` to get new, edited and deleted messages after it. */
+  rev: number;
 }
 
 export interface SendBotMessageRequest {
@@ -201,3 +205,29 @@ export interface BotWebhookInfo {
 
 /** Where Bot Studio is served, per environment: up-bot-studio-<env>.<account>.workers.dev. */
 export const BOT_STUDIO_WORKER_PREFIX = "up-bot-studio";
+
+// ── AI bots (BT-6) ───────────────────────────────────────────
+
+export const BOT_AI_MODELS = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"] as const;
+
+export interface BotAiView {
+  model: string;
+  systemPrompt: string;
+  greeting: string;
+  knowledge: string;
+  memoryTurns: number;
+  effort: "low" | "medium" | "high";
+  /** Which key is set: its last four characters. The key itself is never returned. */
+  key: { last4: string } | null;
+  lastError: string | null;
+  lastErrorAt: string | null;
+}
+
+export interface UpdateBotAiRequest {
+  model: string;
+  systemPrompt: string;
+  greeting: string;
+  knowledge: string;
+  memoryTurns: number;
+  effort: "low" | "medium" | "high";
+}

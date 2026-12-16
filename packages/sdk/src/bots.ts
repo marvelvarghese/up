@@ -16,6 +16,8 @@ import type {
   SendBotMessageRequest,
   StartBotChatRequest,
   BotWebhookInfo,
+  BotAiView,
+  UpdateBotAiRequest,
 } from "@saas/contracts/bots";
 import type { BinaryResponse, RequestOptions, Transport } from "./transport.js";
 
@@ -117,10 +119,10 @@ export class BotsClient {
     );
   }
 
-  /** A page of the chat (`before`), or what's newer than `after`, held up to `wait` seconds. */
+  /** A page of the chat (`before`), what's newer than `after`, or every change after revision `since`; held up to `wait` seconds. */
   messages(
     botId: string,
-    query: { after?: number; before?: number; limit?: number; wait?: number } = {},
+    query: { after?: number; before?: number; limit?: number; wait?: number; since?: number } = {},
     opts: RequestOptions = {},
   ): Promise<BotChatMessagesResponse> {
     const params = new URLSearchParams();
@@ -162,6 +164,35 @@ export class BotsClient {
   ): Promise<BotWebhookInfo> {
     return this.transport.request<BotWebhookInfo>(
       { method: "PUT", path: `/v1/bots/${encodeURIComponent(botId)}/webhook`, body: input },
+      opts,
+    );
+  }
+
+  // ── AI bots (BT-6) ──────────────────────────────────────────
+
+  getAi(botId: string, opts: RequestOptions = {}): Promise<{ ai: BotAiView }> {
+    return this.transport.request<{ ai: BotAiView }>({ method: "GET", path: `/v1/bots/${encodeURIComponent(botId)}/ai` }, opts);
+  }
+
+  setAi(botId: string, input: UpdateBotAiRequest, opts: RequestOptions = {}): Promise<{ ai: BotAiView }> {
+    return this.transport.request<{ ai: BotAiView }>({ method: "PUT", path: `/v1/bots/${encodeURIComponent(botId)}/ai`, body: input }, opts);
+  }
+
+  /** The owner's Anthropic API key: checked with Anthropic, stored wrapped, never returned. */
+  setAiKey(botId: string, apiKey: string, opts: RequestOptions = {}): Promise<{ ai: BotAiView }> {
+    return this.transport.request<{ ai: BotAiView }>(
+      { method: "PUT", path: `/v1/bots/${encodeURIComponent(botId)}/ai/key`, body: { apiKey } },
+      opts,
+    );
+  }
+
+  deleteAiKey(botId: string, opts: RequestOptions = {}): Promise<{ ai: BotAiView }> {
+    return this.transport.request<{ ai: BotAiView }>({ method: "DELETE", path: `/v1/bots/${encodeURIComponent(botId)}/ai/key` }, opts);
+  }
+
+  playground(botId: string, messages: { from: "user" | "bot"; text: string }[], opts: RequestOptions = {}): Promise<{ reply: string }> {
+    return this.transport.request<{ reply: string }>(
+      { method: "POST", path: `/v1/bots/${encodeURIComponent(botId)}/ai/playground`, body: { messages } },
       opts,
     );
   }

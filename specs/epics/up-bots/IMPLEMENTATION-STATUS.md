@@ -8,7 +8,7 @@ the code departed from `design.md`.
 | BT0: the spec | Merged | #47 |
 | BT1: talk to a bot | Built: the registry (BT-2), bot chats (BT-3), the Bot API (BT-4) | #52, #55, #54, #56 |
 | BT2: Bot Studio | Built (BT-5) | #57 |
-| BT3: AI bots | Not started | |
+| BT3: AI bots | Built (BT-6); a real reply needs an owner's Anthropic key | #58 |
 | BT4: tools and limits | Not started | |
 
 ## BT-2: the bots worker and the registry
@@ -117,3 +117,39 @@ the code departed from `design.md`.
   tokens): Studio is a small separate site; the colours match.
 - **Studio's Activity is the webhook's pending count and last error**; counts
   of chats are not in v1.
+
+## BT-6: AI bots
+
+- Migration `320_bots_ai`: a bot's model, persona, greeting, knowledge,
+  memory and effort, and the owner's Anthropic API key, wrapped with
+  AES-256-GCM under the bots worker's `BOT_SECRETS_KEY` with the bot's id as
+  associated data. The key is checked with Anthropic before it is stored and
+  never returned; Studio shows its last four characters.
+- `BOT_SECRETS_KEY` is generated at deploy by the bots worker's pre-deploy
+  (`tooling/deploy/bot-secrets-key.mjs`, 32 random bytes) when the Worker has
+  none, never printed; no owner step.
+- A reply (`apps/bots-worker/src/ai.ts`): `@anthropic-ai/sdk` 1.21.0, the
+  owner's model (Claude Opus 5.5 by default; Sonnet 5.5 and Haiku 5.5 to
+  choose), the persona and the knowledge as the system prompt (the knowledge
+  cached with `cache_control`), the chat's last `memoryTurns` messages as
+  alternating turns, adaptive thinking at the owner's effort (low by default),
+  server-side fallbacks (`fallbacks: "default"`) on Opus and Sonnet, streamed
+  and written into one chat message as it grows. `/start` answers with the
+  greeting without calling Claude. A refusal answers "I can't help with
+  that."; a failure "The bot is unavailable right now." and the error is kept
+  for Studio.
+- Studio's Behaviour tab for an AI bot: the key, model, instructions,
+  greeting, knowledge, memory, effort, and a Playground that runs the same
+  turn as the owner.
+- Bot chats now poll by revision (`since`), so edits and deletes reach the
+  screen as well as new messages: a reply grows live, and a bot's
+  `deleteMessage` removes the bubble.
+- Tests: `tests/bots-worker/src/ai.test.ts` (12, with a fake Claude client).
+  A real reply needs an owner's Anthropic key: not checked here.
+
+### Departures from `design.md`
+
+- **Revisions for polling** (BT-3 polled `after` a message id): needed for
+  replies that grow by edits.
+- **AI bots don't put people's messages in their inbox**: an AI bot answers
+  itself, so there is nothing for code to collect.

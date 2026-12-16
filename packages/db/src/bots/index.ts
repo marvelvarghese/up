@@ -65,7 +65,40 @@ export interface BotChatListEntry extends BotChatRow {
   bot: Bot;
 }
 
+export type AiEffort = "low" | "medium" | "high";
+
+export interface BotAiSettings {
+  model: string;
+  systemPrompt: string;
+  greeting: string;
+  knowledge: string;
+  memoryTurns: number;
+  effort: AiEffort;
+}
+
+export interface BotAi extends BotAiSettings {
+  botId: string;
+  key: { ciphertext: string; iv: string; last4: string } | null;
+  lastError: string | null;
+  lastErrorAt: Date | null;
+  updatedAt: Date;
+}
+
+export const DEFAULT_AI_SETTINGS: BotAiSettings = {
+  model: "claude-opus-5-5",
+  systemPrompt: "",
+  greeting: "",
+  knowledge: "",
+  memoryTurns: 20,
+  effort: "low",
+};
+
 export interface BotsRepository {
+  /** The AI settings of a bot, or the defaults when none are saved (up-bots BT-6). */
+  getAi(botId: string): Promise<BotsResult<BotAi>>;
+  putAiSettings(botId: string, settings: BotAiSettings, now: Date): Promise<BotsResult<BotAi>>;
+  setAiKey(botId: string, key: { ciphertext: string; iv: string; last4: string } | null, now: Date): Promise<BotsResult<BotAi>>;
+  setAiError(botId: string, error: string | null, now: Date): Promise<BotsResult<true>>;
   /** The chat between a person and a bot, made the first time (with a fresh random number). */
   ensureChat(botId: string, userId: string, chatNumber: number, now: Date): Promise<BotsResult<BotChatRow>>;
   getChat(botId: string, userId: string): Promise<BotsResult<BotChatRow>>;
@@ -158,6 +191,35 @@ export function createBotsRepository(executor: SqlExecutor): BotsRepository {
     }
   }
 
+  function mapAi(botId: string, row: SqlRow | undefined): BotAi {
+    if (!row) return { botId, ...DEFAULT_AI_SETTINGS, key: null, lastError: null, lastErrorAt: null, updatedAt: new Date(0) };
+    return {
+      botId,
+      model: row.model as string,
+      systemPrompt: row.system_prompt as string,
+      greeting: row.greeting as string,
+      knowledge: row.knowledge as string,
+      memoryTurns: Number(row.memory_turns),
+      effort: row.effort as AiEffort,
+      key:
+        typeof row.key_ciphertext === "string" && typeof row.key_iv === "string"
+          ? { ciphertext: row.key_ciphertext, iv: row.key_iv, last4: (row.key_last4 as string) ?? "" }
+          : null,
+      lastError: (row.last_error as string | null) ?? null,
+      lastErrorAt: row.last_error_at ? new Date(row.last_error_at as string) : null,
+      updatedAt: new Date(row.updated_at as string),
+    };
+  }
+
+  async function readAi(botId: string): Promise<BotsResult<BotAi>> {
+    try {
+      const result = await executor.execute(`SELECT * FROM bots_ai WHERE bot_id = $1`, [botId]);
+      return { ok: true, value: mapAi(botId, result.rows[0]) };
+    } catch {
+      return internal("Failed to read AI settings");
+    }
+  }
+
   async function chat(sql: string, params: unknown[]): Promise<BotsResult<BotChatRow>> {
     try {
       const result = await executor.execute(sql, params);
@@ -169,6 +231,50 @@ export function createBotsRepository(executor: SqlExecutor): BotsRepository {
   }
 
   return {
+    getAi: readAi,
+
+    async putAiSettings(botId, settings, now) {
+      try {
+        await executor.execute(
+          `INSERT INTO bots_ai (bot_id, model, system_prompt, greeting, knowledge, memory_turns, effort, updated_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+           ON CONFLICT (bot_id) DO UPDATE SET model = excluded.model, system_prompt = excluded.system_prompt,
+             greeting = excluded.greeting, knowledge = excluded.knowledge, memory_turns = excluded.memory_turns,
+             effort = excluded.effort, updated_at = excluded.updated_at`,
+          [botId, settings.model, settings.systemPrompt, settings.greeting, settings.knowledge, settings.memoryTurns, settings.effort, now.toISOString()],
+        );
+      } catch {
+        return internal("Failed to save AI settings");
+      }
+      return readAi(botId);
+    },
+
+    async setAiKey(botId, key, now) {
+      try {
+        await executor.execute(
+          `INSERT INTO bots_ai (bot_id, key_ciphertext, key_iv, key_last4, updated_at) VALUES ($1, $2, $3, $4, $5)
+           ON CONFLICT (bot_id) DO UPDATE SET key_ciphertext = excluded.key_ciphertext, key_iv = excluded.key_iv,
+             key_last4 = excluded.key_last4, last_error = NULL, last_error_at = NULL, updated_at = excluded.updated_at`,
+          [botId, key?.ciphertext ?? null, key?.iv ?? null, key?.last4 ?? null, now.toISOString()],
+        );
+      } catch {
+        return internal("Failed to save the API key");
+      }
+      return readAi(botId);
+    },
+
+    async setAiError(botId, error, now) {
+      try {
+        await executor.execute(
+          `UPDATE bots_ai SET last_error = $2, last_error_at = $3 WHERE bot_id = $1`,
+          [botId, error, error ? now.toISOString() : null],
+        );
+        return { ok: true, value: true };
+      } catch {
+        return internal("Failed to record the AI error");
+      }
+    },
+
     async ensureChat(botId, userId, chatNumber, now) {
       try {
         // Made once: a second call (or a race) keeps the first number.

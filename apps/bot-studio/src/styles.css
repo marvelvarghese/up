@@ -60,3 +60,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1
 .facts dt { color: var(--muted); }
 .facts dd { margin: 0; }
 .note code { background: #fde68a; color: #78350f; }
+select { font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; }
+.playground { display: flex; flex-direction: column; gap: 6px; padding: 10px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; min-height: 80px; }
+.bubble { margin: 0; padding: 7px 10px; border-radius: 10px; background: var(--bg); max-width: 85%; white-space: pre-wrap; align-self: flex-start; }
+.bubble.mine { background: var(--accent-soft); align-self: flex-end; }

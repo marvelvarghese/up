@@ -121,40 +121,46 @@ export function BotConversationPane({ username, backHref }: { username: string; 
   const [pressing, setPressing] = React.useState<string | null>(null);
   const [problem, setProblem] = React.useState<string | null>(null);
   const [confirmClear, setConfirmClear] = React.useState(false);
-  const latest = React.useRef(0);
+  const rev = React.useRef(0);
   const endRef = React.useRef<HTMLDivElement>(null);
   const name = user.displayName ?? undefined;
   const qc = useQueryClient();
 
+  // New, edited and deleted messages, by id (an AI bot's reply grows by edits).
   const merge = React.useCallback((incoming: BotChatMessage[]) => {
     if (incoming.length === 0) return;
     setMessages((current) => {
       const byId = new Map((current ?? []).map((m) => [m.id, m]));
-      for (const m of incoming) byId.set(m.id, m);
+      for (const m of incoming) {
+        if (m.deleted) byId.delete(m.id);
+        else byId.set(m.id, m);
+      }
       return [...byId.values()].sort((a, b) => a.id - b.id);
     });
-    latest.current = Math.max(latest.current, ...incoming.map((m) => m.id));
   }, []);
 
   // The first page, then a poll the server holds until something new arrives.
   React.useEffect(() => {
     if (!bot) return;
     let stopped = false;
-    latest.current = 0;
+    rev.current = 0;
     setMessages(null);
     void (async () => {
       const first = await wrap(() => client.bots.messages(bot.id, { limit: 50 }));
       if (stopped) return;
       setMessages(first.ok ? first.data.messages : []);
-      if (first.ok) latest.current = first.data.latest;
+      if (first.ok) rev.current = first.data.rev;
       while (!stopped) {
         if (typeof document !== "undefined" && document.visibilityState === "hidden") {
           await new Promise((r) => setTimeout(r, 1500));
           continue;
         }
-        const next = await wrap(() => client.bots.messages(bot.id, { after: latest.current, wait: 20 }));
+        const next = await wrap(() => client.bots.messages(bot.id, { since: rev.current, wait: 20 }));
         if (stopped) return;
-        if (next.ok) merge(next.data.messages);
+        if (next.ok) {
+          merge(next.data.messages);
+          rev.current = Math.max(rev.current, next.data.rev);
+        }
         else await new Promise((r) => setTimeout(r, 3000));
       }
     })();

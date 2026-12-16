@@ -5,7 +5,7 @@ import { route } from "./router.js";
 export { BotChat, BotInbox } from "./objects.js";
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
-    return route(request, env);
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    return route(request, env, { defer: (work) => ctx.waitUntil(work) });
   },
 } satisfies ExportedHandler<Env>;

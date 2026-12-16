@@ -20,6 +20,8 @@ import {
 import { leaveChat, listChats, pressButton, readMessages, sendMessage, startChat } from "./handlers/chats.js";
 import { handleBotApi, parseBotApiPath } from "./handlers/bot-api.js";
 import { getWebhook, putWebhook } from "./handlers/owner-webhook.js";
+import { deleteKey, getAi, playground, putAi, putKey } from "./handlers/ai.js";
+import type { StreamingClient } from "./ai.js";
 
 const BOTS = "/v1/bots";
 const SEARCH = "/v1/bots/search";
@@ -29,6 +31,9 @@ const TOKEN_RE = /^\/v1\/bots\/(bot_[0-9a-f]{32})\/token$/;
 const COMMANDS_RE = /^\/v1\/bots\/(bot_[0-9a-f]{32})\/commands$/;
 const PHOTO_RE = /^\/v1\/bots\/(bot_[0-9a-f]{32})\/photo$/;
 const WEBHOOK_RE = /^\/v1\/bots\/(bot_[0-9a-f]{32})\/webhook$/;
+const AI_RE = /^\/v1\/bots\/(bot_[0-9a-f]{32})\/ai$/;
+const AI_KEY_RE = /^\/v1\/bots\/(bot_[0-9a-f]{32})\/ai\/key$/;
+const AI_PLAYGROUND_RE = /^\/v1\/bots\/(bot_[0-9a-f]{32})\/ai\/playground$/;
 const CHATS = "/v1/bots/chats";
 const CHAT_RE = /^\/v1\/bots\/chats\/(bot_[0-9a-f]{32})$/;
 const CHAT_START_RE = /^\/v1\/bots\/chats\/(bot_[0-9a-f]{32})\/start$/;
@@ -48,6 +53,11 @@ export interface RouteDeps {
   now?: () => Date;
   chats?: DurableObjectNamespace;
   inboxes?: DurableObjectNamespace;
+  /** Work after the response (ctx.waitUntil in the Worker). */
+  defer?: (work: Promise<unknown>) => void;
+  /** Tests: the Anthropic client and the key check. */
+  aiClient?: (apiKey: string) => StreamingClient;
+  checkKey?: (apiKey: string) => Promise<"ok" | "refused" | "unreachable">;
 }
 
 export async function route(request: Request, env: Env, deps: RouteDeps = {}): Promise<Response> {
@@ -90,6 +100,11 @@ export async function route(request: Request, env: Env, deps: RouteDeps = {}): P
   try {
     const repo = deps.repo ?? createBotsRepository(executor!);
     const d = { repo, now: deps.now ?? (() => new Date()) };
+    const ai = {
+      secret: env.BOT_SECRETS_KEY,
+      ...(deps.aiClient ? { client: deps.aiClient } : {}),
+      ...(deps.checkKey ? { checkKey: deps.checkKey } : {}),
+    };
 
     if (pathname === BOTS) {
       if (method === "POST") return await createBot(request, requestId, actor, d);
@@ -105,7 +120,7 @@ export async function route(request: Request, env: Env, deps: RouteDeps = {}): P
       const chats = deps.chats ?? env.BOT_CHAT;
       const inboxes = deps.inboxes ?? env.BOT_INBOX;
       if (!chats || !inboxes) return errorResponse("internal_error", "Bot chats unavailable", 503, requestId);
-      const c = { ...d, chats, inboxes };
+      const c = { ...d, chats, inboxes, ai, ...(deps.defer ? { defer: deps.defer } : {}) };
       if (pathname === CHATS) return method === "GET" ? await listChats(requestId, actor, c) : methodNotAllowed(requestId);
       let cm: RegExpExecArray | null;
       if ((cm = CHAT_START_RE.exec(pathname))) {
@@ -143,6 +158,20 @@ export async function route(request: Request, env: Env, deps: RouteDeps = {}): P
     if ((m = COMMANDS_RE.exec(pathname))) {
       if (method !== "PUT") return methodNotAllowed(requestId);
       return await setCommands(request, requestId, actor, m[1]!, d);
+    }
+    if ((m = AI_RE.exec(pathname))) {
+      if (method === "GET") return await getAi(requestId, actor, m[1]!, { ...d, ...ai });
+      if (method === "PUT") return await putAi(request, requestId, actor, m[1]!, { ...d, ...ai });
+      return methodNotAllowed(requestId);
+    }
+    if ((m = AI_KEY_RE.exec(pathname))) {
+      if (method === "PUT") return await putKey(request, requestId, actor, m[1]!, { ...d, ...ai });
+      if (method === "DELETE") return await deleteKey(requestId, actor, m[1]!, { ...d, ...ai });
+      return methodNotAllowed(requestId);
+    }
+    if ((m = AI_PLAYGROUND_RE.exec(pathname))) {
+      if (method === "POST") return await playground(request, requestId, actor, m[1]!, { ...d, ...ai });
+      return methodNotAllowed(requestId);
     }
     if ((m = WEBHOOK_RE.exec(pathname))) {
       const inboxes = deps.inboxes ?? env.BOT_INBOX;

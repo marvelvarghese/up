@@ -97,9 +97,9 @@ spec:
     typecheckCommand: pnpm exec turbo run typecheck --filter=@saas/bots-worker
     dryRunCommand: pnpm exec wrangler deploy --dry-run --config wrangler.jsonc --env prod
     deployCommand: pnpm exec wrangler deploy --config wrangler.jsonc --env prod
-    # The deploy template runs this before every deploy; the bots worker has no
-    # step of its own (its tables come from infra/db-migrate).
-    preDeployCommand: "echo 'No pre-deploy step configured.'"
+    # up-bots BT-6: generate the environment's BOT_SECRETS_KEY (which wraps
+    # bot owners' API keys) if it has none. Never printed.
+    preDeployCommand: node ../../tooling/deploy/bot-secrets-key.mjs --config wrangler.jsonc --env prod
     migrationCommand: "echo 'No migrations configured.'"
     smokeCommand: "echo 'No smoke test configured.'"
   labels:
