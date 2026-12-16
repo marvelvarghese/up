@@ -545,8 +545,11 @@ test.describe("at 390 px", () => {
     expect(box.y + box.height).toBeLessThan(tabs.y);
     expect(box.y + box.height).toBeGreaterThan(tabs.y - 40);
     expect(Math.abs(box.width - box.height)).toBeLessThan(1);
-    // The bottom tab bar (UP7): Chats and Status; Settings stays behind the avatar.
-    await expect(page.getByTestId("tab-bar").getByRole("link")).toHaveText(["Chats", "Status"]);
+    // The bottom tab bar (UP7, UP-23): Chats, Status and Settings, drawn as the platform draws its own.
+    await expect(page.getByTestId("tab-bar").getByRole("link")).toHaveText(["Chats", "Status", "Settings"]);
+    const appleUserAgent = /iPhone|iPad|iPod|Macintosh/.test(await page.evaluate(() => navigator.userAgent));
+    await expect(page.getByTestId("tab-bar")).toHaveAttribute("data-style", appleUserAgent ? "ios" : "android");
+    await expect(page.getByTestId("tab-chats")).toHaveAttribute("aria-current", "page");
     await expect(page.getByTestId("list-empty")).toContainText("No chats yet");
     await shot(page, "phone-list");
 
@@ -589,7 +592,10 @@ test.describe("at 390 px", () => {
     await shot(page, "phone-about");
     await page.getByTestId("back").click();
     await expect(page.getByTestId("settings-menu")).toBeVisible();
-    await page.getByTestId("settings-back").click();
+    // On a phone, Settings is a tab (UP-23): no back arrow, the tab bar instead.
+    await expect(page.getByTestId("settings-back")).toBeHidden();
+    await expect(page.getByTestId("tab-settings")).toHaveAttribute("aria-current", "page");
+    await page.getByTestId("tab-chats").click();
     await expect(page.getByTestId("chat-list")).toBeVisible();
 
     // Nothing overflows the phone sideways.

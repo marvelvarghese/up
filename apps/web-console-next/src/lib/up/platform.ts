@@ -28,3 +28,15 @@ export function platformLabel(platform: UpPlatform): string {
       return "Up for the web";
   }
 }
+
+/**
+ * Which platform's navigation a phone gets (UP-23): Apple's floating tab bar
+ * or Material's navigation bar. The native app says which it is; in a
+ * browser the user agent does, and anything not Apple's gets Material.
+ */
+export type NavStyle = "ios" | "android";
+
+export function navStyle(platform: UpPlatform, userAgent: string): NavStyle {
+  if (platform !== "web") return platform;
+  return /iPhone|iPad|iPod|Macintosh/.test(userAgent) ? "ios" : "android";
+}

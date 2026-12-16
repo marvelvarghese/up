@@ -144,9 +144,9 @@ export function shellView(orgSlug: string, segments: readonly string[]): ShellVi
   return { list: "chats", detail: { kind: "empty" }, phonePane: "list", backHref: workspacePath(orgSlug) };
 }
 
-/** The phone's bottom tab bar (UP7) shows on the chat list and the Status list, nowhere else. */
+/** The phone's bottom tab bar (UP7) shows on the three tabs' own screens: the chat list, Status and the settings menu (UP-23). */
 export function showsTabBar(view: ShellView): boolean {
-  return view.phonePane === "list" && (view.list === "chats" || view.list === "status");
+  return view.phonePane === "list";
 }
 
 /** The widest viewport that is laid out as a phone (one pane). */

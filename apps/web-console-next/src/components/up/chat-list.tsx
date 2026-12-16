@@ -410,7 +410,7 @@ export function ChatListPane({ activeChatId, activeBot = null }: { activeChatId:
         aria-label="New chat"
         data-testid="new-chat-fab"
         onClick={() => setNewChatOpen(true)}
-        className="absolute bottom-[calc(env(safe-area-inset-bottom)+4.75rem)] right-5 grid h-14 w-14 place-items-center rounded-2xl bg-up-accent text-up-accent-foreground shadow-lg outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 wide:hidden"
+        className="absolute bottom-[calc(env(safe-area-inset-bottom)+6rem)] right-5 grid h-14 w-14 place-items-center rounded-2xl bg-up-accent text-up-accent-foreground shadow-lg outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 wide:hidden"
       >
         <MessageSquarePlus className="h-6 w-6" />
       </button>

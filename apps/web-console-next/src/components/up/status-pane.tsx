@@ -164,7 +164,7 @@ export function StatusListPane() {
       </div>
 
       {/* Phones: WhatsApp's pair of round buttons, a small pencil over the camera. */}
-      <div className="absolute bottom-[calc(env(safe-area-inset-bottom)+4.75rem)] right-5 flex flex-col items-center gap-3 wide:hidden">
+      <div className="absolute bottom-[calc(env(safe-area-inset-bottom)+6rem)] right-5 flex flex-col items-center gap-3 wide:hidden">
         <button
           type="button"
           aria-label="Text status"

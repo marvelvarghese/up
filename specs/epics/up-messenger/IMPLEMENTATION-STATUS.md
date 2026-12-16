@@ -1833,3 +1833,17 @@ composer's emoji, attach, voice and send buttons and its text field; the bot
 chat's header and send buttons; the Status viewer's controls. From 641 px
 they keep their earlier sizes. `e2e/tap-targets.spec.ts` measures them at
 390 px in every engine.
+
+## UP-23: native tab bars and a Settings tab
+
+The phone's tab bar is now drawn as each platform draws its own. On iPhone
+and iPad (the native app on iOS, or a browser whose user agent is Apple's) it
+is a floating translucent capsule above the bottom edge, the icon over its
+label and a soft pill behind the current tab. On Android, and every other
+browser, it is Material's flat navigation bar across the bottom with a pill
+behind the current icon. `navStyle` in `src/lib/up/platform.ts` decides.
+
+Settings is the third tab (UP-21 kept it behind the avatar; the avatar still
+opens it). The settings menu shows the tab bar and, on a phone, no back
+arrow; wide screens keep the rail and the arrow. Unread counts use the
+platform's red badge. Screenshots: `design/up23-native-nav/`.
