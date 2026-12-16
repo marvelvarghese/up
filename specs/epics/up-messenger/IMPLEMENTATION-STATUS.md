@@ -16,6 +16,7 @@ the code departed from `design.md`.
 | UP7 — the sign-in screen (UP-8) | Built: the login page is a WhatsApp-style welcome, email, six-box code and "Profile info" flow; onboarding and `/join` restyled to match; the "Bearer token" tab removed. Not live until merged | UP-8 |
 | UP7 — profiles and Status | Server half built (UP-9): profile photos and the about line, end-to-end encrypted Status that expires after 24 hours, the membership batch check, and the members-list fix. Migrations 230 and 231. Not live until merged; the client half (uploading a photo, encrypting Status, sending its key) is a separate task | UP-9 |
 | UP3 — delivery latency (UP-11) | Causes of the ~4 s live delivery measured on stage and fixed in code (send route, Mailbox, client outbox). The "under a second on stage" line needs the deploy and a re-run of the live measurement | UP-11 |
+| Phone-first design (UP-21) | Built: Up's own palette (petrol, with amber only for the mesh), native type sizes and 16 px inputs on phones, a large-title chat list with a line saying how messages travel now (Online, Nearby mesh, Offline), grouped settings, a plain chat background and tail-less bubbles, and the welcome screen's copy fixed to say mobile number | UP-21 |
 
 ## UP1 — the crypto core (UP-2)
 
@@ -1790,3 +1791,34 @@ Not yet checked live: a voice note recorded in a real browser, and any
 upload on prod. `up-test-b`'s only device is now that closed headless
 browser, so the next check with it starts over again.
 
+
+## UP-21: a phone-first design
+
+**What shipped**
+
+- Colours (`globals.css`): petrol (`184 84% 25%`, 6.2:1 with white) replaces
+  indigo for Up and for the console's primary; amber (`--up-mesh`) is used
+  only where the mesh carries messages; the thread is a cool mist with no
+  pattern. Dark mode has matching values.
+- Type: the platform's own system font (San Francisco on Apple, Roboto on
+  Android) instead of Inter, which was never loaded. On phones, chat text,
+  list names, inputs and the composer are 16 px, so iOS no longer zooms into a
+  field when it is tapped.
+- Chat list: a large title, and under it `LinkStateLine`
+  (`components/up/link-state.tsx`), always shown: Online, Nearby mesh with
+  the number of people in reach, Offline (messages wait), or Connecting.
+- Settings menu: three groups (you; your chats; the app) with a large title.
+- Bubbles: 18 px radius with a 6 px corner on the first of a run, in place of
+  the drawn tail; the encryption note is a quiet pill.
+- Welcome: says sign-in is by mobile number; the picture links the people to
+  each other and to Up, as the mesh does.
+
+**Departures from design.md**
+
+- design.md §3 (UP7) chose indigo, the diamond lattice background and
+  WhatsApp-style bubble tails. UP-21 replaces all three, on purpose: Up
+  should not look like another messenger, and the one thing only Up does —
+  carrying messages without internet — now has its own colour and a place on
+  screen.
+- The tab bar keeps two tabs (Chats, Status); Settings stays behind the
+  avatar, as UP7 decided.

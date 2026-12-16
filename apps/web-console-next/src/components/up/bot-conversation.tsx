@@ -304,7 +304,7 @@ export function BotConversationPane({ username, backHref }: { username: string; 
             <div key={m.id} className={cn("flex max-w-[min(80%,34rem)] flex-col", m.from === "user" ? "items-end self-end" : "items-start self-start")}>
               <div
                 className={cn(
-                  "rounded-lg px-2.5 py-1.5 text-[14.5px] leading-[1.35] shadow-[0_1px_0.5px_rgba(0,0,0,0.08)]",
+                  "rounded-[18px] px-3 py-2 text-[16px] leading-[1.35] wide:text-[14.5px]",
                   m.from === "user" ? "bg-up-bubble-own text-up-bubble-own-foreground" : "bg-up-bubble-other text-foreground",
                 )}
                 data-testid="bot-bubble"
@@ -397,7 +397,7 @@ export function BotConversationPane({ username, backHref }: { username: string; 
               aria-label="Message"
               maxLength={4096}
               data-testid="bot-composer"
-              className="max-h-[120px] min-h-10 flex-1 resize-none rounded-[1.25rem] border border-transparent bg-up-row px-3.5 py-2.5 text-[14.5px] leading-5 outline-none placeholder:text-muted-foreground focus-visible:border-up-accent"
+              className="max-h-[120px] min-h-10 flex-1 resize-none rounded-[1.25rem] border border-transparent bg-up-row px-3.5 py-2.5 text-[16px] leading-5 outline-none wide:text-[14.5px] placeholder:text-muted-foreground focus-visible:border-up-accent"
             />
             <button
               type="submit"

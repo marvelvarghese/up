@@ -17,7 +17,6 @@ import {
   Pin,
   PinOff,
   Search,
-  Radio,
   Settings,
   UserPlus,
   Users,
@@ -31,6 +30,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
+import { LinkStateLine } from "./link-state";
 import { cn } from "@/lib/cn";
 import { useSession } from "@/lib/session";
 import type { ConversationRecord, StoredMessage } from "@/lib/up/message-store";
@@ -142,7 +142,7 @@ export function ChatListPane({ activeChatId, activeBot = null }: { activeChatId:
 
   return (
     <>
-      <header className="flex h-14 shrink-0 items-center gap-2 px-3">
+      <header className="flex h-12 shrink-0 items-center gap-1 px-3 pt-safe wide:h-14">
         <Link
           href={settingsPath(org.slug)}
           aria-label="Settings"
@@ -152,9 +152,7 @@ export function ChatListPane({ activeChatId, activeBot = null }: { activeChatId:
         >
           <PersonAvatar person={self} size="sm" />
         </Link>
-        <h1 className="min-w-0 flex-1 truncate text-[15px] font-semibold tracking-tight" data-testid="workspace-name">
-          {org.name}
-        </h1>
+        <span className="flex-1" aria-hidden />
         <IconButton label="New chat" data-testid="new-chat" onClick={() => setNewChatOpen(true)}>
           <MessageSquarePlus />
         </IconButton>
@@ -190,15 +188,13 @@ export function ChatListPane({ activeChatId, activeBot = null }: { activeChatId:
         </DropdownMenu>
       </header>
 
-      {mesh && mesh.state === "on" && (
-        <div className="mx-3 mb-2 flex items-center gap-2 text-xs text-muted-foreground" data-testid="mesh-pill" role="status">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-up-accent-soft px-2.5 py-1 font-medium text-up-accent">
-            <Radio className="h-3.5 w-3.5" aria-hidden />
-            Mesh{mesh.nearby > 0 ? ` · ${mesh.nearby} nearby` : ""}
-          </span>
-          {connection !== "open" && mesh.nearby > 0 && <span>No internet: messages go to people nearby.</span>}
-        </div>
-      )}
+      {/* A large title, as on a phone's own apps, then how messages travel right now (UP-21). */}
+      <div className="shrink-0 px-4 pb-3 pt-1">
+        <h1 className="truncate text-[28px] font-bold leading-[34px] tracking-[-0.02em] wide:text-[22px] wide:leading-7" data-testid="workspace-name">
+          {org.name}
+        </h1>
+        <LinkStateLine connection={connection} mesh={mesh} className="mt-0.5" />
+      </div>
       {connection === "replaced" && (
         <div className="mx-3 mb-2 flex items-center gap-2 rounded-lg bg-up-accent-soft px-3 py-2 text-xs" data-testid="connection-replaced" role="status">
           <span className="flex-1">Up connected from another window, so this one stopped receiving messages.</span>
@@ -223,7 +219,7 @@ export function ChatListPane({ activeChatId, activeBot = null }: { activeChatId:
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Search"
             data-testid="chat-search"
-            className="h-9 w-full rounded-full border border-transparent bg-up-row pl-9 pr-3 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-up-accent"
+            className="h-10 w-full rounded-xl border border-transparent bg-up-row pl-9 pr-3 text-[16px] outline-none wide:h-9 wide:text-sm placeholder:text-muted-foreground focus-visible:border-up-accent"
           />
         </label>
         <div className="mt-2 flex gap-1.5" role="tablist" aria-label="Filter chats">
@@ -236,10 +232,10 @@ export function ChatListPane({ activeChatId, activeBot = null }: { activeChatId:
               data-testid={`filter-${chip.id}`}
               onClick={() => setFilter(chip.id)}
               className={cn(
-                "h-7 rounded-full px-3 text-xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                "h-8 rounded-full px-3.5 text-[13px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
                 filter === chip.id
-                  ? "bg-up-accent-soft text-up-accent"
-                  : "bg-up-row text-muted-foreground hover:text-foreground",
+                  ? "bg-up-accent text-up-accent-foreground"
+                  : "bg-up-row text-foreground/75 hover:text-foreground",
               )}
             >
               {chip.label}
@@ -481,7 +477,7 @@ export function ConversationRow({
         data-muted={muted ? "true" : "false"}
         aria-current={active ? "page" : undefined}
         className={cn(
-          "flex min-w-0 flex-1 items-center gap-3 rounded-lg px-2.5 py-2 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+          "flex min-w-0 flex-1 items-center gap-3 rounded-xl px-2.5 py-2.5 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
           active ? "bg-up-accent-soft" : "hover:bg-up-row",
         )}
       >
@@ -492,17 +488,17 @@ export function ConversationRow({
         ) : null}
         <span className="min-w-0 flex-1">
           <span className="flex items-baseline gap-2">
-            <span className={cn("min-w-0 flex-1 truncate text-[15px] leading-5", unread ? "font-semibold" : "font-medium")} data-testid="chat-row-name">
+            <span className={cn("min-w-0 flex-1 truncate text-[16px] leading-[22px] wide:text-[15px] wide:leading-5", unread ? "font-semibold" : "font-medium")} data-testid="chat-row-name">
               {title}
             </span>
             {last && (
-              <span className={cn("shrink-0 text-[11px] leading-4", unread ? "font-medium text-up-accent" : "text-muted-foreground")} data-testid="chat-row-time">
+              <span className={cn("shrink-0 text-[12px] leading-4 tabular-nums", unread ? "font-medium text-up-accent" : "text-muted-foreground")} data-testid="chat-row-time">
                 {listTime(last.at, now)}
               </span>
             )}
           </span>
           <span className="mt-0.5 flex items-center gap-1.5">
-            <span className="flex min-w-0 flex-1 items-center gap-1 text-[13px] leading-5 text-muted-foreground">
+            <span className="flex min-w-0 flex-1 items-center gap-1 text-[14px] leading-5 text-muted-foreground wide:text-[13px]">
               {last?.mine && last.status && <Ticks status={last.status} className="shrink-0" />}
               <span className={cn("truncate", last?.kind !== "text" && "italic", unread && "font-medium text-foreground")} data-testid="chat-row-preview">
                 {preview}

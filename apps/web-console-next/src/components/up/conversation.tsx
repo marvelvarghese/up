@@ -370,7 +370,7 @@ function EncryptionNotice({ href }: { href: string }) {
     <div className="flex justify-center">
       <Link
         href={href}
-        className="inline-flex max-w-md items-center gap-1.5 rounded-lg bg-up-accent-soft px-3 py-1.5 text-center text-[11px] leading-4 text-up-bubble-own-foreground outline-none hover:brightness-[0.98] focus-visible:ring-2 focus-visible:ring-ring dark:text-foreground"
+        className="inline-flex max-w-md items-center gap-1.5 rounded-2xl bg-up-pane/80 px-3 py-1.5 text-center text-[12px] leading-4 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
         data-testid="encryption-notice"
       >
         <LockKeyhole className="h-3.5 w-3.5 shrink-0" aria-hidden />
@@ -700,9 +700,9 @@ function Bubble({
     <div className={cn("flex max-w-[min(80%,34rem)] flex-col", message.mine ? "items-end" : "items-start")}>
       <div
         className={cn(
-          "group relative w-full rounded-lg px-2.5 pb-1.5 pt-1.5 text-[14.5px] leading-[1.35] shadow-[0_1px_0.5px_rgba(0,0,0,0.08)] transition-shadow",
+          "group relative w-full rounded-[18px] px-3 pb-1.5 pt-2 text-[16px] leading-[1.35] transition-shadow wide:text-[14.5px]",
           message.mine ? "bg-up-bubble-own text-up-bubble-own-foreground" : "bg-up-bubble-other text-foreground",
-          tail && (message.mine ? "rounded-tr-none" : "rounded-tl-none"),
+          tail && (message.mine ? "rounded-tr-[6px]" : "rounded-tl-[6px]"),
           highlighted && "ring-2 ring-up-accent ring-offset-1",
         )}
         data-testid="bubble"
@@ -717,7 +717,6 @@ function Bubble({
           setMenuOpen(true);
         }}
       >
-        {tail && <Tail mine={message.mine} />}
         {senderLabel && (
           <p
             className="mb-0.5 truncate text-xs font-semibold leading-4"
@@ -871,19 +870,6 @@ function MetaSpacer({ time, mine }: { time: string; mine: boolean }) {
       {time}
       {mine && <span className="inline-block h-4 w-4" />}
     </span>
-  );
-}
-
-/** The small tail on the first bubble of a run, at its top outer corner. */
-function Tail({ mine }: { mine: boolean }) {
-  return (
-    <svg
-      aria-hidden
-      viewBox="0 0 8 13"
-      className={cn("absolute top-0 h-[13px] w-2", mine ? "-right-2 text-up-bubble-own" : "-left-2 -scale-x-100 text-up-bubble-other")}
-    >
-      <path d="M0 0h8L1.5 9.5C1 10.3 0 10 0 9V0z" fill="currentColor" />
-    </svg>
   );
 }
 
@@ -1179,7 +1165,7 @@ export function Composer({
         placeholder={disabled ? (disabledReason ?? "Message") : "Message"}
         aria-label="Message"
         data-testid="composer-input"
-        className="max-h-[120px] min-h-10 flex-1 resize-none rounded-[1.25rem] border border-transparent bg-up-row px-3.5 py-2.5 text-[14.5px] leading-5 outline-none placeholder:text-muted-foreground focus-visible:border-up-accent disabled:cursor-not-allowed disabled:opacity-70"
+        className="max-h-[120px] min-h-10 flex-1 resize-none rounded-[1.25rem] border border-transparent bg-up-row px-3.5 py-2.5 text-[16px] leading-5 wide:text-[14.5px] outline-none placeholder:text-muted-foreground focus-visible:border-up-accent disabled:cursor-not-allowed disabled:opacity-70"
       />
       )}
       {sending && <span className="grid h-10 w-6 shrink-0 place-items-center text-xs text-muted-foreground" data-testid="attach-sending" aria-label="Sending file">…</span>}

@@ -1,0 +1,20 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: UP-21
+  title: "Messenger: a phone-first visual design"
+spec:
+  goal: "Up looks like its own app on a phone: its own colours, native type sizes, grouped settings, a calm chat background, and a line in the chat list that says how messages are travelling (internet, people nearby, or waiting)."
+  affects:
+    - "apps/web-console-next/**"
+    - "apps/bot-studio/**"
+    - "tests/**"
+    - "specs/epics/up-messenger/**"
+    - "tasks/UP-21.TaskContract.yaml"
+  doneWhen:
+    - "the chat list on a phone has a large title, and a line saying Online, Nearby mesh or Offline"
+    - "own and other bubbles, the composer and the tab bar use the new palette in light and dark, with text at 4.5:1 or better"
+    - "settings on a phone are grouped into sections"
+    - "the welcome screen speaks of a phone number, not email, when phone sign-in is on"
+    - "every existing browser test passes in every engine"
+  gates: []

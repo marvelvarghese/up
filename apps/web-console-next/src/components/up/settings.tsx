@@ -83,56 +83,72 @@ const SECTION_ICON: Record<SettingsSection, React.ComponentType<{ className?: st
 };
 
 /** The left pane while settings are open: who you are, then the sections. */
+/** The settings menu in groups: you, your chats, the app. Every section is in exactly one. */
+export const SETTINGS_GROUPS: readonly (readonly SettingsSection[])[] = [
+  ["profile", "devices", "notifications"],
+  ["backup", "workspace"],
+  ["appearance", "about"],
+];
+
 export function SettingsMenuPane({ active }: { active: SettingsSection | null }) {
   const { org, user } = useWorkspace();
   const self = { userId: user.id, displayName: user.displayName, email: user.email, photo: user.photo ?? null };
   return (
     <>
-      <header className="flex h-14 shrink-0 items-center gap-2 px-2">
+      <header className="flex h-12 shrink-0 items-center gap-2 px-2 pt-safe wide:h-14">
         <Link
           href={workspacePath(org.slug)}
           aria-label="Back to chats"
           data-testid="settings-back"
-          className="grid h-9 w-9 place-items-center rounded-full text-muted-foreground outline-none hover:bg-up-row hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          className="grid h-10 w-10 place-items-center rounded-full text-muted-foreground outline-none hover:bg-up-row hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
         >
           <ArrowLeft className="h-5 w-5" />
         </Link>
-        <h1 className="text-[15px] font-semibold tracking-tight">Settings</h1>
       </header>
-      <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto px-1.5 pb-4" data-testid="settings-menu">
-        <div className="flex items-center gap-3 px-2.5 py-3">
+      <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto px-3 pb-6" data-testid="settings-menu">
+        <h1 className="px-1 pb-3 pt-1 text-[28px] font-bold leading-[34px] tracking-[-0.02em] wide:text-[22px] wide:leading-7">Settings</h1>
+        {/* Grouped, as a phone's own settings are (UP-21): you, then your chats, then the app. */}
+        <div className="flex items-center gap-3 rounded-2xl bg-up-row/70 px-3 py-3">
           <PersonAvatar person={self} size="lg" />
           <div className="min-w-0">
-            <div className="truncate text-sm font-semibold">{personName(self)}</div>
-            <div className="truncate text-xs text-muted-foreground" data-testid="settings-menu-about">{user.about?.trim() || user.email}</div>
+            <div className="truncate text-[16px] font-semibold leading-[22px]">{personName(self)}</div>
+            <div className="truncate text-[13px] leading-5 text-muted-foreground" data-testid="settings-menu-about">{user.about?.trim() || user.email}</div>
           </div>
         </div>
-        <nav aria-label="Settings sections">
-          {SETTINGS_SECTIONS.map((section) => {
-            const Icon = SECTION_ICON[section.id];
-            const current = active === section.id;
-            return (
-              <Link
-                key={section.id}
-                href={settingsPath(org.slug, section.id)}
-                data-testid={`settings-link-${section.id}`}
-                aria-current={current ? "page" : undefined}
-                className={cn(
-                  "flex items-center gap-3 rounded-lg px-2.5 py-2.5 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
-                  current ? "wide:bg-up-accent-soft" : "hover:bg-up-row",
-                )}
-              >
-                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-up-row text-muted-foreground">
-                  <Icon className="h-[18px] w-[18px]" />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-medium leading-5">{section.label}</span>
-                  <span className="block truncate text-xs leading-4 text-muted-foreground">{section.hint}</span>
-                </span>
-                <ChevronRight className="h-4 w-4 text-muted-foreground/60 wide:hidden" aria-hidden />
-              </Link>
-            );
-          })}
+        <nav aria-label="Settings sections" className="mt-4 space-y-4">
+          {SETTINGS_GROUPS.map((group) => (
+            <ul key={group.join()} className="overflow-hidden rounded-2xl bg-up-row/70">
+              {group.map((id, index) => {
+                const section = SETTINGS_SECTIONS.find((item) => item.id === id)!;
+                const Icon = SECTION_ICON[section.id];
+                const current = active === section.id;
+                return (
+                  <li key={section.id}>
+                    <Link
+                      href={settingsPath(org.slug, section.id)}
+                      data-testid={`settings-link-${section.id}`}
+                      aria-current={current ? "page" : undefined}
+                      className={cn(
+                        "flex items-center gap-3 px-3 outline-none transition-colors focus-visible:bg-up-accent-soft",
+                        current ? "wide:bg-up-accent-soft" : "hover:bg-up-row",
+                      )}
+                    >
+                      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-up-pane text-up-accent shadow-[0_0_0_1px_hsl(var(--foreground)/0.06)]">
+                        <Icon className="h-[17px] w-[17px]" />
+                      </span>
+                      <span className={cn("flex min-w-0 flex-1 items-center gap-2 py-3", index > 0 && "border-t border-foreground/[0.07]")}>
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-[16px] leading-[22px] wide:text-[15px] wide:leading-5">{section.label}</span>
+                          <span className="block truncate text-[13px] leading-[18px] text-muted-foreground">{section.hint}</span>
+                        </span>
+                        <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground/60 wide:hidden" aria-hidden />
+                      </span>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          ))}
         </nav>
       </div>
     </>
