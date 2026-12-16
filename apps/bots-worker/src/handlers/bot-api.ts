@@ -179,8 +179,10 @@ export function webhookProblem(raw: string): string | null {
 async function chatFor(deps: BotApiDeps, bot: Bot, chatIdParam: unknown) {
   const chatNumber = intParam(chatIdParam, "chat_id");
   const chat = await deps.repo.getChatByNumber(bot.id, chatNumber);
-  // A bot can only write to people who started it.
+  // A bot can only write to people who started it, and haven't blocked it.
   if (!chat.ok) throw badRequest("chat not found");
+  const blocked = await deps.repo.isBlocked(bot.id, chat.value.userId);
+  if (blocked.ok && blocked.value) throw new ApiError(403, "Forbidden: bot was blocked by the user");
   return chat.value;
 }
 

@@ -23,3 +23,24 @@ answers `{"data":{"bots":[...]}}`. Without a token it answers 401.
   `apps/api-edge/src/bots-facade.ts` and the `BOTS_WORKER` binding.
 - **A leaked token**: the owner rotates it (`POST /v1/bots/{id}/token`); the
   old one stops working at once.
+
+## Reports, and suspending a bot
+
+People report bots from the messenger (the flag on a bot chat). Reports are
+rows in `bots_reports`, read by an operator:
+
+```sql
+SELECT r.created_at, b.username, r.reason
+FROM bots_reports r JOIN bots_bots b ON b.id = r.bot_id
+ORDER BY r.created_at DESC LIMIT 50;
+```
+
+To suspend a bot (its chats refuse it, its token answers 403):
+
+```sql
+UPDATE bots_bots SET status = 'suspended' WHERE username_lower = 'spammybot';
+```
+
+and back with `status = 'active'`. Run them with
+`wrangler d1 execute up-<env> --remote --command "…"` under the workspace's
+Cloudflare credentials.

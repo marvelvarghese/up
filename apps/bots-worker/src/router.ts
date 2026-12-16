@@ -21,6 +21,8 @@ import { leaveChat, listChats, pressButton, readMessages, sendMessage, startChat
 import { handleBotApi, parseBotApiPath } from "./handlers/bot-api.js";
 import { getWebhook, putWebhook } from "./handlers/owner-webhook.js";
 import { deleteKey, getAi, playground, putAi, putKey } from "./handlers/ai.js";
+import { addMcp, getAccess, listMcp, listTools, putAccess, removeMcp, report, setBlock, updateMcp } from "./handlers/tools-access.js";
+import { fetchUserPhones } from "./identity-client.js";
 import type { StreamingClient } from "./ai.js";
 
 const BOTS = "/v1/bots";
@@ -34,6 +36,12 @@ const WEBHOOK_RE = /^\/v1\/bots\/(bot_[0-9a-f]{32})\/webhook$/;
 const AI_RE = /^\/v1\/bots\/(bot_[0-9a-f]{32})\/ai$/;
 const AI_KEY_RE = /^\/v1\/bots\/(bot_[0-9a-f]{32})\/ai\/key$/;
 const AI_PLAYGROUND_RE = /^\/v1\/bots\/(bot_[0-9a-f]{32})\/ai\/playground$/;
+const MCP_RE = /^\/v1\/bots\/(bot_[0-9a-f]{32})\/mcp$/;
+const MCP_ONE_RE = /^\/v1\/bots\/(bot_[0-9a-f]{32})\/mcp\/([0-9a-f-]{36})$/;
+const MCP_TOOLS_RE = /^\/v1\/bots\/(bot_[0-9a-f]{32})\/mcp\/([0-9a-f-]{36})\/tools$/;
+const ACCESS_RE = /^\/v1\/bots\/(bot_[0-9a-f]{32})\/access$/;
+const CHAT_BLOCK_RE = /^\/v1\/bots\/chats\/(bot_[0-9a-f]{32})\/block$/;
+const CHAT_REPORT_RE = /^\/v1\/bots\/chats\/(bot_[0-9a-f]{32})\/report$/;
 const CHATS = "/v1/bots/chats";
 const CHAT_RE = /^\/v1\/bots\/chats\/(bot_[0-9a-f]{32})$/;
 const CHAT_START_RE = /^\/v1\/bots\/chats\/(bot_[0-9a-f]{32})\/start$/;
@@ -58,6 +66,9 @@ export interface RouteDeps {
   /** Tests: the Anthropic client and the key check. */
   aiClient?: (apiKey: string) => StreamingClient;
   checkKey?: (apiKey: string) => Promise<"ok" | "refused" | "unreachable">;
+  /** Tests: a person's verified numbers, and the fetch MCP tool listing uses. */
+  phonesOf?: (userId: string) => Promise<string[]>;
+  mcpFetch?: typeof fetch;
 }
 
 export async function route(request: Request, env: Env, deps: RouteDeps = {}): Promise<Response> {
@@ -120,7 +131,10 @@ export async function route(request: Request, env: Env, deps: RouteDeps = {}): P
       const chats = deps.chats ?? env.BOT_CHAT;
       const inboxes = deps.inboxes ?? env.BOT_INBOX;
       if (!chats || !inboxes) return errorResponse("internal_error", "Bot chats unavailable", 503, requestId);
-      const c = { ...d, chats, inboxes, ai, ...(deps.defer ? { defer: deps.defer } : {}) };
+      const phonesOf =
+        deps.phonesOf ?? ((userId: string) => fetchUserPhones(env.IDENTITY_WORKER, userId, requestId));
+      const c = { ...d, chats, inboxes, ai, phonesOf, ...(deps.defer ? { defer: deps.defer } : {}) };
+      const t = { ...d, secret: env.BOT_SECRETS_KEY };
       if (pathname === CHATS) return method === "GET" ? await listChats(requestId, actor, c) : methodNotAllowed(requestId);
       let cm: RegExpExecArray | null;
       if ((cm = CHAT_START_RE.exec(pathname))) {
@@ -133,6 +147,14 @@ export async function route(request: Request, env: Env, deps: RouteDeps = {}): P
       }
       if ((cm = CHAT_CALLBACK_RE.exec(pathname))) {
         return method === "POST" ? await pressButton(request, requestId, actor, cm[1]!, c) : methodNotAllowed(requestId);
+      }
+      if ((cm = CHAT_BLOCK_RE.exec(pathname))) {
+        if (method === "POST") return await setBlock(requestId, actor, cm[1]!, true, t);
+        if (method === "DELETE") return await setBlock(requestId, actor, cm[1]!, false, t);
+        return methodNotAllowed(requestId);
+      }
+      if ((cm = CHAT_REPORT_RE.exec(pathname))) {
+        return method === "POST" ? await report(request, requestId, actor, cm[1]!, t) : methodNotAllowed(requestId);
       }
       if ((cm = CHAT_RE.exec(pathname))) {
         return method === "DELETE" ? await leaveChat(requestId, actor, cm[1]!, c) : methodNotAllowed(requestId);
@@ -158,6 +180,25 @@ export async function route(request: Request, env: Env, deps: RouteDeps = {}): P
     if ((m = COMMANDS_RE.exec(pathname))) {
       if (method !== "PUT") return methodNotAllowed(requestId);
       return await setCommands(request, requestId, actor, m[1]!, d);
+    }
+    const tools = { ...d, secret: env.BOT_SECRETS_KEY, ...(deps.mcpFetch ? { mcpFetch: deps.mcpFetch } : {}) };
+    if ((m = MCP_RE.exec(pathname))) {
+      if (method === "GET") return await listMcp(requestId, actor, m[1]!, tools);
+      if (method === "POST") return await addMcp(request, requestId, actor, m[1]!, tools);
+      return methodNotAllowed(requestId);
+    }
+    if ((m = MCP_TOOLS_RE.exec(pathname))) {
+      return method === "POST" ? await listTools(requestId, actor, m[1]!, m[2]!, tools) : methodNotAllowed(requestId);
+    }
+    if ((m = MCP_ONE_RE.exec(pathname))) {
+      if (method === "PATCH") return await updateMcp(request, requestId, actor, m[1]!, m[2]!, tools);
+      if (method === "DELETE") return await removeMcp(requestId, actor, m[1]!, m[2]!, tools);
+      return methodNotAllowed(requestId);
+    }
+    if ((m = ACCESS_RE.exec(pathname))) {
+      if (method === "GET") return await getAccess(requestId, actor, m[1]!, tools);
+      if (method === "PUT") return await putAccess(request, requestId, actor, m[1]!, tools);
+      return methodNotAllowed(requestId);
     }
     if ((m = AI_RE.exec(pathname))) {
       if (method === "GET") return await getAi(requestId, actor, m[1]!, { ...d, ...ai });

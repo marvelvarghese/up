@@ -22,6 +22,8 @@ const BOT = {
 };
 
 interface BotMock {
+  blocked: boolean;
+  reports: unknown[];
   sent: unknown[];
   pressed: unknown[];
   started: unknown[];
@@ -31,7 +33,7 @@ interface BotMock {
 }
 
 async function botRoutes(context: BrowserContext): Promise<BotMock> {
-  const mock: BotMock = { sent: [], pressed: [], started: [], left: 0, queue: [] };
+  const mock: BotMock = { blocked: false, reports: [], sent: [], pressed: [], started: [], left: 0, queue: [] };
   let messages: any[] = [];
   const headers = {
     "access-control-allow-origin": "*",
@@ -83,7 +85,15 @@ async function botRoutes(context: BrowserContext): Promise<BotMock> {
         else await new Promise((r) => setTimeout(r, 300));
         return reply(route, 200, { messages: messages.filter((m) => m.id > after), latest: messages.length, rev: messages.length });
       }
-      return reply(route, 200, { messages, latest: messages.length, rev: messages.length });
+      return reply(route, 200, { messages, latest: messages.length, rev: messages.length, blocked: mock.blocked });
+    }
+    if (path === `/v1/bots/chats/${BOT_ID}/block`) {
+      mock.blocked = request.method() === "POST";
+      return reply(route, 200, { blocked: mock.blocked });
+    }
+    if (path === `/v1/bots/chats/${BOT_ID}/report`) {
+      mock.reports.push(body);
+      return reply(route, 201, { reported: true });
     }
     if (path === `/v1/bots/chats/${BOT_ID}/callback`) {
       mock.pressed.push(body);
@@ -144,6 +154,30 @@ test.describe("bot chats (up-bots BT-3)", () => {
     await page.getByRole("button", { name: "Clear chat" }).click();
     await expect.poll(() => bot.left).toBe(1);
     await expect(page).toHaveURL(new RegExp(`${HOME}$`));
+  });
+
+  test("block, unblock and report a bot (BT-7)", async ({ context, page }) => {
+    const api = new MockApi({ directory: true });
+    await api.install(context);
+    await api.signIn(context);
+    const bot = await botRoutes(context);
+    await page.goto("/");
+    await expect(page.getByTestId("first-run-notice")).toBeVisible({ timeout: 30_000 });
+    await page.getByTestId("first-run-continue").click();
+    await page.goto(`${HOME}/b/WeatherBot`);
+    await expect(page.getByTestId("bot-conversation")).toBeVisible({ timeout: 30_000 });
+
+    await page.getByTestId("bot-block").click();
+    await expect(page.getByTestId("bot-blocked")).toContainText("You blocked @WeatherBot");
+    expect(bot.blocked).toBe(true);
+    await page.getByTestId("bot-unblock").click();
+    await expect(page.getByTestId("bot-blocked")).toHaveCount(0);
+    expect(bot.blocked).toBe(false);
+
+    await page.getByTestId("bot-report").click();
+    await page.getByRole("button", { name: "Report" }).click();
+    await expect(page.getByTestId("bot-reported")).toContainText("Up's team will look at @WeatherBot");
+    expect(bot.reports).toEqual([{ reason: "Reported from the messenger as spam or abuse" }]);
   });
 
   test("a bot that doesn't exist says so", async ({ context, page }) => {

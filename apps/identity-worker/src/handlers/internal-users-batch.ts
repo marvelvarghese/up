@@ -39,6 +39,8 @@ const INTERNAL_CALLER_HEADER = "x-internal-caller";
 const ALLOWED_INTERNAL_CALLERS: ReadonlySet<string> = new Set([
   // The directory and "invited by" names (apps/membership-worker).
   "membership-worker",
+  // A person's numbers, for bots open only to listed numbers (apps/bots-worker, up-bots BT-7).
+  "bots-worker",
 ]);
 
 export interface InternalUsersBatchDeps {

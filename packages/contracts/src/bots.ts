@@ -171,6 +171,8 @@ export interface BotChatMessagesResponse {
   latest: number;
   /** The chat's revision: poll with `since` to get new, edited and deleted messages after it. */
   rev: number;
+  /** Whether the person blocked this bot (BT-7). */
+  blocked?: boolean;
 }
 
 export interface SendBotMessageRequest {
@@ -230,4 +232,78 @@ export interface UpdateBotAiRequest {
   knowledge: string;
   memoryTurns: number;
   effort: "low" | "medium" | "high";
+}
+
+// ── Tools and limits (BT-7) ──────────────────────────────────
+
+export const BOT_MCP_LIMITS = { perBot: 5, nameMax: 40, toolsMax: 100 } as const;
+
+/**
+ * Ready-made MCP connections: the URL is filled in, and when the tools are
+ * listed only the read-only ones start ticked. The owner can widen or narrow
+ * the list.
+ */
+export interface McpPreset {
+  id: string;
+  name: string;
+  url: string;
+  description: string;
+  /** Whether the server needs a token (pasted by the owner). */
+  needsToken: boolean;
+  tokenHint?: string;
+}
+
+export const MCP_PRESETS: readonly McpPreset[] = [
+  {
+    id: "deepwiki",
+    name: "DeepWiki",
+    url: "https://mcp.deepwiki.com/mcp",
+    description: "Read the documentation of public GitHub repositories.",
+    needsToken: false,
+  },
+  {
+    id: "cloudflare-docs",
+    name: "Cloudflare Docs",
+    url: "https://docs.mcp.cloudflare.com/mcp",
+    description: "Search Cloudflare's documentation.",
+    needsToken: false,
+  },
+  {
+    id: "github",
+    name: "GitHub",
+    url: "https://api.githubcopilot.com/mcp/",
+    description: "Read repositories, issues and pull requests.",
+    needsToken: true,
+    tokenHint: "A fine-grained GitHub token with read access",
+  },
+] as const;
+
+/** A tool whose name says it changes something is never ticked by default. */
+export const WRITE_TOOL_RE = /(create|update|delete|remove|send|write|post|put|patch|edit|merge|push|close|add|set|assign|move|archive|publish|upload|run|execute|trigger|cancel|approve|invite|transfer|pay)/i;
+
+export function looksReadOnly(toolName: string): boolean {
+  return !WRITE_TOOL_RE.test(toolName);
+}
+
+export interface BotMcpView {
+  id: string;
+  name: string;
+  url: string;
+  preset: string | null;
+  hasToken: boolean;
+  allowedTools: string[];
+  enabled: boolean;
+}
+
+export interface McpToolInfo {
+  name: string;
+  description: string;
+  readOnly: boolean;
+}
+
+export interface BotAccessView {
+  access: BotAccess;
+  phones: string[];
+  perMinute: number;
+  perDay: number;
 }

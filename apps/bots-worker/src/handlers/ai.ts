@@ -25,6 +25,7 @@ import { errorResponse, readJsonObject, successResponse, validationError } from 
 import { parseBotPublicId } from "../ids.js";
 import { CHAT_ORIGIN } from "../objects.js";
 import { chatStub } from "./chats.js";
+import { mcpForReply } from "./tools-access.js";
 import type { Actor } from "./registry.js";
 
 export interface AiDeps {
@@ -148,7 +149,12 @@ export async function playground(request: Request, requestId: string, actor: Act
   if (!ai.ok) return oops(requestId);
   if (!ai.value.key || !deps.secret) return errorResponse("ai_key_missing", "Add an Anthropic API key first", 412, requestId);
   const apiKey = await unwrapApiKey(deps.secret, bot.id, ai.value.key);
-  const outcome = await streamReply((deps.client ?? anthropicClient)(apiKey), buildRequest(ai.value, bot.displayName, history), async () => undefined);
+  const mcp = await mcpForReply(deps.repo, deps.secret, bot.id);
+  const outcome = await streamReply(
+    (deps.client ?? anthropicClient)(apiKey),
+    buildRequest(ai.value, bot.displayName, history, mcp),
+    async () => undefined,
+  );
   if (outcome.kind === "failed") {
     await deps.repo.setAiError(bot.id, outcome.error, deps.now());
     return errorResponse("ai_failed", outcome.error, 502, requestId);
@@ -204,9 +210,10 @@ export async function answerWithAi(
   if (!placeholder) return;
 
   const apiKey = await unwrapApiKey(deps.secret, bot.id, ai.value.key);
+  const mcp = await mcpForReply(deps.repo, deps.secret, bot.id);
   const outcome = await streamReply(
     (deps.client ?? anthropicClient)(apiKey),
-    buildRequest(ai.value, bot.displayName, messages),
+    buildRequest(ai.value, bot.displayName, messages, mcp),
     (partial) => edit(deps.chats, bot, userId, placeholder.id, partial),
   );
   const reply = outcome.kind === "answered" ? outcome.text : outcome.kind === "refused" ? REFUSED : UNAVAILABLE;

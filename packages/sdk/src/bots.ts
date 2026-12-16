@@ -18,6 +18,10 @@ import type {
   BotWebhookInfo,
   BotAiView,
   UpdateBotAiRequest,
+  BotAccessView,
+  BotMcpView,
+  McpPreset,
+  McpToolInfo,
 } from "@saas/contracts/bots";
 import type { BinaryResponse, RequestOptions, Transport } from "./transport.js";
 
@@ -193,6 +197,67 @@ export class BotsClient {
   playground(botId: string, messages: { from: "user" | "bot"; text: string }[], opts: RequestOptions = {}): Promise<{ reply: string }> {
     return this.transport.request<{ reply: string }>(
       { method: "POST", path: `/v1/bots/${encodeURIComponent(botId)}/ai/playground`, body: { messages } },
+      opts,
+    );
+  }
+
+  // ── Tools and limits (BT-7) ─────────────────────────────────
+
+  listMcp(botId: string, opts: RequestOptions = {}): Promise<{ connections: BotMcpView[]; presets: McpPreset[] }> {
+    return this.transport.request({ method: "GET", path: `/v1/bots/${encodeURIComponent(botId)}/mcp` }, opts);
+  }
+
+  addMcp(
+    botId: string,
+    input: { name?: string; url?: string; preset?: string; token?: string; allowedTools?: string[] },
+    opts: RequestOptions = {},
+  ): Promise<{ connection: BotMcpView }> {
+    return this.transport.request({ method: "POST", path: `/v1/bots/${encodeURIComponent(botId)}/mcp`, body: input }, opts);
+  }
+
+  updateMcp(
+    botId: string,
+    mcpId: string,
+    input: { name?: string; url?: string; token?: string | null; allowedTools?: string[]; enabled?: boolean },
+    opts: RequestOptions = {},
+  ): Promise<{ connection: BotMcpView }> {
+    return this.transport.request(
+      { method: "PATCH", path: `/v1/bots/${encodeURIComponent(botId)}/mcp/${encodeURIComponent(mcpId)}`, body: input },
+      opts,
+    );
+  }
+
+  removeMcp(botId: string, mcpId: string, opts: RequestOptions = {}): Promise<{ removed: true }> {
+    return this.transport.request({ method: "DELETE", path: `/v1/bots/${encodeURIComponent(botId)}/mcp/${encodeURIComponent(mcpId)}` }, opts);
+  }
+
+  /** The server's tools, as Up's bots worker lists them (read-only ones marked). */
+  listMcpTools(botId: string, mcpId: string, opts: RequestOptions = {}): Promise<{ tools: McpToolInfo[] }> {
+    return this.transport.request(
+      { method: "POST", path: `/v1/bots/${encodeURIComponent(botId)}/mcp/${encodeURIComponent(mcpId)}/tools` },
+      opts,
+    );
+  }
+
+  getAccess(botId: string, opts: RequestOptions = {}): Promise<BotAccessView> {
+    return this.transport.request({ method: "GET", path: `/v1/bots/${encodeURIComponent(botId)}/access` }, opts);
+  }
+
+  setAccess(botId: string, input: BotAccessView, opts: RequestOptions = {}): Promise<BotAccessView> {
+    return this.transport.request({ method: "PUT", path: `/v1/bots/${encodeURIComponent(botId)}/access`, body: input }, opts);
+  }
+
+  block(botId: string, opts: RequestOptions = {}): Promise<{ blocked: boolean }> {
+    return this.transport.request({ method: "POST", path: `/v1/bots/chats/${encodeURIComponent(botId)}/block` }, opts);
+  }
+
+  unblock(botId: string, opts: RequestOptions = {}): Promise<{ blocked: boolean }> {
+    return this.transport.request({ method: "DELETE", path: `/v1/bots/chats/${encodeURIComponent(botId)}/block` }, opts);
+  }
+
+  report(botId: string, reason: string, opts: RequestOptions = {}): Promise<{ reported: true }> {
+    return this.transport.request(
+      { method: "POST", path: `/v1/bots/chats/${encodeURIComponent(botId)}/report`, body: { reason } },
       opts,
     );
   }

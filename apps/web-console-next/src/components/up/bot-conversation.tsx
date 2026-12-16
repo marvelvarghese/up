@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Bot as BotIcon, ExternalLink, Info, SendHorizontal, Trash2 } from "lucide-react";
+import { Ban, Bot as BotIcon, ExternalLink, Flag, Info, SendHorizontal, Trash2 } from "lucide-react";
 import type { BotButton, BotChatMessage, PublicBot } from "@saas/contracts/bots";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { wrap } from "@/lib/api";
@@ -121,6 +121,9 @@ export function BotConversationPane({ username, backHref }: { username: string; 
   const [pressing, setPressing] = React.useState<string | null>(null);
   const [problem, setProblem] = React.useState<string | null>(null);
   const [confirmClear, setConfirmClear] = React.useState(false);
+  const [blocked, setBlocked] = React.useState(false);
+  const [reporting, setReporting] = React.useState(false);
+  const [reported, setReported] = React.useState(false);
   const rev = React.useRef(0);
   const endRef = React.useRef<HTMLDivElement>(null);
   const name = user.displayName ?? undefined;
@@ -149,6 +152,7 @@ export function BotConversationPane({ username, backHref }: { username: string; 
       const first = await wrap(() => client.bots.messages(bot.id, { limit: 50 }));
       if (stopped) return;
       setMessages(first.ok ? first.data.messages : []);
+      if (first.ok) setBlocked(Boolean(first.data.blocked));
       if (first.ok) rev.current = first.data.rev;
       while (!stopped) {
         if (typeof document !== "undefined" && document.visibilityState === "hidden") {
@@ -181,7 +185,10 @@ export function BotConversationPane({ username, backHref }: { username: string; 
     setProblem(null);
     const sent = await wrap(() => client.bots.send(bot.id, { text: body, ...(name ? { name } : {}) }));
     setSending(false);
-    if (!sent.ok) return setProblem(sent.error.code === "network_error" ? "Couldn't reach Up. Try again." : sent.error.message);
+    if (!sent.ok) {
+      if (sent.error.code === "bot_blocked") setBlocked(true);
+      return setProblem(sent.error.code === "network_error" ? "Couldn't reach Up. Try again." : sent.error.message);
+    }
     setText("");
     merge([sent.data.message]);
     void qc.invalidateQueries({ queryKey: qk.botChats() });
@@ -244,6 +251,29 @@ export function BotConversationPane({ username, backHref }: { username: string; 
         </span>
         <button
           type="button"
+          aria-label={blocked ? "Unblock bot" : "Block bot"}
+          title={blocked ? "Unblock" : "Block"}
+          onClick={() => {
+            const act = blocked ? client.bots.unblock(bot.id) : client.bots.block(bot.id);
+            void act.then((r) => setBlocked(r.blocked)).catch(() => setProblem("Couldn't change that. Try again."));
+          }}
+          data-testid="bot-block"
+          className="grid h-9 w-9 place-items-center rounded-full text-muted-foreground hover:bg-up-row hover:text-foreground"
+        >
+          <Ban className="h-4 w-4" />
+        </button>
+        <button
+          type="button"
+          aria-label="Report bot"
+          title="Report"
+          onClick={() => setReporting(true)}
+          data-testid="bot-report"
+          className="grid h-9 w-9 place-items-center rounded-full text-muted-foreground hover:bg-up-row hover:text-foreground"
+        >
+          <Flag className="h-4 w-4" />
+        </button>
+        <button
+          type="button"
           aria-label="Clear chat"
           onClick={() => setConfirmClear(true)}
           data-testid="bot-clear"
@@ -299,7 +329,24 @@ export function BotConversationPane({ username, backHref }: { username: string; 
           {problem}
         </p>
       )}
-      {messages !== null && messages.length === 0 ? (
+      {reported && (
+        <p className="px-4 pb-1 text-xs text-muted-foreground" data-testid="bot-reported">
+          Thanks. Up's team will look at @{bot.username}.
+        </p>
+      )}
+      {blocked ? (
+        <div className="border-t bg-up-pane p-3 text-center text-sm" data-testid="bot-blocked">
+          <p className="mb-2 text-muted-foreground">You blocked @{bot.username}. It can't message you.</p>
+          <button
+            type="button"
+            onClick={() => void client.bots.unblock(bot.id).then((r) => setBlocked(r.blocked))}
+            className="h-10 rounded-full bg-up-accent px-6 font-medium text-up-accent-foreground"
+            data-testid="bot-unblock"
+          >
+            Unblock
+          </button>
+        </div>
+      ) : messages !== null && messages.length === 0 ? (
         <div className="border-t bg-up-pane p-3">
           <button
             type="button"
@@ -364,6 +411,17 @@ export function BotConversationPane({ username, backHref }: { username: string; 
           </form>
         </div>
       )}
+      <ConfirmDialog
+        open={reporting}
+        onOpenChange={setReporting}
+        title={`Report @${bot.username}?`}
+        description="Up's team is told this bot is spam or abuse, with no messages. You can also block it."
+        confirmLabel="Report"
+        destructive
+        onConfirm={() =>
+          void client.bots.report(bot.id, "Reported from the messenger as spam or abuse").then(() => setReported(true), () => setProblem("Couldn't send the report. Try again."))
+        }
+      />
       <ConfirmDialog
         open={confirmClear}
         onOpenChange={setConfirmClear}

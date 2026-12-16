@@ -19,6 +19,7 @@ spec:
     - "apps/web-console-next/**"
     - "apps/admin-worker/**"
     - "tasks/BT-7.TaskContract.yaml"
+    - "apps/identity-worker/**"
   doneWhen:
     - "the Messages API request carries only allowlisted MCP tools"
     - "presets come read-only"

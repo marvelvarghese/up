@@ -66,7 +66,28 @@ export async function unwrapApiKey(secret: string, botId: string, key: { ciphert
 }
 
 /** The Messages API request for one reply. Exported so the tests can read it. */
-export function buildRequest(ai: BotAi, displayName: string, history: BotChatMessage[]): Anthropic.Beta.Messages.MessageCreateParamsStreaming {
+export interface McpForReply {
+  name: string;
+  url: string;
+  token: string | null;
+  allowedTools: string[];
+}
+
+/** A name the MCP connector accepts, unique within the request. */
+function serverName(name: string, taken: Set<string>): string {
+  let base = name.toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "") || "server";
+  let candidate = base;
+  for (let i = 2; taken.has(candidate); i++) candidate = `${base}-${i}`;
+  taken.add(candidate);
+  return candidate;
+}
+
+export function buildRequest(
+  ai: BotAi,
+  displayName: string,
+  history: BotChatMessage[],
+  mcp: McpForReply[] = [],
+): Anthropic.Beta.Messages.MessageCreateParamsStreaming {
   const system: Anthropic.Beta.Messages.BetaTextBlockParam[] = [
     {
       type: "text",
@@ -98,6 +119,14 @@ export function buildRequest(ai: BotAi, displayName: string, history: BotChatMes
   while (messages.length > 0 && messages[messages.length - 1]!.role === "assistant") messages.pop();
 
   const fallbackable = ai.model !== "claude-haiku-5-5";
+  // MCP tools (BT-7): each connection is a server the connector reaches, and
+  // only the owner's allowed tools exist on it (the rest are disabled).
+  const taken = new Set<string>();
+  const servers = mcp.map((m) => ({ ...m, as: serverName(m.name, taken) }));
+  const betas = [
+    ...(fallbackable ? ["server-side-fallback-2026-07-01"] : []),
+    ...(servers.length > 0 ? ["mcp-client-2025-11-20"] : []),
+  ];
   return {
     model: ai.model,
     max_tokens: AI_LIMITS.maxTokens,
@@ -106,8 +135,25 @@ export function buildRequest(ai: BotAi, displayName: string, history: BotChatMes
     messages,
     thinking: { type: "adaptive" },
     output_config: { effort: ai.effort },
+    ...(betas.length > 0 ? { betas } : {}),
     // A refused turn is retried on the model's own default fallback, server-side.
-    ...(fallbackable ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),
+    ...(fallbackable ? { fallbacks: "default" as const } : {}),
+    ...(servers.length > 0
+      ? {
+          mcp_servers: servers.map((m) => ({
+            type: "url" as const,
+            url: m.url,
+            name: m.as,
+            ...(m.token ? { authorization_token: m.token } : {}),
+          })),
+          tools: servers.map((m) => ({
+            type: "mcp_toolset" as const,
+            mcp_server_name: m.as,
+            default_config: { enabled: false },
+            configs: Object.fromEntries(m.allowedTools.map((tool) => [tool, { enabled: true }])),
+          })),
+        }
+      : {}),
   };
 }
 

@@ -1,14 +1,21 @@
 import * as React from "react";
-import type { BotAiView, BotWebhookInfo, OwnedBot, BotCommand } from "@saas/contracts/bots";
+import type { BotAccessView, BotAiView, BotMcpView, BotWebhookInfo, McpPreset, McpToolInfo, OwnedBot, BotCommand } from "@saas/contracts/bots";
 import type { Up } from "@saas/sdk";
 import { client, codeOf, problemOf, saveToken, savedToken, where } from "./api";
 
 // ── Routing: #/ (my bots), #/new, #/bot/<id>/<tab> ────────────────────────
 
 type Route = { page: "bots" } | { page: "new" } | { page: "bot"; id: string; tab: Tab };
-const TABS = ["overview", "commands", "behaviour", "token"] as const;
+const TABS = ["overview", "commands", "behaviour", "tools", "access", "token"] as const;
 type Tab = (typeof TABS)[number];
-const TAB_LABELS: Record<Tab, string> = { overview: "Profile", commands: "Commands", behaviour: "Behaviour", token: "Token" };
+const TAB_LABELS: Record<Tab, string> = {
+  overview: "Profile",
+  commands: "Commands",
+  behaviour: "Behaviour",
+  tools: "Tools",
+  access: "Access",
+  token: "Token",
+};
 
 function parseRoute(hash: string): Route {
   const parts = hash.replace(/^#\/?/, "").split("/").filter(Boolean);
@@ -695,6 +702,216 @@ function AiBehaviour({ up, bot }: { up: Up; bot: OwnedBot }) {
   );
 }
 
+/** MCP connections an AI bot may use, each restricted to the tools ticked here (BT-7). */
+function Tools({ up, bot }: { up: Up; bot: OwnedBot }) {
+  const [connections, setConnections] = React.useState<BotMcpView[] | null>(null);
+  const [presets, setPresets] = React.useState<McpPreset[]>([]);
+  const [tools, setTools] = React.useState<Record<string, McpToolInfo[]>>({});
+  const [problem, setProblem] = React.useState<string | null>(null);
+  const [name, setName] = React.useState("");
+  const [url, setUrl] = React.useState("");
+  const [token, setToken] = React.useState("");
+  const [preset, setPreset] = React.useState<string>("");
+
+  const load = React.useCallback(() => {
+    up.bots.listMcp(bot.id).then(
+      (r) => {
+        setConnections(r.connections);
+        setPresets(r.presets);
+      },
+      (err) => setProblem(problemOf(err)),
+    );
+  }, [up, bot.id]);
+  React.useEffect(load, [load]);
+
+  if (bot.kind !== "ai") {
+    return <section className="muted" data-testid="studio-tools">Tools are for AI bots. A bot with code calls whatever it likes from your own server.</section>;
+  }
+  if (!connections) return <section className="muted">{problem ?? "Loading…"}</section>;
+
+  const chosen = presets.find((p) => p.id === preset);
+  const add = async () => {
+    setProblem(null);
+    try {
+      const r = await up.bots.addMcp(bot.id, {
+        ...(chosen ? { preset: chosen.id } : { name: name.trim(), url: url.trim() }),
+        ...(token.trim() ? { token: token.trim() } : {}),
+      });
+      setName("");
+      setUrl("");
+      setToken("");
+      setPreset("");
+      load();
+      await fetchTools(r.connection, true);
+    } catch (err) {
+      setProblem(problemOf(err));
+    }
+  };
+
+  /** Lists the server's tools; on a new connection, ticks the read-only ones. */
+  const fetchTools = async (c: BotMcpView, tickReadOnly = false) => {
+    setProblem(null);
+    try {
+      const r = await up.bots.listMcpTools(bot.id, c.id);
+      setTools((t) => ({ ...t, [c.id]: r.tools }));
+      if (tickReadOnly && c.allowedTools.length === 0) {
+        await up.bots.updateMcp(bot.id, c.id, { allowedTools: r.tools.filter((tool) => tool.readOnly).map((tool) => tool.name) });
+        load();
+      }
+    } catch (err) {
+      setProblem(problemOf(err));
+    }
+  };
+
+  const toggle = async (c: BotMcpView, tool: string, on: boolean) => {
+    const allowedTools = on ? [...c.allowedTools, tool] : c.allowedTools.filter((t) => t !== tool);
+    await up.bots.updateMcp(bot.id, c.id, { allowedTools });
+    load();
+  };
+
+  return (
+    <section data-testid="studio-tools">
+      <p className="muted">
+        MCP servers give the bot tools: searching docs, reading a repository. Claude reaches them through Anthropic, with the token you give. Only
+        the tools you tick exist for the bot, and anyone who can talk to the bot can make it use them, so tick only what anyone may use.
+      </p>
+      {connections.map((c) => (
+        <div key={c.id} className="token" data-testid="studio-mcp">
+          <div className="row">
+            <strong className="grow">
+              {c.name} <span className="muted small">{c.url}</span>
+            </strong>
+            <label className="small">
+              <input type="checkbox" checked={c.enabled} onChange={(e) => void up.bots.updateMcp(bot.id, c.id, { enabled: e.target.checked }).then(load)} /> On
+            </label>
+            <button type="button" className="secondary" onClick={() => void fetchTools(c)} data-testid="studio-mcp-list">
+              List tools
+            </button>
+            <button type="button" className="link" onClick={() => void up.bots.removeMcp(bot.id, c.id).then(load)}>
+              Remove
+            </button>
+          </div>
+          <p className="small muted">
+            {c.allowedTools.length === 0 ? "No tools allowed yet: the bot can't use this server." : `Allowed: ${c.allowedTools.join(", ")}`}
+            {c.hasToken ? " · token set" : ""}
+          </p>
+          {tools[c.id] && (
+            <ul className="toollist">
+              {tools[c.id]!.map((tool) => (
+                <li key={tool.name}>
+                  <label>
+                    <input type="checkbox" checked={c.allowedTools.includes(tool.name)} onChange={(e) => void toggle(c, tool.name, e.target.checked)} />{" "}
+                    <code>{tool.name}</code> {!tool.readOnly && <span className="warn">changes things</span>}{" "}
+                    <span className="muted small">{tool.description}</span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      ))}
+      {connections.length < 5 && (
+        <>
+          <h2>Add a server</h2>
+          <Field label="Ready-made" hint={chosen ? chosen.description : "Or choose none and give your own server's address."}>
+            <select value={preset} onChange={(e) => setPreset(e.target.value)} data-testid="studio-mcp-preset">
+              <option value="">My own server</option>
+              {presets.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+          {!chosen && (
+            <div className="row">
+              <input placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} maxLength={40} />
+              <input className="grow" placeholder="https://mcp.example.com/mcp" value={url} onChange={(e) => setUrl(e.target.value)} />
+            </div>
+          )}
+          {(!chosen || chosen.needsToken) && (
+            <Field label="Token" hint={chosen?.tokenHint ?? "If the server needs one. Stored encrypted, never shown again."}>
+              <input type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} />
+            </Field>
+          )}
+          <button type="button" onClick={() => void add()} disabled={!chosen && (!name.trim() || !url.trim())} data-testid="studio-mcp-add">
+            Add
+          </button>
+        </>
+      )}
+      <Problem message={problem} />
+    </section>
+  );
+}
+
+/** Who may use the bot, and how much each person may send it (BT-7). */
+function Access({ up, bot }: { up: Up; bot: OwnedBot }) {
+  const [access, setAccess] = React.useState<BotAccessView | null>(null);
+  const [phones, setPhones] = React.useState("");
+  const [problem, setProblem] = React.useState<string | null>(null);
+  const [saved, setSaved] = React.useState(false);
+  React.useEffect(() => {
+    up.bots.getAccess(bot.id).then(
+      (r) => {
+        setAccess(r);
+        setPhones(r.phones.join("\n"));
+      },
+      (err) => setProblem(problemOf(err)),
+    );
+  }, [up, bot.id]);
+  if (!access) return <section className="muted">{problem ?? "Loading…"}</section>;
+  const save = async () => {
+    setProblem(null);
+    setSaved(false);
+    try {
+      const r = await up.bots.setAccess(bot.id, {
+        ...access,
+        phones: phones
+          .split(/[\n,]+/)
+          .map((p) => p.trim())
+          .filter(Boolean),
+      });
+      setAccess(r);
+      setPhones(r.phones.join("\n"));
+      setSaved(true);
+    } catch (err) {
+      setProblem(problemOf(err));
+    }
+  };
+  return (
+    <section data-testid="studio-access">
+      <fieldset className="choice">
+        <legend className="label">Who can use @{bot.username}</legend>
+        <label>
+          <input type="radio" checked={access.access === "everyone"} onChange={() => setAccess({ ...access, access: "everyone" })} /> Anyone on Up
+        </label>
+        <label>
+          <input type="radio" checked={access.access === "listed"} onChange={() => setAccess({ ...access, access: "listed" })} data-testid="studio-access-listed" /> Only these numbers (and you)
+        </label>
+      </fieldset>
+      {access.access === "listed" && (
+        <Field label="Mobile numbers" hint="One per line, with the country code. They can use the bot once they sign in to Up with that number.">
+          <textarea rows={5} value={phones} onChange={(e) => setPhones(e.target.value)} data-testid="studio-access-phones" />
+        </Field>
+      )}
+      <div className="row">
+        <Field label="Messages a minute, per person">
+          <input type="number" min={1} max={60} value={access.perMinute} onChange={(e) => setAccess({ ...access, perMinute: Number(e.target.value) })} />
+        </Field>
+        <Field label="Messages a day, per person">
+          <input type="number" min={1} max={1000} value={access.perDay} onChange={(e) => setAccess({ ...access, perDay: Number(e.target.value) })} />
+        </Field>
+      </div>
+      <p className="hint">Limits protect your API key's spend. They don't apply to you.</p>
+      <Problem message={problem} />
+      <button type="button" onClick={() => void save()} data-testid="studio-access-save">
+        Save
+      </button>
+      {saved && <span className="muted"> Saved.</span>}
+    </section>
+  );
+}
+
 function Token({ up, bot, onDeleted }: { up: Up; bot: OwnedBot; onDeleted: () => void }) {
   const [token, setToken] = React.useState<string | null>(null);
   const [problem, setProblem] = React.useState<string | null>(null);
@@ -772,6 +989,8 @@ function BotPage({ up, id, tab }: { up: Up; id: string; tab: Tab }) {
       {tab === "overview" && <Overview up={up} bot={bot} onChange={setBot} />}
       {tab === "commands" && <Commands up={up} bot={bot} onChange={setBot} />}
       {tab === "behaviour" && <Behaviour up={up} bot={bot} />}
+      {tab === "tools" && <Tools up={up} bot={bot} />}
+      {tab === "access" && <Access up={up} bot={bot} />}
       {tab === "token" && <Token up={up} bot={bot} onDeleted={() => go("#/")} />}
     </main>
   );
