@@ -65,6 +65,7 @@ import { ReceiveTransferPanel, SendTransferPanel } from "./transfer-settings";
 import { phoneOfInvitationAddress } from "@saas/contracts/auth";
 import { PhotoCropDialog, usePicturePicker } from "./photo-crop";
 import { DetailHeader } from "./conversation";
+import { useNavStyle } from "./nav";
 import { OnlyCopyWarning } from "./device-gate";
 import { useDevice } from "./device-provider";
 import { InviteDialog } from "./invite-dialog";
@@ -82,7 +83,6 @@ const SECTION_ICON: Record<SettingsSection, React.ComponentType<{ className?: st
   about: Info,
 };
 
-/** The left pane while settings are open: who you are, then the sections. */
 /** The settings menu in groups: you, your chats, the app. Every section is in exactly one. */
 export const SETTINGS_GROUPS: readonly (readonly SettingsSection[])[] = [
   ["profile", "devices", "notifications"],
@@ -90,8 +90,28 @@ export const SETTINGS_GROUPS: readonly (readonly SettingsSection[])[] = [
   ["appearance", "about"],
 ];
 
+/** Each group's heading, in the same order (UP-24). */
+export const SETTINGS_GROUP_TITLES = ["Account", "Chats and people", "App"] as const;
+
+/**
+ * Apple's settings put each row's icon on a small coloured tile (UP-24). The
+ * 600 shades keep the white icon at 3:1 or better.
+ */
+const SECTION_TILE: Record<SettingsSection, string> = {
+  profile: "bg-sky-600",
+  devices: "bg-indigo-600",
+  notifications: "bg-red-600",
+  backup: "bg-emerald-600",
+  workspace: "bg-orange-600",
+  appearance: "bg-fuchsia-600",
+  about: "bg-slate-500",
+};
+
+/** The left pane while settings are open: who you are, then the sections. */
 export function SettingsMenuPane({ active }: { active: SettingsSection | null }) {
   const { org, user } = useWorkspace();
+  const style = useNavStyle();
+  const ios = style === "ios";
   const self = { userId: user.id, displayName: user.displayName, email: user.email, photo: user.photo ?? null };
   return (
     <>
@@ -105,49 +125,88 @@ export function SettingsMenuPane({ active }: { active: SettingsSection | null })
           <ArrowLeft className="h-5 w-5" />
         </Link>
       </header>
-      <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto px-3 pb-6" data-testid="settings-menu">
-        <h1 className="px-1 pb-3 pt-1 text-[28px] font-bold leading-[34px] tracking-[-0.02em] wide:text-[22px] wide:leading-7">Settings</h1>
-        {/* Grouped, as a phone's own settings are (UP-21): you, then your chats, then the app. */}
-        <div className="flex items-center gap-3 rounded-2xl bg-up-row/70 px-3 py-3">
+      {/*
+        Drawn as each platform draws its own settings (UP-24): on Apple's, a
+        large title and plain rows with coloured icon tiles under small
+        capitals; on Android, Material's list, two lines a row under a heading
+        in the accent colour. Neither puts the rows in cards.
+      */}
+      <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto pb-6" data-testid="settings-menu" data-style={style}>
+        <h1
+          className={cn(
+            "px-4 pb-2 pt-1 font-bold tracking-[-0.02em] wide:text-[22px] wide:leading-7",
+            ios ? "text-[34px] leading-[41px]" : "text-[22px] font-semibold leading-7 tracking-normal",
+          )}
+        >
+          Settings
+        </h1>
+        <Link
+          href={settingsPath(org.slug, "profile")}
+          data-testid="settings-menu-profile"
+          className="flex items-center gap-4 px-4 py-3 outline-none transition-colors hover:bg-up-row focus-visible:bg-up-accent-soft"
+        >
           <PersonAvatar person={self} size="lg" />
-          <div className="min-w-0">
-            <div className="truncate text-[16px] font-semibold leading-[22px]">{personName(self)}</div>
-            <div className="truncate text-[13px] leading-5 text-muted-foreground" data-testid="settings-menu-about">{user.about?.trim() || user.email}</div>
-          </div>
-        </div>
-        <nav aria-label="Settings sections" className="mt-4 space-y-4">
-          {SETTINGS_GROUPS.map((group) => (
-            <ul key={group.join()} className="overflow-hidden rounded-2xl bg-up-row/70">
-              {group.map((id, index) => {
-                const section = SETTINGS_SECTIONS.find((item) => item.id === id)!;
-                const Icon = SECTION_ICON[section.id];
-                const current = active === section.id;
-                return (
-                  <li key={section.id}>
-                    <Link
-                      href={settingsPath(org.slug, section.id)}
-                      data-testid={`settings-link-${section.id}`}
-                      aria-current={current ? "page" : undefined}
-                      className={cn(
-                        "flex items-center gap-3 px-3 outline-none transition-colors focus-visible:bg-up-accent-soft",
-                        current ? "wide:bg-up-accent-soft" : "hover:bg-up-row",
-                      )}
-                    >
-                      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-up-pane text-up-accent shadow-[0_0_0_1px_hsl(var(--foreground)/0.06)]">
-                        <Icon className="h-[17px] w-[17px]" />
-                      </span>
-                      <span className={cn("flex min-w-0 flex-1 items-center gap-2 py-3", index > 0 && "border-t border-foreground/[0.07]")}>
-                        <span className="min-w-0 flex-1">
-                          <span className="block text-[16px] leading-[22px] wide:text-[15px] wide:leading-5">{section.label}</span>
-                          <span className="block truncate text-[13px] leading-[18px] text-muted-foreground">{section.hint}</span>
-                        </span>
-                        <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground/60 wide:hidden" aria-hidden />
-                      </span>
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[18px] font-semibold leading-6">{personName(self)}</span>
+            <span className="block truncate text-[14px] leading-5 text-muted-foreground" data-testid="settings-menu-about">{user.about?.trim() || user.email}</span>
+          </span>
+          {ios && <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground/60 wide:hidden" aria-hidden />}
+        </Link>
+        <nav aria-label="Settings sections">
+          {SETTINGS_GROUPS.map((group, groupIndex) => (
+            <section key={group.join()} aria-labelledby={`settings-group-${groupIndex}`}>
+              <h2
+                id={`settings-group-${groupIndex}`}
+                className={cn(
+                  "px-4 pb-1.5",
+                  ios
+                    ? "pt-5 text-[13px] font-medium uppercase tracking-[0.04em] text-muted-foreground"
+                    : "pt-4 text-[14px] font-semibold text-up-accent",
+                )}
+              >
+                {SETTINGS_GROUP_TITLES[groupIndex]}
+              </h2>
+              <ul>
+                {group.map((id, index) => {
+                  const section = SETTINGS_SECTIONS.find((item) => item.id === id)!;
+                  const Icon = SECTION_ICON[section.id];
+                  const current = active === section.id;
+                  return (
+                    <li key={section.id}>
+                      <Link
+                        href={settingsPath(org.slug, section.id)}
+                        data-testid={`settings-link-${section.id}`}
+                        aria-current={current ? "page" : undefined}
+                        className={cn(
+                          "flex items-center outline-none transition-colors focus-visible:bg-up-accent-soft",
+                          ios ? "gap-3.5 pl-4" : "gap-4 px-4",
+                          current ? "wide:bg-up-accent-soft" : "hover:bg-up-row",
+                        )}
+                      >
+                        {ios ? (
+                          <span className={cn("grid h-[30px] w-[30px] shrink-0 place-items-center rounded-lg text-white", SECTION_TILE[section.id])}>
+                            <Icon className="h-[18px] w-[18px]" />
+                          </span>
+                        ) : (
+                          <Icon className="h-6 w-6 shrink-0 text-muted-foreground" />
+                        )}
+                        {ios ? (
+                          <span className={cn("flex min-h-12 min-w-0 flex-1 items-center gap-2 pr-4", index > 0 && "border-t border-foreground/[0.08]")}>
+                            <span className="min-w-0 flex-1 truncate text-[16px] leading-[22px] wide:text-[15px]">{section.label}</span>
+                            <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground/60 wide:hidden" aria-hidden />
+                          </span>
+                        ) : (
+                          <span className="flex min-h-[72px] min-w-0 flex-1 flex-col justify-center gap-0.5 py-2">
+                            <span className="block text-[16px] leading-6">{section.label}</span>
+                            <span className="block truncate text-[14px] leading-5 text-muted-foreground">{section.hint}</span>
+                          </span>
+                        )}
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
           ))}
         </nav>
       </div>

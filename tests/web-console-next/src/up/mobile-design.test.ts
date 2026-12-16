@@ -1,6 +1,6 @@
 // UP-21: the chat list's line about how messages travel, and the grouped settings menu.
 import { describeLink } from "@web-console-next/components/up/link-state";
-import { SETTINGS_GROUPS } from "@web-console-next/components/up/settings";
+import { SETTINGS_GROUP_TITLES, SETTINGS_GROUPS } from "@web-console-next/components/up/settings";
 import { SETTINGS_SECTIONS } from "@web-console-next/lib/up/routes";
 
 describe("describeLink", () => {
@@ -32,5 +32,12 @@ describe("describeLink", () => {
 describe("SETTINGS_GROUPS", () => {
   it("puts every settings section in exactly one group, in the menu's order", () => {
     expect(SETTINGS_GROUPS.flat()).toEqual(SETTINGS_SECTIONS.map((section) => section.id));
+  });
+});
+
+describe("SETTINGS_GROUP_TITLES (UP-24)", () => {
+  it("names every group once", () => {
+    expect(SETTINGS_GROUP_TITLES).toHaveLength(SETTINGS_GROUPS.length);
+    expect(new Set(SETTINGS_GROUP_TITLES).size).toBe(SETTINGS_GROUP_TITLES.length);
   });
 });

@@ -1847,3 +1847,13 @@ Settings is the third tab (UP-21 kept it behind the avatar; the avatar still
 opens it). The settings menu shows the tab bar and, on a phone, no back
 arrow; wide screens keep the rail and the arrow. Unread counts use the
 platform's red badge. Screenshots: `design/up23-native-nav/`.
+
+## UP-24: settings drawn as each platform draws its own
+
+The settings menu loses UP-21's grouped cards. On Apple's devices it has a
+34 px large title, then plain rows on the pane, each with its icon on a small
+coloured tile and a hairline between rows, under small-capital headings. On
+Android it is Material's list: a 24 px icon, the section's name and its hint
+on two lines, under headings in the accent colour, with no dividers. The
+groups are headed Account, Chats and people, and App. The profile row at the
+top opens Profile. Screenshots: `design/up24-native-settings/`.

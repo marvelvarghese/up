@@ -592,6 +592,9 @@ test.describe("at 390 px", () => {
     await shot(page, "phone-about");
     await page.getByTestId("back").click();
     await expect(page.getByTestId("settings-menu")).toBeVisible();
+    // Settings as the platform draws its own (UP-24): headed groups, no cards.
+    await expect(page.getByTestId("settings-menu")).toHaveAttribute("data-style", appleUserAgent ? "ios" : "android");
+    await expect(page.getByTestId("settings-menu").getByRole("heading", { level: 2 })).toHaveText(["Account", "Chats and people", "App"]);
     // On a phone, Settings is a tab (UP-23): no back arrow, the tab bar instead.
     await expect(page.getByTestId("settings-back")).toBeHidden();
     await expect(page.getByTestId("tab-settings")).toHaveAttribute("aria-current", "page");
