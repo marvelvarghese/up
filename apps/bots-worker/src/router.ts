@@ -23,6 +23,9 @@ import { getWebhook, putWebhook } from "./handlers/owner-webhook.js";
 import { deleteKey, getAi, playground, putAi, putKey } from "./handlers/ai.js";
 import { addMcp, getAccess, listMcp, listTools, putAccess, removeMcp, report, setBlock, updateMcp } from "./handlers/tools-access.js";
 import { fetchUserPhones } from "./identity-client.js";
+import { deleteMyBotsData } from "./handlers/account.js";
+import { chatStub, inboxStub } from "./handlers/chats.js";
+import { CHAT_ORIGIN, INBOX_ORIGIN } from "./objects.js";
 import type { StreamingClient } from "./ai.js";
 
 const BOTS = "/v1/bots";
@@ -93,6 +96,31 @@ export async function route(request: Request, env: Env, deps: RouteDeps = {}): P
         chats,
         inboxes,
         now: deps.now ?? (() => new Date()),
+      });
+    } finally {
+      if (executor) await executor.dispose();
+    }
+  }
+
+  // Account deletion (BT-8). Internal: the edge calls it from DELETE /v1/auth/account and forwards no other /v1/me path here.
+  if (pathname === "/v1/me/bots-data") {
+    if (method !== "DELETE") return methodNotAllowed(requestId);
+    const actor = resolveActor(request);
+    if (!actor) return errorResponse("unauthenticated", "Authentication required", 401, requestId);
+    const chats = deps.chats ?? env.BOT_CHAT;
+    const inboxes = deps.inboxes ?? env.BOT_INBOX;
+    if (!chats || !inboxes || (!deps.repo && !env.PLATFORM_DB)) return errorResponse("service_unavailable", "Bots unavailable", 503, requestId);
+    const executor = deps.repo ? null : createSqlExecutor(env.PLATFORM_DB!);
+    try {
+      return await deleteMyBotsData(requestId, actor, {
+        repo: deps.repo ?? createBotsRepository(executor!),
+        now: deps.now ?? (() => new Date()),
+        clearChat: async (botId, userId) => {
+          await chatStub(chats, botId, userId).fetch(`${CHAT_ORIGIN}/clear`, { method: "POST" });
+        },
+        clearInbox: async (botId) => {
+          await inboxStub(inboxes, botId).fetch(`${INBOX_ORIGIN}/clear`, { method: "POST" });
+        },
       });
     } finally {
       if (executor) await executor.dispose();

@@ -55,3 +55,15 @@ suspend.
 **Done when** an AI bot calls only its allowed tools (the request sent to the
 Messages API carries the allowlist; checked with a fake), a person outside a
 listed bot is refused, and a blocked bot can't send to that person.
+
+## BT-8: deleting an account deletes its bots
+
+Found while listing the bots tables on the retention page (up-backup BK-4):
+account deletion (up-launch LN-4) did not reach the bots service.
+`DELETE /v1/me/bots-data` on bots-worker, called by the edge between the
+messaging and membership steps, erases the bots a person owns and their
+chats, and the person's chats, blocks and reports on other bots.
+
+**Done when** the edge's deletion order includes it and stops on its
+failure, and a bots-worker test shows an owned bot scrubbed to its number,
+another person's chat with it gone, and someone else's bot untouched.

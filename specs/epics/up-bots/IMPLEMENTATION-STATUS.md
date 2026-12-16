@@ -9,7 +9,7 @@ the code departed from `design.md`.
 | BT1: talk to a bot | Built: the registry (BT-2), bot chats (BT-3), the Bot API (BT-4) | #52, #55, #54, #56 |
 | BT2: Bot Studio | Built (BT-5) | #57 |
 | BT3: AI bots | Built (BT-6); a real reply needs an owner's Anthropic key | #58 |
-| BT4: tools and limits | Built (BT-7) | #61 |
+| BT4: tools and limits | Built (BT-7); account deletion reaches bots (BT-8) | #61, #63 |
 
 ## BT-2: the bots worker and the registry
 
@@ -185,3 +185,18 @@ the code departed from `design.md`.
   support queue): reports are rows, and an operator suspends a bot with one
   SQL statement (`apps/bots-worker/docs/runbook.md`).
 - **Listed access is by number** (and the owner), not by workspace.
+
+## BT-8: deleting an account deletes its bots
+
+- `DELETE /v1/me/bots-data` (bots-worker, internal: the edge forwards no
+  `/v1/me` path to it). It clears every chat the person has with a bot
+  (BotChat), then for each bot they own clears every chat with it and its
+  update queue (BotInbox), deletes every row about it (commands, chats, AI
+  settings and key, tool connections, access list, limits, blocks, reports)
+  and keeps its `bots_bots` row with nothing but its number: name
+  "Deleted bot", username and token unusable, photo gone. Last, the person's
+  chats, blocks, reports and access listings on other bots go.
+- The edge's `DELETE /v1/auth/account` runs it third (after messaging,
+  before memberships) and stops with 503 if it fails; asking again finishes.
+- Tests: `tests/bots-worker/src/account.test.ts` (2) and the edge's
+  deletion order (`tests/api-edge/src/account-deletion.test.ts`).

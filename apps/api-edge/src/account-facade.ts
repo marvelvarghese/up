@@ -11,7 +11,7 @@ import { resolveActor } from "./resolve-actor";
  * Body: `{ "confirmEmail": "<the account's email>" }`. Typing it is the
  * confirmation; a mismatch changes nothing (400 confirmation_mismatch).
  *
- * The workers own their data, so the edge runs four steps, in this order:
+ * The workers own their data, so the edge runs five steps, in this order:
  *
  *   1. membership-worker  DELETE /v1/me/memberships?dry_run=1
  *      Nothing is deleted anywhere while the person is the last owner of a
@@ -20,15 +20,18 @@ import { resolveActor } from "./resolve-actor";
  *      Every device's Mailbox is revoked (waiting envelopes deleted), then
  *      devices, keys, push subscriptions, link requests, Status and
  *      conversation memberships.
- *   3. membership-worker  DELETE /v1/me/memberships
+ *   3. bots-worker        DELETE /v1/me/bots-data (up-bots BT-8)
+ *      Their bot chats; the bots they own, with every chat and update of
+ *      them; their blocks and reports on other people's bots.
+ *   4. membership-worker  DELETE /v1/me/memberships
  *      Memberships, roles, invitations addressed to them; workspaces where
  *      they were the only member.
- *   4. identity-worker    DELETE /v1/auth/account
+ *   5. identity-worker    DELETE /v1/auth/account
  *      Sessions, sign-in codes and history, profile photo, the account.
  *
  * Every step is idempotent and each later step only runs once the one before
  * it succeeded, so a failure part-way (503) is fixed by asking again: the
- * account still exists and the person is still signed in until step 4.
+ * account still exists and the person is still signed in until step 5.
  */
 
 export const ACCOUNT_PATH = "/v1/auth/account";
@@ -65,7 +68,7 @@ export async function handleAccountRoute(request: Request, env: Env, requestId: 
     return errorResponse("confirmation_mismatch", "Type your account's email address to confirm.", 400, requestId);
   }
 
-  if (!env.MEMBERSHIP_WORKER || !env.MESSAGING_WORKER || !env.IDENTITY_WORKER) {
+  if (!env.MEMBERSHIP_WORKER || !env.MESSAGING_WORKER || !env.BOTS_WORKER || !env.IDENTITY_WORKER) {
     return errorResponse("internal_error", "Account deletion is unavailable", 503, requestId);
   }
 
@@ -99,13 +102,17 @@ export async function handleAccountRoute(request: Request, env: Env, requestId: 
   const messaging = await call(env.MESSAGING_WORKER, "https://messaging.internal/v1/me/messaging-data", asActor());
   if (!messaging?.ok) return unavailable();
 
-  // 3. Memberships.
+  // 3. Bots: the ones they own, and their chats with everyone else's.
+  const bots = await call(env.BOTS_WORKER, "https://bots.internal/v1/me/bots-data", asActor());
+  if (!bots?.ok) return unavailable();
+
+  // 4. Memberships.
   const memberships = await call(env.MEMBERSHIP_WORKER, "https://membership.internal/v1/me/memberships", asActor());
   if (!memberships) return unavailable();
   if (memberships.status === 422) return passOn(memberships);
   if (!memberships.ok) return unavailable();
 
-  // 4. The account. It resolves the bearer itself.
+  // 5. The account. It resolves the bearer itself.
   const identityHeaders = new Headers();
   identityHeaders.set("x-request-id", requestId);
   identityHeaders.set("authorization", request.headers.get("authorization") ?? "");

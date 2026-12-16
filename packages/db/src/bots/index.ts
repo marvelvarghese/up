@@ -114,6 +114,13 @@ export interface BotLimits {
 export const DEFAULT_BOT_LIMITS: BotLimits = { perMinute: 10, perDay: 200 };
 
 export interface BotsRepository {
+  // Account deletion (BT-8)
+  /** The bots a person has a chat with, and the bots they own (not deleted), each with who chats with it. */
+  personalFootprint(userId: string): Promise<BotsResult<{ chatsWith: string[]; owned: { botId: string; chatUsers: string[] }[] }>>;
+  /** Erases a bot the person owned: every row about it but its number, its names scrubbed, its token dead. */
+  eraseOwnedBot(botId: string, now: Date): Promise<BotsResult<true>>;
+  /** Erases what is about the person on other people's bots: their chats, blocks, reports, and listings by account. */
+  erasePersonRows(userId: string): Promise<BotsResult<true>>;
   // Tools and limits (BT-7)
   listMcp(botId: string): Promise<BotsResult<BotMcp[]>>;
   getMcp(botId: string, id: string): Promise<BotsResult<BotMcp>>;
@@ -292,6 +299,56 @@ export function createBotsRepository(executor: SqlExecutor): BotsRepository {
   const ERASE = "DELETE FROM";
 
   return {
+    async personalFootprint(userId) {
+      try {
+        const chats = await executor.execute(`SELECT bot_id FROM bots_chats WHERE user_id = $1`, [userId]);
+        const owned = await executor.execute(`SELECT id FROM bots_bots WHERE owner_user_id = $1 AND status <> 'deleted'`, [userId]);
+        const result: { botId: string; chatUsers: string[] }[] = [];
+        for (const row of owned.rows) {
+          const users = await executor.execute(`SELECT user_id FROM bots_chats WHERE bot_id = $1`, [row.id]);
+          result.push({ botId: row.id as string, chatUsers: users.rows.map((u) => u.user_id as string) });
+        }
+        return { ok: true, value: { chatsWith: chats.rows.map((r) => r.bot_id as string), owned: result } };
+      } catch {
+        return internal("Failed to read a person's bots");
+      }
+    },
+
+    async eraseOwnedBot(botId, now) {
+      try {
+        await executeBatch(executor, [
+          ...["bots_commands", "bots_chats", "bots_ai", "bots_mcp", "bots_access", "bots_limits", "bots_blocks", "bots_reports"].map((table) => ({
+            text: `${ERASE} ${table} WHERE bot_id = $1`,
+            params: [botId],
+          })),
+          {
+            // The row stays so the bot's number is never reused; nothing in it says who or what it was.
+            text: `UPDATE bots_bots
+                   SET status = 'deleted', username = 'deleted', username_lower = 'deleted:' || id, display_name = 'Deleted bot',
+                       about = '', description = '', token_hash = 'deleted:' || id,
+                       photo_type = NULL, photo_data = NULL, photo_version = NULL, updated_at = $2
+                   WHERE id = $1`,
+            params: [botId, now.toISOString()],
+          },
+        ]);
+        return { ok: true, value: true };
+      } catch {
+        return internal("Failed to erase a bot");
+      }
+    },
+
+    async erasePersonRows(userId) {
+      try {
+        await executeBatch(
+          executor,
+          ["bots_chats", "bots_blocks", "bots_reports", "bots_access"].map((table) => ({ text: `${ERASE} ${table} WHERE user_id = $1`, params: [userId] })),
+        );
+        return { ok: true, value: true };
+      } catch {
+        return internal("Failed to erase a person's bot rows");
+      }
+    },
+
     async listMcp(botId) {
       try {
         const result = await executor.execute(`SELECT * FROM bots_mcp WHERE bot_id = $1 ORDER BY created_at ASC`, [botId]);
