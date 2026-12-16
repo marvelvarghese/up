@@ -31,6 +31,7 @@ function makeEnv(answers: Partial<Record<string, (path: string) => Response>> = 
     ),
     MEMBERSHIP_WORKER: binding("membership", ok),
     MESSAGING_WORKER: binding("messaging", ok),
+    BOTS_WORKER: binding("bots", ok),
   } as unknown as Env;
   return { env, calls };
 }
@@ -48,13 +49,14 @@ const steps = (calls: Call[]) => calls.filter((c) => c.method === "DELETE").map(
 beforeEach(() => __resetRateLimitMemoryForTest());
 
 describe("LN-4: DELETE /v1/auth/account", () => {
-  it("runs check, messaging, memberships, account, in that order, as the signed-in person, and answers 204", async () => {
+  it("runs check, messaging, bots, memberships, account, in that order, as the signed-in person, and answers 204", async () => {
     const { env, calls } = makeEnv();
     const res = await worker.fetch(del({ confirmEmail: " alice@example.com " }), env);
     expect(res.status).toBe(204);
     expect(steps(calls)).toEqual([
       "membership /v1/me/memberships?dry_run=1",
       "messaging /v1/me/messaging-data",
+      "bots /v1/me/bots-data",
       "membership /v1/me/memberships",
       "identity /v1/auth/account",
     ]);
@@ -88,6 +90,13 @@ describe("LN-4: DELETE /v1/auth/account", () => {
     const res = await worker.fetch(del({ confirmEmail: "alice@example.com" }), env);
     expect(res.status).toBe(503);
     expect(steps(calls)).toEqual(["membership /v1/me/memberships?dry_run=1", "messaging /v1/me/messaging-data"]);
+  });
+
+  it("stops when the bots can't be deleted (BT-8): memberships and the account stay", async () => {
+    const { env, calls } = makeEnv({ "bots DELETE /v1/me/bots-data": () => new Response("{}", { status: 503 }) });
+    const res = await worker.fetch(del({ confirmEmail: "alice@example.com" }), env);
+    expect(res.status).toBe(503);
+    expect(steps(calls)).toEqual(["membership /v1/me/memberships?dry_run=1", "messaging /v1/me/messaging-data", "bots /v1/me/bots-data"]);
   });
 
   it("needs a session (401) and the DELETE method (405)", async () => {

@@ -1,0 +1,20 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: BT-8
+  title: "Bots: deleting an account deletes its bots and bot chats"
+spec:
+  goal: "Deleting an Up account erases the bots it owns, every chat with them, its chats with other people's bots, and its blocks and reports."
+  affects:
+    - "apps/bots-worker/**"
+    - "apps/api-edge/**"
+    - "packages/db/**"
+    - "tests/**"
+    - "specs/epics/up-bots/**"
+    - "specs/epics/up-launch/retention.md"
+    - "tasks/BT-8.TaskContract.yaml"
+  doneWhen:
+    - "DELETE /v1/auth/account calls the bots service between messaging and memberships, and stops if it fails"
+    - "an owned bot keeps only its number; its name, token, chats, updates and settings are gone"
+    - "the person's chats, blocks and reports on other bots are gone; other bots are untouched"
+  gates: []
