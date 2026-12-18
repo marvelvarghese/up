@@ -24,8 +24,9 @@ test("no live-reload server URL is committed: the app always runs the bundle on 
   assert.doesNotMatch(read("capacitor.config.ts"), /server:\s*\{[^}]*url:/s);
 });
 
-test("the icons are Up's mark, not the template's", () => {
-  assert.match(read("android/app/src/main/res/values/ic_launcher_background.xml"), /#4F46E5/);
+test("the icons are Up's mark on its petrol accent, not the template's (UP-26)", () => {
+  assert.match(read("android/app/src/main/res/values/ic_launcher_background.xml"), /#0A6E75/);
+  assert.ok(existsSync(new URL("../scripts/icons.py", import.meta.url)));
   assert.ok(existsSync(new URL("../ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png", import.meta.url)));
 });
 

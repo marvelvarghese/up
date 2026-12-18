@@ -39,7 +39,7 @@ icons. Nothing in it is fetched from a server, so it opens with no network.
 - The API edge allows `capacitor://localhost` (iOS); Android's
   `https://localhost` was already allowed.
 - Icons and splash screens are drawn from the mark's geometry
-  (`apps/mobile/scripts/icons.swift`).
+  (`apps/mobile/scripts/icons.swift`; since UP-26, `scripts/icons.py`, in petrol).
 - CI: `.github/workflows/mobile.yml` builds an Android debug APK and an iOS
   simulator app on every PR that touches the app or its bundle, and keeps
   both as run artifacts for 14 days.
