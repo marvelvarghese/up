@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: UP-25
+  title: "Native app: status bar, launch screen, keyboard, back button and haptics"
+spec:
+  goal: "The iPhone and Android apps behave like the phone's own: the status bar's icons follow light and dark, the launch screen stays until the first screen draws, the keyboard pushes the composer up, Android's back button goes back a screen, and tabs and sending give a light haptic tap."
+  affects:
+    - "apps/mobile/**"
+    - "apps/web-console-next/**"
+    - "tests/**"
+    - "pnpm-lock.yaml"
+    - "tasks/UP-25.TaskContract.yaml"
+  doneWhen:
+    - "the app, haptics, keyboard, splash-screen and status-bar plugins are in both the bundle and the native projects (cap sync)"
+    - "the web build loads none of them"
+    - "the Android debug APK and the iOS simulator app build in CI"
+    - "every existing browser test passes in every engine"
+  gates: []

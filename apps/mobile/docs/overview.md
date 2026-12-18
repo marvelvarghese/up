@@ -13,4 +13,12 @@ to the same API edge as the web, with the same end-to-end encryption.
   on every pull request that touches it (`.github/workflows/mobile.yml`).
   Store builds, signing and native push are MS-12.
 
+Native behaviour (UP-25, `src/lib/up/native-shell.ts` in the console): the
+status bar's icons follow the page's light or dark theme; the launch screen
+stays until the first screen has drawn (three seconds at most); the keyboard
+resizes the page so the composer stays above it; Android's back button goes
+back a screen, and on the first one leaves the app in the background; tabs
+and sending give a light haptic tap. The tab bar and settings are drawn as
+each platform draws its own (UP-23, UP-24).
+
 Pages: [architecture](architecture.md), [runbook](runbook.md).
