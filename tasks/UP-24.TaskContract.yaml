@@ -1,0 +1,17 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: UP-24
+  title: "Messenger: settings drawn as each platform draws its own"
+spec:
+  goal: "The settings menu has no cards: on Apple's devices a large title and plain rows with coloured icon tiles under small-capital headings; on Android Material's two-line list under accent headings."
+  affects:
+    - "apps/web-console-next/**"
+    - "tests/**"
+    - "specs/epics/up-messenger/**"
+    - "tasks/UP-24.TaskContract.yaml"
+  doneWhen:
+    - "the menu's groups are headed Account, Chats and people, App, on both platforms"
+    - "no group sits in a card or rounded container"
+    - "every existing browser test passes in every engine"
+  gates: []

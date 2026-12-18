@@ -19,7 +19,7 @@ function useUnreadChats(): number {
 }
 
 /** Apple's or Material's navigation, decided once on the client (UP-23). */
-function useNavStyle(): NavStyle {
+export function useNavStyle(): NavStyle {
   return React.useSyncExternalStore(
     noopSubscribe,
     () => navStyle(upPlatform(), navigator.userAgent),
