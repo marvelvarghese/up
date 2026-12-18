@@ -14,9 +14,11 @@ apps/web-console-next ── build:mobile (Vite) ──► out-mobile/ ── ca
 - **Build provenance.** The bundle's build writes `/up-build.json` (HD-1), so
   Settings → About on the phone checks the scripts it loaded against it and
   shows the digest, and names the platform (`src/lib/up/platform.ts`).
-- **Icons and splash** are drawn from the mark's geometry by
-  `scripts/icons.swift` (run it only when the mark changes; the PNGs are
-  committed).
+- **Icons and splash** are drawn from the mark's geometry, on Up's petrol
+  accent (`#0A6E75`), by `scripts/icons.py` (UP-26; Python with Pillow, so it
+  runs anywhere). It also draws the web app's icons in
+  `apps/web-console-next/public/icons`. Run it only when the mark or the
+  accent changes; the PNGs are committed.
 - **Generated, not committed:** `ios/App/App/public`, Android's
   `assets/public`, the Capacitor config copies, and the SPM symlinks; `cap
   sync` writes them.

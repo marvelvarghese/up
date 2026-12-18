@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: UP-26
+  title: "App icons and launch screens in Up's petrol"
+spec:
+  goal: "Up's mark on the home screen, the launch screen and the browser is drawn on the petrol accent UP-21 chose, not the old indigo, on iOS, Android and the web."
+  affects:
+    - "apps/mobile/**"
+    - "apps/web-console-next/**"
+    - "specs/epics/up-mesh/**"
+    - "tasks/UP-26.TaskContract.yaml"
+  doneWhen:
+    - "the iOS icon, Android's legacy, round and adaptive icons, both platforms' launch screens and the web app's icons are petrol (#0A6E75) with the white chevron"
+    - "the web manifest's theme colour is petrol"
+    - "the icons are drawn by a script that runs anywhere (scripts/icons.py), in place of the Mac-only icons.swift"
+    - "the Android debug APK and the iOS simulator app build in CI"
+  gates: []
