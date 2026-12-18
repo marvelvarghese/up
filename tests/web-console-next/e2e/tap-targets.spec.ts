@@ -49,10 +49,11 @@ test("icon buttons on a phone are at least 44 px", async ({ browser }) => {
   await expect(page.getByTestId("composer-send")).toBeVisible();
   expect(await tooSmall(page, chatButtons)).toEqual([]);
 
-  // Settings: the back arrow.
+  // The tab bar's three tabs (UP-23), from the settings menu, which is one of them.
   await page.getByTestId("back").click();
   await page.getByTestId("open-settings").click();
-  expect(await tooSmall(page, '[data-testid="settings-back"]')).toEqual([]);
+  await expect(page.getByTestId("settings-menu")).toBeVisible();
+  expect(await tooSmall(page, '[data-testid="tab-bar"] a')).toEqual([]);
 
   await context.close();
   await other.close();

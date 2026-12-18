@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { isCancelledByNavigation, isScreenshotNoise } from "./engine-noise";
+import { isCancelledByNavigation, isCancelledPrefetch, isScreenshotNoise } from "./engine-noise";
 
 // up-launch LN-3: a visitor with no session sees the landing page, and the
 // privacy policy and terms open without signing in, on a desk and a phone.
@@ -10,7 +10,10 @@ function watch(page: Page): string[] {
     if (!isCancelledByNavigation(error.message)) problems.push(`pageerror: ${error.message}`);
   });
   page.on("console", (message) => {
-    if (message.type() === "error" && !isScreenshotNoise(page, message.text())) problems.push(`console: ${message.text()}`);
+    if (message.type() !== "error") return;
+    // A click that beats a route prefetch: WebKit logs the fallback, as in chat.spec.ts.
+    if (isScreenshotNoise(page, message.text()) || isCancelledPrefetch(message.text())) return;
+    problems.push(`console: ${message.text()}`);
   });
   return problems;
 }

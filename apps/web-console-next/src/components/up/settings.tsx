@@ -95,12 +95,12 @@ export function SettingsMenuPane({ active }: { active: SettingsSection | null })
   const self = { userId: user.id, displayName: user.displayName, email: user.email, photo: user.photo ?? null };
   return (
     <>
-      <header className="flex h-12 shrink-0 items-center gap-2 px-2 pt-safe wide:h-14">
+      <header className="flex shrink-0 items-center gap-2 px-2 pb-2 pt-safe wide:h-14 wide:pb-0">
         <Link
           href={workspacePath(org.slug)}
           aria-label="Back to chats"
           data-testid="settings-back"
-          className="grid h-11 w-11 place-items-center rounded-full text-muted-foreground outline-none wide:h-10 wide:w-10 hover:bg-up-row hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          className="hidden h-10 w-10 place-items-center rounded-full text-muted-foreground outline-none wide:grid hover:bg-up-row hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
         >
           <ArrowLeft className="h-5 w-5" />
         </Link>

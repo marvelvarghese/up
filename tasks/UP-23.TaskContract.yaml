@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: UP-23
+  title: "Messenger: native tab bars and a Settings tab"
+spec:
+  goal: "On a phone the tab bar looks like the platform's own: Apple's floating translucent bar on iPhone and iPad, Material's flat navigation bar on Android, and Settings is its third tab."
+  affects:
+    - "apps/web-console-next/**"
+    - "tests/**"
+    - "specs/epics/up-messenger/**"
+    - "tasks/UP-23.TaskContract.yaml"
+  doneWhen:
+    - "the tab bar has Chats, Status and Settings, and shows on the settings menu"
+    - "the native app picks the bar by its platform; a browser by its user agent, Apple's devices getting Apple's bar and the rest Material's"
+    - "the settings menu has no back arrow on a phone, and every tab is at least 44 px"
+    - "every existing browser test passes in every engine"
+  gates: []

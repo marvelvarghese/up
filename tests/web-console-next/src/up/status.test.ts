@@ -396,6 +396,7 @@ describe("the Status tab's address", () => {
     expect(showsTabBar(view)).toBe(true);
     expect(showsTabBar(shellView("harbour-street", []))).toBe(true);
     expect(showsTabBar(shellView("harbour-street", ["c", BEN]))).toBe(false);
-    expect(showsTabBar(shellView("harbour-street", ["settings"]))).toBe(false);
+    expect(showsTabBar(shellView("harbour-street", ["settings"]))).toBe(true);
+    expect(showsTabBar(shellView("harbour-street", ["settings", "about"]))).toBe(false);
   });
 });

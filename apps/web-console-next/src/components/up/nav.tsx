@@ -2,8 +2,9 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { CircleDashed, MessageCircle } from "lucide-react";
+import { CircleDashed, MessageCircle, SlidersHorizontal, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { navStyle, upPlatform, type NavStyle } from "@/lib/up/platform";
 import { settingsPath, statusPath, workspacePath } from "@/lib/up/routes";
 import { PersonAvatar } from "./avatar";
 import { useConversations } from "./messenger-provider";
@@ -17,70 +18,136 @@ function useUnreadChats(): number {
   return (conversations ?? []).filter((conversation) => conversation.last && conversation.unread > 0).length;
 }
 
+/** Apple's or Material's navigation, decided once on the client (UP-23). */
+function useNavStyle(): NavStyle {
+  return React.useSyncExternalStore(
+    noopSubscribe,
+    () => navStyle(upPlatform(), navigator.userAgent),
+    () => "android",
+  );
+}
+
+function noopSubscribe(): () => void {
+  return () => {};
+}
+
 /**
- * Phones (UP7): WhatsApp's bottom tab bar, two tabs, Chats (with the count of
- * unread chats) and Status (with a dot while something is unseen). Settings
- * stays behind the avatar.
+ * Phones (UP7, UP-23): three tabs, Chats (with the count of unread chats),
+ * Status (with a dot while something is unseen) and Settings, drawn as the
+ * platform draws its own. On Apple's, a floating translucent bar with the
+ * icon over its label; on Android, Material's flat navigation bar with a pill
+ * behind the active icon. Both are 80 px from the bottom edge, so what sits
+ * above them (the new-chat button) has one place on either.
  */
 export function TabBar({ active }: { active: Tab }) {
   const { org } = useWorkspace();
   const unread = useUnreadChats();
   const unseen = useUnseenStatus();
+  const style = useNavStyle();
+  const tabs = (
+    <>
+      <TabLink style={style} href={workspacePath(org.slug)} label="Chats" active={active === "chats"} testid="tab-chats" badge={unread > 0 ? String(unread) : null} icon={MessageCircle} />
+      <TabLink style={style} href={statusPath(org.slug)} label="Status" active={active === "status"} testid="tab-status" dot={unseen > 0} icon={CircleDashed} />
+      <TabLink style={style} href={settingsPath(org.slug)} label="Settings" active={active === "settings"} testid="tab-settings" icon={SlidersHorizontal} />
+    </>
+  );
+  if (style === "ios") {
+    return (
+      <nav
+        aria-label="Up"
+        data-testid="tab-bar"
+        data-style="ios"
+        className="shrink-0 bg-up-pane px-4 pb-[calc(env(safe-area-inset-bottom)+12px)] pt-2 wide:hidden"
+      >
+        <div className="flex h-[60px] rounded-full bg-up-pane/80 p-1 shadow-[0_6px_20px_hsl(var(--foreground)/0.10),0_0_0_1px_hsl(var(--foreground)/0.07)] backdrop-blur-xl backdrop-saturate-150">
+          {tabs}
+        </div>
+      </nav>
+    );
+  }
   return (
     <nav
       aria-label="Up"
       data-testid="tab-bar"
-      className="flex shrink-0 border-t bg-up-pane pb-[env(safe-area-inset-bottom)] wide:hidden"
+      data-style="android"
+      className="flex h-[calc(80px+env(safe-area-inset-bottom))] shrink-0 bg-up-row pb-[env(safe-area-inset-bottom)] wide:hidden"
     >
-      <TabLink href={workspacePath(org.slug)} label="Chats" active={active === "chats"} testid="tab-chats" badge={unread > 0 ? String(unread) : null}>
-        <MessageCircle />
-      </TabLink>
-      <TabLink href={statusPath(org.slug)} label="Status" active={active === "status"} testid="tab-status" dot={unseen > 0}>
-        <CircleDashed />
-      </TabLink>
+      {tabs}
     </nav>
   );
 }
 
 function TabLink({
+  style,
   href,
   label,
   active,
   testid,
   badge = null,
   dot = false,
-  children,
+  icon: Icon,
 }: {
+  style: NavStyle;
   href: string;
   label: string;
   active: boolean;
   testid: string;
   badge?: string | null;
   dot?: boolean;
-  children: React.ReactNode;
+  icon: LucideIcon;
 }) {
+  const marks = (
+    <>
+      {badge && (
+        <span
+          className={cn(
+            "absolute grid h-[18px] min-w-[18px] place-items-center rounded-full bg-destructive px-1 text-[11px] font-semibold leading-none text-destructive-foreground",
+            style === "ios" ? "-top-1.5 left-4" : "-top-1 left-9",
+          )}
+          data-testid={`${testid}-badge`}
+        >
+          {badge}
+        </span>
+      )}
+      {dot && <span className={cn("absolute h-2.5 w-2.5 rounded-full border-2 bg-up-accent", style === "ios" ? "-right-1 -top-0.5 border-up-pane" : "right-4 top-0.5 border-up-row")} data-testid={`${testid}-dot`} />}
+    </>
+  );
+  if (style === "ios") {
+    return (
+      <Link
+        href={href}
+        data-testid={testid}
+        aria-current={active ? "page" : undefined}
+        className={cn(
+          "flex flex-1 flex-col items-center justify-center gap-0.5 rounded-full text-[11px] leading-[13px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+          active ? "bg-up-accent-soft font-semibold text-up-accent" : "font-medium text-muted-foreground",
+        )}
+      >
+        <span className="relative">
+          <Icon className="h-6 w-6" fill={active && Icon === MessageCircle ? "currentColor" : "none"} aria-hidden />
+          {marks}
+        </span>
+        {label}
+      </Link>
+    );
+  }
   return (
     <Link
       href={href}
       data-testid={testid}
       aria-current={active ? "page" : undefined}
-      className="flex flex-1 flex-col items-center gap-1 pb-2 pt-2.5 text-[12px] font-medium outline-none focus-visible:bg-up-row"
+      className="flex flex-1 flex-col items-center gap-1 pt-3 text-[12px] leading-4 outline-none focus-visible:bg-up-accent-soft/50"
     >
       <span
         className={cn(
-          "relative grid h-8 w-16 place-items-center rounded-full transition-colors [&_svg]:h-[22px] [&_svg]:w-[22px]",
+          "relative grid h-8 w-16 place-items-center rounded-full transition-colors",
           active ? "bg-up-accent-soft text-up-accent" : "text-muted-foreground",
         )}
       >
-        {children}
-        {badge && (
-          <span className="absolute -top-1 left-9 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-up-accent px-1 text-[10px] font-semibold leading-none text-up-accent-foreground" data-testid={`${testid}-badge`}>
-            {badge}
-          </span>
-        )}
-        {dot && <span className="absolute right-4 top-0.5 h-2.5 w-2.5 rounded-full border-2 border-up-pane bg-up-accent" data-testid={`${testid}-dot`} />}
+        <Icon className="h-6 w-6" fill={active && Icon === MessageCircle ? "currentColor" : "none"} aria-hidden />
+        {marks}
       </span>
-      <span className={active ? "text-foreground" : "text-muted-foreground"}>{label}</span>
+      <span className={active ? "font-bold text-foreground" : "font-medium text-muted-foreground"}>{label}</span>
     </Link>
   );
 }
