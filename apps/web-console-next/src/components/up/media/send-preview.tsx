@@ -20,6 +20,7 @@ import {
   type CropRect,
   type PhotoEdits,
 } from "@/lib/up/media/photo";
+import { dragHasFiles, droppedFiles, pastedFiles } from "@/lib/up/media/incoming";
 import { MAX_PICKED, inspectPicked, markAlbum, prepareItem, type AttachInput, type PickedItem } from "@/lib/up/media/prepare";
 
 /** One thing to send, with the caption written under it. */
@@ -236,6 +237,21 @@ export function SendPreview({
           onOpenAutoFocus={(event) => {
             event.preventDefault();
             captionField.current?.focus();
+          }}
+          // More can be pasted or dropped while the preview is open (MD-2).
+          onPaste={(event) => {
+            const more = busy ? [] : pastedFiles(event.clipboardData);
+            if (more.length === 0) return;
+            event.preventDefault();
+            void add(more);
+          }}
+          onDragOver={(event) => {
+            if (dragHasFiles(event.dataTransfer)) event.preventDefault();
+          }}
+          onDrop={(event) => {
+            if (!dragHasFiles(event.dataTransfer)) return;
+            event.preventDefault();
+            if (!busy) void add(droppedFiles(event.dataTransfer));
           }}
           className="fixed inset-0 z-50 flex flex-col bg-neutral-950 text-white outline-none wide:inset-auto wide:left-1/2 wide:top-1/2 wide:h-[min(88vh,46rem)] wide:w-[min(92vw,56rem)] wide:-translate-x-1/2 wide:-translate-y-1/2 wide:overflow-hidden wide:rounded-2xl wide:shadow-2xl"
         >

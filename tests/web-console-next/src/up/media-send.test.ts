@@ -213,6 +213,47 @@ describe("MD-1 an attachment picked offline waits in the outbox", () => {
     expect(await thread(ben, conv.id)).toEqual([]);
   });
 
+  it("a photo deleted while its bytes are on their way up is taken back off the server and never sent", async () => {
+    const server = new FakeUpServer(people);
+    const uploads = memoryPendingUploads();
+    const asha = await addDevice(server, ASHA, { uploads });
+    const ben = await addDevice(server, BEN);
+    const bucket = bucketFor(asha);
+    await settle([asha, ben]);
+    const conv = await asha.messenger.openDirect(BEN);
+
+    // The upload starts and is held on the wire until the test lets it land.
+    const plain = asha.api.uploadAttachment!;
+    let land!: () => void;
+    const landed = new Promise<void>((resolve) => (land = resolve));
+    let started!: () => void;
+    const starting = new Promise<void>((resolve) => (started = resolve));
+    asha.api.uploadAttachment = async (ciphertext) => {
+      started();
+      await landed;
+      return plain(ciphertext);
+    };
+    const removed: string[] = [];
+    asha.api.deleteAttachment = async (id) => {
+      removed.push(id);
+      bucket.stored.delete(id);
+    };
+
+    const { message } = await asha.messenger.sendAttachment(conv.id, { bytes: photoBytes(), kind: "image", mime: "image/jpeg" });
+    await starting;
+    await asha.messenger.deleteForMe(conv.id, message.id);
+    land();
+    await settle([asha, ben]);
+
+    expect(bucket.state.calls).toBe(1);
+    expect(removed).toEqual([`att_${"1".padStart(32, "0")}`]);
+    expect(bucket.stored.size).toBe(0);
+    expect(uploads.size).toBe(0);
+    expect(asha.store.outbox()).toEqual([]);
+    expect(await thread(asha, conv.id)).toEqual([]);
+    expect(await thread(ben, conv.id)).toEqual([]);
+  });
+
   it("forgets kept ciphertext whose message is gone, on the next start", async () => {
     const server = new FakeUpServer(people);
     const uploads = memoryPendingUploads();
@@ -315,6 +356,9 @@ describe("MD-1 albums", () => {
 
   it("three photos sent together arrive in order and fold into one bubble; a text between splits them", async () => {
     const server = new FakeUpServer(people);
+    // Each send lands at its own instant, as over a real connection (two in one millisecond would order by id).
+    let at = Date.parse("2026-12-10T10:00:00.000Z");
+    server.now = () => new Date((at += 1000));
     const asha = await addDevice(server, ASHA);
     const ben = await addDevice(server, BEN);
     bucketFor(asha);
