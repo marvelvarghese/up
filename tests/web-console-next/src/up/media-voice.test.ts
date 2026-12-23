@@ -57,6 +57,26 @@ describe("MD-4 the waveform", () => {
     expect(levelOf(new Uint8Array(0))).toBe(0);
   });
 
+  it("a meter that never hears anything (its audio context never starts) gives a flat shape, not a broken one", () => {
+    // What an analyser on a suspended context hands back, reading after reading: the midpoint, which is silence.
+    const silent = new Uint8Array(512).fill(128);
+    const readings = Array.from({ length: 200 }, () => levelOf(silent));
+    expect(readings.every((level) => level === 0)).toBe(true);
+
+    // The note still gets a shape that passes the check on the way in, and it draws as a level line.
+    const waveform = encodeWaveform(readings);
+    expect(waveform).toBeDefined();
+    expect(validateWaveform(waveform)).toBe(waveform);
+    const bars = waveformBars(waveform, 40);
+    expect(bars).toHaveLength(40);
+    expect(new Set(bars)).toEqual(new Set([0]));
+    expect(bars.every((bar) => Number.isFinite(bar))).toBe(true);
+
+    // No meter at all (the browser has no Web Audio): no shape is sent, and the note draws as the flat line.
+    expect(encodeWaveform([])).toBeUndefined();
+    expect(new Set(waveformBars(undefined, 40))).toEqual(new Set([0.18]));
+  });
+
   it("travels with a voice note inside the encrypted payload, and only with a voice note", () => {
     const ref: AttachmentRef = {
       kind: "voice",

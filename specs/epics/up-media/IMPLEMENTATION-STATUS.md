@@ -302,11 +302,22 @@ signed in, so no video was sent on stage.
 - Recording uses whatever the browser's MediaRecorder writes (Opus in WebM
   or Ogg; AAC in MP4 on Safari), as before. A browser that cannot play the
   other's format shows "Couldn't play".
-- Firefox holds Web Audio back until a page may make sound, which a granted
-  microphone allows. The test's microphone has no grant behind it, so
-  `playwright.config.ts` gives the Firefox project the autoplay preferences
-  that a grant would, and the stand-in no longer waits for the context to
-  resume (in Firefox that wait never ended, and no recording bar appeared).
+- **Not exercised on Firefox in CI, and not tried on a real Firefox.** On
+  the CI machine Firefox never starts an audio context: the test's stand-in
+  microphone (a Web Audio tone) stays "suspended" after it is resumed, with
+  the autoplay preferences opened in `playwright.config.ts`, so there is no
+  sound for the test to record there. The main voice test measures that
+  (the tone's context is not "running" half a second after it starts) and
+  skips itself with that reason; it runs in Chromium, WebKit and both phone
+  engines. So on Firefox the level meter, the note's shape, listening before
+  sending, sending by hold and by lock, and playback of a recorded note are
+  not checked by any test, and nobody has recorded a voice note in a real
+  Firefox with a real microphone. What is checked there: a second test that
+  needs no sound runs in every engine (a tap starts a hands-free recording,
+  the tap's own late click does not send it, the timer runs, the meter reads
+  a level, pause holds the timer, discard sends nothing), and a unit test
+  shows a meter that never hears anything gives a flat shape rather than a
+  broken one.
 - A bug Firefox's run found, fixed here: the click that ends the tap which
   started a recording could arrive after the recorder had started (Firefox
   delivers it in a later task than the release), when the button already

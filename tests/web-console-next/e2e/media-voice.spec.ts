@@ -89,6 +89,15 @@ test("MD-4: record hands-free and held, listen before sending; the note plays wi
     ]),
   );
   expect(microphone).toBe("tracks 1");
+  // The stand-in is a Web Audio tone, and so are Up's level meter and the note's shape. An engine that does not
+  // run Web Audio where the test runs (Firefox on a machine with no sound output leaves every context suspended,
+  // whatever is allowed) has no microphone to record here: measured, not assumed from the engine's name.
+  const tone = await page.evaluate(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const made = (window as unknown as { upTestMicrophones?: { audio: AudioContext }[] }).upTestMicrophones ?? [];
+    return made.map((m) => m.audio.state).join(",");
+  });
+  test.skip(tone !== "running", `Web Audio does not run here (the stand-in tone's context is "${tone}"), so there is no microphone to record`);
 
   const bar = page.getByTestId("voice-recording");
   const timer = page.getByTestId("voice-timer");
@@ -171,24 +180,6 @@ test("MD-4: record hands-free and held, listen before sending; the note plays wi
   await expect(page.getByTestId("bubble-voice")).toHaveCount(2);
   expect(network.attachments.size).toBe(2);
 
-  // --- A tap whose click arrives late (Firefox delivers it after the recorder has started, when the button
-  // already reads "Send"): it is the end of the tap, not a press of Send. The note goes on recording.
-  const pointer = { button: 0, pointerId: 7, pointerType: "mouse", isPrimary: true, clientX: at.x, clientY: at.y, bubbles: true };
-  await page.getByTestId("voice-record").dispatchEvent("pointerdown", pointer);
-  await page.getByTestId("voice-record").dispatchEvent("pointerup", pointer);
-  await expect(bar).toHaveAttribute("data-phase", "recording");
-  await expect(bar).toHaveAttribute("data-locked", "true");
-  await page.getByTestId("voice-send").dispatchEvent("click", { detail: 1, bubbles: true });
-  await page.waitForTimeout(300);
-  await expect(bar).toHaveAttribute("data-phase", "recording");
-  await expect(page.getByTestId("bubble-voice")).toHaveCount(2);
-  // A press of Send after that is one.
-  await page.getByTestId("voice-cancel").click();
-  await expect(bar).toHaveCount(0);
-  await page.waitForTimeout(300);
-  await expect(page.getByTestId("bubble-voice")).toHaveCount(2);
-  expect(network.attachments.size).toBe(2);
-
   // --- Ben: both notes with their shape and length, and nothing fetched until he plays.
   await expect(ben.page.getByTestId("chat-row").filter({ hasText: "Asha Rao" })).toBeVisible({ timeout: 20_000 });
   await ben.page.getByTestId("chat-row").filter({ hasText: "Asha Rao" }).click();
@@ -266,4 +257,57 @@ test("MD-4: record hands-free and held, listen before sending; the note plays wi
   expect(network.unhandled).toEqual([]);
   await asha.context.close();
   await ben.context.close();
+});
+
+// This one needs no sound, so it runs in every engine, including one whose Web Audio does not start here: the
+// recorder still starts from the microphone's stream, the timer runs, and the meter is flat rather than broken.
+test("MD-4: a tap starts a hands-free recording and its own late click is not Send; with no sound to hear the bar still works", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const network = new FakeUpNetwork();
+  const asha = await member(browser, network, ASHA);
+  const page = asha.page;
+  await page.getByTestId("new-chat").click();
+  await page.getByTestId("new-chat-dialog").getByTestId("chat-row").filter({ hasText: "Ben Okafor" }).click();
+  await expect(page.getByTestId("composer-input")).toBeEnabled({ timeout: 15_000 });
+  test.skip(!(await page.evaluate(() => typeof window.MediaRecorder !== "undefined")), "this engine has no MediaRecorder, so Up offers no voice notes in it");
+
+  const bar = page.getByTestId("voice-recording");
+  const box = (await page.getByTestId("voice-record").boundingBox())!;
+  const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+
+  // A tap whose click arrives late (Firefox delivers it after the recorder has started, when the button already
+  // reads "Send"): it is the end of the tap, not a press of Send. The note goes on recording.
+  const pointer = { button: 0, pointerId: 7, pointerType: "mouse", isPrimary: true, clientX: at.x, clientY: at.y, bubbles: true };
+  await page.getByTestId("voice-record").dispatchEvent("pointerdown", pointer);
+  await page.getByTestId("voice-record").dispatchEvent("pointerup", pointer);
+  await expect(bar).toHaveAttribute("data-phase", "recording");
+  await expect(bar).toHaveAttribute("data-locked", "true");
+  await page.getByTestId("voice-send").dispatchEvent("click", { detail: 1, bubbles: true });
+  await page.waitForTimeout(300);
+  await expect(bar).toHaveAttribute("data-phase", "recording");
+  await expect(page.getByTestId("bubble-voice")).toHaveCount(0);
+
+  // Whether or not this engine makes sound here: the timer runs, the meter reads a level (zero when nothing is
+  // heard), pausing holds the timer, and discarding sends nothing.
+  await expect(page.getByTestId("voice-timer")).toHaveText("0:01", { timeout: 10_000 });
+  const level = page.getByTestId("voice-level");
+  await expect(level).toHaveAttribute("role", "meter");
+  const heard = Number(await level.getAttribute("aria-valuenow"));
+  expect(heard).toBeGreaterThanOrEqual(0);
+  expect(heard).toBeLessThanOrEqual(100);
+  await page.getByTestId("voice-pause").click();
+  await expect(bar).toHaveAttribute("data-phase", "paused");
+  const held = await page.getByTestId("voice-timer").textContent();
+  await page.waitForTimeout(1200);
+  await expect(page.getByTestId("voice-timer")).toHaveText(held!);
+  await page.getByTestId("voice-cancel").click();
+  await expect(bar).toHaveCount(0);
+  await expect(page.getByTestId("composer-input")).toBeVisible();
+  await page.waitForTimeout(300);
+  await expect(page.getByTestId("bubble-voice")).toHaveCount(0);
+  expect(network.attachments.size).toBe(0);
+
+  expect(asha.problems).toEqual([]);
+  expect(network.unhandled).toEqual([]);
+  await asha.context.close();
 });
