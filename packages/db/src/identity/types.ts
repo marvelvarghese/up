@@ -6,6 +6,8 @@ export type IdentityRepositoryError =
   | { kind: "conflict"; entity: string }
   | { kind: "expired" }
   | { kind: "already_consumed" }
+  | { kind: "too_many_attempts" }
+  | { kind: "wrong_code"; attemptsLeft: number }
   | { kind: "internal"; message: string };
 
 export type IdentityResult<T> =
@@ -43,7 +45,12 @@ export interface LoginChallenge {
   expiresAt: Date;
   consumedAt: Date | null;
   createdAt: Date;
+  /** Wrong codes tried so far. */
+  attempts: number;
 }
+
+/** Wrong tries an emailed sign-in code allows before it stops working. */
+export const LOGIN_CODE_MAX_ATTEMPTS = 5;
 
 export interface Session {
   id: string;
@@ -281,6 +288,12 @@ export interface IdentityRepository {
 
   createLoginChallenge(input: CreateLoginChallengeInput): Promise<IdentityResult<LoginChallenge>>;
   getLoginChallengeById(id: string): Promise<IdentityResult<LoginChallenge>>;
+  /**
+   * Uses a challenge, once, with the right code, before it expires and before
+   * five wrong tries. One statement decides: a wrong code is counted by the
+   * same UPDATE that refuses it. Errors: `not_found`, `already_consumed`,
+   * `expired`, `too_many_attempts`, `wrong_code`.
+   */
   consumeLoginChallenge(id: string, codeHash: string, consumedAt: Date): Promise<IdentityResult<LoginChallenge>>;
 
   createSession(input: CreateSessionInput): Promise<IdentityResult<Session>>;

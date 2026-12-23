@@ -23,6 +23,7 @@ import type {
   User,
   UserWithPhoto,
 } from "./types.js";
+import { LOGIN_CODE_MAX_ATTEMPTS } from "./types.js";
 import { isUniqueViolation } from "../d1/errors.js";
 import { parseJsonColumn } from "../json.js";
 
@@ -60,6 +61,7 @@ function mapLoginChallenge(row: Record<string, unknown>): LoginChallenge {
     expiresAt: new Date(row.expires_at as string),
     consumedAt: row.consumed_at ? new Date(row.consumed_at as string) : null,
     createdAt: new Date(row.created_at as string),
+    attempts: Number(row.attempts ?? 0),
   };
 }
 
@@ -302,7 +304,7 @@ export function createIdentityRepository(executor: SqlExecutor): IdentityReposit
     async getLoginChallengeById(id: string): Promise<IdentityResult<LoginChallenge>> {
       try {
         const result = await executor.execute<Record<string, unknown>>(
-          `SELECT id, user_id, method, expires_at, consumed_at, created_at FROM identity_login_challenges WHERE id = $1`,
+          `SELECT id, user_id, method, expires_at, consumed_at, created_at, attempts FROM identity_login_challenges WHERE id = $1`,
           [id],
         );
         if (result.rowCount === 0) {
@@ -323,17 +325,36 @@ export function createIdentityRepository(executor: SqlExecutor): IdentityReposit
 
     async consumeLoginChallenge(id: string, codeHash: string, consumedAt: Date): Promise<IdentityResult<LoginChallenge>> {
       try {
+        // One conditional statement. It touches the row only while the
+        // challenge is unused, unexpired and under its tries; on that row it
+        // either consumes (right code) or counts a wrong try. Nothing reads
+        // first, so parallel requests cannot get more tries than the cap.
+        const at = consumedAt.toISOString();
         const result = await executor.execute<Record<string, unknown>>(
           `UPDATE identity_login_challenges
-           SET consumed_at = $3
-           WHERE id = $1 AND code_hash = $2 AND consumed_at IS NULL
+           SET consumed_at = CASE WHEN code_hash = $2 THEN $3 ELSE consumed_at END,
+               attempts = attempts + CASE WHEN code_hash = $2 THEN 0 ELSE 1 END
+           WHERE id = $1 AND consumed_at IS NULL AND expires_at > $3 AND attempts < $4
            RETURNING *`,
-          [id, codeHash, consumedAt.toISOString()],
+          [id, codeHash, at, LOGIN_CODE_MAX_ATTEMPTS],
         );
-        if (result.rowCount === 0) {
-          return { ok: false, error: { kind: "already_consumed" } };
+        if (result.rowCount > 0) {
+          const challenge = mapLoginChallenge(result.rows[0]!);
+          if (challenge.consumedAt !== null) return { ok: true, value: challenge };
+          const attemptsLeft = Math.max(0, LOGIN_CODE_MAX_ATTEMPTS - challenge.attempts);
+          if (attemptsLeft === 0) return { ok: false, error: { kind: "too_many_attempts" } };
+          return { ok: false, error: { kind: "wrong_code", attemptsLeft } };
         }
-        return { ok: true, value: mapLoginChallenge(result.rows[0]!) };
+        // Refused. Say why; this read decides nothing.
+        const why = await executor.execute<Record<string, unknown>>(
+          `SELECT consumed_at, expires_at, attempts FROM identity_login_challenges WHERE id = $1`,
+          [id],
+        );
+        if (why.rowCount === 0) return { ok: false, error: { kind: "not_found" } };
+        const row = why.rows[0]!;
+        if (row.consumed_at) return { ok: false, error: { kind: "already_consumed" } };
+        if (Number(row.attempts ?? 0) >= LOGIN_CODE_MAX_ATTEMPTS) return { ok: false, error: { kind: "too_many_attempts" } };
+        return { ok: false, error: { kind: "expired" } };
       } catch {
         return safeError("Failed to consume login challenge");
       }

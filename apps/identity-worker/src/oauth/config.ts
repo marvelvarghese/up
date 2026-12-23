@@ -47,9 +47,21 @@ function parseAllowedConsoleOrigins(env: Env): string[] {
 }
 
 /**
- * Is `rawUrl` a permitted post-login redirect target? Prevents open-redirect:
- * only the configured console origins (plus localhost for dev) may be returned
- * to. We validate the ORIGIN, not the full URL.
+ * The native apps' own origins (apps/mobile/capacitor.config.ts): Android
+ * serves the bundle from `https://localhost`, iOS from `capacitor://localhost`.
+ * Exact, with no port: they are where the installed app lives.
+ */
+function isNativeAppOrigin(parsed: URL): boolean {
+  if (parsed.username || parsed.password || parsed.port) return false;
+  if (parsed.hostname !== "localhost") return false;
+  return parsed.protocol === "https:" || parsed.protocol === "capacitor:";
+}
+
+/**
+ * Is `rawUrl` a permitted post-login redirect target? Only the configured
+ * console origins and the native apps' own origins may be returned to. A
+ * developer's localhost (any port, http or https) is accepted everywhere but
+ * prod. We validate the ORIGIN, not the full URL.
  */
 export function isAllowedReturnTo(rawUrl: string, env: Env): boolean {
   let parsed: URL;
@@ -58,8 +70,10 @@ export function isAllowedReturnTo(rawUrl: string, env: Env): boolean {
   } catch {
     return false;
   }
+  if (isNativeAppOrigin(parsed)) return true;
   if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return false;
+  if (parsed.username || parsed.password) return false;
   const origin = parsed.origin;
-  if (LOCALHOST_ORIGIN_RE.test(origin)) return true;
+  if (env.ENVIRONMENT !== "prod" && LOCALHOST_ORIGIN_RE.test(origin)) return true;
   return parseAllowedConsoleOrigins(env).includes(origin);
 }

@@ -8,8 +8,23 @@
 //   - `identity`: keyed on a SHA-256 fingerprint of the bearer token when one
 //                 is present (same token ⇒ same bucket, regardless of which
 //                 actor type `resolveActor` will eventually classify it as);
-//                 otherwise falls back to `anon:<routeFamily>:<CF-Connecting-IP>`
+//                 otherwise falls back to `anon:<routeFamily>:<client address>`
 //                 so abuse from a single IP cannot bypass the limit.
+//
+// HD-5: a bearer token is only a claim until identity has resolved it, so a
+// bucket keyed on one is not, alone, a limit on someone who is not signed in:
+//
+//   - routes that need no session (`anonymous`) are keyed on the client
+//     address whatever `Authorization` header came with them;
+//   - the auth routes that do take a bearer count the client address as well
+//     (`ip` bucket);
+//   - a bearer the edge has not yet seen resolve is counted per client
+//     address before identity is asked (`enforceUnresolvedBearerLimit`);
+//   - the sign-in routes also have a bucket per target (the email, the
+//     number, the challenge), so one target has one budget wherever the
+//     requests come from.
+//
+// A client address is the IPv4 address, or the /64 of an IPv6 one.
 //
 // Algorithm: token bucket with refill per second. State persisted in KV as
 // compact JSON `{t, r}` (`t` = tokens float, `r` = refilledAt epoch seconds).
@@ -68,7 +83,8 @@ export type RouteFamily =
   | "photos"
   | "status"
   | "attachments"
-  | "bots";
+  | "bots"
+  | "bot_api";
 
 interface BucketLimits {
   /** Bucket capacity (max tokens). */
@@ -211,7 +227,64 @@ const LIMITS: Record<RouteFamily, FamilyConfig> = {
     identity: { limit: 120, windowSec: 60 },
     org: { limit: 1200, windowSec: 60 },
   },
+  // The Bot API (`/bot<token>/<method>`): bots' own code, with no session.
+  // The identity bucket is the caller's address; each bot also has its own
+  // budget (BOT_API_PER_BOT). Twenty calls a second is what a busy bot's
+  // long-poll loop and its replies need.
+  bot_api: {
+    identity: { limit: 1200, windowSec: 60 },
+    org: { limit: 1200, windowSec: 60 },
+  },
 };
+
+/** One bot's budget on the Bot API, whatever addresses call with its token. */
+export const BOT_API_PER_BOT: BucketLimits = { limit: 1200, windowSec: 60 };
+
+/**
+ * The auth routes that carry a bearer (session, profile, sign-out, adding a
+ * number): the client address is counted beside the bearer, so made-up
+ * bearer values do not each start a fresh budget. Wide enough for an office
+ * behind one address opening the app together.
+ */
+export const AUTH_IP_LIMITS: BucketLimits = { limit: 120, windowSec: 60 };
+
+/**
+ * Bearers the edge has not seen resolve, per client address. A signed-in
+ * person's token is remembered for thirty seconds per location once it has
+ * resolved, so an honest person spends about two of these a minute.
+ */
+export const UNRESOLVED_BEARER_LIMITS: BucketLimits = { limit: 600, windowSec: 60 };
+
+/**
+ * Per-target budgets on the sign-in routes: one email address, one mobile
+ * number or one challenge, wherever the requests come from. (Identity also
+ * counts wrong codes on the challenge itself and stops at five.)
+ */
+export const AUTH_TARGET_LIMITS = {
+  login_email: { limit: 5, windowSec: 600 },
+  login_challenge: { limit: 10, windowSec: 600 },
+  phone_number: { limit: 5, windowSec: 600 },
+  phone_challenge: { limit: 10, windowSec: 600 },
+} as const satisfies Record<string, BucketLimits>;
+
+/** An extra bucket for one request: `name` says what kind of target, `value` which one. */
+export interface RateLimitTarget {
+  name: string;
+  value: string;
+  limits: BucketLimits;
+}
+
+export interface RateLimitOptions {
+  /**
+   * The route needs no session: key the caller's bucket on the client
+   * address and ignore any `Authorization` header.
+   */
+  anonymous?: boolean;
+  /** Extra buckets, each keyed on a hash of its value. Always durable. */
+  targets?: RateLimitTarget[];
+}
+
+type BucketScope = "org" | "identity" | "ip" | "target";
 
 // Per-ACCOUNT caps, for the routes where the cap has to follow the person and
 // not the session. The identity bucket above is keyed on the bearer token and
@@ -249,7 +322,12 @@ const DURABLE_LIMIT_METHODS: ReadonlySet<string> = new Set([
 // across isolates exactly as a write's does.
 const DURABLE_READ_FAMILIES: ReadonlySet<RouteFamily> = new Set<RouteFamily>([
   "prekey_bundles",
+  // A Bot API call may be made as a GET whatever it does.
+  "bot_api",
 ]);
+
+/** Families whose bearer-carrying requests also count the client address. */
+const IP_COUNTED_FAMILIES: ReadonlySet<RouteFamily> = new Set<RouteFamily>(["auth", "profile_photo"]);
 
 // In-isolate token-bucket state for safe (read) methods. Colo-local and
 // per-isolate by design (see `enforceRateLimit`). Bounded so a long-lived
@@ -273,7 +351,7 @@ export interface BucketState {
 }
 
 interface BucketDecision {
-  scope: "org" | "identity";
+  scope: BucketScope;
   limit: number;
   remaining: number;
   resetEpoch: number;
@@ -337,17 +415,23 @@ export async function enforceRateLimit(
   requestId: string,
   env: Env,
   routeFamily: RouteFamily,
+  options: RateLimitOptions = {},
 ): Promise<RateLimitResult> {
   const config = LIMITS[routeFamily];
 
   const url = new URL(request.url);
   const orgId = extractOrgId(url.pathname);
-  const identityKey = await deriveIdentityKey(request, routeFamily);
+  const bearer = options.anonymous ? null : bearerOf(request);
+  const identityKey = bearer
+    ? `bearer:${(await sha256Hex(bearer)).slice(0, 32)}`
+    : `anon:${routeFamily}:${clientAddressKey(request)}`;
 
   const buckets: Array<{
-    scope: "org" | "identity";
+    scope: BucketScope;
     key: string;
     limits: BucketLimits;
+    /** Counted on the durable limiter whatever the method. */
+    durable?: boolean;
   }> = [];
   if (orgId) {
     buckets.push({
@@ -361,60 +445,59 @@ export async function enforceRateLimit(
     key: `${KV_PREFIX}:identity:${routeFamily}:${identityKey}`,
     limits: config.identity,
   });
+  if (bearer && IP_COUNTED_FAMILIES.has(routeFamily)) {
+    buckets.push({
+      scope: "ip",
+      key: `${KV_PREFIX}:ip:auth:${clientAddressKey(request)}`,
+      limits: AUTH_IP_LIMITS,
+    });
+  }
+  for (const target of options.targets ?? []) {
+    buckets.push({
+      scope: "target",
+      key: `${KV_PREFIX}:target:${target.name}:${(await sha256Hex(target.value)).slice(0, 32)}`,
+      limits: target.limits,
+      durable: true,
+    });
+  }
 
-  let decisions: BucketDecision[];
+  let decisions: BucketDecision[] = [];
   let failureOpen = false;
 
-  if (DURABLE_LIMIT_METHODS.has(request.method) || DURABLE_READ_FAMILIES.has(routeFamily)) {
-    // Unsafe (mutating) methods, and the reads that spend something
-    // (DURABLE_READ_FAMILIES) → durable, cross-isolate limiter.
-    const ns = env.RATE_LIMITER_DO;
-    if (ns) {
-      // PERF5 Stage B: precise per-(scope,key) counters in Durable Objects.
-      // Each bucket key maps to one DO instance whose single-threaded execution
-      // makes the read-modify-write ATOMIC (no last-writer-wins race, the KV
-      // limiter's documented V1 flaw) and needs no central KV write on the hot
-      // path. Buckets are independent → evaluated concurrently.
-      decisions = await Promise.all(
-        buckets.map(async (b) => {
-          try {
-            return await consumeViaDurableObject(ns, b.key, b.limits, b.scope);
-          } catch (err) {
-            logLimiterFailure("durable_object", err, requestId);
-            failureOpen = true;
-            return fullBucketDecision(b.scope, b.limits);
-          }
-        }),
-      );
-    } else {
-      // Fallback: the durable KV limiter (Stage A) when the DO binding is not
-      // wired (e.g. dev / local). Backend missing entirely → fail open.
-      const kv = env.IDEMPOTENCY_KV;
-      if (!kv) {
-        return { kind: "allowed", headers: {} };
-      }
-      // PERF5 Stage A: buckets are independent keys → evaluate CONCURRENTLY
-      // rather than in a serial await-loop (halves the KV cost on org routes).
-      decisions = await Promise.all(
-        buckets.map(async (b) => {
-          try {
-            return await consumeToken(kv, b.key, b.limits, b.scope);
-          } catch (err) {
-            logLimiterFailure("kv", err, requestId);
-            failureOpen = true;
-            return fullBucketDecision(b.scope, b.limits);
-          }
-        }),
-      );
-    }
-  } else {
-    // PERF5 Stage A: safe (read) methods use a colo-local, in-isolate token
-    // bucket — ZERO network I/O — so the KV read-modify-write is OFF the read
-    // hot path. Approximate (per-isolate) by design; see the module header.
-    decisions = buckets.map((b) =>
-      consumeTokenInMemory(b.key, b.limits, b.scope),
-    );
+  // Unsafe (mutating) methods, and the reads that spend something
+  // (DURABLE_READ_FAMILIES) → durable, cross-isolate limiter: precise
+  // per-(scope,key) counters in Durable Objects (PERF5 Stage B), whose
+  // single-threaded execution makes the read-modify-write atomic; the KV
+  // limiter (Stage A) when the DO binding is not wired (dev / local).
+  //
+  // Safe (read) methods use a colo-local, in-isolate token bucket — zero
+  // network I/O — approximate (per-isolate) by design; see the module header.
+  // A target bucket is durable whatever the method.
+  const durableRequest = DURABLE_LIMIT_METHODS.has(request.method) || DURABLE_READ_FAMILIES.has(routeFamily);
+  const ns = env.RATE_LIMITER_DO;
+  const kv = env.IDEMPOTENCY_KV;
+  if (durableRequest && !ns && !kv) {
+    // Backend missing entirely → fail open.
+    return { kind: "allowed", headers: {} };
   }
+
+  // Buckets are independent → evaluated concurrently.
+  decisions = await Promise.all(
+    buckets.map(async (b) => {
+      if (!(durableRequest || b.durable) || (!ns && !kv)) {
+        return consumeTokenInMemory(b.key, b.limits, b.scope);
+      }
+      try {
+        return ns
+          ? await consumeViaDurableObject(ns, b.key, b.limits, b.scope)
+          : await consumeToken(kv!, b.key, b.limits, b.scope);
+      } catch (err) {
+        logLimiterFailure(ns ? "durable_object" : "kv", err, requestId);
+        failureOpen = true;
+        return fullBucketDecision(b.scope, b.limits);
+      }
+    }),
+  );
 
   const headers = buildHeaders(decisions);
 
@@ -426,24 +509,7 @@ export async function enforceRateLimit(
 
   const denied = decisions.find((d) => !d.allowed);
   if (denied) {
-    const retry = Math.max(1, denied.retryAfterSec);
-    const responseHeaders: Record<string, string> = {
-      ...headers,
-      "content-type": "application/json",
-      "Retry-After": String(retry),
-    };
-    const body = JSON.stringify({
-      error: {
-        code: "rate_limited",
-        message: `Rate limit exceeded for ${denied.scope} scope. Retry after ${retry} seconds.`,
-        details: { scope: denied.scope, retryAfterSeconds: retry },
-        requestId,
-      },
-    });
-    return {
-      kind: "denied",
-      response: new Response(body, { status: 429, headers: responseHeaders }),
-    };
+    return { kind: "denied", response: deniedResponse(denied, requestId, headers) };
   }
 
   return { kind: "allowed", headers };
@@ -536,7 +602,7 @@ async function consumeToken(
   kv: KVNamespace,
   key: string,
   limits: BucketLimits,
-  scope: "org" | "identity",
+  scope: BucketScope,
 ): Promise<BucketDecision> {
   const now = Date.now() / 1000;
   const refillRate = limits.limit / limits.windowSec;
@@ -599,7 +665,7 @@ async function consumeToken(
 
 /** Synthetic full-bucket decision (failure-open: admit, no real counter). */
 function fullBucketDecision(
-  scope: "org" | "identity",
+  scope: BucketScope,
   limits: BucketLimits,
 ): BucketDecision {
   const now = Math.ceil(Date.now() / 1000);
@@ -626,7 +692,7 @@ function fullBucketDecision(
 function consumeTokenInMemory(
   key: string,
   limits: BucketLimits,
-  scope: "org" | "identity",
+  scope: BucketScope,
 ): BucketDecision {
   const now = Date.now() / 1000;
   const existing = memBuckets.get(key);
@@ -660,7 +726,7 @@ async function consumeViaDurableObject(
   ns: DurableObjectNamespace,
   key: string,
   limits: BucketLimits,
-  scope: "org" | "identity",
+  scope: BucketScope,
 ): Promise<BucketDecision> {
   const stub = ns.get(ns.idFromName(key));
   const res = await stub.fetch("https://rate-limiter.internal/consume", {
@@ -668,7 +734,8 @@ async function consumeViaDurableObject(
     body: JSON.stringify({
       limit: limits.limit,
       windowSec: limits.windowSec,
-      scope,
+      // The object echoes a label it knows; the scope is ours to keep.
+      scope: scope === "org" ? "org" : "identity",
     }),
   });
   if (!res.ok) {
@@ -729,20 +796,85 @@ function extractOrgId(pathname: string): string | null {
   return m[1];
 }
 
-async function deriveIdentityKey(
-  request: Request,
-  routeFamily: RouteFamily,
-): Promise<string> {
+function bearerOf(request: Request): string | null {
   const auth = request.headers.get("authorization");
-  if (auth && auth.startsWith("Bearer ")) {
-    const token = auth.slice("Bearer ".length).trim();
-    if (token.length > 0) {
-      const hash = await sha256Hex(token);
-      return `bearer:${hash.slice(0, 32)}`;
+  if (!auth || !auth.startsWith("Bearer ")) return null;
+  const token = auth.slice("Bearer ".length).trim();
+  return token.length > 0 ? token : null;
+}
+
+/**
+ * What a client address is counted as: an IPv4 address whole, an IPv6 address
+ * by its /64 (one subscriber usually holds a whole /64, so counting each of
+ * its 2^64 addresses apart would be no limit). `unknown` when Cloudflare sent
+ * no address (it always does in production), which is then one shared bucket.
+ */
+export function clientAddressKey(request: Request): string {
+  const raw = (request.headers.get("CF-Connecting-IP") ?? "").trim().toLowerCase();
+  if (!raw) return "unknown";
+  if (!raw.includes(":")) return raw;
+
+  // IPv4-mapped (::ffff:192.0.2.1): the IPv4 address.
+  const mapped = /^(?:0{0,4}:){0,5}:?ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(raw);
+  if (mapped) return mapped[1]!;
+
+  const zoneless = raw.split("%")[0]!;
+  const halves = zoneless.split("::");
+  if (halves.length > 2) return "unknown";
+  const head = halves[0] ? halves[0].split(":") : [];
+  const tail = halves.length === 2 && halves[1] ? halves[1].split(":") : [];
+  const groups =
+    halves.length === 2
+      ? [...head, ...Array<string>(Math.max(0, 8 - head.length - tail.length)).fill("0"), ...tail]
+      : head;
+  if (groups.length !== 8 || groups.some((g) => !/^[0-9a-f]{1,4}$/.test(g))) return "unknown";
+  return `${groups
+    .slice(0, 4)
+    .map((g) => g.replace(/^0+(?=.)/, ""))
+    .join(":")}::/64`;
+}
+
+/**
+ * The gate in front of identity for a bearer the edge has not seen resolve:
+ * one token from the client address's `unresolved` bucket. `null` means carry
+ * on; otherwise the complete 429. Durable; fails open like the rest.
+ */
+export async function enforceUnresolvedBearerLimit(
+  request: Request,
+  env: Env,
+  requestId: string,
+): Promise<Response | null> {
+  const key = `${KV_PREFIX}:unresolved:${clientAddressKey(request)}`;
+  let decision: BucketDecision;
+  try {
+    if (env.RATE_LIMITER_DO) {
+      decision = await consumeViaDurableObject(env.RATE_LIMITER_DO, key, UNRESOLVED_BEARER_LIMITS, "ip");
+    } else if (env.IDEMPOTENCY_KV) {
+      decision = await consumeToken(env.IDEMPOTENCY_KV, key, UNRESOLVED_BEARER_LIMITS, "ip");
+    } else {
+      return null;
     }
+  } catch (err) {
+    logLimiterFailure(env.RATE_LIMITER_DO ? "durable_object" : "kv", err, requestId);
+    return null;
   }
-  const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
-  return `anon:${routeFamily}:${ip}`;
+  if (decision.allowed) return null;
+  return deniedResponse(decision, requestId, buildHeaders([decision]));
+}
+
+function deniedResponse(denied: BucketDecision, requestId: string, headers: Record<string, string>): Response {
+  const retry = Math.max(1, denied.retryAfterSec);
+  return new Response(
+    JSON.stringify({
+      error: {
+        code: "rate_limited",
+        message: `Rate limit exceeded for ${denied.scope} scope. Retry after ${retry} seconds.`,
+        details: { scope: denied.scope, retryAfterSeconds: retry },
+        requestId,
+      },
+    }),
+    { status: 429, headers: { ...headers, "content-type": "application/json", "Retry-After": String(retry) } },
+  );
 }
 
 async function sha256Hex(input: string): Promise<string> {
