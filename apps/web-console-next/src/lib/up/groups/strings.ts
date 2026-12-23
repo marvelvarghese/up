@@ -1,0 +1,87 @@
+/**
+ * Every sentence up-groups shows, whole. None is assembled from pieces: a
+ * sentence with a name in it is a function of the name, so the "reach" lane
+ * can translate each one as a unit. Thread notices are stored as data
+ * (`StoredMessage.groupEvent`) and worded here when drawn.
+ */
+
+/** "Ben", "Ben and Chiara", "Ben, Chiara and Dave", in the reader's language. */
+export function nameList(names: string[], locale = "en"): string {
+  return new Intl.ListFormat(locale, { style: "long", type: "conjunction" }).format(names);
+}
+
+export const GROUP_NOTICES = {
+  /** A member's own name in a list of names ("Asha added you"). */
+  you: "you",
+  fallback: "Group updated",
+  created: { self: (group: string) => `You created the group “${group}”`, other: (actor: string, group: string) => `${actor} created the group “${group}”` },
+  renamed: { self: (name: string) => `You changed the group name to “${name}”`, other: (actor: string, name: string) => `${actor} changed the group name to “${name}”` },
+  photoChanged: { self: "You changed the group photo", other: (actor: string) => `${actor} changed the group photo` },
+  photoRemoved: { self: "You removed the group photo", other: (actor: string) => `${actor} removed the group photo` },
+  membersAdded: { self: (names: string) => `You added ${names}`, other: (actor: string, names: string) => `${actor} added ${names}` },
+  membersRemoved: { self: (names: string) => `You removed ${names}`, other: (actor: string, names: string) => `${actor} removed ${names}` },
+  memberLeft: { self: "You left the group", other: (actor: string) => `${actor} left the group` },
+  descriptionChanged: { self: "You changed the group description", other: (actor: string) => `${actor} changed the group description` },
+  descriptionRemoved: { self: "You removed the group description", other: (actor: string) => `${actor} removed the group description` },
+  madeAdmin: {
+    self: (names: string, count: number) => (count === 1 ? `You made ${names} an admin` : `You made ${names} admins`),
+    other: (actor: string, names: string, count: number) => (count === 1 ? `${actor} made ${names} an admin` : `${actor} made ${names} admins`),
+    /** The reader is the only one named. */
+    you: (actor: string) => `${actor} made you an admin`,
+  },
+  removedAdmin: {
+    self: (names: string, count: number) => (count === 1 ? `You removed ${names} as an admin` : `You removed ${names} as admins`),
+    other: (actor: string, names: string, count: number) =>
+      count === 1 ? `${actor} removed ${names} as an admin` : `${actor} removed ${names} as admins`,
+    you: (actor: string) => `${actor} removed you as an admin`,
+  },
+  /** Someone gave up the role themselves. */
+  steppedDown: { self: "You are no longer an admin", other: (actor: string) => `${actor} is no longer an admin` },
+} as const;
+
+export const GROUP_STRINGS = {
+  description: {
+    heading: "Description",
+    add: "Add group description",
+    empty: "No description",
+    edit: "Edit group description",
+    dialogTitle: "Group description",
+    dialogHelp: "Members of this group can read it. It is end-to-end encrypted.",
+    placeholder: "What is this group for?",
+    save: "Save",
+    cancel: "Cancel",
+    dismiss: "Hide description",
+    failed: "Could not save the description.",
+    remaining: (count: number) => (count === 1 ? "1 character left" : `${count} characters left`),
+  },
+  roles: {
+    admin: "Admin",
+    you: "You",
+    menu: (name: string) => `Options for ${name}`,
+    ownMenu: "Your options in this group",
+    makeAdmin: "Make group admin",
+    dismissAdmin: "Dismiss as admin",
+    stepDown: "Stop being an admin",
+    failed: "Could not change the admins.",
+    successorTitle: "Choose a new admin",
+    successorStepDown: "You are the only admin. Choose who takes over before you stop being one.",
+    successorNeeded: "Choose a member.",
+    successorConfirm: "Make admin and step down",
+  },
+  remove: {
+    action: "Remove from group",
+    label: (name: string) => `Remove ${name}`,
+    title: (name: string) => `Remove ${name} from the group?`,
+    body: (name: string, group: string) => `${name} will no longer get messages sent to “${group}”. They keep the messages they already have.`,
+    confirm: "Remove",
+    failed: "Could not remove that member.",
+  },
+  leave: {
+    action: "Leave group",
+    title: (group: string) => `Leave “${group}”?`,
+    body: "You will stop getting this group's messages. The messages you already have stay on this device.",
+    bodyLastAdmin: "You are the only admin. Choose who takes over, then you will stop getting this group's messages.",
+    confirm: "Leave",
+    failed: "Could not leave the group.",
+  },
+} as const;

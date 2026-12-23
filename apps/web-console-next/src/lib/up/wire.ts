@@ -32,6 +32,7 @@
 import { AttachmentError, validateAttachmentRef, type AttachmentRef } from "./attachments";
 import { decodeChatSyncChange, type ChatSyncPayload } from "./flow/chat-sync";
 import { decodeAction, decodeTextExtras, type ActionPayload, type TextExtras } from "./actions/wire";
+import { decodeGroupDescription, decodeGroupsEvent, type GroupsEvent } from "./groups/wire";
 import { decodeCall, type CallPayload } from "./calls/wire";
 
 export const WIRE_VERSION = 1;
@@ -77,7 +78,9 @@ export type GroupEvent =
   | { type: "photo_removed" }
   | { type: "members_added"; userIds: string[] }
   | { type: "members_removed"; userIds: string[] }
-  | { type: "member_left" };
+  | { type: "member_left" }
+  /** up-groups: the description and who the admins are (groups/wire.ts). */
+  | GroupsEvent;
 
 interface Base {
   v: typeof WIRE_VERSION;
@@ -177,6 +180,8 @@ export interface GroupStatePayload extends Base {
   name: string;
   /** The group's photo, or null when cleared/none. */
   photo: GroupPhoto | null;
+  /** The group's description (up-groups GR-1), "" for none. Absent from an older client's state: unchanged. */
+  description?: string;
   event?: GroupEvent;
 }
 
@@ -378,7 +383,18 @@ export function decodePayload(bytes: Uint8Array): DecodedPayload {
       photo = { contentType: p.contentType, data: p.data };
     }
     const event = decodeGroupEvent(r.event);
-    return { ...base, kind: "group-state", revision: r.revision, name: r.name, photo, ...(event ? { event } : {}) };
+    const description = decodeGroupDescription(r.description, (message) => {
+      throw new WireError(message);
+    });
+    return {
+      ...base,
+      kind: "group-state",
+      revision: r.revision,
+      name: r.name,
+      photo,
+      ...(description !== undefined ? { description } : {}),
+      ...(event ? { event } : {}),
+    };
   }
   if (r.kind === "chat-sync") {
     // A change this client does not know (a newer device's) falls through to "unknown".
@@ -425,6 +441,8 @@ function decodeGroupEvent(raw: unknown): GroupEvent | undefined {
       }
       return { type: e.type, userIds: [...e.userIds] };
     default:
-      return undefined;
+      return decodeGroupsEvent(e, (message) => {
+        throw new WireError(message);
+      });
   }
 }
