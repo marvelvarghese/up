@@ -1,0 +1,44 @@
+name: Dependency audit
+
+# No critical or high advisory in what is deployed (up-hardening HD-7).
+# `pnpm audit --prod` reads the lockfile's production dependencies: what the
+# Workers and the console's client code are built from. The console serves the
+# code of an end-to-end encrypted messenger, so an advisory in its framework is
+# an advisory in the messenger.
+#
+# It runs on every pull request and push to main, and once a day: a new
+# advisory is published against code that has not changed. When it fails, move
+# to the patched release (or, for a dependency of a dependency, add a line to
+# `overrides` in pnpm-workspace.yaml); development-only advisories are listed
+# in specs/epics/up-hardening/IMPLEMENTATION-STATUS.md and are not checked here.
+#
+# Plain Actions: it deploys nothing and needs no secret.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: dependency-audit-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      - name: No critical or high advisory in production dependencies
+        run: pnpm audit --prod --audit-level high
