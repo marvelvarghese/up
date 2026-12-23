@@ -7,7 +7,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { Skeleton } from "@/components/ui/skeleton";
 import { tapFeedback } from "@/lib/up/native-shell";
 import { cn } from "@/lib/cn";
-import type { ConversationRecord, StoredMessage } from "@/lib/up/message-store";
+import { previewOf, type ConversationRecord, type StoredMessage } from "@/lib/up/message-store";
 import { captureProblem } from "@/lib/up/media/capture-errors";
 import { senderNameColors } from "@/lib/up/a11y/contrast";
 import { hueFor, personName, type Person } from "@/lib/up/people";
@@ -15,6 +15,8 @@ import { upPlatform } from "@/lib/up/platform";
 import { chatPanelPath } from "@/lib/up/routes";
 import { bubbleTime, layoutThread } from "@/lib/up/thread-layout";
 import { MAX_REPLY_EXCERPT_LENGTH, MAX_TEXT_LENGTH, type ReplyQuote } from "@/lib/up/wire";
+import { Announcer, useAnnouncement } from "./a11y/announcer";
+import { onThreadKeyDown } from "./a11y/thread-keys";
 import { GroupAvatar, PersonAvatar } from "./avatar";
 import { findMentions, type Mentionable } from "@/lib/up/actions/mentions";
 import { mentionablesOf, useMentionPicker } from "./actions/mention-picker";
@@ -216,6 +218,11 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
 
   return (
     <>
+      {/* RC-4: that someone is typing is said once, politely; in a direct chat with the person's name. */}
+      <Announcer
+        text={typingText === null ? "" : isGroup || !person ? typingText : `${personName(person)} is typing…`}
+        testId="typing-announcer"
+      />
       {isGroup && conversation ? (
         <GroupConversationHeader
           conversation={conversation}
@@ -442,10 +449,15 @@ function EncryptionNotice({ href }: { href: string }) {
 /** The scrollable thread. */
 export const Thread = React.forwardRef<HTMLDivElement, { children: React.ReactNode; onScroll?: () => void }>(
   ({ children, onScroll }, ref) => (
+    // RC-4: the thread takes focus, so it scrolls from the keyboard, and the arrow keys walk its messages.
     <div
       ref={ref}
       onScroll={onScroll}
-      className="scrollbar-thin up-pattern min-h-0 flex-1 overflow-y-auto px-3 py-4 wide:px-[6%]"
+      onKeyDown={onThreadKeyDown}
+      tabIndex={0}
+      role="region"
+      aria-label="Messages. Use the up and down arrow keys to move between them."
+      className="scrollbar-thin up-pattern min-h-0 flex-1 overflow-y-auto px-3 py-4 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring wide:px-[6%]"
       data-testid="thread"
     >
       {children}
@@ -509,6 +521,7 @@ function ThreadView({
   const ref = React.useRef<HTMLDivElement>(null);
   const atBottom = React.useRef(true);
   const [unseen, setUnseen] = React.useState(0);
+  const [announcement, announce] = useAnnouncement();
   const [highlightedId, setHighlightedId] = React.useState<string | null>(null);
   const highlightTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastId = React.useRef<string | null>(null);
@@ -591,6 +604,10 @@ function ThreadView({
     // A window that was moved back grows at its end as it is read, not because a message arrived.
     if (thread.hasNewer) return;
     if (!last || last.id === previous) return;
+    // RC-4: someone else's new message is read out, wherever the thread is scrolled to.
+    if (previous !== null && !last.mine && (last.kind === "text" || last.kind === "undecryptable")) {
+      announce(`${personName(personFor(last.senderUserId))}: ${previewOf(last, (id) => personName(personFor(id)))}`);
+    }
     if (previous === null || atBottom.current || last.mine) {
       element.scrollTop = element.scrollHeight;
       atBottom.current = true;
@@ -636,6 +653,7 @@ function ThreadView({
             <EncryptionNotice href={safetyHref} />
           </div>
         )}
+        <Announcer text={announcement} testId="message-announcer" />
         <ol
           className="flex flex-col"
           data-testid="messages"
@@ -828,12 +846,21 @@ function Bubble({
     <div className={cn("flex max-w-[min(80%,34rem)] flex-col", message.mine ? "items-end" : "items-start")}>
       <div
         className={cn(
-          "group relative w-full rounded-[18px] px-3 pb-1.5 pt-2 text-[16px] leading-[1.35] transition-shadow wide:text-[14.5px]",
+          "group relative w-full rounded-[18px] px-3 pb-1.5 pt-2 text-[16px] leading-[1.35] outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-ring wide:text-[14.5px]",
           message.mine ? "bg-up-bubble-own text-up-bubble-own-foreground" : "bg-up-bubble-other text-foreground",
           tail && (message.mine ? "rounded-tr-[6px]" : "rounded-tl-[6px]"),
           highlighted && "ring-2 ring-up-accent ring-offset-1",
         )}
         data-testid="bubble"
+        tabIndex={-1}
+        onKeyDown={(event) => {
+          // RC-4: with the message itself focused, Enter (or the menu key) opens what can be done with it.
+          if (event.target !== event.currentTarget) return;
+          if (event.key === "Enter" || event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) {
+            event.preventDefault();
+            setMenuOpen(true);
+          }
+        }}
         data-mine={message.mine ? "true" : "false"}
         data-message-id={message.id}
         data-kind={message.kind}
