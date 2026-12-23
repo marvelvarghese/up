@@ -31,4 +31,6 @@ export interface GroupHost {
   updateRoles?: ((conversationId: string, body: UpdateConversationRolesRequest) => Promise<ConversationResponse>) | undefined;
   /** Leave the group on the server and mark it left here (`Messenger.leaveGroup`). */
   leave(conversationId: string): Promise<void>;
+  /** Run something after a pause, unless the messenger has stopped by then. */
+  later(work: () => void, ms: number): void;
 }

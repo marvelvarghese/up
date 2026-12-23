@@ -31,6 +31,8 @@ import { ChatSearchBar, ChatSearchButton } from "./flow/chat-search";
 import { onJump, takeJump } from "@/lib/up/flow/jump";
 import { FLOW_STRINGS } from "@/lib/up/flow/strings";
 import { useToast } from "@/components/ui/toast";
+import { mayPost } from "@/lib/up/groups/settings";
+import { GROUP_STRINGS } from "@/lib/up/groups/strings";
 import { AttachmentView, ImageLightbox, useAttachmentCache, useForgetRemovedAttachments } from "./attachments";
 import { attachmentLabel, cleanMime } from "@/lib/up/attachments";
 import { albumCaptions, collapseAlbums, type AlbumThreadItem } from "@/lib/up/media/albums";
@@ -110,7 +112,7 @@ export function useChatTarget(chatId: string): {
  * messages with date chips, bubbles and ticks, and the composer.
  */
 export function ConversationPane({ chatId, backHref }: { chatId: string; backHref: string }) {
-  const { org } = useWorkspace();
+  const { org, user } = useWorkspace();
   const people = usePeople(org.id);
   const { messenger, connection } = useMessenger();
   const attachmentCache = useAttachmentCache();
@@ -284,6 +286,8 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
         onCancelReply={() => setReplyTo(null)}
         {...(leftGroup
           ? { disabledReason: "You are no longer a member of this group" }
+          : conversation && !mayPost(conversation, user.id)
+            ? { disabledReason: GROUP_STRINGS.settings.composerClosed }
           : messenger && conversation
             ? {
                 onSend: (text: string) => {

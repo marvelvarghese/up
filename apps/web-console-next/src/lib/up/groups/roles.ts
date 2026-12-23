@@ -6,13 +6,11 @@
  * from `GET …/conversations/{cnv}`, from the conversations list. What travels
  * between members, encrypted, is the `admins_changed` event: a notice for the
  * thread and a prompt to read the server's list again. A device words the
- * notice only as far as the server's list bears it out.
+ * notice only as far as the server's list bears it out (groups/receive.ts).
  */
 import type { ConversationRecord } from "../message-store";
-import type { GroupEvent } from "../wire";
 import type { GroupHost } from "./host";
 import { announceGroupState, queueGroupState } from "./state";
-import { isGroupsEvent, type GroupsEvent } from "./wire";
 
 /** How long leaving waits for "Ben left" to be sent before going anyway. */
 const FAREWELL_WAIT_MS = 5000;
@@ -85,59 +83,40 @@ export async function leaveGroup(host: GroupHost, conversationId: string, option
   await host.leave(conversationId);
 }
 
-export interface CheckedEvent {
-  conversation: ConversationRecord;
-  /** The event as far as it is borne out, or null: no notice, nothing changed. */
-  event: GroupEvent | null;
-}
+/** When a device looks at the server's list again after "Ben left the group", in ms after the notice. */
+export const LEFT_RECHECK_MS = [1500, 4000, 10_000];
 
 /**
- * An up-groups event that arrived in a group state, held against the
- * server's roles. Runs inside the receive queue; reads the server's copy of
- * the conversation when this device's copy cannot bear the event out (always
- * for `admins_changed`: this is how a device learns the new roles).
+ * A member's "left the group" arrives BEFORE they are off the server's list:
+ * the leaving device announces first, because the server takes nothing from
+ * someone who has left. A sync made at once can therefore still show them.
+ * So the device reads the server's copy of the conversation again, a few
+ * times, until the leaver is gone from it (or it gives up: the next sync,
+ * or a 409 on the next send, settles it as before).
  */
-export async function checkGroupsEvent(
-  host: GroupHost,
-  current: ConversationRecord,
-  event: GroupsEvent,
-  senderUserId: string,
-): Promise<CheckedEvent> {
-  let conversation = current;
-  let fresh = false;
-  const refresh = async (): Promise<void> => {
-    try {
-      const { conversation: fromServer } = await host.getConversation(current.id);
-      conversation = host.merge(fromServer, conversation);
-      fresh = true;
-    } catch {
-      // Offline, or no longer in the group: this device's copy is what there is.
-    }
-  };
-
-  if (event.type === "admins_changed") {
-    await refresh();
-    const roles = conversation.memberRoles ?? {};
-    const steppedDown = event.demoted.includes(senderUserId) && roles[senderUserId] !== "admin";
-    if (!isAdmin(conversation, senderUserId) && !steppedDown) return { conversation, event: null };
-    if (!fresh) return { conversation, event };
-    const promoted = event.promoted.filter((id) => roles[id] === "admin");
-    const demoted = event.demoted.filter((id) => roles[id] !== "admin");
-    if (promoted.length + demoted.length === 0) return { conversation, event: null };
-    return { conversation, event: { type: "admins_changed", promoted, demoted } };
-  }
-
-  // The description is an admin's to change.
-  if (!isAdmin(conversation, senderUserId)) await refresh();
-  return { conversation, event: isAdmin(conversation, senderUserId) ? event : null };
-}
-
-/** Hold a received event against the server's roles if it is one of up-groups'; any other event passes as it is. */
-export async function checkGroupEvent(
-  host: GroupHost,
-  current: ConversationRecord,
-  event: GroupEvent,
-  senderUserId: string,
-): Promise<CheckedEvent> {
-  return isGroupsEvent(event) ? checkGroupsEvent(host, current, event, senderUserId) : { conversation: current, event };
+export function confirmMemberLeft(host: GroupHost, conversationId: string, userId: string, attempt = 0): void {
+  const wait = LEFT_RECHECK_MS[attempt];
+  if (wait === undefined) return;
+  host.later(() => {
+    void (async () => {
+      let gone = false;
+      try {
+        const { conversation: fromServer } = await host.getConversation(conversationId);
+        gone = !fromServer.members.some((member) => member.userId === userId);
+        if (gone) {
+          const changed = await host.serial(async () => {
+            const existing = host.store.conversation(conversationId);
+            if (!existing || existing.left || !existing.memberIds.includes(userId)) return false;
+            await host.store.commit({ conversations: [host.merge(fromServer, existing)] });
+            return true;
+          });
+          if (changed) host.emit({ type: "conversations" });
+        }
+      } catch {
+        // Offline, or this member is no longer in the group either: nothing to learn here.
+        return;
+      }
+      if (!gone) confirmMemberLeft(host, conversationId, userId, attempt + 1);
+    })();
+  }, attempt === 0 ? wait : wait - LEFT_RECHECK_MS[attempt - 1]!);
 }

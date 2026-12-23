@@ -84,7 +84,9 @@ import { applyReceipt, sentState } from "./actions/receipts";
 import { isActionKind, isActionPayload, isOwnDevicesKind, pickTextExtras, type TextExtras } from "./actions/wire";
 import type { GroupHost } from "./groups/host";
 import { groupNoticeFields } from "./groups/notices";
-import { checkGroupEvent } from "./groups/roles";
+import { confirmMemberLeft } from "./groups/roles";
+import { checkGroupState, checkPost, droppedPost } from "./groups/receive";
+import { mayEditGroup, mayPost } from "./groups/settings";
 import { keptGroupFields, receivedStateExtras, stateExtras } from "./groups/state";
 import {
   CHAT_SYNC_MAX_TRIES,
@@ -578,6 +580,11 @@ export class Messenger {
       getConversation: (conversationId) => api.getConversation(conversationId),
       updateRoles: api.updateConversationRoles ? (conversationId, body) => api.updateConversationRoles!(conversationId, body) : undefined,
       leave: (conversationId) => this.leaveGroup(conversationId),
+      later: (work, ms) => {
+        (this.deps.setTimer ?? setTimeout)(() => {
+          if (!this.stopped) work();
+        }, ms);
+      },
     };
   }
 
@@ -789,7 +796,7 @@ export class Messenger {
     const notice = await this.serial(async () => {
       const conversation = this.deps.store.conversation(conversationId);
       if (!conversation || conversation.kind !== "group") throw new Error("That group is not open in this browser.");
-      if (!this.isGroupAdmin(conversation)) throw new Error("Only group admins can edit group info.");
+      if (!mayEditGroup(conversation, this.deps.userId)) throw new Error("Only group admins can edit group info.");
       const nextName = patch.name !== undefined ? patch.name.trim() : (conversation.groupName ?? "Group");
       if (!nextName || nextName.length > MAX_GROUP_NAME_LENGTH) {
         throw new Error(`Group name must be 1 to ${MAX_GROUP_NAME_LENGTH} characters.`);
@@ -1541,6 +1548,7 @@ export class Messenger {
     const message = await this.serial(async () => {
       const conversation = this.deps.store.conversation(conversationId);
       if (!conversation) throw new Error("That conversation is not open in this browser.");
+      if (!mayPost(conversation, this.deps.userId)) throw new Error("Only admins can send messages to this group.");
       const nowMs = this.deps.now();
       const now = new Date(nowMs).toISOString();
       const id = options?.id ?? (this.deps.newId ?? newMessageId)();
@@ -2643,10 +2651,17 @@ export class Messenger {
     }
 
     let shouldSyncGroup = false;
+    let leaver: string | null = null;
     let forget: string[] = [];
     let clearedIds: string[] = [];
     let mutesToPush = false;
     const emitted: StoredMessage[] = [...changes.messages!];
+    // up-groups GR-2: where only admins may send, anyone else's post is acked and dropped (groups/receive.ts).
+    if ((payload.kind === "text" || payload.kind === "edit") && current.kind === "group") {
+      const post = await checkPost(this.groups, current, envelope.senderUserId);
+      current = post.conversation;
+      if (!post.allowed) payload = droppedPost(payload);
+    }
     if (payload.kind === "text") {
       if (!fromSelf) this.setTypingUser(current.id, envelope.senderUserId, false);
       const existing = await store.message(payload.id);
@@ -2799,22 +2814,18 @@ export class Messenger {
         changes.statuses = [{ ...known, viewers: [...known.viewers, { userId: envelope.senderUserId, at: envelope.receivedAt }] }];
       }
     } else if (payload.kind === "group-state" && current.kind === "group") {
-      // up-groups: an event about the description or the admins is held against the server's roles first (groups/roles.ts).
-      const checked = payload.event ? await checkGroupEvent(this.groups, current, payload.event, envelope.senderUserId) : null;
-      if (checked) current = checked.conversation;
-      const event = checked?.event ?? null;
+      // up-groups: the state and its event are held against the group's settings and the server's roles (groups/receive.ts).
+      const checked = await checkGroupState(this.groups, current, payload, envelope.senderUserId);
+      current = checked.conversation;
+      const event = checked.event;
       const rev = current.groupStateRevision ?? 0;
-      const senderIsAdmin =
-        !current.memberRoles ||
-        Object.keys(current.memberRoles).length === 0 ||
-        current.memberRoles[envelope.senderUserId] === "admin";
-      if (senderIsAdmin && (payload.revision >= rev || !current.groupName)) {
+      if (checked.apply !== "none" && (payload.revision >= rev || !current.groupName)) {
         current = {
           ...current,
           groupName: payload.name,
           groupPhoto: payload.photo,
           groupStateRevision: payload.revision,
-          ...receivedStateExtras(current, payload, fromSelf),
+          ...receivedStateExtras(current, payload, fromSelf, checked.apply),
         };
       }
       if (event) {
@@ -2825,6 +2836,8 @@ export class Messenger {
         } else if (event.type === "members_added" || event.type === "member_left") {
           current = { ...current, devices: null };
           shouldSyncGroup = true;
+          // up-groups: "left" is said before the leaver is off the server's list; look again until they are (groups/roles.ts).
+          if (event.type === "member_left" && !fromSelf) leaver = envelope.senderUserId;
         }
         const existingNotice = await store.message(payload.id);
         if (!existingNotice) {
@@ -2882,6 +2895,7 @@ export class Messenger {
     if (changes.outbox) this.pump();
     if (forget.length) this.actions.forgetAttachments(forget);
     if (shouldSyncGroup) void this.syncConversations().catch(() => undefined);
+    if (leaver) confirmMemberLeft(this.groups, current.id, leaver);
   }
 
   private async storeUndecryptable(

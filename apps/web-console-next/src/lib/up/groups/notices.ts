@@ -74,6 +74,12 @@ export function groupNoticeLines(message: Pick<StoredMessage, "groupEvent" | "gr
       }
       return lines.length > 0 ? lines : [GROUP_NOTICES.fallback];
     }
+    case "settings_changed": {
+      const lines: string[] = [];
+      if (event.send) lines.push(self ? GROUP_NOTICES.sendSetting[event.send].self : GROUP_NOTICES.sendSetting[event.send].other(actor));
+      if (event.edit) lines.push(self ? GROUP_NOTICES.editSetting[event.edit].self : GROUP_NOTICES.editSetting[event.edit].other(actor));
+      return lines.length > 0 ? lines : [GROUP_NOTICES.fallback];
+    }
   }
 }
 

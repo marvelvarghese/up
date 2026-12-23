@@ -2,7 +2,7 @@
 // Messengers over the in-process fake server (chat-harness).
 import { MAX_GROUP_DESCRIPTION_LENGTH } from "@web-console-next/lib/up/groups/wire";
 import { groupNoticeLines } from "@web-console-next/lib/up/groups/notices";
-import { changeGroupAdmins, leaveGroup, mustNameSuccessor } from "@web-console-next/lib/up/groups/roles";
+import { LEFT_RECHECK_MS, changeGroupAdmins, leaveGroup, mustNameSuccessor } from "@web-console-next/lib/up/groups/roles";
 import { markGroupDescriptionSeen, receivedStateExtras, setGroupDescription } from "@web-console-next/lib/up/groups/state";
 import type { ConversationRecord, StoredMessage } from "@web-console-next/lib/up/message-store";
 import { WireError, decodePayload, encodePayload, newMessageId, type GroupEvent, type GroupStatePayload } from "@web-console-next/lib/up/wire";
@@ -289,6 +289,22 @@ describe("GR-1 more than one admin", () => {
     await settle(all);
     expect(server.conversations.get(id)?.roles).toEqual({ [BEN]: "admin" });
     expect(ben.store.conversation(id)?.memberIds).toEqual([BEN]);
+  });
+});
+
+describe("GR-1 a member who leaves says so before they are off the server's list", () => {
+  it("looks at the server's list again, so the member count follows even when the first look was too early", async () => {
+    const { server, asha, ben, chiara, id, all } = await threeInAGroup();
+    // Chiara's "left" reaches the others while the server still has her (her leave call is a moment behind).
+    await forge(chiara, id, { event: { type: "member_left" } });
+    await settle(all);
+    expect((await events(ben, id)).at(-1)).toEqual({ type: "member_left" });
+    expect(ben.store.conversation(id)?.memberIds).toEqual([ASHA, BEN, CHIARA]);
+
+    server.updateMembers(CHIARA, id, { remove: [CHIARA] });
+    await new Promise((done) => setTimeout(done, LEFT_RECHECK_MS[0]! + 300));
+    await settle([asha, ben]);
+    for (const device of [asha, ben]) expect(device.store.conversation(id)?.memberIds).toEqual([ASHA, BEN]);
   });
 });
 
