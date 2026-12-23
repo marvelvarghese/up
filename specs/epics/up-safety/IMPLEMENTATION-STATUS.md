@@ -66,6 +66,6 @@ the code departed from the README and `design.md`.
 
 BT-10 merged as `035456c`. Stage and prod both serve that commit
 (`/up-build.json`), and the workspace layout script on each contains the new
-bot chat row. On main's run for the merge, `db-migrate · stage` and the
-bots-worker lanes were green; `db-migrate · prod` was still queued behind
-other merges when this was written. Not checked signed-in.
+bot chat row. Main's run for the merge finished green, every lane, with
+migration 410 applied by `db-migrate` on stage and on prod. Not checked
+signed-in, and not on a phone.
