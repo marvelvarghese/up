@@ -73,6 +73,7 @@ import type {
   SendMessageRequest,
   SendMessageResponse,
   UpdateConversationMembersRequest,
+  UpdateConversationRolesRequest,
 } from "@saas/contracts/messaging";
 import { fromBase64, toBase64 } from "./base64";
 import type { ActionHost } from "./actions/host";
@@ -81,6 +82,10 @@ import { receiveAction } from "./actions/receive";
 import { markMentions, noteMention } from "./actions/mentions";
 import { applyReceipt, sentState } from "./actions/receipts";
 import { isActionKind, isActionPayload, isOwnDevicesKind, pickTextExtras, type TextExtras } from "./actions/wire";
+import type { GroupHost } from "./groups/host";
+import { groupNoticeFields } from "./groups/notices";
+import { checkGroupEvent } from "./groups/roles";
+import { keptGroupFields, receivedStateExtras, stateExtras } from "./groups/state";
 import {
   CHAT_SYNC_MAX_TRIES,
   applyChatChange,
@@ -191,6 +196,8 @@ export interface MessengerApi {
   getConversation(conversationId: string): Promise<ConversationResponse>;
   listConversations(cursor: string | null): Promise<ListConversationsResponse & { cursor: string | null }>;
   updateConversationMembers?(conversationId: string, body: UpdateConversationMembersRequest): Promise<ConversationResponse>;
+  /** up-groups GR-1: make members admins, or admins members. */
+  updateConversationRoles?(conversationId: string, body: UpdateConversationRolesRequest): Promise<ConversationResponse>;
   fetchPreKeyBundles(userId: string, excludeDevice?: string): Promise<PreKeyBundlesResponse>;
   sendMessage(conversationId: string, body: SendMessageRequest, idempotencyKey: string): Promise<SendMessageResponse>;
   /** Store one sealed attachment (UP5); resolves to the server's id for it. */
@@ -348,6 +355,7 @@ export function conversationFromServer(conversation: PublicConversation, selfId:
     ...(existing?.groupName !== undefined ? { groupName: existing.groupName } : {}),
     ...(existing?.groupPhoto !== undefined ? { groupPhoto: existing.groupPhoto } : {}),
     ...(existing?.groupStateRevision !== undefined ? { groupStateRevision: existing.groupStateRevision } : {}),
+    ...keptGroupFields(existing),
     ...(memberRemoved
       ? { senderKeyId: null, senderKeyDistributedTo: [], devices: null }
       : {
@@ -498,6 +506,26 @@ export class Messenger {
         for (const id of ids) this.attachmentsToDelete.add(id);
         void this.deleteExpiredAttachments();
       },
+    };
+  }
+
+  /** What up-groups (groups/*.ts) drives this messenger through. */
+  get groups(): GroupHost {
+    const { api } = this.deps;
+    return {
+      userId: this.deps.userId,
+      store: this.deps.store,
+      now: () => this.deps.now(),
+      newId: () => (this.deps.newId ?? newMessageId)(),
+      serial: (work) => this.serial(work),
+      emit: (event) => this.emit(event),
+      pump: () => this.pump(),
+      idle: () => this.idle(),
+      lastOf: (message) => this.lastOf(message),
+      merge: (conversation, existing) => conversationFromServer(conversation, this.deps.userId, existing),
+      getConversation: (conversationId) => api.getConversation(conversationId),
+      updateRoles: api.updateConversationRoles ? (conversationId, body) => api.updateConversationRoles!(conversationId, body) : undefined,
+      leave: (conversationId) => this.leaveGroup(conversationId),
     };
   }
 
@@ -659,7 +687,7 @@ export class Messenger {
         kind: "group_event",
         senderUserId: this.deps.userId,
         mine: true,
-        body: this.formatGroupEvent(this.deps.userId, event, name),
+        ...groupNoticeFields(event, name),
         sentAt: now,
       };
       const record = this.withLast(
@@ -718,7 +746,7 @@ export class Messenger {
         kind: "group_event",
         senderUserId: this.deps.userId,
         mine: true,
-        body: this.formatGroupEvent(this.deps.userId, event, nextName),
+        ...groupNoticeFields(event, nextName),
         sentAt: now,
       };
       const updated = this.withLast(
@@ -735,6 +763,7 @@ export class Messenger {
         revision: nextRev,
         name: nextName,
         photo: nextPhoto,
+        ...stateExtras(conversation),
         event,
       };
       await this.deps.store.commit({
@@ -771,7 +800,7 @@ export class Messenger {
         kind: "group_event",
         senderUserId: this.deps.userId,
         mine: true,
-        body: this.formatGroupEvent(this.deps.userId, event, name),
+        ...groupNoticeFields(event, name),
         sentAt: now,
       };
       const updated = this.withLast(
@@ -788,6 +817,7 @@ export class Messenger {
         revision: nextRev,
         name,
         photo,
+        ...stateExtras(merged),
         event,
       };
       await this.deps.store.commit({
@@ -822,7 +852,7 @@ export class Messenger {
         kind: "group_event",
         senderUserId: this.deps.userId,
         mine: true,
-        body: this.formatGroupEvent(this.deps.userId, event, name),
+        ...groupNoticeFields(event, name),
         sentAt: now,
       };
       // Rotate sender key: clear senderKeyId, senderKeyDistributedTo, and devices.
@@ -840,6 +870,7 @@ export class Messenger {
         revision: nextRev,
         name,
         photo,
+        ...stateExtras(merged),
         event,
       };
       await this.deps.store.commit({
@@ -870,7 +901,7 @@ export class Messenger {
         kind: "group_event",
         senderUserId: this.deps.userId,
         mine: true,
-        body: "You left the group",
+        groupEvent: { type: "member_left" },
         sentAt: now,
       };
       const updated = this.withLast(
@@ -890,27 +921,6 @@ export class Messenger {
     });
     if (notice) this.emit({ type: "messages", conversationId, messages: [notice] });
     this.emit({ type: "conversations" });
-  }
-
-  private formatGroupEvent(actorId: string, event: GroupEvent, groupName: string): string {
-    const actor = actorId === this.deps.userId ? "You" : this.name(actorId);
-    const list = (ids: string[]) => ids.map((id) => (id === this.deps.userId ? "you" : this.name(id))).join(", ");
-    switch (event.type) {
-      case "created":
-        return `${actor} created the group “${groupName}”`;
-      case "renamed":
-        return `${actor} changed the group name to “${event.name}”`;
-      case "photo_changed":
-        return `${actor} changed the group photo`;
-      case "photo_removed":
-        return `${actor} removed the group photo`;
-      case "members_added":
-        return `${actor} added ${list(event.userIds)}`;
-      case "members_removed":
-        return `${actor} removed ${list(event.userIds)}`;
-      case "member_left":
-        return `${actor} left the group`;
-    }
   }
 
   /** Open (or create: the server's call is idempotent) the direct conversation with someone. */
@@ -1802,7 +1812,7 @@ export class Messenger {
     return {
       id: message.id,
       kind: message.kind,
-      preview: previewOf(message, (id) => this.name(id)),
+      preview: previewOf(message, (id) => this.name(id), this.deps.userId),
       mine: message.mine,
       senderUserId: message.senderUserId,
       ...(message.status ? { status: message.status } : {}),
@@ -2656,6 +2666,10 @@ export class Messenger {
         changes.statuses = [{ ...known, viewers: [...known.viewers, { userId: envelope.senderUserId, at: envelope.receivedAt }] }];
       }
     } else if (payload.kind === "group-state" && current.kind === "group") {
+      // up-groups: an event about the description or the admins is held against the server's roles first (groups/roles.ts).
+      const checked = payload.event ? await checkGroupEvent(this.groups, current, payload.event, envelope.senderUserId) : null;
+      if (checked) current = checked.conversation;
+      const event = checked?.event ?? null;
       const rev = current.groupStateRevision ?? 0;
       const senderIsAdmin =
         !current.memberRoles ||
@@ -2667,14 +2681,15 @@ export class Messenger {
           groupName: payload.name,
           groupPhoto: payload.photo,
           groupStateRevision: payload.revision,
+          ...receivedStateExtras(current, payload, fromSelf),
         };
       }
-      if (payload.event) {
-        if (payload.event.type === "members_removed") {
+      if (event) {
+        if (event.type === "members_removed") {
           // Rotate our own sender key on next send so removed members cannot decrypt future messages.
           current = { ...current, senderKeyId: null, senderKeyDistributedTo: [], devices: null };
           shouldSyncGroup = true;
-        } else if (payload.event.type === "members_added" || payload.event.type === "member_left") {
+        } else if (event.type === "members_added" || event.type === "member_left") {
           current = { ...current, devices: null };
           shouldSyncGroup = true;
         }
@@ -2687,7 +2702,7 @@ export class Messenger {
             kind: "group_event",
             senderUserId: envelope.senderUserId,
             mine: fromSelf,
-            body: this.formatGroupEvent(envelope.senderUserId, payload.event, payload.name),
+            ...groupNoticeFields(event, payload.name),
             sentAt: fromSelf ? payload.sentAt : envelope.receivedAt,
           };
           current = this.withLast(current, notice, 0);

@@ -366,6 +366,28 @@ export class FakeUpServer {
     return ok({ conversation: this.publicConversation(conversation) });
   }
 
+  /** up-groups GR-1: messaging-worker's PUT …/conversations/{cnv}/roles. */
+  updateRoles(caller: string, id: string, body: Record<string, unknown>): Result {
+    const conversation = this.conversations.get(id);
+    if (!conversation || !conversation.members.includes(caller)) return fail(404, "not_found", "Not found");
+    if (conversation.kind !== "group") return fail(409, "direct_conversation_immutable", "Direct conversations have no roles");
+    const roles = (conversation.roles ??= {});
+    if (roles[caller] !== "admin") return fail(403, "forbidden", "Only an admin of the group can change who its admins are.");
+    const promote = Array.isArray(body.promote) ? [...new Set((body.promote as unknown[]).map(String))] : [];
+    const demote = Array.isArray(body.demote) ? [...new Set((body.demote as unknown[]).map(String))] : [];
+    if (promote.length + demote.length === 0 || promote.some((uid) => demote.includes(uid))) {
+      return fail(422, "validation_failed", "Provide promote or demote");
+    }
+    if (![...promote, ...demote].every((uid) => conversation.members.includes(uid))) {
+      return fail(422, "validation_failed", "Every id must name a current member of the group");
+    }
+    const adminsAfter = conversation.members.filter((uid) => promote.includes(uid) || (roles[uid] === "admin" && !demote.includes(uid)));
+    if (adminsAfter.length === 0) return fail(409, "last_admin", "A group keeps at least one admin.");
+    for (const uid of promote) roles[uid] = "admin";
+    for (const uid of demote) roles[uid] = "member";
+    return ok({ conversation: this.publicConversation(conversation) });
+  }
+
   listConversations(caller: string): Result {
     const mine = [...this.conversations.values()]
       .filter((conversation) => conversation.members.includes(caller))
@@ -790,6 +812,8 @@ export class FakeUpServer {
     if (m && method === "GET") return this.getConversation(caller, m[1]!);
     m = /^\/conversations\/(cnv_[0-9a-f]{32})\/members$/.exec(rest);
     if (m && method === "PUT") return this.updateMembers(caller, m[1]!, b);
+    m = /^\/conversations\/(cnv_[0-9a-f]{32})\/roles$/.exec(rest);
+    if (m && method === "PUT") return this.updateRoles(caller, m[1]!, b);
     m = /^\/conversations\/(cnv_[0-9a-f]{32})\/messages$/.exec(rest);
     if (m && method === "POST") return this.send(caller, m[1]!, b, idempotencyKey);
     m = /^\/conversations\/(cnv_[0-9a-f]{32})\/mute$/.exec(rest);

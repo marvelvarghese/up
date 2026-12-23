@@ -58,6 +58,8 @@ const CONVERSATION_MUTES_RE = new RegExp(`^${ORG}\\/conversation-mutes$`);
 // up-safety SF-1: a member's own block list.
 const BLOCK_RE = new RegExp(`^${ORG}\\/blocks\\/[^/]+$`);
 const BLOCKS_RE = new RegExp(`^${ORG}\\/blocks$`);
+// up-groups GR-1: who a group's admins are.
+const CONVERSATION_ROLES_RE = new RegExp(`^${ORG}\\/conversations\\/[^/]+\\/roles$`);
 // up-calls CL-1: short-lived credentials for the calls' media relay.
 const CALL_RELAY_CREDENTIALS_RE = new RegExp(`^${ORG}\\/calls\\/relay-credentials$`);
 // Status (UP7): end-to-end encrypted updates that expire after 24 hours.
@@ -98,6 +100,7 @@ function allowedMethods(pathname: string): readonly string[] | null {
   if (CONVERSATION_MUTES_RE.test(pathname)) return ["GET"];
   if (BLOCK_RE.test(pathname)) return ["PUT", "DELETE"];
   if (BLOCKS_RE.test(pathname)) return ["GET"];
+  if (CONVERSATION_ROLES_RE.test(pathname)) return ["PUT"];
   if (CALL_RELAY_CREDENTIALS_RE.test(pathname)) return ["POST"];
   if (CONVERSATION_RE.test(pathname)) return ["GET"];
   if (STATUS_RE.test(pathname)) return ["GET", "POST"];

@@ -45,6 +45,7 @@ import {
   type PutBlockResponse,
   type PutConversationMuteRequest,
   type PutConversationMuteResponse,
+  type UpdateConversationRolesRequest,
   type MeshBridgeResponse,
 } from "@saas/contracts/messaging";
 
@@ -472,6 +473,14 @@ export class MessagingClient {
   /** GET /v1/organizations/:orgId/blocks (up-safety SF-1): the people you have blocked. */
   listBlocks(orgId: string, opts: RequestOptions = {}): Promise<ListBlocksResponse> {
     return this.transport.request<ListBlocksResponse>({ method: "GET", path: `${base(orgId)}/blocks` }, opts);
+  }
+
+  /** PUT /v1/organizations/:orgId/conversations/:conversationId/roles (up-groups GR-1): an admin makes members admins, or admins members; `409 last_admin` if none would be left. */
+  updateConversationRoles(orgId: string, conversationId: string, body: UpdateConversationRolesRequest, opts: RequestOptions = {}): Promise<ConversationResponse> {
+    return this.transport.request<ConversationResponse>(
+      { method: "PUT", path: `${base(orgId)}/conversations/${encodeURIComponent(conversationId)}/roles`, body },
+      opts,
+    );
   }
 
   /** GET /v1/organizations/:orgId/conversation-mutes (up-flow FL-2): your own mutes that have not ended. */
