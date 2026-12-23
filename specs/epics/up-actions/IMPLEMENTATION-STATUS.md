@@ -10,8 +10,8 @@ the code departed from the README and `design.md`.
 | AC-3: Forward, and select several messages | Merged | #83 |
 | AC-4: Starred messages | Merged | #88 |
 | AC-5: Message info: who has it and who has read it | Merged | #96 |
-| AC-6: Mentions in groups | Built; in review | this pull request |
-| AC-7: Polls | Not started | |
+| AC-6: Mentions in groups | Merged | #99 |
+| AC-7: Polls | Built; in review | this pull request |
 | AC-8: Share a location or a contact | Not started | |
 | AC-9: Ask for a message again | Not started | |
 
@@ -385,6 +385,50 @@ owner's push keys and a phone). The "current name" redraw in a browser
 (unit tested). A real phone's keyboard with the picker. Stage with
 signed-in accounts. `orun validate` / `orun plan`.
 
+## AC-7: polls
+
+**What shipped.** The composer's paperclip opens an attach menu with "Photo
+or file" and "Poll". A poll has a question and 2 to 12 options, one answer
+or several. It is a `text` with a `poll` field and a plain-text body; a vote
+is a new encrypted kind, `poll-vote`, carrying the voter's whole choice.
+Each device keeps the latest vote per person on the poll's stored message
+and shows counts and bars in the bubble, live. No server code, route, table
+or migration changed.
+
+**Where the code is.** `lib/up/actions/polls.ts` (sending, voting,
+receiving, the tally), `actions/wire.ts` (`TextExtras.poll`, `validPoll`,
+`poll-vote`, and `StoredExtras`: what the store keeps beyond what travels),
+`components/up/actions/poll.tsx` (the bubble's poll and the dialog),
+`attach-menu.tsx`. Shared files, call-ins only: `message-store.ts`
+(`StoredMessage extends StoredExtras`), `conversation.tsx` (the composer's
+paperclip button is now `<AttachMenu>`; the composer takes the chat's id).
+The bubble shows the poll through the `actions.body` it already asked for.
+
+**Departures from the README and the design.**
+
+- **The paperclip is a menu** in a chat's composer (it was a button that
+  opened the picker). "Photo or file" is its first item. The media lane's
+  hidden file input and everything behind it are unchanged; a composer with
+  no chat keeps the plain button.
+- Votes are ordered by the voter's own clock (`sentAt`), not by the
+  server's time for the envelope as the design first said: all of a
+  person's votes come from that person, and this keeps the device that
+  voted and the devices that received the vote in agreement.
+- Polls cannot be edited or forwarded.
+- The bubble shows counts, not who voted for what (the store has it).
+
+**Tests.** `tests/web-console-next/src/up/actions-polls.test.ts` (9 tests:
+the poll field and the vote on the wire; drafting; a group of three voting,
+changing and withdrawing; several answers and a member who was offline; a
+late, a repeated and an ill-fitting vote; delete for everyone).
+`tests/web-console-next/e2e/actions-polls.spec.ts` (three browsers in a
+group: the attach menu, the dialog's checks, three votes, a changed vote, a
+withdrawn one, a reload).
+
+**Not verified.** A real phone (the dialog above the keyboard). An older
+client showing the plain-text body (covered by the body being ordinary
+text). Stage with signed-in accounts. `orun validate` / `orun plan`.
+
 ## Live checks
 
 What was looked at on the deployed environments after each merge, without
@@ -396,10 +440,11 @@ not use them).
 | AC-1 (#73, `57da03f`) | all 13 checks green, no re-run needed (plan; dev, stage and prod lanes; the tests lane; five browser engines; Android and iOS builds) | `/up-build.json` names commit `57da03f`; the app and the API's `/health` answer 200; the workspace bundle it serves contains the edit dialog ("Edit message", `menu-edit`) | `/up-build.json` names commit `57da03f` |
 | AC-2 (#77, `f35c9c2`) | all checks green (plan; dev, stage and prod lanes; the tests lane; unit tests; five browser engines; Android and iOS builds) | `/up-build.json` names commit `f35c9c2`; the app and the API's `/health` answer 200; the workspace bundle it serves contains "Delete for everyone", `menu-delete-everyone` and "This message was deleted by an admin" | `/up-build.json` names commit `f35c9c2`; the app answers 200 |
 | AC-3 (#83, `3016974`) | all 14 checks green (it had not started when AC-4's pull request went up: the runners' queue was long) | serves `035456c`, a later merge that contains it; the app and the API's `/health` answer 200; the workspace bundle contains the forward dialog and the selection bar (`forward-dialog`, `menu-forward`, `selection-forward`) | serves `035456c` |
-| AC-4 (#88, `696c2cb`) | not finished when AC-6's pull request went up, about ninety minutes after the merge: unit tests and the dependency audit green, the deploy plan still queued behind earlier merges | still serving `a0b5576`, from before it | still serving `a0b5576` |
-| AC-5 (#96, `3c66dde`) | queued behind AC-4's | as above | as above |
+| AC-4 (#88, `696c2cb`) | all 8 checks of its run green (the deploy waited about two hours in the runners' queue) | serves `b638528`, a later merge that contains it; the API's `/health` answers 200; the workspace bundle contains the star menu and the starred list (`menu-star`, `starred-row`) | serves `b638528` |
+| AC-5 (#96, `3c66dde`) | not finished when AC-7's pull request went up: 10 checks green, the deploy lanes still queued | still serving `b638528`, from before it | still serving `b638528` |
+| AC-6 (#99, `b9f1848`) | just started | as above | as above |
 
-AC-4's and AC-5's rows are completed in AC-7's pull request.
+AC-5's and AC-6's rows are completed in AC-8's pull request.
 
 Not checked live: an edit or a delete for everyone between two signed-in
 accounts.

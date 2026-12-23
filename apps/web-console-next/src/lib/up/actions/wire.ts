@@ -7,12 +7,14 @@
  *   { v: 1, kind: "edit",   id, conversationId, sentAt, targetId, body }   (AC-1)
  *   { v: 1, kind: "delete", id, conversationId, sentAt, targetId }         (AC-2)
  *   { v: 1, kind: "star",   id, conversationId, sentAt, targetId, starred }   (AC-4, own devices only)
+ *   { v: 1, kind: "poll-vote", id, conversationId, sentAt, pollId, options }  (AC-7)
  *
  * and the optional fields they add to a `text` payload, for things that are
  * themselves messages (an older client shows the body):
  *
  *   forwarded: true      the message was passed on from another chat      (AC-3)
  *   mentions, mentionSpans   the members "@Name" in the body names         (AC-6)
+ *   poll                 a question with 2 to 12 options                 (AC-7)
  *
  * This file imports only types from ../wire.ts, which calls `decodeAction`
  * for the kinds it does not know itself and `decodeTextExtras` for a text.
@@ -35,6 +37,48 @@ export interface TextExtras {
   mentions?: string[];
   /** Where each "@Name" is in the body: [index into `mentions`, start, length], in UTF-16 code units (AC-6). */
   mentionSpans?: [number, number, number][];
+  /** The message is a poll (AC-7). The body says the same in plain text, for a client that does not know polls. */
+  poll?: Poll;
+}
+
+/** A question put to a chat (AC-7). */
+export interface Poll {
+  question: string;
+  /** 2 to 12 options, each different. */
+  options: string[];
+  /** Several options may be chosen; otherwise one. */
+  multiple: boolean;
+}
+
+export const POLL_MIN_OPTIONS = 2;
+export const POLL_MAX_OPTIONS = 12;
+export const POLL_MAX_QUESTION_LENGTH = 300;
+export const POLL_MAX_OPTION_LENGTH = 100;
+
+/** A poll as it may be sent, or null with the reason it may not. */
+export function validPoll(raw: unknown): Poll | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.question !== "string" || r.question.trim() === "" || r.question.length > POLL_MAX_QUESTION_LENGTH) return null;
+  if (!Array.isArray(r.options) || r.options.length < POLL_MIN_OPTIONS || r.options.length > POLL_MAX_OPTIONS) return null;
+  if (!r.options.every((option) => typeof option === "string" && option.trim() !== "" && option.length <= POLL_MAX_OPTION_LENGTH)) return null;
+  const options = r.options as string[];
+  if (new Set(options.map((option) => option.trim().toLowerCase())).size !== options.length) return null;
+  if (typeof r.multiple !== "boolean") return null;
+  return { question: r.question, options: [...options], multiple: r.multiple };
+}
+
+/**
+ * What the store keeps on a message beyond what travels: the same extras,
+ * and what this device has gathered about them since.
+ */
+export interface StoredExtras extends TextExtras {
+  /**
+   * A poll's votes as this device has received them (AC-7): each voter's
+   * whole current choice (indexes into `poll.options`; empty: withdrawn) and
+   * when they made it, by their own clock.
+   */
+  pollVotes?: Record<string, { options: number[]; at: string }>;
 }
 
 /** Read the extras of a `text` payload; `fail` throws for a malformed one. */
@@ -67,6 +111,11 @@ export function decodeTextExtras(r: Record<string, unknown>, fail: (message: str
       if (spans.length > 0) extras.mentionSpans = spans;
     }
   }
+  if (r.poll !== undefined && r.poll !== null) {
+    const poll = validPoll(r.poll);
+    if (!poll) fail("bad poll");
+    extras.poll = poll as Poll;
+  }
   return extras;
 }
 
@@ -76,6 +125,7 @@ export function pickTextExtras(from: TextExtras): TextExtras {
     ...(from.forwarded ? { forwarded: true } : {}),
     ...(from.mentions?.length ? { mentions: [...from.mentions] } : {}),
     ...(from.mentions?.length && from.mentionSpans?.length ? { mentionSpans: from.mentionSpans.map((span) => [...span] as [number, number, number]) } : {}),
+    ...(from.poll ? { poll: { question: from.poll.question, options: [...from.poll.options], multiple: from.poll.multiple } } : {}),
   };
 }
 
@@ -112,9 +162,21 @@ export interface StarPayload extends Base {
   starred: boolean;
 }
 
-export type ActionPayload = EditPayload | DeletePayload | StarPayload;
+/**
+ * A member's vote in a poll (AC-7): their whole current choice, so changing
+ * a vote is sending a new one, and no vote is counted twice.
+ */
+export interface PollVotePayload extends Base {
+  kind: "poll-vote";
+  /** The client message id of the poll. */
+  pollId: string;
+  /** Indexes into the poll's options, each once. Empty: the vote is withdrawn. */
+  options: number[];
+}
 
-const ACTION_KINDS: ReadonlySet<string> = new Set<ActionPayload["kind"]>(["edit", "delete", "star"]);
+export type ActionPayload = EditPayload | DeletePayload | StarPayload | PollVotePayload;
+
+const ACTION_KINDS: ReadonlySet<string> = new Set<ActionPayload["kind"]>(["edit", "delete", "star", "poll-vote"]);
 
 export function isActionKind(kind: string): kind is ActionPayload["kind"] {
   return ACTION_KINDS.has(kind);
@@ -148,6 +210,19 @@ export function decodeAction(r: Record<string, unknown>, base: Base, fail: (mess
     if (typeof r.targetId !== "string" || !ID.test(r.targetId)) fail("bad star targetId");
     if (typeof r.starred !== "boolean") fail("bad star state");
     return { ...base, kind: "star", targetId: r.targetId as string, starred: r.starred as boolean };
+  }
+  if (r.kind === "poll-vote") {
+    if (typeof r.pollId !== "string" || !ID.test(r.pollId)) fail("bad poll id");
+    const options = r.options;
+    if (
+      !Array.isArray(options) ||
+      options.length > POLL_MAX_OPTIONS ||
+      !options.every((option) => Number.isInteger(option) && option >= 0 && option < POLL_MAX_OPTIONS) ||
+      new Set(options).size !== options.length
+    ) {
+      fail("bad poll vote");
+    }
+    return { ...base, kind: "poll-vote", pollId: r.pollId as string, options: [...(options as number[])] };
   }
   return null;
 }
