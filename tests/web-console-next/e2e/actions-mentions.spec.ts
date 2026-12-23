@@ -36,9 +36,24 @@ test("@ offers the group's members; the mentioned member's muted chat is marked 
   await expect(row(chiara.page, "Harbour Crew").getByTestId("chat-row-unread")).toHaveText("1", { timeout: 20_000 });
 
   // Chiara mutes the group.
-  await row(chiara.page, "Harbour Crew").hover();
-  await chiara.page.getByTestId("chat-row-menu").click();
-  await chiara.page.getByTestId("chat-action-mute").click();
+  // With a mouse: the row's menu button. On a touch screen that button is not there (FL-1): a long press opens the sheet.
+  const groupRow = row(chiara.page, "Harbour Crew");
+  if (await chiara.page.evaluate(() => window.matchMedia("(hover: hover)").matches)) {
+    await groupRow.hover();
+    await chiara.page.getByTestId("chat-row-menu").click();
+    await chiara.page.getByTestId("chat-action-mute").click();
+  } else {
+    await groupRow.evaluate(async (element) => {
+      const box = element.getBoundingClientRect();
+      const at = { clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 };
+      const fire = (type: string) =>
+        element.dispatchEvent(new PointerEvent(type, { pointerId: 7, pointerType: "touch", isPrimary: true, bubbles: true, cancelable: true, ...at }));
+      fire("pointerdown");
+      await new Promise((resolve) => setTimeout(resolve, 650));
+      fire("pointerup");
+    });
+    await chiara.page.getByTestId("chat-sheet-mute").click();
+  }
   // How long (up-flow FL-2): until she says otherwise.
   await chiara.page.getByTestId("mute-dialog").getByTestId("mute-always").click();
   await expect(row(chiara.page, "Harbour Crew").getByTestId("chat-muted")).toBeVisible();
