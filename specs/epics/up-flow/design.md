@@ -320,8 +320,12 @@ the address rules and the remembered answers; `device-session.test.ts` covers
 opening as a device offline. `offline.spec.ts` loads the app, cuts the
 network, reloads at a chat's address, reads the chat, goes to the entry
 address, opens the chat from the list, writes a message and sees it sent when
-the network returns (Chromium, Firefox, Android Chrome; the WebKit projects
-run with service workers blocked, for the reason in `playwright.config.ts`).
+the network returns (Chromium and Android Chrome). The WebKit projects run
+with service workers blocked, for the reason in `playwright.config.ts`. On
+Firefox the test is skipped: the harness can only take the network away
+with Firefox's "Work Offline" switch, under which Firefox refuses a
+navigation itself before any service worker is asked, and it cannot fail a
+worker's own requests outside Chromium.
 `csp.spec.ts` and the build-check tests are unchanged.
 
 ## 7. Badges and sounds (FL-7)

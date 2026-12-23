@@ -55,6 +55,12 @@ async function everythingKept(page: Page): Promise<boolean> {
 test("FL-6: with no network the app opens, shows its chats and messages, and queues what is written", async ({ browser, browserName }, testInfo) => {
   // The WebKit projects run with service workers blocked (see playwright.config.ts): there is no worker to test there.
   test.skip(browserName === "webkit", "service workers are blocked in the WebKit projects");
+  // Firefox: the only way this harness can take the network away is `setOffline`, which there is the
+  // browser's own "Work Offline" switch. With it on, Firefox refuses a navigation itself
+  // (NS_ERROR_OFFLINE) before the service worker is asked, which is not what a device with no
+  // signal does; and outside Chromium the harness cannot fail the worker's own requests instead.
+  // The worker's behaviour with no network is covered engine-independently in flow-offline.test.ts.
+  test.skip(browserName === "firefox", "Firefox's Work Offline mode refuses navigations before the service worker is asked");
   test.setTimeout(240_000);
   const network = new FakeUpNetwork();
   const state = { offline: false };

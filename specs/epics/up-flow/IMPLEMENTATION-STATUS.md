@@ -541,6 +541,15 @@ the code departed from the README and `design.md`.
   and is checked on stage after the merge.
 - Safari and iOS Safari: the WebKit test projects block service workers, so
   no browser test runs the worker there.
+- Firefox in a browser test. The first CI run failed there at the offline
+  reload with `NS_ERROR_OFFLINE`: the harness's only way to remove the
+  network is Firefox's "Work Offline" switch, and with it on Firefox refuses
+  the navigation itself before the service worker is asked. That is that
+  switch's behaviour, not what a device with no signal does, and the harness
+  cannot fail a worker's own requests outside Chromium, so the browser test
+  is skipped on Firefox with that reason in the file. Whether Firefox with
+  no signal opens the app from the worker has therefore not been seen; the
+  worker's logic is the same file the unit tests run.
 - The native apps on a device: the worker is inert there by rule and by unit
   test; nobody has opened a build on a phone.
 - `orun validate` and `orun plan`: the orun CLI is not installed in these
