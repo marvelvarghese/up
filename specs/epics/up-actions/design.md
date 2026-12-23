@@ -153,14 +153,7 @@ AC-7 to AC-9. The two exceptions are named in §8.
 
 ## 5. AC-3 to AC-9, in brief (each task completes its section)
 
-- **AC-3 forward, select.** Selection is a mode of the thread (long-press or
-  the menu's "Select"): a bar with Forward, Copy, Delete for me. Forward
-  opens a chat picker (one or more chats) and sends each message as a new
-  `text` with `forwarded: true`, the same body, and the same `attachment`
-  reference (id, key, digest): no second upload. The original sender is not
-  named. Consequence for retention: a forwarded attachment's blob must
-  outlive the first message, so deleting for everyone (AC-2) or expiry does
-  not delete a blob the same device has forwarded; the store keeps a count.
+- **AC-3 forward, select.** See §5a.
 - **AC-4 star.** Stars are local data (`StoredMessage.starred`), synced to
   the member's other devices by a `star` payload in a **note-to-self
   conversation** (a direct conversation whose only member is oneself), so
@@ -190,6 +183,45 @@ AC-7 to AC-9. The two exceptions are named in §8.
   device; the receiver drops the placeholder when the message arrives. One
   request per placeholder, and at most a few per chat per hour, counted on
   both sides.
+
+## 5a. AC-3: forward, and select several messages
+
+- **A forward is a new ordinary message** in the chat it goes to: a `text`
+  with `forwarded: true`, the original's body and, for a photo, file or voice
+  note, the original's `attachment` reference unchanged (id, key, digest,
+  preview). The recipients fetch the ciphertext that is already on the
+  server; nothing is uploaded again. (The server lets any active member of
+  the workspace fetch an attachment by id; the id and key only ever travel
+  inside encrypted messages.)
+- **What a forward leaves behind:** the original sender's name, its reply
+  quote, its reactions, its "edited" mark. The new chat's disappearing timer
+  applies to it. Deleted messages, undecryptable ones and notices cannot be
+  forwarded.
+- **`TextExtras`.** `forwarded` is the first of the optional fields the
+  actions add to `text` (`lib/up/actions/wire.ts`): one interface that both
+  `TextPayload` and `StoredMessage` extend, one decoder `wire.ts` calls, and
+  `pickTextExtras` where the messenger copies them between the wire and the
+  store (send, receive, "Try again"). Later fields (`mentions`, `poll`,
+  `location`, `contact`) are added there without touching the shared files.
+- **The file's lifetime.** A forwarded attachment depends on the first
+  upload. On the uploader's own device, deleting a message for everyone
+  leaves the file on the server while another stored message (a forward)
+  still points at it. A forward made by someone else is not known to the
+  uploader's device: if the uploader deletes the original for everyone, or
+  its disappearing timer runs out, a forwarded copy that was not yet
+  downloaded can no longer be opened. Recorded as a limit.
+- **Selection** is a mode of the thread (`components/up/actions/selection.tsx`):
+  the bubble menu's "Select" enters it with that message (on a phone the
+  long-press opens the same menu); a tap on a row toggles it and nothing
+  else reacts to the tap; a bar shows the count and Copy, Forward, Delete
+  for me, and Cancel. It ends when the action is done, when cancelled, when
+  the last selected message goes away, or when another chat is opened.
+- **Copy** puts one message's text on the clipboard as it is; several as a
+  line each, "[date, time] Name: text", oldest first.
+- **Forward** opens a picker of chats (existing chats first, then people with
+  no chat yet, whose direct chat is opened on send), with search and any
+  number of targets. Messages go oldest first to each.
+- **Delete for me** asks once and removes them from this device.
 
 ## 6. The message store
 

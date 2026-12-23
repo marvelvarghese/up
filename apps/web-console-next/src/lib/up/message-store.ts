@@ -21,6 +21,7 @@
 import type { DeviceListEntry, OfflinePackResponse, SendMessageRequest } from "@saas/contracts/messaging";
 import type { MessageBackend, SealedRecord, SealedStore } from "./message-backend";
 import { attachmentLabel, type AttachmentRef } from "./attachments";
+import type { TextExtras } from "./actions/wire";
 import type { GroupPhoto, ReplyQuote, WirePayload } from "./wire";
 import type { MeshPreference } from "./mesh/mesh-preference";
 
@@ -38,7 +39,7 @@ export type MessageKind =
   /** A disappearing-messages timer change notice (UP6). */
   | "disappearing_event";
 
-export interface StoredMessage {
+export interface StoredMessage extends TextExtras {
   /** The client message id (text), or the envelope id (`env_…`) / a local id for notices. */
   id: string;
   conversationId: string;

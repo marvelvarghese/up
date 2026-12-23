@@ -77,7 +77,7 @@ import type {
 import { fromBase64, toBase64 } from "./base64";
 import type { ActionHost } from "./actions/host";
 import { receiveAction } from "./actions/receive";
-import { isActionKind, isActionPayload } from "./actions/wire";
+import { isActionKind, isActionPayload, pickTextExtras, type TextExtras } from "./actions/wire";
 import {
   CHAT_SYNC_MAX_TRIES,
   applyChatChange,
@@ -1355,8 +1355,9 @@ export class Messenger {
   async sendText(
     conversationId: string,
     text: string,
-    options?: { replyTo?: ReplyQuote; attachment?: AttachmentRef; id?: string; upload?: string },
+    options?: { replyTo?: ReplyQuote; attachment?: AttachmentRef; id?: string; upload?: string; extras?: TextExtras },
   ): Promise<StoredMessage> {
+    const extras = pickTextExtras(options?.extras ?? {});
     const attachment = options?.attachment;
     const body = text.trim();
     if (!body) throw new Error("A message needs some text.");
@@ -1386,6 +1387,7 @@ export class Messenger {
         ...(replyTo ? { replyTo } : {}),
         ...(ttl ? { expiresInSeconds: ttl } : {}),
         ...(attachment ? { attachment } : {}),
+        ...extras,
       };
       const stored: StoredMessage = {
         id,
@@ -1400,6 +1402,7 @@ export class Messenger {
         ...(replyTo ? { replyTo } : {}),
         ...(expiresAt ? { expiresAt } : {}),
         ...(attachment ? { attachment } : {}),
+        ...extras,
       };
       await this.deps.store.commit({
         messages: [stored],
@@ -1679,6 +1682,7 @@ export class Messenger {
         body: stored.body ?? "",
         ...(stored.replyTo ? { replyTo: stored.replyTo } : {}),
         ...(stored.attachment ? { attachment: stored.attachment } : {}),
+        ...pickTextExtras(stored),
       };
       // Its attachment never reached the server: upload it first (up-media MD-1).
       const pending = stored.attachment ? await this.uploads.get(stored.attachment.id).catch(() => undefined) : undefined;
@@ -2444,6 +2448,7 @@ export class Messenger {
           ...(payload.replyTo ? { replyTo: payload.replyTo } : {}),
           ...(expiresAt ? { expiresAt } : {}),
           ...(payload.attachment ? { attachment: payload.attachment } : {}),
+          ...pickTextExtras(payload),
           ...(fromSelf ? { status: "sent" as const } : {}),
           ...(sendReadNow ? { readReceiptSent: true } : {}),
           ...(this.incomingRoad ? { road: this.incomingRoad } : {}),

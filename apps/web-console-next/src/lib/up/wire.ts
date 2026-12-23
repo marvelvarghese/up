@@ -30,7 +30,7 @@
 
 import { AttachmentError, validateAttachmentRef, type AttachmentRef } from "./attachments";
 import { decodeChatSyncChange, type ChatSyncPayload } from "./flow/chat-sync";
-import { decodeAction, type ActionPayload } from "./actions/wire";
+import { decodeAction, decodeTextExtras, type ActionPayload, type TextExtras } from "./actions/wire";
 
 export const WIRE_VERSION = 1;
 /** Plaintext is padded to a multiple of this many bytes. */
@@ -87,7 +87,7 @@ interface Base {
   sentAt: string;
 }
 
-export interface TextPayload extends Base {
+export interface TextPayload extends Base, TextExtras {
   kind: "text";
   body: string;
   /** Optional reply quote (UP6). */
@@ -298,6 +298,9 @@ export function decodePayload(bytes: Uint8Array): DecodedPayload {
       ...(replyTo ? { replyTo } : {}),
       ...(expiresInSeconds !== undefined ? { expiresInSeconds } : {}),
       ...(attachment ? { attachment } : {}),
+      ...decodeTextExtras(r, (message) => {
+        throw new WireError(message);
+      }),
     };
   }
   if (r.kind === "disappearing") {
