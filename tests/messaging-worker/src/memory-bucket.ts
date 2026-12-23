@@ -33,8 +33,14 @@ export class MemoryBucket {
     for (const key of Array.isArray(keys) ? keys : [keys]) this.objects.delete(key);
   }
 
-  async list(options: { prefix?: string; cursor?: string; include?: string[] } = {}) {
-    const pageSize = this.options.pageSize ?? 1000;
+  lists = 0;
+  /** The prefix of every listing asked for, in order. */
+  readonly listedPrefixes: string[] = [];
+
+  async list(options: { prefix?: string; cursor?: string; include?: string[]; limit?: number } = {}) {
+    this.lists++;
+    this.listedPrefixes.push(options.prefix ?? "");
+    const pageSize = Math.min(options.limit ?? 1000, this.options.pageSize ?? 1000);
     const keys = [...this.objects.keys()].filter((key) => key.startsWith(options.prefix ?? "")).sort();
     // Like R2's, the cursor is a position in key order, not an offset.
     const start = options.cursor ? keys.findIndex((key) => key > options.cursor!) : 0;

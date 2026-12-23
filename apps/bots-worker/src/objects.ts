@@ -505,6 +505,18 @@ export class BotInbox {
       return json({ cleared: true });
     }
 
+    // The bot is gone (HD-9): its queued updates, where its webhook was and
+    // the webhook's secret, and its send counter.
+    if (url.pathname === "/erase" && request.method === "POST") {
+      this.sql.exec("DELETE FROM updates");
+      this.sql.exec("DELETE FROM webhook");
+      this.sql.exec("DELETE FROM sends");
+      await this.state.storage.deleteAlarm?.();
+      for (const wake of this.waiters) wake();
+      this.waiters.clear();
+      return json({ erased: true });
+    }
+
     return json({ error: "not_found" }, 404);
   }
 }
