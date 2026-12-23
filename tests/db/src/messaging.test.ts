@@ -127,6 +127,7 @@ describe("messaging migration", () => {
       "260_messaging_mesh_credentials",
       "270_messaging_mesh_sign_keys",
       "280_messaging_native_push",
+      "341_messaging_attachment_index",
       "370_messaging_conversation_mutes",
       "390_messaging_blocks",
     ]);
@@ -590,7 +591,11 @@ describe("messaging migration 201: conversations", () => {
         name: string;
       }>
     ).map((t) => t.name);
+    // 341's two tables say who uploaded which attachment and how far a
+    // backfill has got: an id and an owner, never content.
     expect(tables).toEqual([
+      "messaging_attachment_backfill",
+      "messaging_attachments",
       "messaging_blocks",
       "messaging_conversation_members",
       "messaging_conversation_mutes",
