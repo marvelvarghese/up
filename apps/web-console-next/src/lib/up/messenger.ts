@@ -89,6 +89,7 @@ import { groupNoticeFields } from "./groups/notices";
 import { confirmMemberLeft } from "./groups/roles";
 import { checkGroupState, checkPost, droppedPost } from "./groups/receive";
 import { mayEditGroup, mayPost } from "./groups/settings";
+import { applyOwnSync } from "./groups/own-sync";
 import { skippedStatusRecord, statusSkipFor, type StatusSkipPayload } from "./groups/status-audience";
 import { statusReactionChange } from "./groups/status-reply";
 import { keptGroupFields, receivedStateExtras, stateExtras } from "./groups/state";
@@ -585,12 +586,14 @@ export class Messenger {
     const { api } = this.deps;
     return {
       userId: this.deps.userId,
+      deviceId: this.deps.deviceId,
       store: this.deps.store,
       now: () => this.deps.now(),
       newId: () => (this.deps.newId ?? newMessageId)(),
       serial: (work) => this.serial(work),
       emit: (event) => this.emit(event),
       pump: () => this.pump(),
+      primeDevices: (conversationId) => this.primeDevices(conversationId),
       idle: () => this.idle(),
       lastOf: (message) => this.lastOf(message),
       merge: (conversation, existing) => conversationFromServer(conversation, this.deps.userId, existing),
@@ -2904,6 +2907,13 @@ export class Messenger {
             viewers: [],
           },
         ];
+      }
+    } else if (payload.kind === "own-sync") {
+      // up-groups GR-6: this member's Status audience or a broadcast list, from another of their devices. From anyone else it is ignored.
+      const settings = fromSelf ? applyOwnSync(store, payload.change) : null;
+      if (settings) {
+        changes.settings = settings;
+        changes.statuses ??= [];
       }
     } else if (payload.kind === "status-skip") {
       // up-groups GR-5: the author left this member out; the item is not shown here.

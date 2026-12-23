@@ -61,7 +61,9 @@ export function statusSkipped(members: readonly string[], selfId: string, audien
 
 // -- The choice, remembered on this device -------------------------------------------
 
-const SETTING = "status-audience";
+/** The name the choice is stored under (./own-sync.ts sets it from another device's note). */
+export const STATUS_AUDIENCE_SETTING = "status-audience";
+const SETTING = STATUS_AUDIENCE_SETTING;
 
 function isIds(value: unknown): value is string[] {
   return Array.isArray(value) && value.length <= 1000 && value.every((id) => typeof id === "string" && id.length > 0 && id.length <= 64);
@@ -80,10 +82,15 @@ export function readStatusAudience(store: Pick<MessageStore, "setting">): Status
 }
 
 /** Remember the choice, sealed like everything else in the device's store. "Except nobody" is "everyone". */
-export async function saveStatusAudience(store: Pick<MessageStore, "commit">, setting: StatusAudienceSetting): Promise<StatusAudienceSetting> {
+export async function saveStatusAudience(
+  store: Pick<MessageStore, "commit">,
+  setting: StatusAudienceSetting,
+  at: string = new Date().toISOString(),
+): Promise<StatusAudienceSetting> {
   const clean = parseStatusAudience(setting);
   const stored = clean.mode === "except" && clean.userIds.length === 0 ? DEFAULT_STATUS_AUDIENCE : clean;
-  await store.commit({ settings: { [SETTING]: stored } });
+  // When it was set: a linked device keeps whichever choice is newer (./own-sync.ts).
+  await store.commit({ settings: { [SETTING]: stored, [`${SETTING}:at`]: at } });
   return stored;
 }
 

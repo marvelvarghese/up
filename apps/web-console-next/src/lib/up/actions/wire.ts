@@ -297,7 +297,8 @@ export function isActionKind(kind: string): kind is ActionPayload["kind"] {
 
 /** Kinds that go to the sender's own other devices only (the request is marked `ownDevicesOnly`). */
 export function isOwnDevicesKind(kind: string): boolean {
-  return kind === "star";
+  // "own-sync": up-groups GR-6 (groups/own-sync.ts).
+  return kind === "star" || kind === "own-sync";
 }
 
 export function isActionPayload(payload: { kind: string }): payload is ActionPayload {

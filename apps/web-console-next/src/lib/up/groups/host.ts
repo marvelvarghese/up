@@ -10,6 +10,8 @@ import type { MessengerEvent } from "../messenger";
 export interface GroupHost {
   /** The member (`usr_…`). */
   readonly userId: string;
+  /** This device (`dev_…`). */
+  readonly deviceId: string;
   readonly store: MessageStore;
   now(): number;
   /** A fresh client message id. */
@@ -31,6 +33,8 @@ export interface GroupHost {
   updateRoles?: ((conversationId: string, body: UpdateConversationRolesRequest) => Promise<ConversationResponse>) | undefined;
   /** Leave the group on the server and mark it left here (`Messenger.leaveGroup`). */
   leave(conversationId: string): Promise<void>;
+  /** Learn a conversation's device list from the server, if this device does not hold it. */
+  primeDevices(conversationId: string): Promise<void>;
   /** Run something after a pause, unless the messenger has stopped by then. */
   later(work: () => void, ms: number): void;
   /** The group invite link's routes (GR-3). Absent on a client built without them. */

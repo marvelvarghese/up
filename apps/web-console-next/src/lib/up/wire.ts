@@ -33,6 +33,7 @@ import { AttachmentError, validateAttachmentRef, type AttachmentRef } from "./at
 import { decodeChatSyncChange, type ChatSyncPayload } from "./flow/chat-sync";
 import { decodeAction, decodeTextExtras, type ActionPayload, type TextExtras } from "./actions/wire";
 import { decodeCall, type CallPayload } from "./calls/wire";
+import { decodeOwnSync, type OwnSyncPayload } from "./groups/own-sync";
 import { decodeStatusSkip, type StatusSkipPayload } from "./groups/status-audience";
 import { decodeGroupDescription, decodeGroupSettings, decodeGroupsEvent, type GroupSettings, type GroupsEvent } from "./groups/wire";
 
@@ -198,6 +199,8 @@ export type WirePayload =
   | StatusViewPayload
   /** In place of a Status key, for a member left out of its audience (up-groups GR-5, groups/status-audience.ts). */
   | StatusSkipPayload
+  /** A note between one member's own devices about their Status audience or a broadcast list (up-groups GR-6, groups/own-sync.ts). */
+  | OwnSyncPayload
   | SenderKeyPayload
   | GroupStatePayload
   /** A note between one member's own devices (up-flow FL-1, `flow/chat-sync.ts`). */
@@ -409,6 +412,9 @@ export function decodePayload(bytes: Uint8Array): DecodedPayload {
     throw new WireError(message);
   });
   if (skip) return skip;
+  // A change this client does not know (a newer device's) falls through to "unknown".
+  const ownSync = decodeOwnSync(r, base);
+  if (ownSync) return ownSync;
   if (r.kind === "chat-sync") {
     // A change this client does not know (a newer device's) falls through to "unknown".
     const change = decodeChatSyncChange(r.change);

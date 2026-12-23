@@ -10,7 +10,7 @@ the code departed from the README and `design.md`.
 | GR-3: Join a group by link or QR code | Merged 2026-12-23 (`346e7fe`) | #106 |
 | GR-4: Answer a Status | Built; in review | this one |
 | GR-5: Choose who sees your Status | Built; in review | this one |
-| GR-6: Broadcast lists | Not started | |
+| GR-6: Broadcast lists | Built; in review | this one |
 
 ## GR-1: group description and more than one admin
 
@@ -369,7 +369,7 @@ the code departed from the README and `design.md`.
 
 **Not verified**
 
-- On the pushed head (`main` at `52b3fd2`) only typecheck was run locally,
+- On the pushed head (`main` at `d431cef`) only typecheck was run locally,
   by the programme's rule since 18:31 UTC; CI runs the rest.
 - Firefox and WebKit locally; `orun validate` / `orun plan`.
 
@@ -432,5 +432,65 @@ the code departed from the README and `design.md`.
 
 **Not verified**
 
+- GR-4, GR-5 and GR-6 went up as one pull request, a commit each (the
+  owner's ask, to finish sooner). Each was verified on its own commit on
+  `main` at `346e7fe` (typecheck, lint, the unit suites, the whole browser
+  suite on Chromium and mobile-chrome: 182 passed for GR-5, 184 for GR-6,
+  none failed); on the pushed head only typecheck was run locally.
+- Firefox and WebKit locally; `orun validate` / `orun plan`.
+
+## GR-6: broadcast lists
+
+**What shipped**
+
+- **Lists on the device** (`lib/up/groups/broadcast.ts`): made, renamed,
+  changed and deleted in the sealed `settings` store GR-5 added. No server
+  route, table or field.
+- **One message to a list** is a separate ordinary direct message to each
+  person. The sending device keeps it once under the list with the ids of
+  its copies.
+- **`own-sync`** (`lib/up/groups/own-sync.ts`): a note to the member's own
+  other devices, sent with `ownDevicesOnly`, that carries a list (or its
+  deletion) and, from this task, the Status audience of GR-5. The actions
+  lane's `isOwnDevicesKind` names it (one line), so the send, the retry
+  limit and the device-list handling are the ones AC-4's stars use.
+- **Screens.** "Broadcast lists" in the chat list's menu
+  (`components/up/groups/broadcast-lists.tsx`).
+
+**Departures**
+
+- No new object store: lists live in GR-5's `settings` store.
+- The note rides in the member's most recently active conversation, since
+  the own-devices send needs a conversation.
+
+**Known limits**
+
+- As `design.md` §8 lists: text only; the record of what was sent is on the
+  sending device only; a list made before the device has any conversation
+  is not synced until it is next changed.
+
+**Verified**
+
+- `tests/web-console-next/src/up/groups-broadcast.test.ts` (8 tests): a
+  list sealed at rest and read back on reopening; the limits; a send
+  arriving in each person's direct chat with exactly the fields of a direct
+  message, on the wire and in the store, naming neither the list nor the
+  other recipient; someone who left skipped and counted; a list, a change
+  and a deletion reaching the member's other device with `ownDevicesOnly`
+  and nobody else; newer-wins and a deletion that stays deleted; a note
+  from another member acked and ignored; the Status audience carried both
+  ways between a member's devices.
+- `tests/web-console-next/e2e/broadcast.spec.ts`: three browser contexts:
+  make a list, send to it, the message in Ben's and Chiara's own chats with
+  Asha, nothing on Ben's screen naming Chiara or the list, a reply reaching
+  Asha alone, the list surviving a reload, deleting it.
+
+**Not verified**
+
+- GR-4, GR-5 and GR-6 went up as one pull request, a commit each (the
+  owner's ask, to finish sooner). Each was verified on its own commit on
+  `main` at `346e7fe` (typecheck, lint, the unit suites, the whole browser
+  suite on Chromium and mobile-chrome: 182 passed for GR-5, 184 for GR-6,
+  none failed); on the pushed head only typecheck was run locally.
 - Firefox and WebKit locally; `orun validate` / `orun plan`.
 

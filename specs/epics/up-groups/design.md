@@ -76,7 +76,7 @@ each one.
 | `group-state` with no event | GR-3 | the state as it stands, at the revision it has (an admin's answer to a join) | the same name and photo again: no change, no notice |
 | `text.statusReply` | GR-4 | `{ statusId, kind: "text" \| "image", excerpt, reaction?: true }` | the body: the reply's text, or the emoji |
 | `status-skip` | GR-5 | `statusId`, `pad` (random characters that make it exactly as long as a `status-key`), `expiresAt` | nothing (acked and ignored); the item shows "Waiting for this update" until it expires |
-| `own-sync` | GR-5, GR-6 | `{ type: "status-audience", … }` or `{ type: "broadcast-list", … }`, sent with `ownDevicesOnly` | nothing |
+| `own-sync` | GR-6 | `change`: `{ type: "status-audience", setting, updatedAt }` or `{ type: "broadcast-list", list }`, sent with `ownDevicesOnly` | nothing |
 
 ## 3. GR-1: description and more than one admin
 
@@ -340,21 +340,49 @@ Nothing of the description, which is ciphertext like the name.
 - **What the server learns:** nothing new. What a left-out member can learn,
   with a modified client: that an item exists that they were not given;
   hiding it is their own client's courtesy.
-- **Limits.** The choice is per device: a linked device has its own until
-  GR-6's sync carries it. If nobody is in the audience, the poster's other
+- **Limits.** Until GR-6 the choice is per device; from GR-6 a change is
+  sent to the member's other devices (§8). If nobody is in the audience, the poster's other
   devices get no key either (a key reaches them with a send to someone
   else). A member whose client is older than GR-5 ignores the skip and sees
   "Waiting for this update" for an item they were left out of.
 
 ## 8. GR-6: broadcast lists
 
-- A list is a name and a set of member ids, kept in the device's sealed
-  store (a new object store, with a version step that opens older stores)
-  and sent to the member's other devices with `own-sync` notes.
-- Sending to a list queues one ordinary `text` per person in that person's
-  direct conversation, each with its own id. Nothing in it says it came from
-  a list. The sender's device keeps the message once under the list, with
-  the ids of its copies, so the list's own thread shows what was sent.
+- **A list** is an id (made by the device that creates it), a name (up to
+  80 characters) and up to 100 member ids (`groups/broadcast.ts`). All the
+  member's lists are one sealed record in the device's `settings` store
+  (GR-5's store: no new store, no version step). What the device sent to a
+  list is another record there, per list, of up to 200 messages.
+- **Sending** to a list queues one ordinary `text` per person in that
+  person's direct conversation (opened if need be), each with its own id.
+  Nothing in it says it came from a list: a recipient's device gets exactly
+  what a direct message is. Someone it cannot be sent to (they left the
+  workspace) is skipped and counted. The sending device keeps the message
+  once under the list, with the ids of its copies, so the list's own thread
+  shows what was sent and to how many. Replies come back in each direct
+  chat. Text only in this version.
+- **The member's other devices** learn lists through `own-sync`
+  (`groups/own-sync.ts`): `{ kind: "own-sync", change }` with
+  `{ type: "broadcast-list", list }` (a deleted list travels as a marker) or
+  `{ type: "status-audience", setting, updatedAt }` (GR-5's choice, which
+  from GR-6 is shared too). It is sent with `ownDevicesOnly`, so the server
+  holds it to the member's own other devices and wakes nobody, in whichever
+  conversation the member was last active in (the route needs one; the
+  choice says nothing about the note). A device applies a note only from
+  its own member and only if it is newer than what it holds; a deleted
+  list's marker stays so an older copy does not bring it back. A member
+  with one device, or with no conversation yet, sends nothing. A note the
+  server keeps refusing is dropped after six tries, like a chat note.
+- **Screens.** The chat list's menu has "Broadcast lists": the lists, "New
+  list" (a name and a people picker), and a list's own view with its
+  recipients, what was sent from this device, a message field, edit and
+  delete (which asks).
 - **What the server learns:** that a member sent direct messages to several
-  people close together. Not that there is a list, its name or who is on it.
-  Recipients see a direct message and nothing else.
+  people close together, and that one of their devices sent a note to their
+  others. Not that there is a list, its name or who is on it.
+- **What a recipient learns:** nothing. They see a direct message.
+- **Limits.** What was sent to a list shows only on the device that sent it
+  (the copies themselves are on every device, in each chat). A list made on
+  a device before it had any conversation reaches the member's other
+  devices only when it is next changed. A client older than GR-6 ignores
+  the notes.

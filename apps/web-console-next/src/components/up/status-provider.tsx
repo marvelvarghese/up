@@ -17,11 +17,11 @@ import {
 import {
   DEFAULT_STATUS_AUDIENCE,
   readStatusAudience,
-  saveStatusAudience,
   statusAudience,
   statusSkipped,
   type StatusAudienceSetting,
 } from "@/lib/up/groups/status-audience";
+import { setStatusAudienceEverywhere } from "@/lib/up/groups/own-sync";
 import { useDevice } from "./device-provider";
 import { useMessenger } from "./messenger-provider";
 import { usePeople, useWorkspace } from "./workspace-context";
@@ -200,7 +200,8 @@ export function StatusProvider({ children }: { children: React.ReactNode }) {
   const setAudience = React.useCallback(
     async (setting: StatusAudienceSetting) => {
       if (!messenger) throw new Error("This device is not ready yet.");
-      await saveStatusAudience(messenger.store, setting);
+      // Here, and on this member's other devices (up-groups GR-6).
+      await setStatusAudienceEverywhere(messenger.groups, setting);
       setVersion((v) => v + 1);
     },
     [messenger],

@@ -17,6 +17,7 @@ import {
   Settings,
   UserPlus,
   Users,
+  Megaphone,
 } from "lucide-react";
 import {
   DropdownMenu,
@@ -42,6 +43,8 @@ import { GroupAvatar, PersonAvatar } from "./avatar";
 import { InviteDialog } from "./invite-dialog";
 import { useConversations, useMessenger } from "./messenger-provider";
 import { NewGroupDialog } from "./new-group-dialog";
+import { BroadcastListsDialog } from "./groups/broadcast-lists";
+import { GROUP_STRINGS } from "@/lib/up/groups/strings";
 import { Ticks } from "./ticks";
 import { NewChatDialog } from "./new-chat-dialog";
 import { WorkspacesDialog } from "./workspaces-dialog";
@@ -82,6 +85,7 @@ export function ChatListPane({ activeChatId, activeBot = null }: { activeChatId:
   const [inviteOpen, setInviteOpen] = React.useState(false);
   const [newChatOpen, setNewChatOpen] = React.useState(false);
   const [newGroupOpen, setNewGroupOpen] = React.useState(false);
+  const [broadcastOpen, setBroadcastOpen] = React.useState(false);
   const [workspacesOpen, setWorkspacesOpen] = React.useState(false);
   const [now, setNow] = React.useState(() => new Date());
   React.useEffect(() => {
@@ -198,6 +202,9 @@ export function ChatListPane({ activeChatId, activeBot = null }: { activeChatId:
           <DropdownMenuContent align="end" className="min-w-[200px]">
             <DropdownMenuItem data-testid="menu-new-group" onSelect={() => setNewGroupOpen(true)}>
               <Users className="h-4 w-4 opacity-70" /> New group
+            </DropdownMenuItem>
+            <DropdownMenuItem data-testid="menu-broadcast" onSelect={() => setBroadcastOpen(true)}>
+              <Megaphone className="h-4 w-4 opacity-70" /> {GROUP_STRINGS.broadcast.menu}
             </DropdownMenuItem>
             <DropdownMenuItem data-testid="menu-invite" onSelect={() => setInviteOpen(true)}>
               <UserPlus className="h-4 w-4 opacity-70" /> Invite people
@@ -482,6 +489,7 @@ export function ChatListPane({ activeChatId, activeBot = null }: { activeChatId:
         }}
       />
       <NewGroupDialog open={newGroupOpen} onOpenChange={setNewGroupOpen} people={others} />
+      <BroadcastListsDialog open={broadcastOpen} onOpenChange={setBroadcastOpen} people={others} />
       <WorkspacesDialog open={workspacesOpen} onOpenChange={setWorkspacesOpen} />
     </>
   );
