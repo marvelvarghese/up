@@ -351,6 +351,30 @@ describe("CL-1: a call between two devices", () => {
     expect(ben.media.sessions).toHaveLength(0);
   });
 
+  it("a blocked person's call never rings, leaves no notice, and is answered with nothing (SF-1)", async () => {
+    const s = server();
+    const { asha, ben, conversationId } = await pair(s);
+    await ben.device.messenger.setPersonBlocked(ASHA, true);
+    const before = signalsSeen(s, BEN).length;
+    const call = await asha.calls.start(conversationId, "audio");
+    await until(() => signalsSeen(s, ASHA).includes("offer"), "the offer");
+    await settle([ben.device]);
+    expect(ben.views).toHaveLength(0);
+    expect(ben.media.sessions).toHaveLength(0);
+    expect(ben.logs).toHaveLength(0);
+    // Nothing goes back: no ringing, no busy, no decline. To Asha it is a call nobody picked up.
+    expect(signalsSeen(s, BEN).length).toBe(before);
+    expect(asha.calls.current()?.callId).toBe(call.callId);
+    expect(asha.calls.current()?.phase).toBe("outgoing");
+
+    // Unblocked, the next call rings.
+    await ben.device.messenger.setPersonBlocked(ASHA, false);
+    asha.calls.hangup(call.callId);
+    await settle([asha.device, ben.device]);
+    await asha.calls.start(conversationId, "audio");
+    await until(() => ben.views.some((view) => view.phase === "incoming"), "Ben's device to ring");
+  });
+
   it("ends the call when an answer names another offer, or another certificate than its description presents", async () => {
     for (const forge of ["offerFingerprint", "sdp"] as const) {
       const s = server();

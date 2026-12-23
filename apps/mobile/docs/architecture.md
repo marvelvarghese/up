@@ -66,8 +66,11 @@ refused.
 Microphone (voice notes, and calls since up-calls CL-2): iOS
 `NSMicrophoneUsageDescription`; Android `RECORD_AUDIO` and
 `MODIFY_AUDIO_SETTINGS`, which the web view needs to capture sound for a
-call. The page asks through `getUserMedia`; the system's prompt appears the
-first time the person records or calls. Not checked on a phone.
+call. Camera (photos and linking codes since HD-10, video calls since up-calls CL-3): iOS
+`NSCameraUsageDescription`, Android `CAMERA`, with the camera features marked
+not required so a phone without one can install Up. The page asks through
+`getUserMedia`; the system's prompt appears the first time the person
+records, calls or turns video on. Not checked on a phone.
 
 Permissions: iOS `NSBluetoothAlwaysUsageDescription` and the
 `bluetooth-central` / `bluetooth-peripheral` background modes; Android 12+

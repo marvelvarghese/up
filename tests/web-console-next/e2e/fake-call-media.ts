@@ -33,6 +33,10 @@ export interface FakeCallSession {
   closed: boolean;
   /** The microphone is on (not muted). */
   microphone: boolean;
+  /** The camera is on. */
+  camera: boolean;
+  /** How often the camera was switched to the other one. */
+  cameraSwitches: number;
   relayOnly: boolean;
   /** Make the media drop or fail, as a lost network would. */
   lose(state: "disconnected" | "failed" | "connected"): void;
@@ -42,6 +46,8 @@ export interface FakeCallMedia {
   sessions: FakeCallSession[];
   /** The person refuses the microphone. */
   refuse: boolean;
+  /** The camera cannot be used (refused, or there is none). */
+  refuseCamera: boolean;
   /** Present this certificate in the handshake instead of the one described. */
   presentAs: string | null;
   /** The platform cannot show which certificate was presented. */
@@ -61,6 +67,9 @@ export interface FakeCallMedia {
     admit(): void;
     setMicrophone(on: boolean): void;
     setIceServers(iceServers: { urls: string[]; username?: string; credential?: string }[]): void;
+    camera(): boolean;
+    setCamera(on: boolean): Promise<void>;
+    switchCamera(): Promise<void>;
     close(): void;
   }>;
 }
@@ -73,6 +82,7 @@ export function fakeCallMedia(): FakeCallMedia {
   const layer: FakeCallMedia = {
     sessions: [],
     refuse: false,
+    refuseCamera: false,
     presentAs: null,
     blind: false,
     async open({ callId, media, iceServers, relayOnly, events }) {
@@ -89,6 +99,8 @@ export function fakeCallMedia(): FakeCallMedia {
         connected: false,
         closed: false,
         microphone: true,
+        camera: media === "video" && !layer.refuseCamera,
+        cameraSwitches: 0,
         relayOnly: Boolean(relayOnly),
         lose(state) {
           if (!session.closed) events.state(state);
@@ -160,6 +172,16 @@ export function fakeCallMedia(): FakeCallMedia {
         },
         setIceServers(next) {
           session.iceServers = next;
+        },
+        camera() {
+          return session.camera;
+        },
+        async setCamera(on) {
+          if (on && layer.refuseCamera) throw new Error("NotAllowedError");
+          session.camera = on;
+        },
+        async switchCamera() {
+          if (session.camera) session.cameraSwitches++;
         },
         close() {
           session.closed = true;

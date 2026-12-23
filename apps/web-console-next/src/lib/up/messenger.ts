@@ -598,6 +598,7 @@ export class Messenger {
       newId: () => (this.deps.newId ?? newMessageId)(),
       conversation: (id) => this.deps.store.conversation(id),
       blocked: (conversation) => this.blockedBy(conversation) !== null,
+      personBlocked: (userId) => this.isPersonBlocked(userId),
       primeDevices: (id) => this.primeDevices(id),
       encrypt: async (conversation, payload) => (await this.exclusive(() => this.prepare(conversation, payload))).body,
       post: (id, body) => this.deps.api.sendMessage(id, body, (this.deps.newIdempotencyKey ?? randomUuid)()),

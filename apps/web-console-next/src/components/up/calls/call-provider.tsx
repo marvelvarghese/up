@@ -8,7 +8,7 @@ import type { RelayInfo, RelaySource } from "@/lib/up/calls/relay";
 import { startCalls } from "@/lib/up/calls/runtime";
 import { callEndNeedsClosing } from "@/lib/up/calls/strings";
 import { tonePlayer } from "@/lib/up/calls/tones";
-import { webRtcAvailable, webRtcMediaLayer, type CallSink } from "@/lib/up/calls/webrtc";
+import { webRtcAvailable, webRtcMediaLayer, type CallSink, type CameraFacing } from "@/lib/up/calls/webrtc";
 import { useMessenger } from "../messenger-provider";
 import { useWorkspace } from "../workspace-context";
 import { CallScreen } from "./call-screen";
@@ -46,6 +46,9 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
   const [call, setCall] = React.useState<CallView | null>(null);
   const [relay, setRelay] = React.useState<RelayInfo["relay"] | null>(null);
   const relaySource = React.useRef<RelaySource | null>(null);
+  // What the call screen shows: the other side's stream once admitted, and this side's own camera.
+  const [remoteStream, setRemoteStream] = React.useState<MediaStream | null>(null);
+  const [localVideo, setLocalVideo] = React.useState<{ stream: MediaStream; facing: CameraFacing } | null>(null);
 
   React.useEffect(() => {
     if (!messenger) return;
@@ -56,9 +59,14 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
         if (!element) return;
         element.srcObject = stream;
         void element.play().catch(() => undefined);
+        setRemoteStream(stream);
       },
       detach() {
         if (audioRef.current) audioRef.current.srcObject = null;
+        setRemoteStream(null);
+      },
+      local(stream, facing) {
+        setLocalVideo(stream ? { stream, facing } : null);
       },
     };
     const started = startCalls({
@@ -98,6 +106,8 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       started.stop();
       setCalls(null);
       setCall(null);
+      setRemoteStream(null);
+      setLocalVideo(null);
     };
   }, [messenger, org.id, user.id]);
 
@@ -112,7 +122,9 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     <Ctx.Provider value={value}>
       {children}
       <audio ref={audioRef} autoPlay playsInline className="hidden" data-testid="call-audio" />
-      {calls && call && <CallScreen call={call} calls={calls} audio={audioRef} onClose={() => setCall(null)} />}
+      {calls && call && (
+        <CallScreen call={call} calls={calls} audio={audioRef} remoteStream={remoteStream} localVideo={localVideo} onClose={() => setCall(null)} />
+      )}
     </Ctx.Provider>
   );
 }

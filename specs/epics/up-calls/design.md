@@ -62,9 +62,13 @@ signal   { type: "offer",  media: "audio" | "video", sdp, fingerprint }
 - `device`: a libsignal device number. A hang-up that carries one is meant for
   that one device of the member it was sent to; every other device ignores it.
 
-CL-3 adds `{ type: "media", video: boolean }` (camera on or off). Adding
-video needs no second negotiation: every call negotiates an audio and a video
-line from the start, and a voice call simply sends no picture.
+Video (CL-3) adds two things, both additive: `{ type: "media", video:
+boolean }`, an ephemeral signal that says the sender's camera is now on or
+off, and an optional `video: boolean` on `answer` (the answering device's
+camera at the moment it answered). Adding video needs no second negotiation:
+every call negotiates an audio and a video line from the start, and a voice
+call simply sends no picture. A client from before CL-3 reads `media` as an
+unknown kind and ignores it: it would receive the picture and not show it.
 
 ### 2.2 Stored and ephemeral
 
@@ -75,6 +79,7 @@ line from the start, and a voice call simply sends no picture.
 | `hangup` | stored | a device that was away must learn the call is over, to record it and not ring |
 | `ringing` | ephemeral | only worth anything this second |
 | `candidates` | ephemeral | useless once the call is connected or over |
+| `media` | ephemeral | both devices are in the call with sockets open; a camera's state a minute ago is worth nothing |
 
 "Stored" is the ordinary send: one envelope per device in the conversation,
 the sender's own other devices included, kept in each Mailbox until acked,
@@ -306,10 +311,9 @@ says so while this server has none. The choice is kept on the device.
   not govern them, and the policy needs no new origin. CSP's own `webrtc`
   directive is not set (absent means allowed). Nothing is loaded from a third
   party; `RTCPeerConnection` is the platform's.
-- `Permissions-Policy` already allows `microphone=(self)`. CL-3 needs
-  `camera=(self)`; the security lane's HD-10 is making that change and adding
-  the native apps' microphone and camera entries. Whichever lands second
-  builds on the first.
+- `Permissions-Policy` allows `microphone=(self)` and, since CL-3,
+  `camera=(self)`; the native apps declare both (§9.4). The security lane's
+  HD-10 planned the same lines and builds on these.
 
 ## 6. Ringing
 
@@ -376,10 +380,12 @@ call log exists on the server. The notices in a thread are on the devices.
   and can be revoked at Cloudflare by username. A member could use theirs to
   relay other traffic for two hours; the rate limit bounds how many they can
   hold, and the owner sees total relay use in Cloudflare's analytics.
-- **Blocked people** (when `up-safety` SF-1 lands): an offer from a blocked
-  member never rings and leaves no notice, and nothing is sent back — no
-  busy, no decline — so the caller cannot tell a block from an unanswered
-  call. The check belongs at the top of the manager's offer handling.
+- **Blocked people** (`up-safety` SF-1; wired in CL-3): an offer from a
+  person the member blocked never rings and leaves no notice, and nothing is
+  sent back — no ringing, no busy, no decline — so the caller cannot tell a
+  block from an unanswered call. The check is at the top of the manager's
+  offer handling (`host.personBlocked`, which is `messenger.isPersonBlocked`).
+  The call buttons are not offered in a chat with a blocked person.
 - **Only inside the workspace.** A call is a send in a direct conversation,
   so every rule about who can message whom holds: members of the workspace,
   never a removed member or a revoked device.
@@ -447,6 +453,47 @@ log entry, so a device that only watched the call, or was away, keeps the
 same notice. A stored history from before CL-2 has no such messages and
 needs no version step; a backup carries them like any stored message.
 
+### 9.4 Video (CL-3)
+
+- **Starting with video.** The header has a video button beside the voice
+  one. The offer says `media: "video"`; the camera is opened with the
+  microphone, the front camera first. If the camera cannot be opened (none,
+  or refused) the call is placed as a voice call: `media: "audio"`.
+- **Answering.** An incoming video call offers Accept (camera on), "Answer
+  without video" and Decline. Ringing opens no camera. The answer says
+  whether the answering camera is on.
+- **Adding and removing video.** The camera button on the call screen turns
+  this side's camera on or off at any time. The track on the call's video
+  line is replaced (`RTCRtpSender.replaceTrack`), nothing is negotiated
+  again, and a `media` signal tells the other side, which shows or hides the
+  picture. Only the device the call is held to may send it (§3.1). A camera
+  that is refused leaves the call as it was and says so.
+- **Switching camera.** Front to back and back again: the new camera is
+  opened first, its track replaces the old one, the old camera is stopped.
+  Offered on a device with a touch screen (a phone or tablet) or with more
+  than one camera.
+- **The screen.** The other side's picture fills the call screen (the whole
+  screen on a phone, a larger card on a wide screen), their name, the time
+  and "End-to-end encrypted" over it; one's own picture sits small in the
+  lower right corner, mirrored when it is the front camera. When the other
+  side's camera is off, their avatar and name are shown as in a voice call.
+  The picture, like the sound, is attached only after `admit()`.
+- **Picture in picture.** Where the browser offers it
+  (`document.pictureInPictureEnabled`), a button puts the other side's
+  picture in the system's floating window, so the call can be watched while
+  using something else.
+- **What a call is called.** A call is a video call if it was offered as one
+  or either camera was on at any point: its notice says "Video call".
+- **Permissions.** `Permissions-Policy: camera=(self), microphone=(self)`:
+  this origin's own pages, never a frame, and no other feature added. The
+  only code that asks for a camera is `calls/webrtc.ts`. The native apps
+  declare the camera with the sentence the system shows ("Up uses the camera
+  when you turn video on in a call."); a phone without a camera can still
+  install Up.
+- **The server learns nothing new.** A `media` signal is one more small
+  ephemeral envelope during a call (§7.2). The relay, when used, sees larger
+  byte counts.
+
 ## 10. Tests
 
 - `tests/web-console-next/src/up/calls-signalling.test.ts`: the real
@@ -467,6 +514,13 @@ needs no version step; a backup carries them like any stored message.
   play a fake microphone; WebKit's pages are given a tone in place of one.
   Where an engine's test build cannot connect two WebRTC connections at all,
   the connecting test skips with that reason; Chromium may never skip it.
+- `tests/web-console-next/src/up/calls-video.test.ts` and
+  `e2e/calls-video.spec.ts`: the `media` signal; a call started with video,
+  answered with and without it; video added to a voice call and taken away;
+  the camera switched; a camera that cannot be used; only the device in the
+  call may say its camera is on; the picture seen on both sides with the
+  layout measured; and that the camera is allowed to this origin only, asked
+  for by the calls' media layer only, and declared by both native apps.
 - `tests/messaging-worker/src/calls.test.ts`: the credential route with and
   without the TURN key, with a relay that refuses, and for callers who may
   not ask. The key is in no answer and no log line; no row is written.

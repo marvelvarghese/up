@@ -1,11 +1,13 @@
 "use client";
 
 import * as React from "react";
-import { LockKeyhole, Mic, MicOff, Phone, PhoneOff, Volume2, X } from "lucide-react";
+import { LockKeyhole, Mic, MicOff, Phone, PhoneOff, PictureInPicture2, SwitchCamera, Video, VideoOff, Volume2, X } from "lucide-react";
+import { useToast } from "@/components/ui/toast";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/cn";
 import type { CallManager, CallView } from "@/lib/up/calls/call-manager";
 import { CALL_STRINGS as S, callEndNeedsClosing, callStatusText, formatCallDuration } from "@/lib/up/calls/strings";
+import type { CameraFacing } from "@/lib/up/calls/webrtc";
 import { personName, type Person } from "@/lib/up/people";
 import { PersonAvatar } from "../avatar";
 import { usePeople, useWorkspace } from "../workspace-context";
@@ -63,6 +65,49 @@ function useAudioOutputs(audio: React.RefObject<HTMLAudioElement | null>, active
   return { outputs: outputs.length > 1 ? outputs : [], current, choose };
 }
 
+/** A `<video>` that plays a stream. Always muted: a call's sound comes from the page's one audio element. */
+function StreamVideo({ stream, label, testid, mirrored, className, videoRef }: {
+  stream: MediaStream;
+  label: string;
+  testid: string;
+  mirrored?: boolean;
+  className?: string;
+  videoRef?: React.RefObject<HTMLVideoElement | null>;
+}) {
+  const own = React.useRef<HTMLVideoElement | null>(null);
+  const ref = videoRef ?? own;
+  React.useEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    element.srcObject = stream;
+    void element.play().catch(() => undefined);
+    return () => {
+      element.srcObject = null;
+    };
+  }, [ref, stream]);
+  return <video ref={ref} muted autoPlay playsInline aria-label={label} data-testid={testid} className={cn(className, mirrored && "-scale-x-100")} />;
+}
+
+/** Whether this device may have a second camera to switch to: a phone or tablet, or a computer that lists more than one. */
+function useCanSwitchCamera(active: boolean): boolean {
+  const [can, setCan] = React.useState(false);
+  React.useEffect(() => {
+    if (!active) return setCan(false);
+    if (navigator.maxTouchPoints > 0) return setCan(true);
+    let cancelled = false;
+    void navigator.mediaDevices
+      ?.enumerateDevices?.()
+      .then((devices) => {
+        if (!cancelled) setCan(devices.filter((device) => device.kind === "videoinput").length > 1);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [active]);
+  return can;
+}
+
 function RoundButton({
   label,
   testid,
@@ -100,20 +145,27 @@ function RoundButton({
 }
 
 /**
- * The call screen (up-calls CL-2): who, what is happening, and the buttons
- * for this moment of the call. It covers the app on a phone and sits as a
- * card over it on a wide screen; a call can be answered or hung up from
- * wherever the member is in Up.
+ * The call screen (up-calls CL-2, CL-3): who, what is happening, and the
+ * buttons for this moment of the call. It covers the app on a phone and sits
+ * as a card over it on a wide screen; a call can be answered or hung up from
+ * wherever the member is in Up. With video, the other side's picture fills
+ * the screen and one's own sits in a corner.
  */
 export function CallScreen({
   call,
   calls,
   audio,
+  remoteStream,
+  localVideo,
   onClose,
 }: {
   call: CallView;
   calls: CallManager;
   audio: React.RefObject<HTMLAudioElement | null>;
+  /** The other side's stream, once the call manager has admitted it. */
+  remoteStream: MediaStream | null;
+  /** This side's camera, while it is on. */
+  localVideo: { stream: MediaStream; facing: CameraFacing } | null;
   onClose: () => void;
 }) {
   const { org } = useWorkspace();
@@ -132,6 +184,29 @@ export function CallScreen({
   const ended = call.phase === "ended";
   const explained = ended && callEndNeedsClosing(call.end);
   const primary = React.useRef<HTMLDivElement | null>(null);
+  const { toast } = useToast();
+  const live = call.phase === "outgoing" || call.phase === "connecting" || connected;
+  // The other side's picture: only when they say their camera is on, and only once the call is verified and admitted.
+  const theirVideo = connected && call.remoteVideo && remoteStream ? remoteStream : null;
+  const myVideo = live && call.localVideo ? localVideo : null;
+  const canSwitch = useCanSwitchCamera(Boolean(myVideo));
+  const remoteRef = React.useRef<HTMLVideoElement | null>(null);
+  const [canFloat, setCanFloat] = React.useState(false);
+  React.useEffect(() => {
+    setCanFloat(Boolean(theirVideo) && typeof document !== "undefined" && document.pictureInPictureEnabled === true);
+  }, [theirVideo]);
+  const toggleCamera = () => {
+    const want = !call.localVideo;
+    void calls.setVideo(call.callId, want).then((on) => {
+      if (want && !on) toast({ kind: "error", title: S.noCamera });
+    });
+  };
+  const float = () => {
+    const element = remoteRef.current;
+    if (!element) return;
+    if (document.pictureInPictureElement === element) void document.exitPictureInPicture().catch(() => undefined);
+    else void element.requestPictureInPicture?.().catch(() => undefined);
+  };
 
   React.useEffect(() => {
     // The button most likely wanted next: Accept while it rings, otherwise the one that ends or closes.
@@ -149,16 +224,36 @@ export function CallScreen({
       data-end={call.end ?? undefined}
       data-verified={call.verified ?? undefined}
       data-muted={call.muted ? "true" : "false"}
+      data-local-video={call.localVideo ? "true" : "false"}
+      data-remote-video={call.remoteVideo ? "true" : "false"}
       className="fixed inset-0 z-50 grid place-items-center bg-background wide:bg-black/50 wide:p-6"
     >
-      <div className="flex h-full w-full flex-col items-center justify-between gap-8 bg-up-pane px-6 pb-[max(2rem,env(safe-area-inset-bottom))] pt-[max(3rem,env(safe-area-inset-top))] wide:h-auto wide:max-w-sm wide:rounded-2xl wide:py-10 wide:shadow-xl">
-        <div className="flex flex-col items-center gap-4 text-center">
-          <PersonAvatar person={person} size="lg" className="h-28 w-28 text-3xl" />
-          <h2 className="max-w-full truncate text-xl font-semibold" data-testid="call-name">
+      <div
+        className={cn(
+          "relative flex h-full w-full flex-col items-center justify-between gap-8 overflow-hidden bg-up-pane px-6 pb-[max(2rem,env(safe-area-inset-bottom))] pt-[max(3rem,env(safe-area-inset-top))] wide:rounded-2xl wide:py-10 wide:shadow-xl",
+          theirVideo || myVideo ? "wide:h-[min(80vh,40rem)] wide:max-w-3xl" : "wide:h-auto wide:max-w-sm",
+          theirVideo && "bg-black text-white",
+        )}
+      >
+        {theirVideo && (
+          <StreamVideo stream={theirVideo} label={S.theirVideo(name)} testid="call-remote-video" videoRef={remoteRef} className="absolute inset-0 h-full w-full object-cover" />
+        )}
+        {myVideo && (
+          <StreamVideo
+            stream={myVideo.stream}
+            label={S.yourVideo}
+            testid="call-local-video"
+            mirrored={myVideo.facing === "user"}
+            className="absolute bottom-48 right-4 z-10 h-36 w-24 rounded-xl bg-black object-cover shadow-lg ring-1 ring-white/20 wide:bottom-32 wide:right-6 wide:h-32 wide:w-44"
+          />
+        )}
+        <div className={cn("relative z-10 flex flex-col items-center gap-4 text-center", theirVideo && "rounded-xl bg-black/35 px-4 py-2 backdrop-blur-sm")}>
+          {!theirVideo && <PersonAvatar person={person} size="lg" className="h-28 w-28 text-3xl" />}
+          <h2 className={cn("max-w-full truncate font-semibold", theirVideo ? "text-base" : "text-xl")} data-testid="call-name">
             {name}
           </h2>
           <p
-            className={cn("max-w-xs text-sm text-muted-foreground", connected && "tabular-nums")}
+            className={cn("max-w-xs text-sm", theirVideo ? "text-white/85" : "text-muted-foreground", connected && "tabular-nums")}
             data-testid="call-status"
             role="status"
             aria-live="polite"
@@ -167,21 +262,26 @@ export function CallScreen({
             {callStatusText(call, elapsed)}
           </p>
           {connected && (
-            <p className="inline-flex items-center gap-1.5 text-xs text-muted-foreground" data-testid="call-encrypted">
+            <p className={cn("inline-flex items-center gap-1.5 text-xs", theirVideo ? "text-white/85" : "text-muted-foreground")} data-testid="call-encrypted">
               <LockKeyhole className="h-3.5 w-3.5" aria-hidden />
               {S.encrypted}
             </p>
           )}
         </div>
 
-        <div ref={primary} className="flex items-center justify-center gap-6" data-testid="call-controls">
+        <div ref={primary} className="relative z-10 flex flex-wrap items-center justify-center gap-3 wide:gap-6" data-testid="call-controls">
           {call.phase === "incoming" ? (
             <>
               <RoundButton label={S.decline} testid="call-decline" tone="danger" onClick={() => calls.decline(call.callId)}>
                 <PhoneOff aria-hidden />
               </RoundButton>
+              {call.media === "video" && (
+                <RoundButton label={S.acceptVoiceOnly} testid="call-accept-voice" onClick={() => calls.accept(call.callId, { video: false })}>
+                  <Phone aria-hidden />
+                </RoundButton>
+              )}
               <RoundButton label={S.accept} testid="call-accept" tone="accept" onClick={() => calls.accept(call.callId)}>
-                <Phone aria-hidden />
+                {call.media === "video" ? <Video aria-hidden /> : <Phone aria-hidden />}
               </RoundButton>
             </>
           ) : ended ? (
@@ -201,6 +301,25 @@ export function CallScreen({
               >
                 {call.muted ? <MicOff aria-hidden /> : <Mic aria-hidden />}
               </RoundButton>
+              <RoundButton
+                label={call.localVideo ? S.cameraOff : S.cameraOn}
+                testid="call-camera"
+                tone={call.localVideo ? "active" : "neutral"}
+                pressed={call.localVideo}
+                onClick={toggleCamera}
+              >
+                {call.localVideo ? <Video aria-hidden /> : <VideoOff aria-hidden />}
+              </RoundButton>
+              {myVideo && canSwitch && (
+                <RoundButton label={S.switchCamera} testid="call-switch-camera" onClick={() => void calls.switchCamera(call.callId)}>
+                  <SwitchCamera aria-hidden />
+                </RoundButton>
+              )}
+              {canFloat && (
+                <RoundButton label={S.pictureInPicture} testid="call-pip" onClick={float}>
+                  <PictureInPicture2 aria-hidden />
+                </RoundButton>
+              )}
               {outputs.length > 0 && (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>

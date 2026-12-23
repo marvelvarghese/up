@@ -239,6 +239,10 @@ relayed call's packets. The others are T3, T5 and T6 above.
 | Open the microphone without the person meaning to | T3 | A called device opens nothing until the person answers; a caller's microphone opens on their own press of the call button; the browser's and the system's own permission stands in front of both | `calls-signalling.test.ts` ("rings, is answered, connects only after the fingerprints are checked…"); `e2e/calls-voice.spec.ts` (cancelled and declined calls attach nothing) |
 | Read who called whom from a device's storage | T7 | A call's notice is a stored message like any other: sealed at rest with the message store, gone with a panic wipe or "Delete chat" | `tests/web-console-next/src/up/panic-wipe.test.ts` |
 
+| Use the camera in a call without the person meaning to, or from a frame | T1, T8 | `Permissions-Policy: camera=(self)` (HD-10): this origin's pages only; nothing frames Up and Up frames nothing; in a call the camera is opened only by the calls' media layer, on the person's own press of a button; the native apps state the purpose in the system's prompt | **CL-3:** `tests/web-console-next/src/up/calls-video.test.ts` ("the camera is allowed to Up itself…"), `e2e/calls-video.spec.ts` |
+| Make a member's device show a picture, or open its camera, from outside the call | T3 | Ringing opens no camera; the camera's on-and-off signal is taken only from the device the call is held to; a picture is attached only after the fingerprint check | `calls-video.test.ts` ("only the device in the call can say its camera is on", "Ringing opens no camera…") |
+| Ring someone who blocked you, or learn that they did | T3 | A blocked person's offer is dropped before anything rings; no notice, and no signal goes back, so it looks like a call nobody answered | **CL-3:** `calls-signalling.test.ts` ("a blocked person's call never rings…") |
+
 ### Limits (calls)
 
 | What | Limit | Test |

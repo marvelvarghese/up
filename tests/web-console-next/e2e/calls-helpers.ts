@@ -2,11 +2,12 @@
 // check that the engine's test build can carry WebRTC media at all, and a way
 // to listen to what a page is playing.
 //
-// A MICROPHONE. Chromium and Firefox play a fake device (playwright.config.ts).
-// WebKit has no such switch, so its pages get a stand-in: `getUserMedia`
-// answers a tone made with the Web Audio API. That replaces the microphone
-// and nothing of Up: the app's own code asks for the stream, makes the
-// connection and plays the other side exactly as in a person's browser.
+// A MICROPHONE AND A CAMERA. Chromium and Firefox play fake devices
+// (playwright.config.ts). WebKit has no such switch, so its pages get
+// stand-ins: `getUserMedia` answers a tone made with the Web Audio API and,
+// when a camera is asked for, a canvas that keeps changing. That replaces the
+// devices and nothing of Up: the app's own code asks for the streams, makes
+// the connection and plays the other side exactly as in a person's browser.
 import type { BrowserContext, Page } from "@playwright/test";
 
 export async function giveMicrophone(context: BrowserContext, browserName: string): Promise<void> {
@@ -30,14 +31,30 @@ export async function giveMicrophone(context: BrowserContext, browserName: strin
 
     // On the prototype: WebKit can drop a property set on `navigator.mediaDevices` itself when it collects that object.
     if (!webkit || typeof MediaDevices !== "function") return;
-    MediaDevices.prototype.getUserMedia = async () => {
-      const audio = new AudioContext();
-      const oscillator = audio.createOscillator();
-      const out = audio.createMediaStreamDestination();
-      oscillator.frequency.value = 440;
-      oscillator.connect(out);
-      oscillator.start();
-      return out.stream;
+    MediaDevices.prototype.getUserMedia = async (constraints?: MediaStreamConstraints) => {
+      const stream = new MediaStream();
+      if (constraints?.audio) {
+        const audio = new AudioContext();
+        const oscillator = audio.createOscillator();
+        const out = audio.createMediaStreamDestination();
+        oscillator.frequency.value = 440;
+        oscillator.connect(out);
+        oscillator.start();
+        for (const track of out.stream.getAudioTracks()) stream.addTrack(track);
+      }
+      if (constraints?.video) {
+        const canvas = document.createElement("canvas");
+        canvas.width = 320;
+        canvas.height = 240;
+        const pen = canvas.getContext("2d")!;
+        let frame = 0;
+        setInterval(() => {
+          pen.fillStyle = `hsl(${(frame += 7) % 360} 70% 50%)`;
+          pen.fillRect(0, 0, canvas.width, canvas.height);
+        }, 50);
+        for (const track of canvas.captureStream(20).getVideoTracks()) stream.addTrack(track);
+      }
+      return stream;
     };
   };
   await context.addInitScript(standIn, browserName === "webkit");
@@ -154,3 +171,25 @@ export const callAudioAttached = (page: Page): Promise<boolean> =>
     const element = document.querySelector<HTMLAudioElement>('[data-testid="call-audio"]');
     return Boolean(element?.srcObject);
   });
+
+/**
+ * Whether a `<video>` on the page is showing a moving picture: it has a size,
+ * and frames keep coming. Firefox counts no frames for a live stream
+ * (`totalVideoFrames` stays 0), so there it is the element's clock that must
+ * move while it plays; an engine that counts frames is held to the count.
+ */
+export async function videoPlaying(page: Page, testid: string, ms = 1_500): Promise<boolean> {
+  return page.evaluate(
+    async ({ id, wait }) => {
+      const video = document.querySelector<HTMLVideoElement>(`[data-testid="${id}"]`);
+      if (!video || video.videoWidth === 0 || video.videoHeight === 0) return false;
+      const frames = () => video.getVideoPlaybackQuality?.().totalVideoFrames ?? 0;
+      const before = { frames: frames(), time: video.currentTime };
+      await new Promise((resolve) => setTimeout(resolve, wait));
+      const after = { frames: frames(), time: video.currentTime };
+      if (after.frames > 0) return after.frames > before.frames;
+      return !video.paused && video.readyState >= 2 && after.time > before.time;
+    },
+    { id: testid, wait: ms },
+  );
+}

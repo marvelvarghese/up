@@ -58,11 +58,12 @@
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <!--
-      The camera, for a photo or to scan a linking code (HD-10). Asked for the first time it is
+      The camera, for a photo, to scan a linking code (HD-10) or for video in a call (up-calls CL-3). Asked for the first time it is
       used, by the WebView's own prompt (Capacitor's BridgeWebChromeClient grants the page what
       the person allowed). Not needed to install Up.
     -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.front" android:required="false" />
 </manifest>

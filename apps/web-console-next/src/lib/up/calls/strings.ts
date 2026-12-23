@@ -12,6 +12,8 @@ export const CALL_STRINGS = {
   // The button in a chat's header.
   startVoice: "Voice call",
   startVoiceWith: (name: string) => `Voice call with ${name}`,
+  startVideo: "Video call",
+  startVideoWith: (name: string) => `Video call with ${name}`,
   // The call screen.
   screenLabel: (name: string) => `Call with ${name}`,
   calling: "Calling…",
@@ -29,6 +31,14 @@ export const CALL_STRINGS = {
   speaker: "Speaker",
   speakerOn: "Speaker on",
   audioOutput: "Sound output",
+  cameraOn: "Turn camera on",
+  cameraOff: "Turn camera off",
+  switchCamera: "Switch camera",
+  acceptVoiceOnly: "Answer without video",
+  pictureInPicture: "Picture in picture",
+  theirVideo: (name: string) => `${name}'s video`,
+  yourVideo: "Your video",
+  noCamera: "Up could not use the camera. Allow the camera for Up, then try again.",
   defaultOutput: "Default",
   close: "Close",
   // Why a call is over.

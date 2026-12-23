@@ -9,10 +9,11 @@
  *
  *   signal:
  *     { type: "offer",  media, sdp, fingerprint }                stored
- *     { type: "answer", sdp, fingerprint, offerFingerprint }     stored
+ *     { type: "answer", sdp, fingerprint, offerFingerprint, video? }  stored
  *     { type: "hangup", reason, device? }                        stored
  *     { type: "ringing" }                                        ephemeral
  *     { type: "candidates", candidates: [...] }                  ephemeral
+ *     { type: "media", video }                                   ephemeral (CL-3: a camera turned on or off)
  *
  * "Stored" signals wait in a device's Mailbox like a message (an offer must
  * ring a device that connects a few seconds later; a hang-up must reach a
@@ -60,11 +61,13 @@ export interface CallCandidate {
 export type CallSignal =
   | { type: "offer"; media: CallMedia; sdp: string; fingerprint: string }
   /** `offerFingerprint` repeats the fingerprint of the offer being answered, so an answer cannot be moved to another call. */
-  | { type: "answer"; sdp: string; fingerprint: string; offerFingerprint: string }
+  | { type: "answer"; sdp: string; fingerprint: string; offerFingerprint: string; video?: boolean }
   /** `device`: only that device (its libsignal number) of the receiving member is meant; everyone else ignores it. */
   | { type: "hangup"; reason: HangupReason; device?: number }
   | { type: "ringing" }
-  | { type: "candidates"; candidates: CallCandidate[] };
+  | { type: "candidates"; candidates: CallCandidate[] }
+  /** The sender's camera is now on, or off (CL-3). The picture itself needs no new negotiation (design §2.1). */
+  | { type: "media"; video: boolean };
 
 export interface CallPayload extends Base {
   kind: "call";
@@ -129,7 +132,14 @@ export function decodeCall(r: Record<string, unknown>, base: Base, fail: (messag
       const sdp = readSdp(s.sdp);
       if (!sdp) fail("bad call answer");
       if (!isFingerprint(s.fingerprint) || !isFingerprint(s.offerFingerprint)) fail("bad call fingerprint");
-      return done({ type: "answer", sdp: sdp as string, fingerprint: s.fingerprint as string, offerFingerprint: s.offerFingerprint as string });
+      if (s.video !== undefined && typeof s.video !== "boolean") fail("bad call answer video");
+      return done({
+        type: "answer",
+        sdp: sdp as string,
+        fingerprint: s.fingerprint as string,
+        offerFingerprint: s.offerFingerprint as string,
+        ...(typeof s.video === "boolean" ? { video: s.video } : {}),
+      });
     }
     case "hangup": {
       if (typeof s.reason !== "string") fail("bad hangup reason");
@@ -147,6 +157,9 @@ export function decodeCall(r: Record<string, unknown>, base: Base, fail: (messag
       if (candidates.some((candidate) => candidate === null)) fail("bad call candidate");
       return done({ type: "candidates", candidates: candidates as CallCandidate[] });
     }
+    case "media":
+      if (typeof s.video !== "boolean") fail("bad call media signal");
+      return done({ type: "media", video: s.video as boolean });
     default:
       return null;
   }
