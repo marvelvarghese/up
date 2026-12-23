@@ -4,6 +4,7 @@
  * them, without anything that belongs to this device only.
  */
 
+import { withoutDraft } from "../flow/drafts";
 import type { ConversationRecord, MessageStore, StoredMessage } from "../message-store";
 import { messageSortKey } from "../message-store";
 import type { BackupRecord } from "./format";
@@ -18,7 +19,8 @@ export function portableConversation(conversation: ConversationRecord): Conversa
   const { senderKeyId: _senderKeyId, senderKeyDistributedTo: _distributed, ...rest } = conversation;
   void _senderKeyId;
   void _distributed;
-  return { ...rest, devices: null };
+  // A draft stays on the device it was typed on (up-flow FL-3).
+  return { ...withoutDraft(rest), devices: null };
 }
 
 /** Every conversation, then all of its messages, oldest first, a page at a time. */
