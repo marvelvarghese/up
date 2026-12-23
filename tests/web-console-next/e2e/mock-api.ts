@@ -352,6 +352,7 @@ export class MockApi {
     // up-safety SF-1: nobody is blocked.
     if (rest === "/blocks" && method === "GET") return { data: { blocks: [] } };
     // up-safety SF-2: a report to the owners is taken and kept for the test to read.
+    if (rest === "/reports" && method === "GET") return { data: { reports: [] } };
     if (rest === "/reports" && method === "POST") {
       this.reports.push(body);
       return { status: 201, data: { report: { id: `rpt_${String(this.reports.length).padStart(32, "0")}`, createdAt: new Date().toISOString() } } };
