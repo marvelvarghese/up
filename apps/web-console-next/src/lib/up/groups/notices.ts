@@ -74,6 +74,8 @@ export function groupNoticeLines(message: Pick<StoredMessage, "groupEvent" | "gr
       }
       return lines.length > 0 ? lines : [GROUP_NOTICES.fallback];
     }
+    case "joined_by_link":
+      return [self ? GROUP_NOTICES.joinedByLink.self : GROUP_NOTICES.joinedByLink.other(actor)];
     case "settings_changed": {
       const lines: string[] = [];
       if (event.send) lines.push(self ? GROUP_NOTICES.sendSetting[event.send].self : GROUP_NOTICES.sendSetting[event.send].other(actor));

@@ -50,20 +50,22 @@ export interface QueuedState {
  * Queue the group's whole state with `event`, inside the caller's `serial`.
  * `conversation` is the record as it should be stored (its revision is
  * raised here). `silent` sends the event without a notice on this device.
+ * With no event (`null`) the state is sent as it stands, at the revision it
+ * has: nothing changed, someone just needs it (an answer to a join, GR-3).
  */
 export async function queueGroupState(
   host: GroupHost,
   conversation: ConversationRecord,
-  event: GroupEvent,
+  event: GroupEvent | null,
   options: { silent?: boolean } = {},
 ): Promise<QueuedState> {
   const now = new Date(host.now()).toISOString();
   const id = host.newId();
   const name = conversation.groupName ?? "Group";
-  const revision = (conversation.groupStateRevision ?? 0) + 1;
+  const revision = event ? (conversation.groupStateRevision ?? 0) + 1 : Math.max(1, conversation.groupStateRevision ?? 1);
   let updated: ConversationRecord = { ...conversation, groupStateRevision: revision };
   let notice: StoredMessage | null = null;
-  if (!options.silent) {
+  if (event && !options.silent) {
     notice = {
       id,
       conversationId: conversation.id,
@@ -88,7 +90,7 @@ export async function queueGroupState(
     name,
     photo: conversation.groupPhoto ?? null,
     ...stateExtras(updated),
-    event,
+    ...(event ? { event } : {}),
   };
   await host.store.commit({
     ...(notice ? { messages: [notice] } : {}),

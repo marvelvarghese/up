@@ -73,6 +73,7 @@ each one.
 | `group-state.settings` | GR-2 | `{ send: "everyone" \| "admins", edit: "everyone" \| "admins" }`; absent is "unchanged" | nothing: an older client does not hold others to the settings (§4) |
 | event `settings_changed` | GR-2 | `send?`, `edit?`: the values that changed | no notice |
 | event `joined_by_link` | GR-3 | no fields | no notice; the new member appears at its next sync |
+| `group-state` with no event | GR-3 | the state as it stands, at the revision it has (an admin's answer to a join) | the same name and photo again: no change, no notice |
 | `text.statusReply` | GR-4 | `{ statusId, kind: "text" \| "image", excerpt, reaction?: true }` | the body: the reply's text, or the emoji |
 | `status-skip` | GR-5 | `statusId`, `filler` (32 random bytes, so it is as long as a `status-key`) | nothing (acked and ignored); the item shows "Waiting for this update" until it expires |
 | `own-sync` | GR-5, GR-6 | `{ type: "status-audience", … }` or `{ type: "broadcast-list", … }`, sent with `ownDevicesOnly` | nothing |
@@ -227,44 +228,65 @@ Nothing of the description, which is ciphertext like the name.
 
 ## 5. GR-3: join by link or QR code
 
-- **The link.** `https://<app>/w/<workspace>/join/<cnv>#t=<token>&n=<name>`.
-  `token` is 32 random bytes (base64url) made by the server; `n` is the
-  group's name as the admin's device held it when it drew the link. Both are
-  in the fragment, which browsers do not send: the server never sees the name
-  and the token is not in any URL the edge logs. The QR code is the same URL.
+- **The link.** `https://<app>/w/<workspace>#g=<conversation>&t=<token>&n=<name>`
+  (`groups/invite.ts`). `g` is the conversation's 32 hex characters; `t` is
+  16 random bytes the server made, as 22 base64url characters; `n` is the
+  group's name as the admin's device held it when it drew the link.
+  Everything after `#` stays in the browser: the server never sees the name,
+  and the token is in no URL the edge logs. The QR code is the same link;
+  the encoder takes 213 bytes, so for the QR alone a long name is cut, whole
+  characters at a time, with "…".
 - **Table** `messaging_conversation_invites` (migration 380):
   `conversation_id` (primary key), `org_id`, `token`, `created_by`,
   `created_at`. One live link per group. The token is stored as it is,
   because any admin's device must be able to draw the link, and because it
   grants nothing the server could not already do (it decides who is a
-  member). Rows go when the conversation's last member leaves, when the
-  workspace is deleted, and with the creator's account only in that the group
-  keeps its link (it is the group's, not theirs).
-- **Routes**, all for members of the workspace:
-  `GET …/conversations/{cnv}/invite` (an admin reads the link's token, 404
-  when there is none); `PUT …/conversations/{cnv}/invite` (an admin makes
-  one, or resets it: a new token replaces the old, which stops working at
-  once); `DELETE` (an admin turns the link off);
-  `POST …/conversations/{cnv}/join` `{ token }` (any active member of the
-  workspace: added as a plain member if the token matches and the group is
-  not full; a wrong token, an unknown group and a group in another workspace
-  are the same 404; already a member is a 200). Someone who is not a member
-  of the workspace is refused by the Worker's usual gate before any of that.
-- **Opening a link.** The join page shows the name from the link and a Join
-  button; a visitor who is not signed in signs in first and comes back to it;
-  one who is not in the workspace is told so. After joining, the device
-  sends a `group-state` with `joined_by_link` (and the name from the link,
-  which nobody takes from it: the joiner is not an admin).
-- **Telling the group.** Devices that receive `joined_by_link` read the
-  server's copy of the conversation; if the sender is a member there, they
-  draw "Ben joined with the invite link", learn the new device list, and the
-  admins' devices answer with the group's current state (after a random
-  delay of up to three seconds, skipped if another admin's state arrived
-  first), so the newcomer gets the real name, photo, description and
-  settings.
+  member). A row goes when an admin turns the link off, with the
+  conversation, and when the admin who made it deletes their account (the
+  group's admins make a new one).
+- **Routes**, all behind the Worker's usual gate (an active member of the
+  workspace):
+  `GET …/conversations/{cnv}/invite` (an admin reads the link's token;
+  `invite: null` when there is none);
+  `PUT …/conversations/{cnv}/invite` (an admin makes one, or resets it: the
+  server makes a new token, and the old one stops working in the same
+  statement); `DELETE` (an admin turns the link off);
+  `POST …/conversations/{cnv}/join` `{ token }` (any member of the
+  workspace: added as a plain member if the token is the live one and the
+  group is not full; a wrong token, a group without a link, a group in
+  another workspace and an id that names nothing are the same 404; already a
+  member is a 200). Someone who is not a member of the workspace gets the
+  gate's 404 before any of that. Audit: `conversation.invite_changed`
+  (`reset` or `removed`) and `conversation.member_added` with
+  `via: "invite_link"`.
+- **Opening a link.** The workspace layout puts the fragment aside in the
+  tab's sessionStorage as it first renders, before anything can send the
+  visitor to sign in, and the fragment is taken off the address bar. Once
+  the person is signed in and their device is ready, a dialog asks "Join
+  “Harbour Crew”?" with Join group and Not now. Someone who is not in that
+  workspace sees the shell's "This workspace isn't yours to open" instead and
+  is never asked. A link pasted into a tab already on the workspace only
+  changes the fragment; the dialog listens for that.
+- **Joining** (`joinGroupByLink`). The device calls the join route, stores
+  the conversation with the link's name standing in, and sends a
+  `group-state` with `joined_by_link`. Nobody takes a state that comes with
+  `joined_by_link` or `member_left`, whatever the group's settings: someone
+  arriving or going says nothing about the group.
+- **Telling the group.** A device that receives `joined_by_link` reads the
+  server's copy of the conversation. If the sender is a member there it
+  draws "Chiara joined with the invite link" and learns the new member's
+  devices. An admin's device then answers with the group's state as it
+  stands (no event, same revision): the first admin by id at once, any other
+  after 1.5 to 3 seconds and only if it has not seen an admin's answer since.
+  That gives the newcomer the real name, photo, description and settings.
 - **What the server learns:** that a group has an invite link, which admin
   made it and when, and that a member joined with it (it already sees every
   membership change). Not the group's name.
+- **Limits.** Someone who was removed can come back with a link that has not
+  been reset: removing someone for good means resetting the link. Until an
+  admin's device is online to answer, a newcomer sees the name the link
+  carried. The name in a link is whatever its sharer's link says: someone
+  passing a link on can change it; the group's real name shows after joining.
 
 ## 6. GR-4: answer a Status
 

@@ -227,6 +227,14 @@ export function apiFor(server: FakeUpServer, userId: string): MessengerApi & { c
     listConversations: async () => ({ ...(route("GET", "/conversations") as { conversations: never[] }), cursor: null }),
     updateConversationMembers: async (id, body) => route("PUT", `/conversations/${id}/members`, body) as never,
     updateConversationRoles: async (id, body) => route("PUT", `/conversations/${id}/roles`, body) as never,
+    groupInvites: {
+      get: async (id) => (route("GET", `/conversations/${id}/invite`) as { invite: never }).invite,
+      reset: async (id) => (route("PUT", `/conversations/${id}/invite`, {}) as { invite: never }).invite,
+      remove: async (id) => {
+        route("DELETE", `/conversations/${id}/invite`);
+      },
+      join: async (id, token) => route("POST", `/conversations/${id}/join`, { token }) as never,
+    },
     fetchPreKeyBundles: async (target, exclude) =>
       route("GET", `/members/${target}/prekey-bundles`, undefined, new URLSearchParams(exclude ? { excludeDevice: exclude } : {})) as never,
     sendMessage: async (conversationId, body, idempotencyKey) =>
