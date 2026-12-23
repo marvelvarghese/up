@@ -14,6 +14,7 @@ import { bubbleTime, layoutThread } from "@/lib/up/thread-layout";
 import { MAX_REPLY_EXCERPT_LENGTH, type ReplyQuote } from "@/lib/up/wire";
 import { GroupAvatar, PersonAvatar } from "./avatar";
 import { useMessageActions } from "./actions/message-actions";
+import { SelectableRow, SelectionProvider } from "./actions/selection";
 import { AttachmentView, ImageLightbox, useAttachmentCache, useVoiceRecorder } from "./attachments";
 import { attachmentLabel, cleanMime, formatDuration } from "@/lib/up/attachments";
 import { albumCaptions, collapseAlbums, type AlbumThreadItem } from "@/lib/up/media/albums";
@@ -520,6 +521,7 @@ function ThreadView({
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
+      <SelectionProvider conversationId={conversation.id} messages={thread.messages} nameOf={(userId) => personName(personFor(userId))}>
       <Thread ref={ref} onScroll={onScroll}>
         {!thread.hasMore && !thread.loading && (
           <div className="pb-2">
@@ -559,6 +561,7 @@ function ThreadView({
           {unseen === 1 ? "1 new message" : `${unseen} new messages`}
         </button>
       )}
+      </SelectionProvider>
     </div>
   );
 }
@@ -625,7 +628,7 @@ function ThreadRow({
   const sender = isGroup && !message.mine ? personFor(message.senderUserId) : null;
   const quoteSender = message.replyTo ? personName(personFor(message.replyTo.senderUserId)) : null;
   return (
-    <li className={cn("flex items-end gap-1.5", message.mine ? "justify-end pr-2" : "justify-start pl-2", item.firstOfRun ? "mt-2" : "mt-0.5")}>
+    <SelectableRow message={message} className={cn("flex items-end gap-1.5", message.mine ? "justify-end pr-2" : "justify-start pl-2", item.firstOfRun ? "mt-2" : "mt-0.5")}>
       {sender && (
         <span className="w-7 shrink-0" data-testid={item.lastOfRun ? "bubble-avatar" : undefined}>
           {item.lastOfRun && <PersonAvatar person={sender} size="sm" className="h-7 w-7 text-[10px]" />}
@@ -644,7 +647,7 @@ function ThreadRow({
         onReact={onReact}
         onJumpToMessage={onJumpToMessage}
       />
-    </li>
+    </SelectableRow>
   );
 }
 
@@ -739,6 +742,7 @@ function Bubble({
             {senderLabel.name}
           </p>
         )}
+        {actions.header}
         {message.replyTo && (
           <button
             type="button"
