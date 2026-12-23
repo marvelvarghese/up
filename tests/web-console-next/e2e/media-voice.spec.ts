@@ -311,3 +311,56 @@ test("MD-4: a tap starts a hands-free recording and its own late click is not Se
   expect(network.unhandled).toEqual([]);
   await asha.context.close();
 });
+
+// One microphone for voice notes and calls (up-calls): a call that begins while a note is being recorded stops
+// the recording where it is, to be listened to afterwards, and while a call rings there is no microphone button.
+test("MD-4: a call that arrives while a voice note is being recorded stops it for later; no note can be started during a call", async ({ browser }) => {
+  test.setTimeout(150_000);
+  const network = new FakeUpNetwork();
+  const asha = await member(browser, network, ASHA);
+  const ben = await member(browser, network, BEN);
+  const page = asha.page;
+  await page.getByTestId("new-chat").click();
+  await page.getByTestId("new-chat-dialog").getByTestId("chat-row").filter({ hasText: "Ben Okafor" }).click();
+  await expect(page.getByTestId("composer-input")).toBeEnabled({ timeout: 15_000 });
+  test.skip(!(await page.evaluate(() => typeof window.MediaRecorder !== "undefined")), "this engine has no MediaRecorder, so Up offers no voice notes in it");
+  // A message first, so Ben has the chat to call from.
+  await page.getByTestId("composer-input").fill("One second");
+  await page.getByTestId("composer-input").press("Enter");
+  await expect(ben.page.getByTestId("chat-row").filter({ hasText: "Asha Rao" })).toBeVisible({ timeout: 20_000 });
+  await ben.page.getByTestId("chat-row").filter({ hasText: "Asha Rao" }).click();
+  await expect(ben.page.getByTestId("call-voice")).toBeEnabled({ timeout: 15_000 });
+
+  const bar = page.getByTestId("voice-recording");
+  await page.getByTestId("voice-record").click();
+  await expect(bar).toHaveAttribute("data-phase", "recording");
+  await expect(page.getByTestId("voice-timer")).toHaveText("0:01", { timeout: 10_000 });
+
+  // Ben calls. Asha's recording stops: it waits to be listened to (or, where this engine recorded nothing, is gone).
+  await ben.page.getByTestId("call-voice").click();
+  await expect(page.getByTestId("call-screen")).toHaveAttribute("data-phase", "incoming", { timeout: 20_000 });
+  await expect.poll(async () => ((await bar.count()) ? await bar.getAttribute("data-phase") : "none"), { timeout: 10_000 }).toMatch(/^(review|none)$/);
+  await expect(page.getByTestId("bubble-voice")).toHaveCount(0);
+  expect(network.attachments.size).toBe(0);
+  // While the call rings there is no button to start a note with.
+  await expect(page.getByTestId("voice-record")).toHaveCount(0);
+
+  // She declines. The note she was recording is still hers to discard or send; the button comes back after.
+  await page.getByTestId("call-decline").click();
+  await expect(page.getByTestId("call-screen")).toHaveCount(0, { timeout: 15_000 });
+  if (await bar.count()) {
+    await expect(bar).toHaveAttribute("data-phase", "review");
+    await page.getByTestId("voice-cancel").click();
+  }
+  await expect(bar).toHaveCount(0);
+  await expect(page.getByTestId("voice-record")).toBeVisible();
+  await page.waitForTimeout(300);
+  await expect(page.getByTestId("bubble-voice")).toHaveCount(0);
+  expect(network.attachments.size).toBe(0);
+
+  expect(asha.problems).toEqual([]);
+  expect(ben.problems).toEqual([]);
+  expect(network.unhandled).toEqual([]);
+  await asha.context.close();
+  await ben.context.close();
+});

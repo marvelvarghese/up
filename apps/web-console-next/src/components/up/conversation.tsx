@@ -19,6 +19,7 @@ import { findMentions, type Mentionable } from "@/lib/up/actions/mentions";
 import { mentionablesOf, useMentionPicker } from "./actions/mention-picker";
 import { useMessageActions } from "./actions/message-actions";
 import { CallButton } from "./calls/call-button";
+import { useCall } from "./calls/call-provider";
 import { CallNoticeIcon, callNoticeLabel } from "./calls/call-notice";
 import { useOpenAtMessage } from "./actions/open-at";
 import { SelectableRow, SelectionProvider } from "./actions/selection";
@@ -1087,6 +1088,15 @@ export function Composer({
     label: "Drop files here to send them",
   });
   const voice = useVoiceNote();
+  // One microphone (up-calls): while a call rings or is up there is no voice-note button, and a note being
+  // recorded when a call begins stops there and waits to be listened to; nothing is sent and nothing is lost.
+  const { call } = useCall();
+  const inCall = call !== null && call.phase !== "ended";
+  const stopVoice = voice.stop;
+  const voicePhase = voice.phase;
+  React.useEffect(() => {
+    if (inCall && (voicePhase === "recording" || voicePhase === "paused")) void stopVoice();
+  }, [inCall, voicePhase, stopVoice]);
 
   const attach = async (input: AttachInput, caption?: string) => {
     if (!onAttach) return;
@@ -1338,7 +1348,7 @@ export function Composer({
       />
       )}
       {sending && <span className="grid h-10 w-6 shrink-0 place-items-center text-xs text-muted-foreground" data-testid="attach-sending" aria-label="Sending file">…</span>}
-      {!hasText && !disabled && onAttach && voice.supported && (
+      {!hasText && !disabled && onAttach && voice.supported && (!inCall || voice.phase !== "idle") && (
         <VoiceButton
           voice={voice}
           disabled={sending}

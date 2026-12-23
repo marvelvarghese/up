@@ -302,6 +302,13 @@ signed in, so no video was sent on stage.
 - Recording uses whatever the browser's MediaRecorder writes (Opus in WebM
   or Ogg; AAC in MP4 on Safari), as before. A browser that cannot play the
   other's format shows "Couldn't play".
+- **One microphone for voice notes and calls (up-calls).** While a call
+  rings or is connected the composer has no microphone button, so no note
+  can be started. A note that is being recorded when a call begins stops
+  there and waits to be listened to (sent or discarded afterwards); nothing
+  is sent by itself and the microphone is let go. Placing a call while a
+  note waits to be listened to is allowed: by then the recorder has released
+  the microphone. `e2e/media-voice.spec.ts` has the test.
 - **Safari, the iPhone and the phone apps: never run.** Recording, the
   shape, the speed and listening before sending have never been run on
   Safari's engine, so not on an iPhone and not in the iOS app's web view,
