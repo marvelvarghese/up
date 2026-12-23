@@ -803,7 +803,10 @@ below is what this pull request changes.
   up (the message shows "failed", with try again) once it is 7 days old, or
   after 12 waits that were not the network or the server being down (a
   refusal with a reason from the server or the key store). Being offline
-  does not count.
+  does not count. Both numbers (`OUTBOX_DEADLINE_MS` and
+  `OUTBOX_MAX_STALLS` in `lib/up/messenger.ts`) are this change's choice,
+  not the owner's: either can be changed there without touching anything
+  else.
 - **The expiry sweep reads the store only when something is due.** The
   5-second timer stays; `pruneExpired` remembers when the soonest
   disappearing message is due (learned from the last look, and from every
@@ -869,3 +872,22 @@ below is what this pull request changes.
   Android phone comes up with no Up data are for the owner's devices.
 - The storage notice was exercised by making the fake key store fail, not
   by a browser evicting or locking a real database.
+
+## HD-9a, HD-9b and HD-10, live
+
+Checked on 23 December 2026, without signing in.
+
+- **Migrations 341 and 342** were applied on stage and on prod by main's
+  run for HD-9a (`98e7d16`, 28 of 28 checks green). Both migrate logs list
+  `341_messaging_attachment_index` and `342_retention_indexes` as applied
+  and 340, 370 and 410 as already there: the runner applies an id that is
+  lower than ones applied before it.
+- **HD-9b** (`cda209f`): main's run 20 of 20 green.
+- **HD-10** (`03340b1`): the stage and prod consoles serve builds that
+  contain it; `/login` answers 200 and the `Permissions-Policy` header is
+  `camera=(self), geolocation=(), microphone=(self), payment=(), usb=()` on
+  both. On its main run the iOS simulator build was cancelled, not failed.
+- **Not checked**: that bots-worker's scheduled sweep fires and that the
+  attachment backfill runs without errors. CI's deploy checks for
+  bots-worker and messaging-worker passed on stage and prod; the session
+  that did this had no view of Worker logs or triggers.
