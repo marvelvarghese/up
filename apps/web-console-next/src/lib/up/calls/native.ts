@@ -152,6 +152,12 @@ export function bindNativeCalls(options: { calls: CallManager; plugin: NativeCal
 
 /** The plugin, in the native app only; null on the web and in an app built before CL-4. */
 export async function nativeCallsPlugin(): Promise<NativeCallsPlugin | null> {
+  // The native apps put `Capacitor` on the window before any page script runs. On the web it is not there,
+  // and the bridge's code is not fetched for the asking: this runs as the page starts, and a file fetched
+  // then can arrive in the moment before the service worker is in charge and be missing from what it keeps
+  // for offline (up-flow FL-6).
+  const bridge = (globalThis as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
+  if (!bridge?.isNativePlatform?.()) return null;
   const { Capacitor, registerPlugin } = await import("@capacitor/core");
   if (!Capacitor.isNativePlatform() || !Capacitor.isPluginAvailable("UpCalls")) return null;
   return registerPlugin<NativeCallsPlugin>("UpCalls");
