@@ -25,6 +25,7 @@ import {
   Users,
   Trash2,
   Waypoints,
+  Star,
 } from "lucide-react";
 import { cryptoModuleInfo } from "@saas/crypto";
 import type { PublicDevice } from "@saas/contracts/messaging";
@@ -65,6 +66,7 @@ import { BackupPanel, RestorePanel } from "./backup-settings";
 import { ReceiveTransferPanel, SendTransferPanel } from "./transfer-settings";
 import { phoneOfInvitationAddress } from "@saas/contracts/auth";
 import { PhotoCropDialog, usePicturePicker } from "./photo-crop";
+import { StarredList } from "./actions/starred";
 import { DetailHeader } from "./conversation";
 import { useNavStyle } from "./nav";
 import { OnlyCopyWarning } from "./device-gate";
@@ -80,6 +82,7 @@ const SECTION_ICON: Record<SettingsSection, React.ComponentType<{ className?: st
   profile: CircleUser,
   devices: Laptop,
   notifications: Bell,
+  starred: Star,
   backup: HardDriveDownload,
   workspace: Users,
   mesh: Waypoints,
@@ -90,7 +93,7 @@ const SECTION_ICON: Record<SettingsSection, React.ComponentType<{ className?: st
 /** The settings menu in groups: you, your chats, the app. Every section is in exactly one. */
 export const SETTINGS_GROUPS: readonly (readonly SettingsSection[])[] = [
   ["profile", "devices", "notifications"],
-  ["backup", "workspace"],
+  ["starred", "backup", "workspace"],
   ["mesh", "appearance", "about"],
 ];
 
@@ -105,6 +108,7 @@ const SECTION_TILE: Record<SettingsSection, string> = {
   profile: "bg-sky-600",
   devices: "bg-indigo-600",
   notifications: "bg-red-600",
+  starred: "bg-amber-600",
   backup: "bg-emerald-600",
   workspace: "bg-orange-600",
   mesh: "bg-amber-600",
@@ -234,6 +238,11 @@ export function SettingsDetail({ section, backHref }: { section: SettingsSection
           {section === "profile" && <ProfileSection />}
           {section === "devices" && <DevicesSection />}
           {section === "notifications" && <NotificationsSection />}
+          {section === "starred" && (
+            <div className="overflow-hidden rounded-xl border bg-up-pane">
+              <StarredList />
+            </div>
+          )}
           {section === "backup" && (
             <>
               <Panel title="Back up your chats">

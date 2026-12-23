@@ -1,5 +1,6 @@
 import { createSqlExecutor } from "@saas/db/d1";
-import { createMemberRemovalRepository, createStatusRepository } from "@saas/db/messaging";
+import { createAttachmentIndexRepository, createMemberRemovalRepository, createStatusRepository } from "@saas/db/messaging";
+import { backfillAttachmentIndex } from "./handlers/attachments.js";
 import { endMessagingFor } from "./handlers/member-removed.js";
 import { applyRetention } from "@saas/db/retention";
 import type { Env } from "./env.js";
@@ -99,5 +100,27 @@ export async function sweepRemovedMembers(env: Env, now: Date = new Date()): Pro
     console.log(JSON.stringify({ level: "info", msg: "removed-member sweep", found: stale.length, ended }));
   }
   return ended;
+}
+
+/**
+ * The one-time backfill of the attachment index (up-hardening HD-9), a few
+ * pages of the bucket a run until it has seen all of it; after that this
+ * does nothing. Logs a count and nothing else.
+ */
+export async function sweepAttachmentBackfill(env: Env, now: Date = new Date()): Promise<number> {
+  if (!env.PLATFORM_DB || !env.ATTACHMENTS) return 0;
+  const executor = createSqlExecutor(env.PLATFORM_DB);
+  try {
+    const recorded = await backfillAttachmentIndex(env.ATTACHMENTS, createAttachmentIndexRepository(executor), now);
+    if (recorded === null) return 0;
+    // eslint-disable-next-line no-console -- a count, for the operator; nothing else
+    console.log(JSON.stringify({ level: "info", msg: "attachment index backfill", recorded }));
+    return recorded;
+  } catch {
+    console.error(JSON.stringify({ level: "error", msg: "attachment index backfill failed" }));
+    return 0;
+  } finally {
+    await executor.dispose();
+  }
 }
 

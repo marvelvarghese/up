@@ -2,6 +2,7 @@
 import type { ActionHost, ActionOutcome, ReceivedAction } from "./host";
 import { receiveDelete } from "./delete";
 import { receiveEdit } from "./edit";
+import { receiveStar } from "./star";
 import type { ActionPayload } from "./wire";
 
 export function receiveAction(host: ActionHost, payload: ActionPayload, received: ReceivedAction): Promise<ActionOutcome> {
@@ -10,5 +11,7 @@ export function receiveAction(host: ActionHost, payload: ActionPayload, received
       return receiveEdit(host, payload, received);
     case "delete":
       return receiveDelete(host, payload, received);
+    case "star":
+      return receiveStar(host, payload, received);
   }
 }

@@ -332,8 +332,8 @@ test("FL-1 with a real finger (Chromium): the browser's own touch events long-pr
   const box = (await row.boundingBox())!;
   const x = Math.round(box.x + box.width / 2);
   const y = Math.round(box.y + box.height / 2);
-  const touch = (type: "touchStart" | "touchMove" | "touchEnd", px?: number) =>
-    cdp.send("Input.dispatchTouchEvent", { type, touchPoints: px === undefined ? [] : [{ x: px, y }] });
+  const touch = (type: "touchStart" | "touchMove" | "touchEnd", px?: number, timestamp?: number) =>
+    cdp.send("Input.dispatchTouchEvent", { type, touchPoints: px === undefined ? [] : [{ x: px, y }], ...(timestamp === undefined ? {} : { timestamp }) });
 
   // Held still: the sheet, not the browser's menu for a link, and not the chat.
   await touch("touchStart", x);
@@ -344,19 +344,26 @@ test("FL-1 with a real finger (Chromium): the browser's own touch events long-pr
   await page.getByTestId("chat-sheet-pin").click();
   await expect(row).toHaveAttribute("data-pinned", "true");
 
-  // Dragged left and let go: archived.
-  await touch("touchStart", x);
+  // Dragged left, held, and let go: archived. The events carry their own times, so the drag is the
+  // same drag however busy the machine is, and it ends at rest. A finger lifted while still moving
+  // starts a fling, and Chromium does not turn a tap into a click while a fling runs: on a slow
+  // machine the tap on "Archived" below landed inside it and opened nothing.
+  const t0 = Date.now() / 1000 + 1;
+  await touch("touchStart", x, t0);
+  let at = t0;
   for (const dx of [20, 60, 110, 170]) {
-    await page.waitForTimeout(30);
-    await touch("touchMove", x - dx);
+    at += 0.03;
+    await touch("touchMove", x - dx, at);
   }
-  await page.waitForTimeout(30);
-  await touch("touchEnd");
+  await touch("touchMove", x - 170, at + 0.3);
+  await touch("touchEnd", undefined, at + 0.33);
   await expect(page.getByTestId("archived-toggle")).toBeVisible();
   await expect(row).toHaveCount(0);
 
   // A plain tap still opens a chat.
   await page.getByTestId("archived-toggle").tap();
+  // The tap was a click: the archived chats are showing, which is what the next tap depends on.
+  await expect(page.getByTestId("archived-back")).toBeVisible();
   await row.tap();
   await expect(page.getByTestId("composer-input")).toBeVisible();
 

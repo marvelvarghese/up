@@ -74,6 +74,8 @@ rest.
 | Mailbox envelopes (Durable Object storage) | message ciphertext waiting for a device | until acknowledged, at most 30 days | the Mailbox; revocation and account deletion delete a device's whole Mailbox |
 | Backup transfers (R2, `up-attachments-<env>`, under `transfers/`) | a chat backup sealed under a key only the person's two devices have (up-backup) | until taken, at most 15 minutes | taking it; cancelling; opening another; found expired; account deletion |
 | Attachments (R2, `up-attachments-<env>`) | attachment ciphertext, and its uploader's id in the object's metadata | while its message is kept | the uploader (`DELETE …/attachments/{id}`, sent by their device when their disappearing message expires); account deletion |
+| `messaging_attachments` | one row per attachment: its workspace, its id, who uploaded it and its size (no content, no key, no name) | while the attachment exists | with the attachment: the uploader's delete; account deletion |
+| `messaging_attachment_backfill` | how far the one-time walk of the attachments bucket has got (a listing cursor; no personal data) | always (one row) | — |
 
 **Attachments** are encrypted in the browser; the key is only inside the
 message, so the server cannot tell which message an attachment belongs to
@@ -106,14 +108,15 @@ times and the byte counts, under its own retention.
 
 | Table | What it holds | Kept | Removed by |
 |---|---|---|---|
-| `bots_bots` | a bot's @username, name, description, owner, token hash, webhook URL | while the bot exists | its owner (Bot Studio → Delete); account deletion (only the number stays) |
-| `bots_commands` | a bot's command list | while the bot exists | its owner; account deletion |
-| `bots_chats` | which people have a chat with which bot, and whether they hid it; since BT-10 the chat's place in the person's list: how many of the bot's messages are unread, and whether they pinned, muted or archived it | while the bot exists; the list state until the person clears the chat | the person clearing the chat; the bot's deletion; account deletion |
-| `bots_ai` | an AI bot's instructions and knowledge, and its owner's AI key encrypted under the environment's key | while the bot exists | its owner (removing the key or the bot) |
-| `bots_mcp`, `bots_access`, `bots_limits` | an AI bot's tool connections (their secrets encrypted), who may use it, its limits | while the bot exists | its owner |
-| `bots_blocks`, `bots_reports` | who blocked a bot; reports about a bot and their reason | while the bot exists | the person unblocking; the bot's deletion |
+| `bots_bots` | a bot's @username, name, description, owner, token hash | while the bot exists | its owner (Bot Studio → Delete) and account deletion: every column is scrubbed and only the bot's number stays, so it is never reused |
+| `bots_commands` | a bot's command list | while the bot exists | the bot's deletion; account deletion |
+| `bots_chats` | which people have a chat with which bot, and whether they hid it; since BT-10 the chat's place in the person's list: how many of the bot's messages are unread, and whether they pinned, muted or archived it | while the bot exists; the list state until the person clears the chat | the person clearing the chat; the bot's deletion (each chat's row goes once its messages have been cleared: at once for up to 200 chats, the rest within the ten-minute sweeps that follow); account deletion |
+| `bots_ai` | an AI bot's instructions and knowledge, and its owner's AI key encrypted under the environment's key | while the bot exists | its owner (removing the key); the bot's deletion; account deletion |
+| `bots_mcp`, `bots_access`, `bots_limits` | an AI bot's tool connections (their secrets encrypted), who may use it, its limits | while the bot exists | its owner; the bot's deletion; account deletion |
+| `bots_blocks`, `bots_reports` | who blocked a bot; reports about a bot and their reason | while the bot exists | the person unblocking; the bot's deletion; account deletion |
 | Bot chats (Durable Object storage) | the messages between a person and a bot (not end-to-end encrypted: the bot's owner reads them) | while the chat exists | the person clearing the chat; the bot's deletion; account deletion |
 | Bot chat signals (the same Durable Object) | that a bot is typing; the text of a bot's answer to a button press (up-bots BT-9) | typing: 5 seconds; an answer's text: at most 1 minute | emptied when the time passes; the person clearing the chat |
+| Bot update queues (Durable Object storage) | the updates waiting for a bot's code (messages people sent it), and where its webhook is with the webhook's secret | an update until the bot collects it, at most 24 hours; the webhook while the bot keeps it | the bot collecting; the bot's owner removing the webhook; the bot's deletion; account deletion |
 
 ### Mail (notifications)
 

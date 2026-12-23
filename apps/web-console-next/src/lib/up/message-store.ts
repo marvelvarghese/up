@@ -86,6 +86,11 @@ export interface StoredMessage extends TextExtras {
   quoteDeleted?: boolean;
   /** kind "call" (up-calls CL-2): how the call went, as data (calls/notice.ts). No sentence is stored. */
   call?: CallNotice;
+  /**
+   * When this member starred the message (up-actions AC-4). ISO 8601. Kept on
+   * this member's devices only: the other side of the chat never learns of it.
+   */
+  starredAt?: string;
 }
 
 export interface LastMessage {
@@ -126,6 +131,8 @@ export interface ConversationRecord {
   mutedUntil?: string | null;
   /** True when the chat is moved to Archived (UP6). */
   archived?: boolean;
+  /** Text typed and not sent (up-flow FL-3, `flow/drafts.ts`). Never leaves the device. */
+  draft?: { text: string; updatedAt: string } | null;
   /** False while the server has not been told of `mutedUntil` yet (up-flow FL-2); it is told again until it has. */
   muteSynced?: boolean;
   /** Marked unread by hand (up-flow FL-1): shows as unread until the chat is opened. */
