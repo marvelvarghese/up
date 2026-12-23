@@ -131,19 +131,46 @@ test("FL-3: a half-typed message waits in its chat; the row says Draft; sending 
   await expect(benRow(page).getByTestId("chat-row-draft")).toHaveCount(0);
   await expect(input(page)).toHaveValue("");
 
-  // On a phone the list and the chat are separate screens: type, go back, and the row says Draft.
-  await page.setViewportSize(PHONE);
-  await expect(page.getByTestId("conversation-name")).toHaveText("Chiara Bianchi");
-  await input(page).fill("From the phone");
-  await page.getByTestId("back").click();
-  await expect(chiaraRow(page).getByTestId("chat-row-draft")).toHaveText("Draft:");
-  await expect(chiaraRow(page).getByTestId("chat-row-preview")).toHaveText("From the phone");
-  // Left at once, within the moment the composer waits before writing: leaving wrote it.
-  await chiaraRow(page).click();
-  await expect(page.getByTestId("conversation-name")).toHaveText("Chiara Bianchi");
-  await expect(input(page)).toHaveValue("From the phone");
-
   expect(problems).toEqual([]);
   expect(reopened).toEqual([]);
+  await context.close();
+});
+
+// The phone starts at phone size: the iPhone project does not change its layout when a page is resized.
+test("FL-3 on a phone: type, go back to the list, and the row says Draft; the text is there on return", async ({ browser }) => {
+  test.setTimeout(150_000);
+  const network = new FakeUpNetwork();
+  const other = await browser.newContext({ viewport: DESKTOP });
+  await network.install(other, BEN);
+  const otherPage = await other.newPage();
+  await otherPage.goto("/");
+  await otherPage.getByTestId("first-run-continue").click({ timeout: 30_000 });
+  await expect(otherPage.getByTestId("messenger-shell")).toBeVisible();
+  await other.close();
+
+  const context = await browser.newContext({ viewport: PHONE });
+  await network.install(context, ASHA);
+  const page = await context.newPage();
+  const problems = watch(page);
+  await page.goto("/");
+  await page.getByTestId("first-run-continue").click({ timeout: 30_000 });
+  await expect(page.getByTestId("messenger-shell")).toBeVisible();
+  await startChat(page, "Ben Okafor", "Hi Ben");
+  const row = page.getByTestId("chat-list").getByTestId("chat-row").filter({ hasText: "Ben Okafor" });
+  const input = page.getByTestId("composer-input");
+
+  // The list and the chat are separate screens: type, go back, and the row says Draft.
+  await expect(page.getByTestId("list-pane")).toBeHidden();
+  await input.fill("From the phone");
+  await page.getByTestId("back").click();
+  await expect(page.getByTestId("detail-pane")).toBeHidden();
+  await expect(row.getByTestId("chat-row-draft")).toHaveText("Draft:");
+  await expect(row.getByTestId("chat-row-preview")).toHaveText("From the phone");
+  // Left at once, within the moment the composer waits before writing: leaving wrote it.
+  await row.click();
+  await expect(page.getByTestId("conversation-name")).toHaveText("Ben Okafor");
+  await expect(input).toHaveValue("From the phone");
+
+  expect(problems).toEqual([]);
   await context.close();
 });
