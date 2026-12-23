@@ -74,6 +74,24 @@ describe("which messages a report offers", () => {
   });
 });
 
+describe("what counts as something a person wrote", () => {
+  it("a poll is offered as its question and options; notices and deleted messages are not", () => {
+    const poll = msg(BEN, "Lunch?\n1. Noon\n2. One", { poll: { question: "Lunch?", options: ["Noon", "One"], multiple: false } } as Partial<StoredMessage>);
+    const thread = [
+      poll,
+      msg(BEN, "", { kind: "call" }),
+      msg(BEN, "Ben made the group admins-only", { kind: "group_event" }),
+      msg(BEN, "Disappearing messages on", { kind: "disappearing_event" }),
+      msg(BEN, "", { kind: "undecryptable" }),
+      msg(BEN, "was here", { deletedBy: BEN } as Partial<StoredMessage>),
+    ];
+    expect(offeredMessages(thread, BEN, null).map((m) => m.id)).toEqual([poll.id]);
+    expect(asReportedMessage(poll).text).toBe("Lunch?\n1. Noon\n2. One");
+    // A report cannot be opened from a notice either: nothing is offered for one.
+    for (const notice of thread.slice(1)) expect(offeredMessages(thread, BEN, notice.id)).toEqual([]);
+  });
+});
+
 describe("what a report sends", () => {
   it("nothing from the chats unless ticked: a reason alone is a whole report", () => {
     const offered = [msg(BEN, "one"), msg(BEN, "two")];

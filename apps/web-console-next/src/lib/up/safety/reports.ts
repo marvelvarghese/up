@@ -26,9 +26,18 @@ export function reportReasonLabel(reason: ReportReason): string {
 /** How many of a person's latest messages are offered when the report starts from their contact info. */
 export const RECENT_OFFERED = 5;
 
-/** What of a message a report would send: its text, or its caption or label for a photo, file or voice note. */
+/**
+ * What of a message a report would send, or null if it cannot be attached.
+ *
+ * Only something a person wrote: a text, a caption (or the label of a photo,
+ * file or voice note sent without one), or a poll, as its question and
+ * options in plain text. Not a notice (a call, a change to a group or its
+ * settings, disappearing messages, a security code), which nobody wrote; not
+ * a message deleted for everyone, which this device no longer has; not what
+ * could not be decrypted.
+ */
 function reportableText(message: StoredMessage): string | null {
-  if (message.kind !== "text" || message.mine) return null;
+  if (message.kind !== "text" || message.mine || message.deletedBy) return null;
   const text = (message.body ?? "").trim();
   return text.length > 0 ? text : null;
 }

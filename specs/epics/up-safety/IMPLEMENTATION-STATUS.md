@@ -142,3 +142,21 @@ signed-in, and not on a phone.
 - Not tried signed-in on stage, and no report was made there (that would
   write a report into a real workspace).
 - Screenshots: `design/sf2-report/`.
+
+**Live check of the previous task (SF-1)**
+
+SF-1 merged as `9386805`. Main's run for it finished green on every lane.
+Stage and prod serve a build that includes it, the workspace layout script
+on each contains the block code, the edge's `/health` answers 200 and the
+new `/blocks` route answers 401 without a session. Not checked signed-in,
+and not on a phone.
+
+One thing went wrong on the way and is over: messaging-worker deployed
+before migration 390 had been applied (its dependency on `db-migrate` is
+advisory, so nothing orders the two). For about 12 minutes on stage and 2
+minutes on prod the send path read a table that did not exist yet and, as it
+is written to when blocks cannot be read, answered direct sends with 503.
+Clients keep such a message and retry, so messages were delayed rather than
+lost; error rates could not be read from here. Reported to the orchestrator.
+SF-2's tables are read only by its own new routes, so the same order would
+affect only those.

@@ -141,6 +141,15 @@ send from their own device.
   Nobody else's messages are ever offered, the reporter's own included.
   Photos, files and voice notes are not attached; a captioned one offers its
   caption.
+- **What can be reported and attached** is what a person wrote: a text, a
+  caption (or a photo's, file's or voice note's label when it has none), and
+  a poll, which is attached as its question and options in plain text. A
+  notice is nobody's message and has no Report in its menu and is never
+  offered as an attachment: a call, a change to a group or its settings,
+  disappearing messages, a security code or device notice, and a message
+  that could not be decrypted. Nor is a message deleted for everyone. To
+  report a person over a call or what they did to a group, report them from
+  their contact info and say so in the note.
 - **What is said before sending**: that messages are end-to-end encrypted and
   nobody outside the chat can read them unless attached; that a ticked
   message leaves that protection, is sent to Up, kept encrypted with a key
