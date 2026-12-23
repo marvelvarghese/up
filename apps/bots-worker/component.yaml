@@ -26,6 +26,8 @@ spec:
     # worker's first deploy can carry its full bindings. Peer edges stay
     # advisory: they are runtime calls, not deploy order. A pull request deploys
     # nothing, so nothing on one waits.
+    # It resolves a bot owner's verified numbers through IDENTITY_WORKER (BT-7).
+    - component: identity-worker
     # Its tables come from packages/db migration 300 onward. Advisory, like
     # every peer edge: until they have applied, its routes answer 503.
     - component: db-migrate

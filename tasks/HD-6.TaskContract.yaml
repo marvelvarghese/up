@@ -1,0 +1,25 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: HD-6
+  title: "CI runs the unit tests"
+spec:
+  goal: "Every pull request and every push to main runs the whole unit-test suite and fails when a test fails, and the suite passes on a fresh checkout."
+  affects:
+    - ".github/workflows/unit-tests.yml"
+    - "apps/bots-worker/**"
+    - "tests/api-edge/**"
+    - "tests/config-worker/**"
+    - "tests/membership-worker/**"
+    - "tests/integrations-worker/**"
+    - "specs/epics/up-hardening/**"
+    - "specs/epics/up-messenger/HANDOFF.md"
+    - "tasks/HD-6.TaskContract.yaml"
+  doneWhen:
+    - "`pnpm test` passes on a fresh checkout, with no rendered wrangler.jsonc present"
+    - "a workflow runs `turbo run test` over every package on every pull request and every push to main, whatever files changed"
+    - "the fleet-exposure guard names bot-studio as a public site and checks it holds no binding into the fleet"
+    - "bots-worker declares identity-worker under dependsOn"
+    - "a bot's long-poll timer is cleared when the poll is answered"
+    - "the check's name is recorded so branch protection can require it"
+  gates: []

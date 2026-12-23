@@ -9,7 +9,8 @@ the code departed from the epic's README.
 | HD-2 — Firefox, Safari, mobile browsers | Merged; CI runs the suite on five engines | #24 |
 | HD-3 — threat model, review, abuse limits | Merged; tests only, no runtime change | #25 |
 | HD-4 — observability and runbooks | Merged | #26 |
-| HD-5 — sign-in codes and limits before sign-in | In review | — |
+| HD-5 — sign-in codes and limits before sign-in | Merged | #72 |
+| HD-6 — CI runs the unit tests | In review | — |
 
 ## HD-1 — strict CSP, integrity and build provenance
 
@@ -331,3 +332,74 @@ in-memory repository.
 - Twilio is not configured in any environment, so the daily budget has only
   run against the fake provider.
 
+## HD-6 — CI runs the unit tests
+
+**What shipped**
+
+- `.github/workflows/unit-tests.yml`: one job, **`Unit tests`**, on every
+  pull request and every push to main, whatever files changed. It installs
+  from the lockfile and runs `pnpm exec turbo run test --continue
+  --concurrency=4` with the turbo cache forced off: every package's jest or
+  vitest suite (35 tasks, about 3,900 tests), builds included, from a fresh
+  checkout. Before this the Orun `<component>-tests · dev · Verify` lanes
+  checked a test package's structure and never ran its tests, and
+  `messenger.yml` ran only the Playwright suite.
+- The cross-component guards (`tests/api-edge` fleet-exposure and the
+  hardening suites, `tests/config-worker` deployment-config) therefore run
+  on every change, not only when their own directory changes.
+- What was failing on main, and what each needed:
+  - **fleet-exposure**: `apps/bot-studio` is public by design (up-bots
+    BT-5). It is now on the test's list of public Workers, as a *site*, with
+    a new check that a public site holds no service binding, database, KV,
+    bucket, Durable Object or queue: it can reach the fleet only through
+    `api-edge`.
+  - **messaging-facade-up5**: `DELETE` on an attachment has been allowed
+    since UP-20. The test now states the real method table (POST on the
+    collection; GET and DELETE on an item; everything else 405 and nothing
+    forwarded).
+  - **deployment-config**: `apps/bots-worker` binds `IDENTITY_WORKER`
+    (BT-7); its `component.yaml` now declares `identity-worker` under
+    `dependsOn` (advisory, like every peer edge).
+  - **12 tests in `tests/api-edge` and the "wrangler config" block of
+    `tests/membership-worker`** read a rendered `wrangler.jsonc`, which
+    exists only at deploy time. They now read the committed
+    `wrangler.template.jsonc`, which holds the same service bindings.
+  - **`tests/integrations-worker` inbound-pipeline (5)**: the code is right
+    and the test's fake was stale. `appendEventWithAudit` became two
+    statements in one atomic batch when the database moved to D1; the fake
+    still answered one statement with both rows, so the audit insert got no
+    row, the emit threw, and the delivery was marked for retry. The fake now
+    answers each statement with its own row.
+- **bots-worker**: a long poll (`BotChat` `/list?wait=`, `BotInbox`
+  `/updates?wait=`) left its timer pending after a message had answered it,
+  for up to the full wait. The timer is now cleared on wake. This was the
+  jest "worker process has failed to exit gracefully" warning in
+  `tests/bots-worker`, and it held the Durable Object the same way.
+
+**Verified**
+
+- `pnpm exec turbo run test --continue --force` on a fresh worktree of main
+  with these changes: 35 of 35 tasks pass, three runs in a row.
+- `pnpm typecheck` and `pnpm lint` pass.
+
+**Departures**
+
+- A plain workflow, not the Orun lanes: the lanes' `quick-check` profile
+  does not run a component's `preBuildCommand`, and the pinned composition
+  is not this repository's to change. The lanes are left as they are.
+- The exit warning in `tests/notifications-worker` (and, in other runs,
+  billing and metering) is not a leak that could be found: with
+  `--detectOpenHandles` each suite reports none, alone each exits cleanly,
+  and under a full parallel run the warning moves from suite to suite. It is
+  jest's 500 ms grace for a worker to exit, missed under CPU load. CI caps
+  turbo at four tasks at once for that reason; the warning never fails a run.
+
+**Not yet verified**
+
+- The workflow on GitHub's runners: the pull request's own run is the first.
+- Branch protection: main has none. The check to require is **`Unit
+  tests`** (workflow "Unit tests"); with it, "First run, the shell and the
+  chat in a headless browser" and `plan` are the other two that run on the
+  changes they cover. Setting it is the owner's (or the orchestrator's).
+- `orun validate` / `orun plan`: the CLI is not installed in the session
+  that built this.
