@@ -1,0 +1,29 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: SF-2
+  title: "Report a person, a message or a bot, and review reports"
+spec:
+  goal: "A member can report, and a workspace's owners can see and act on reports."
+  affects:
+    - "apps/web-console-next/**"
+    - "apps/mobile/**"
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "pnpm-lock.yaml"
+    - "apps/api-edge/**"
+    - "apps/messaging-worker/**"
+    - "packages/db/**"
+    - "apps/admin-worker/**"
+    - "apps/membership-worker/**"
+    - "apps/bots-worker/**"
+    - "apps/policy-worker/**"
+    - "packages/policy-engine/**"
+    - "specs/epics/up-safety/**"
+    - "tasks/SF-2.TaskContract.yaml"
+  doneWhen:
+    - "Report (from contact info or a message's menu) sends the owners the reporter's reason and, if they choose, the reported messages from their own device"
+    - "owners see reports of people and of bots in the workspace's settings and can dismiss one, remove the member, or suspend the bot"
+    - "reports are retained 90 days, listed on the retention page and in the policy"
+  gates: []

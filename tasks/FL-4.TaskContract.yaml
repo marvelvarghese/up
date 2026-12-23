@@ -1,0 +1,24 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: FL-4
+  title: "Search that lands on the message"
+spec:
+  goal: "Search works inside a chat, and a result opens the chat at that message."
+  affects:
+    - "apps/web-console-next/**"
+    - "apps/mobile/**"
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "pnpm-lock.yaml"
+    - "apps/api-edge/**"
+    - "apps/messaging-worker/**"
+    - "packages/db/**"
+    - "specs/epics/up-flow/**"
+    - "tasks/FL-4.TaskContract.yaml"
+  doneWhen:
+    - "a chat has its own search with next and previous; a global result opens the chat scrolled to the message and highlights it"
+    - "tapping a quote jumps to the original even when it is not loaded yet, loading what lies between"
+    - "search over a long history stays responsive (batched and abortable) and is covered by a test with 20,000 stored messages"
+  gates: []

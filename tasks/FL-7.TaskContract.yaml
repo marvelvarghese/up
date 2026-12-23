@@ -1,0 +1,23 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: FL-7
+  title: "Badges and sounds"
+spec:
+  goal: "Unread counts show on the app icon and the tab, and a new message can make a sound."
+  affects:
+    - "apps/web-console-next/**"
+    - "apps/mobile/**"
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "pnpm-lock.yaml"
+    - "apps/api-edge/**"
+    - "apps/messaging-worker/**"
+    - "packages/db/**"
+    - "specs/epics/up-flow/**"
+    - "tasks/FL-7.TaskContract.yaml"
+  doneWhen:
+    - "the installed app's icon and the native apps' icons carry the unread count; the browser tab's title shows it"
+    - "an in-app sound and vibration for a new message in another chat, with switches in Settings \u2192 Notifications"
+  gates: []

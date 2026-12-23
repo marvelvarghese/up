@@ -1,0 +1,25 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: MD-5
+  title: "Links you can tap, with a preview"
+spec:
+  goal: "Addresses in messages are links, and a message with a link shows a title, a description and a picture."
+  affects:
+    - "apps/web-console-next/**"
+    - "apps/mobile/**"
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "pnpm-lock.yaml"
+    - "apps/api-edge/**"
+    - "apps/messaging-worker/**"
+    - "packages/db/**"
+    - "specs/epics/up-media/**"
+    - "tasks/MD-5.TaskContract.yaml"
+  doneWhen:
+    - "URLs, email addresses and phone numbers in message text are clickable; links open in a new tab with no referrer"
+    - "the sender's device builds the preview (title, description, a small image) and sends it inside the encrypted message; the recipient's device makes no request to the linked site"
+    - "the edge route that fetches a page for a preview refuses private and local addresses, follows no redirect to them, caps size and time, is rate-limited per account, and logs no address"
+    - "Settings has a switch to stop making previews"
+  gates: []

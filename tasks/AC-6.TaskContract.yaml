@@ -1,0 +1,23 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: AC-6
+  title: "Mentions in groups"
+spec:
+  goal: "Typing @ in a group offers its members, and a mentioned person is told."
+  affects:
+    - "apps/web-console-next/**"
+    - "apps/mobile/**"
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "pnpm-lock.yaml"
+    - "apps/api-edge/**"
+    - "apps/messaging-worker/**"
+    - "packages/db/**"
+    - "specs/epics/up-actions/**"
+    - "tasks/AC-6.TaskContract.yaml"
+  doneWhen:
+    - "@ opens a member picker in the composer; the mention is sent as a member id inside the encrypted message and shown with the member's current name"
+    - "a mentioned person's chat row shows an @ mark and they are notified even if the chat is muted"
+  gates: []

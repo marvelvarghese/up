@@ -1,0 +1,23 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: MD-8
+  title: "A full emoji picker"
+spec:
+  goal: "The emoji picker has every emoji, search, recent ones and skin tones, and reactions can use any emoji."
+  affects:
+    - "apps/web-console-next/**"
+    - "apps/mobile/**"
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "pnpm-lock.yaml"
+    - "apps/api-edge/**"
+    - "apps/messaging-worker/**"
+    - "packages/db/**"
+    - "specs/epics/up-media/**"
+    - "tasks/MD-8.TaskContract.yaml"
+  doneWhen:
+    - "the picker lists the full emoji set by category with search, recents and skin tones, without loading anything from a third party"
+    - "a reaction can be any emoji; the six quick ones stay one tap away"
+  gates: []

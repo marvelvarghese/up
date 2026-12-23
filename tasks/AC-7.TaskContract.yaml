@@ -1,0 +1,24 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: AC-7
+  title: "Polls"
+spec:
+  goal: "A member can ask a chat a question with options, and everyone can vote and see the result."
+  affects:
+    - "apps/web-console-next/**"
+    - "apps/mobile/**"
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "pnpm-lock.yaml"
+    - "apps/api-edge/**"
+    - "apps/messaging-worker/**"
+    - "packages/db/**"
+    - "specs/epics/up-actions/**"
+    - "tasks/AC-7.TaskContract.yaml"
+  doneWhen:
+    - "a poll with 2 to 12 options, one answer or several; votes are encrypted messages; each device tallies what it has received"
+    - "a vote can be changed; the poll's bubble updates live; a late or repeated vote does not double count"
+    - "an e2e test runs a poll in a group of three"
+  gates: []

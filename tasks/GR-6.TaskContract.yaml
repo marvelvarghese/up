@@ -1,0 +1,23 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: GR-6
+  title: "Broadcast lists"
+spec:
+  goal: "A person can send one message to many people as separate direct chats."
+  affects:
+    - "apps/web-console-next/**"
+    - "apps/mobile/**"
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "pnpm-lock.yaml"
+    - "apps/api-edge/**"
+    - "apps/messaging-worker/**"
+    - "packages/db/**"
+    - "specs/epics/up-groups/**"
+    - "tasks/GR-6.TaskContract.yaml"
+  doneWhen:
+    - "a broadcast list is a saved set of members kept on the account's devices; a message to it arrives in each person's direct chat"
+    - "recipients cannot see the list or each other"
+  gates: []

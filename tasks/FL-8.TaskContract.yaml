@@ -1,0 +1,23 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: FL-8
+  title: "Keyboard shortcuts"
+spec:
+  goal: "On a computer the common actions have keys."
+  affects:
+    - "apps/web-console-next/**"
+    - "apps/mobile/**"
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "pnpm-lock.yaml"
+    - "apps/api-edge/**"
+    - "apps/messaging-worker/**"
+    - "packages/db/**"
+    - "specs/epics/up-flow/**"
+    - "tasks/FL-8.TaskContract.yaml"
+  doneWhen:
+    - "shortcuts for search, new chat, next and previous chat, mute, archive, and edit the last message, listed under Settings and shown with ?"
+    - "shortcuts never fire while typing in a field unless they use a modifier"
+  gates: []

@@ -1,0 +1,27 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: RC-1
+  title: "A catalogue for every string"
+spec:
+  goal: "No user-facing string is hard-coded; dates, numbers and plurals follow the locale."
+  affects:
+    - "apps/web-console-next/**"
+    - "apps/mobile/**"
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "pnpm-lock.yaml"
+    - "apps/api-edge/**"
+    - "apps/messaging-worker/**"
+    - "packages/db/**"
+    - "apps/bot-studio/**"
+    - "apps/identity-worker/**"
+    - "apps/notifications-worker/**"
+    - "specs/epics/up-reach/**"
+    - "tasks/RC-1.TaskContract.yaml"
+  doneWhen:
+    - "every user-facing string in the messenger, the sign-in pages, Bot Studio and the emails comes from a catalogue; a lint rule or test fails on a new hard-coded string"
+    - "dates, times, numbers, plurals and relative times (\"Today\", \"5 minutes ago\") use Intl with the chosen locale"
+    - "thread notices are stored as data and rendered at view time"
+  gates: []

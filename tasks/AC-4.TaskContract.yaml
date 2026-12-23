@@ -1,0 +1,23 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: AC-4
+  title: "Starred messages"
+spec:
+  goal: "A person can star messages and find them again in one list."
+  affects:
+    - "apps/web-console-next/**"
+    - "apps/mobile/**"
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "pnpm-lock.yaml"
+    - "apps/api-edge/**"
+    - "apps/messaging-worker/**"
+    - "packages/db/**"
+    - "specs/epics/up-actions/**"
+    - "tasks/AC-4.TaskContract.yaml"
+  doneWhen:
+    - "starring is local to the account's devices (synced to linked devices as an encrypted note-to-self message), never visible to the other side"
+    - "Settings and each chat's info show the starred messages, and tapping one opens the chat at that message"
+  gates: []

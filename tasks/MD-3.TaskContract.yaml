@@ -1,0 +1,23 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: MD-3
+  title: "Video in the chat"
+spec:
+  goal: "A video shows its first frame and plays in the thread."
+  affects:
+    - "apps/web-console-next/**"
+    - "apps/mobile/**"
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "pnpm-lock.yaml"
+    - "apps/api-edge/**"
+    - "apps/messaging-worker/**"
+    - "packages/db/**"
+    - "specs/epics/up-media/**"
+    - "tasks/MD-3.TaskContract.yaml"
+  doneWhen:
+    - "a video attachment carries an encrypted thumbnail and duration, shows them in the bubble, and plays inline (and full screen) after download and decryption"
+    - "the 25 MB cap is explained before upload, with the video's size shown"
+  gates: []

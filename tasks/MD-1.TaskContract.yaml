@@ -1,0 +1,25 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: MD-1
+  title: "See it before you send it: preview, several photos, sensible sizes"
+spec:
+  goal: "Picking photos opens a preview where they can be reviewed, captioned and removed before sending, several at once, at a sensible size."
+  affects:
+    - "apps/web-console-next/**"
+    - "apps/mobile/**"
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "pnpm-lock.yaml"
+    - "apps/api-edge/**"
+    - "apps/messaging-worker/**"
+    - "packages/db/**"
+    - "specs/epics/up-media/**"
+    - "tasks/MD-1.TaskContract.yaml"
+  doneWhen:
+    - "the picker accepts several files; a preview screen shows each with a caption field, remove, and for photos crop and rotate, before anything is sent"
+    - "photos are resized and re-encoded on the device (metadata stripped) unless sent as a file; several photos sent together show as one album in the thread"
+    - "an attachment picked offline is kept and sent from the outbox when the connection returns"
+    - "an e2e test sends three photos with a caption"
+  gates: []

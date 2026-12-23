@@ -1,0 +1,23 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: MD-7
+  title: "Photos and files inside a backup"
+spec:
+  goal: "A chat backup can carry the photos and files too, so a restore does not depend on the server still holding them."
+  affects:
+    - "apps/web-console-next/**"
+    - "apps/mobile/**"
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "pnpm-lock.yaml"
+    - "apps/api-edge/**"
+    - "apps/messaging-worker/**"
+    - "packages/db/**"
+    - "specs/epics/up-media/**"
+    - "tasks/MD-7.TaskContract.yaml"
+  doneWhen:
+    - "Chat backup offers \"Include photos and files\"; the writer streams, so a large backup does not have to fit in memory"
+    - "a restore from such a backup opens every photo with no request to the server; a backup without media restores as today"
+  gates: []

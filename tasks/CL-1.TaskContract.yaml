@@ -1,0 +1,24 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: CL-1
+  title: "The calls spec and signalling"
+spec:
+  goal: "A design for calls, and the encrypted signalling that sets one up."
+  affects:
+    - "apps/web-console-next/**"
+    - "apps/mobile/**"
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "pnpm-lock.yaml"
+    - "apps/api-edge/**"
+    - "apps/messaging-worker/**"
+    - "packages/db/**"
+    - "specs/epics/up-calls/**"
+    - "tasks/CL-1.TaskContract.yaml"
+  doneWhen:
+    - "specs/epics/up-calls/design.md covers signalling, key verification, the relay, ringing, what the server learns, and the limits"
+    - "call signalling messages are exchanged end to end between two browsers in a test, with a fake media layer; the server holds no key material"
+    - "messaging-worker hands out short-lived relay credentials when the TURN secret is set and answers \"no relay\" when it is not"
+  gates: []

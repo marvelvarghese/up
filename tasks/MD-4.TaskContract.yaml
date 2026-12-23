@@ -1,0 +1,23 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: MD-4
+  title: "Voice notes with a shape and a speed"
+spec:
+  goal: "A voice note shows its waveform, plays at 1, 1.5 or 2 times, and recording can be locked and reviewed."
+  affects:
+    - "apps/web-console-next/**"
+    - "apps/mobile/**"
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "pnpm-lock.yaml"
+    - "apps/api-edge/**"
+    - "apps/messaging-worker/**"
+    - "packages/db/**"
+    - "specs/epics/up-media/**"
+    - "tasks/MD-4.TaskContract.yaml"
+  doneWhen:
+    - "recording shows a live level and a timer, can be cancelled, and can be locked hands-free; the note can be played back before sending"
+    - "a received note shows its waveform and remaining time, plays at 1\u00d7, 1.5\u00d7 and 2\u00d7, and continues with the next note in the chat"
+  gates: []

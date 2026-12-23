@@ -1,0 +1,25 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: AC-1
+  title: "Edit a sent message"
+spec:
+  goal: "A sender can correct the text of a message they sent in the last 24 hours, and everyone sees the corrected text marked edited."
+  affects:
+    - "apps/web-console-next/**"
+    - "apps/mobile/**"
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "pnpm-lock.yaml"
+    - "apps/api-edge/**"
+    - "apps/messaging-worker/**"
+    - "packages/db/**"
+    - "specs/epics/up-actions/**"
+    - "tasks/AC-1.TaskContract.yaml"
+  doneWhen:
+    - "editing a text message within 24 hours replaces it on every recipient device and on the sender's other devices, marked \"edited\""
+    - "an edit that arrives late, twice, or from someone who is not the sender changes nothing"
+    - "the chat list preview, replies that quote the message and search show the edited text"
+    - "an e2e test edits a message between two browsers; the server holds no plaintext (the no-plaintext tests pass)"
+  gates: []

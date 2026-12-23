@@ -1,0 +1,24 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: AC-5
+  title: "Message info: who has it and who has read it"
+spec:
+  goal: "In a group, ticks mean everyone, and a message's info shows each member's delivered and read time."
+  affects:
+    - "apps/web-console-next/**"
+    - "apps/mobile/**"
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "pnpm-lock.yaml"
+    - "apps/api-edge/**"
+    - "apps/messaging-worker/**"
+    - "packages/db/**"
+    - "specs/epics/up-actions/**"
+    - "tasks/AC-5.TaskContract.yaml"
+  doneWhen:
+    - "the message store keeps delivery and read state per recipient; a group message shows two ticks only when every member has it"
+    - "Message info lists, per member, delivered and read (read only for members with read receipts on)"
+    - "histories stored before this task open without error and show what is known"
+  gates: []

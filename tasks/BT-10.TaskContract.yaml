@@ -1,0 +1,20 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: BT-10
+  title: "Bots: bot chats in their place in the list"
+spec:
+  goal: "Bot chats sit in the chat list by time with every other chat, and can be pinned, muted and archived."
+  affects:
+    - "apps/web-console-next/**"
+    - "apps/bots-worker/**"
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "specs/epics/up-bots/**"
+    - "pnpm-lock.yaml"
+    - "tasks/BT-10.TaskContract.yaml"
+  doneWhen:
+    - "bot chats are ordered with encrypted chats by their last message, carry unread counts, and take pin, mute and archive"
+    - "a bot chat is still marked as not end-to-end encrypted, in the list and in the chat"
+  gates: []

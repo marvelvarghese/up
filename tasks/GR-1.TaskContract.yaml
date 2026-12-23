@@ -1,0 +1,24 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: GR-1
+  title: "Group description and more than one admin"
+spec:
+  goal: "A group has a description, admins can make and unmake other admins, and removing or leaving asks first."
+  affects:
+    - "apps/web-console-next/**"
+    - "apps/mobile/**"
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "pnpm-lock.yaml"
+    - "apps/api-edge/**"
+    - "apps/messaging-worker/**"
+    - "packages/db/**"
+    - "specs/epics/up-groups/**"
+    - "tasks/GR-1.TaskContract.yaml"
+  doneWhen:
+    - "admins edit a description (up to 512 characters) kept in the encrypted group state and shown in group info and under the name on first open"
+    - "an admin can make a member an admin and remove that role; the last admin cannot leave or step down without naming another"
+    - "\"Remove from group\" and \"Leave group\" ask for confirmation"
+  gates: []
