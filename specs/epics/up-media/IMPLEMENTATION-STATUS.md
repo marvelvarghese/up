@@ -5,8 +5,8 @@ the code departed from the README and `design.md`.
 
 | Task | State | PR |
 |---|---|---|
-| MD-1: See it before you send it: preview, several photos, sensible sizes | Built; not live until merged | this pull request |
-| MD-2: Paste and drag-and-drop | Not started | |
+| MD-1: See it before you send it: preview, several photos, sensible sizes | Live on stage 2026-12-23 | #75 |
+| MD-2: Paste and drag-and-drop | Built; not live until merged | this pull request |
 | MD-3: Video in the chat | Not started | |
 | MD-4: Voice notes with a shape and a speed | Not started | |
 | MD-5: Links you can tap, with a preview | Not started | |
@@ -102,3 +102,53 @@ the code departed from the README and `design.md`.
 - The orun CLI is not installed in this session: `orun validate` and
   `orun plan` were not run.
 - Live on stage: after the merge.
+
+**Live, 2026-12-23 (#75 merged as `4d742a0`).** The merge's run on `main`
+deployed the console to stage (`stage · web-console-next` passed). Without
+signing in: `https://up-web-console-next-stage.cookpool.workers.dev` serves
+a workspace bundle that carries the build commit `4d742a0…` and the new
+screens (the preview's and the album's markers are in it). Not done: sending
+a photo as `up-test-a` to `up-test-b`; this session holds no way to sign in
+as them, and sign-in codes are not to be read.
+
+## MD-2: paste and drag-and-drop
+
+**What shipped**
+
+- **Paste.** A copied picture or file pasted into the composer opens MD-1's
+  preview. A paste that also carries plain text stays a text paste: copying
+  from a document or a spreadsheet puts a picture of the text on the
+  clipboard beside it. A paste while the preview is open adds to it.
+- **Drop.** While files are dragged over the window, the open chat's pane
+  shows a dashed target ("Drop files here to send them") that lights up when
+  the pointer is over the chat; dropped there, the files open the preview.
+  Dropped anywhere else in Up they do nothing, and the browser is not left
+  to open the file in place of the app. Folders are left out. Files dropped
+  on the open preview are added to it.
+- **Said, not only shown.** A polite live region that is always in the page
+  takes the target's words while files are being dragged and is emptied
+  afterwards. The visible target is hidden from the accessibility tree, so
+  it is not read twice.
+- `lib/up/media/incoming.ts` (pure: what a paste or a drop brings),
+  `components/up/media/drop-zone.tsx` (the window's drag events, the target).
+  In `conversation.tsx`: a ref on the composer's root, the hook, and an
+  `onPaste` on the text field.
+
+**Checks**
+
+| Done when | Evidence |
+|---|---|
+| pasting an image into the composer and dropping files onto the thread both open the preview of MD-1 | `tests/web-console-next/e2e/media-drop.spec.ts`: a pasted picture opens the preview and a second paste adds to it; text with a picture beside it does not; two files dropped on the thread open the preview, are sent, and arrive. `src/up/media-incoming.test.ts` for the rules |
+| the drop target is announced to screen readers and visible while dragging | same e2e test: the target appears over the chat's pane exactly, says its words, the live region carries them and is empty before and after; over the list it is shown but not lit, and a drop there sends nothing |
+
+**Departures and gaps**
+
+- The test fires the page's own `paste` and drag events with real files in
+  a `DataTransfer`: no engine lets a test drive the system clipboard or a
+  drag from outside the window. A real copy from another app and a real drag
+  from the desktop were not tried.
+- A person who cannot drag has the paperclip and paste; the announcement
+  tells a screen-reader user what a sighted helper's drag will do.
+- Phones: paste from the keyboard's clipboard strip goes through the same
+  `paste` event where the platform sends one; not tried on a phone. There is
+  no drag between apps on phones here.
