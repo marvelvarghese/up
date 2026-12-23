@@ -30,6 +30,7 @@ export type {
   PutProfilePhotoInput,
 } from "./types.js";
 
+export { LOGIN_CODE_MAX_ATTEMPTS } from "./types.js";
 export { createIdentityRepository } from "./repository.js";
 export { createProfilePhotoRepository } from "./photos.js";
 
@@ -42,4 +43,6 @@ export type {
   PhoneChallenge,
   PhoneChallengePurpose,
   CreatePhoneChallengeInput,
+  PhoneChallengeLimits,
+  PhoneWindowLimit,
 } from "./phone.js";

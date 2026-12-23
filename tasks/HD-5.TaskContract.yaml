@@ -1,0 +1,25 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: HD-5
+  title: "Sign-in codes expire and lock; limits that hold before sign-in"
+spec:
+  goal: "A sign-in code works only within its lifetime and its five tries, the limits on routes that need no session are counted on the client address and on what the request aims at, and a stored answer goes back only to the caller and request it was made for."
+  affects:
+    - "apps/identity-worker/**"
+    - "apps/api-edge/**"
+    - "packages/db/**"
+    - "tests/identity-worker/**"
+    - "tests/api-edge/**"
+    - "tests/db/**"
+    - "specs/epics/up-hardening/**"
+    - "tasks/HD-5.TaskContract.yaml"
+  doneWhen:
+    - "an emailed sign-in code is refused once it has expired and after five wrong tries, by one conditional SQL statement; tested against SQLite with the migrations applied"
+    - "the per-number and per-address limits on texted codes and the five-try cap are each one conditional statement, and hold under parallel requests"
+    - "texted codes have a daily budget across every number (SMS_DAILY_BUDGET)"
+    - "sign-in routes are rate-limited per client address (IPv6 by /64) whatever Authorization header is sent, and per email, number and challenge"
+    - "the Bot API is rate-limited per client address and per bot"
+    - "the idempotency store binds an answer to the caller and the body, never stores 401 or 403, and never stores an answer that carries a credential"
+    - "in prod an OAuth sign-in returns only to the console's origins and the native apps' own origins"
+  gates: []

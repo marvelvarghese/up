@@ -66,6 +66,13 @@ function webOtpHost(env: Env): string | null {
   }
 }
 
+/** `SMS_DAILY_BUDGET`: texted codes a day across every number; null when unset or not a count. */
+export function smsDailyBudget(env: Pick<Env, "SMS_DAILY_BUDGET">): number | null {
+  const raw = (env.SMS_DAILY_BUDGET ?? "").trim();
+  if (!/^\d{1,9}$/.test(raw)) return null;
+  return Number(raw);
+}
+
 async function readJson(request: Request): Promise<Record<string, unknown> | null> {
   try {
     const body = (await request.json()) as unknown;
@@ -104,6 +111,7 @@ export async function handlePhone(
       now,
       ctx,
       ...(deps?.generateCode ? { generateCode: deps.generateCode } : {}),
+      ...(smsDailyBudget(env) !== null ? { dailyBudget: smsDailyBudget(env)! } : {}),
     });
 
     // The add routes act for the signed-in person.

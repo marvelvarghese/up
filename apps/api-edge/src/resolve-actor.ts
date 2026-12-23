@@ -1,6 +1,7 @@
 import type { Env } from "./env";
 import { errorResponse } from "./http";
 import { cacheApiStore, bearerToken, type ActorCacheStore } from "./actor-cache";
+import { enforceUnresolvedBearerLimit } from "./rate-limit";
 
 export interface ActorInfo {
   subjectId: string;
@@ -49,6 +50,11 @@ export async function resolveActor(
   const cache = deps?.cache ?? cacheApiStore();
   const cached = await cache.get(token);
   if (cached) return cached;
+
+  // Not a bearer this location has seen resolve: until identity says whose it
+  // is, it is anyone's, so it is counted against the client address (HD-5).
+  const limited = await enforceUnresolvedBearerLimit(request, env, requestId);
+  if (limited) return { error: limited };
 
   const headers = new Headers();
   headers.set("authorization", authorization);

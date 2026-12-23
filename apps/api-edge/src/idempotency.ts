@@ -30,10 +30,25 @@
 //     to "execute downstream once, no replay." A KV outage MUST NOT 5xx the
 //     request — Stripe-quality systems fail open on the cache.
 //
+// What a stored answer is bound to (HD-5). The lookup runs before the facade
+// authenticates, so the key itself has to say whose answer it is:
+//
+//   - the caller: a hash of the bearer token. A request with no bearer is
+//     never stored and never answered from the store;
+//   - the request: a hash of the body. The same key with another body is
+//     another request, and is executed;
+//   - a stored answer goes back only to a caller whose bearer still resolves;
+//   - 401 and 403 are never stored, nor 5xx or 429;
+//   - routes whose answer carries a credential (a session token, a sign-in
+//     challenge, a bot's token, an API key, a socket ticket, a device link)
+//     are never stored: `isCredentialRoute`, or `store: false` from the facade.
+//
 // Key/envelope shape (latitude exercised under the Task 0095 architect
 // brief):
 //
-//   - Key: `idem:v1:{orgScope}:{routeKey}:{idempotencyKey}` where
+//   - Key: `idem:v2:{orgScope}:{sha256(routeKey, idempotencyKey, caller,
+//     body)}`. Before HD-5 it was the literal
+//     `idem:v1:{orgScope}:{routeKey}:{idempotencyKey}`, where
 //     `orgScope` is the path-derived org id (`/v1/organizations/{orgId}/...`)
 //     or the literal `"anon"` when the route has no org segment;
 //     `routeKey` is the URL path with concrete IDs collapsed to `:id`
@@ -71,13 +86,45 @@ import { errorResponse } from "./http.js";
 import {
   enforceRateLimit,
   mergeRateLimitHeaders,
+  type RateLimitOptions,
   type RouteFamily,
 } from "./rate-limit.js";
+import { bearerToken } from "./actor-cache.js";
+import { resolveActor } from "./resolve-actor.js";
 
 const UNSAFE_METHODS: ReadonlySet<string> = new Set(["POST", "PATCH", "PUT", "DELETE"]);
 
-const KV_KEY_PREFIX = "idem:v1";
-const KV_KEY_BYTE_CAP = 512;
+const KV_KEY_PREFIX = "idem:v2";
+/** A body larger than this is not hashed, so its request is not stored. */
+const BODY_HASH_MAX_BYTES = 1_048_576;
+
+/**
+ * Routes whose answer carries a credential. Their answers are never written
+ * to the store, whatever header the request carries: a credential kept for a
+ * day to be handed out again is a second copy of it.
+ */
+const CREDENTIAL_ROUTES: readonly RegExp[] = [
+  /^\/v1\/auth\//,
+  /^\/v1\/bots$/,
+  /^\/v1\/bots\/[^/]+\/token$/,
+  /\/api-keys(\/|$)/,
+  /\/config\/secrets(\/|$)/,
+  /\/devices\/links(\/|$)/,
+  /\/devices\/[^/]+\/(socket-tickets|mesh-credential)$/,
+  /\/invitations(\/|$)/,
+  /\/webhooks\/endpoints(\/|$)/,
+];
+
+export function isCredentialRoute(pathname: string): boolean {
+  return CREDENTIAL_ROUTES.some((re) => re.test(pathname));
+}
+
+export interface ReplayOptions {
+  /** false: rate-limit, check the key's shape, execute; never store or replay. */
+  store?: boolean;
+  /** Passed to the rate limiter. */
+  rateLimit?: RateLimitOptions;
+}
 const KV_TTL_SECONDS = 86_400; // 24h, matches Stripe's documented replay window.
 const KV_ENVELOPE_VERSION = 1 as const;
 
@@ -158,6 +205,7 @@ export async function replayOrExecute(
   env: Env,
   routeFamily: RouteFamily,
   downstream: () => Promise<Response>,
+  options: ReplayOptions = {},
 ): Promise<Response> {
   // PERF6: time the edge gate (rate-limit + idempotency) so a single response
   // carries the full breakdown. The gate runs BEFORE the facade's own
@@ -168,7 +216,7 @@ export async function replayOrExecute(
   // Rate-limit gate runs FIRST — before any KV cache lookup, before any
   // cross-binding fetch. Failure-open is handled inside `enforceRateLimit`.
   const endRateLimit = gate.start("edge_ratelimit");
-  const rateDecision = await enforceRateLimit(request, requestId, env, routeFamily);
+  const rateDecision = await enforceRateLimit(request, requestId, env, routeFamily, options.rateLimit);
   endRateLimit();
 
   if (rateDecision.kind === "denied") {
@@ -201,10 +249,19 @@ export async function replayOrExecute(
     } else if (!env.IDEMPOTENCY_KV) {
       // KV binding missing → degrade open.
       response = mergeRateLimitHeaders(await downstream(), rateHeaders);
+    } else if (options.store === false || isCredentialRoute(new URL(request.url).pathname)) {
+      // An answer that carries a credential is never stored.
+      response = mergeRateLimitHeaders(await downstream(), rateHeaders);
     } else {
       const kv = env.IDEMPOTENCY_KV;
       const url = new URL(request.url);
-      const cacheKey = await buildCacheKey(parsed.key, url.pathname);
+      const binding = await requestBinding(request);
+      if (!binding) {
+        // Nobody to bind the answer to (no bearer), or a body too large to
+        // hash: execute once, store nothing.
+        return finishGate(mergeRateLimitHeaders(await downstream(), rateHeaders), requestId, routeFamily, gate);
+      }
+      const cacheKey = await buildCacheKey(parsed.key, url.pathname, binding);
 
       // --- Lookup (timed as edge_idem): colo-local Cache API L1, then KV. ---
       // KV stays the GLOBAL source of truth (a cross-colo retry must still find
@@ -236,7 +293,10 @@ export async function replayOrExecute(
       }
 
       if (stored) {
-        response = mergeRateLimitHeaders(reconstructResponse(stored), rateHeaders);
+        // The stored answer is this bearer's own; it goes back only while the
+        // bearer still resolves (a signed-out session gets its 401).
+        const actor = await resolveActor(request, env, requestId);
+        response = mergeRateLimitHeaders("error" in actor ? actor.error : reconstructResponse(stored), rateHeaders);
       } else {
         // --- Cache miss: execute downstream, then store to KV (global) + L1. ---
         const fresh = await downstream();
@@ -245,7 +305,9 @@ export async function replayOrExecute(
         // that rate-limits after authentication (the per-account gate) answers
         // 429 from inside `downstream`; storing it would replay "slow down"
         // to every retry of that key for a day, long after the bucket refilled.
-        if (fresh.status < 500 && fresh.status !== 429) {
+        // Never 401 or 403 either: "you are not signed in" and "you may not"
+        // are answers about the caller at that moment, not about the request.
+        if (fresh.status < 500 && fresh.status !== 429 && fresh.status !== 401 && fresh.status !== 403) {
           try {
             const envelope = await buildEnvelope(fresh, requestId);
             // `buildEnvelope` operates on a clone, so `fresh` is still streamable.
@@ -303,25 +365,69 @@ function finishGate(
   return response;
 }
 
+/**
+ * Who is asking and what they sent, as two hashes; `null` when the request
+ * cannot be bound (no bearer, or a body too large to hash).
+ */
+async function requestBinding(request: Request): Promise<{ caller: string; body: string } | null> {
+  const token = bearerToken(request.headers.get("authorization"));
+  if (!token) return null;
+
+  let bytes: Uint8Array<ArrayBuffer> = new Uint8Array(0);
+  if (request.body) {
+    const declared = request.headers.get("content-length");
+    if (declared !== null && (!/^\d{1,12}$/.test(declared) || Number(declared) > BODY_HASH_MAX_BYTES)) return null;
+    // A clone: the facade still reads the original. Read up to the cap and
+    // no further, whatever length was declared.
+    const read = await readCapped(request.clone().body, BODY_HASH_MAX_BYTES);
+    if (!read) return null;
+    bytes = read;
+  }
+  return { caller: await sha256Hex(token), body: await sha256Bytes(bytes) };
+}
+
+/** The stream's bytes, or `null` if it is longer than `max` or fails. */
+async function readCapped(stream: ReadableStream<Uint8Array> | null, max: number): Promise<Uint8Array<ArrayBuffer> | null> {
+  if (!stream) return new Uint8Array(0);
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > max) {
+        // Not awaited: a clone's branch settles its cancel only once the
+        // other branch is done with too, and the facade has yet to read it.
+        void reader.cancel().catch(() => undefined);
+        return null;
+      }
+      chunks.push(value);
+    }
+  } catch {
+    return null;
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
+}
+
 async function buildCacheKey(
   idempotencyKey: string,
   pathname: string,
+  binding: { caller: string; body: string },
 ): Promise<string> {
   const orgScope = extractOrgScope(pathname);
   const routeKey = canonicaliseRoute(pathname);
-  const literal = `${KV_KEY_PREFIX}:${orgScope}:${routeKey}:${idempotencyKey}`;
-
-  // Cheap path: literal fits the cap. Useful for debug / forensic lookups.
-  // (UTF-8 encoding length, since KV measures bytes.)
-  const bytes = new TextEncoder().encode(literal);
-  if (bytes.byteLength <= KV_KEY_BYTE_CAP) {
-    return literal;
-  }
-
-  // Fallback: collapse the variable tail into a stable SHA-256 hash so the
-  // total length is bounded regardless of caller-supplied key size.
-  const hash = await sha256Hex(`${routeKey}:${idempotencyKey}`);
-  return `${KV_KEY_PREFIX}:${orgScope}:${hash}`;
+  // Always a hash: the key holds a hash of the caller's token, and a fixed
+  // length keeps it under KV's 512-byte cap whatever the caller sent.
+  const hash = await sha256Hex(JSON.stringify([routeKey, idempotencyKey, binding.caller, binding.body]));
+  return `${KV_KEY_PREFIX}:${orgScope.slice(0, 128)}:${hash}`;
 }
 
 const ORG_SEGMENT_RE = /^\/v1\/organizations\/([^/]+)(?:\/|$)/;
@@ -356,7 +462,10 @@ function canonicaliseRoute(pathname: string): string {
 }
 
 async function sha256Hex(input: string): Promise<string> {
-  const data = new TextEncoder().encode(input);
+  return sha256Bytes(new TextEncoder().encode(input));
+}
+
+async function sha256Bytes(data: BufferSource): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", data);
   const bytes = new Uint8Array(digest);
   let hex = "";

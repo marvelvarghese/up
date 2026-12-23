@@ -31,11 +31,54 @@ export interface CreatePhoneChallengeInput {
   createdAt: Date;
 }
 
+/** A count allowed inside a window that started at `since`. */
+export interface PhoneWindowLimit {
+  count: number;
+  since: Date;
+}
+
+/** The limits a new challenge is created under; all of them, in one statement. */
+export interface PhoneChallengeLimits {
+  /** No newer challenge for this number than this (the resend timer). */
+  resendSince: Date;
+  /** Per-number windows. */
+  perNumber: PhoneWindowLimit[];
+  /** Per-address window; counted only when the challenge has an `ipHash`. */
+  perIp: PhoneWindowLimit | null;
+  /** Every challenge, whatever number or address: the daily budget. null = no budget. */
+  global: PhoneWindowLimit | null;
+}
+
 export interface PhoneRepository {
   createChallenge(input: CreatePhoneChallengeInput): Promise<IdentityResult<PhoneChallenge>>;
+  /**
+   * Creates the challenge only if every limit still has room, in ONE
+   * statement, so parallel requests cannot each pass a count and then all
+   * insert. `null` means a limit refused it.
+   */
+  createChallengeWithinLimits(
+    input: CreatePhoneChallengeInput,
+    limits: PhoneChallengeLimits,
+  ): Promise<IdentityResult<PhoneChallenge | null>>;
   getChallenge(id: string): Promise<IdentityResult<PhoneChallenge>>;
   /** Adds one to `attempts` and answers the new count. */
   recordAttempt(id: string): Promise<IdentityResult<number>>;
+  /**
+   * One try at a code, in ONE statement: while the challenge is of this
+   * purpose, unused, unexpired and under `maxAttempts`, a wrong hash adds one
+   * to `attempts` and a right one leaves it. Answers the row after the try
+   * (compare `codeHash` to know which it was), or `null` when the challenge
+   * took no try (unknown, other purpose, used, expired or out of tries).
+   */
+  tryCode(
+    id: string,
+    purpose: PhoneChallengePurpose,
+    codeHash: string,
+    at: Date,
+    maxAttempts: number,
+  ): Promise<IdentityResult<PhoneChallenge | null>>;
+  /** Every challenge created since, for the daily budget. */
+  countSince(since: Date): Promise<IdentityResult<number>>;
   /** Marks the challenge used, once: `already_consumed` if it was. */
   consumeChallenge(id: string, consumedAt: Date): Promise<IdentityResult<PhoneChallenge>>;
   countByPhoneSince(phoneE164: string, since: Date): Promise<IdentityResult<number>>;
@@ -89,6 +132,84 @@ export function createPhoneRepository(executor: SqlExecutor): PhoneRepository {
         return { ok: true, value: mapChallenge(result.rows[0]!) };
       } catch {
         return internal("Failed to create phone challenge");
+      }
+    },
+
+    async createChallengeWithinLimits(input, limits) {
+      try {
+        // INSERT … SELECT … WHERE: the counts and the insert are one
+        // statement, which SQLite (D1) runs under its single writer.
+        const params: unknown[] = [
+          input.id,
+          input.phoneE164,
+          input.purpose,
+          input.userId,
+          input.codeHash,
+          input.expiresAt.toISOString(),
+          input.ipHash,
+          input.createdAt.toISOString(),
+          limits.resendSince.toISOString(),
+        ];
+        const conditions: string[] = [
+          `NOT EXISTS (SELECT 1 FROM identity_phone_challenges WHERE phone_e164 = $2 AND created_at > $9)`,
+        ];
+        const bind = (value: unknown): string => {
+          params.push(value);
+          return `$${params.length}`;
+        };
+        for (const limit of limits.perNumber) {
+          conditions.push(
+            `(SELECT COUNT(*) FROM identity_phone_challenges WHERE phone_e164 = $2 AND created_at >= ${bind(limit.since.toISOString())}) < ${bind(limit.count)}`,
+          );
+        }
+        if (limits.perIp && input.ipHash) {
+          conditions.push(
+            `(SELECT COUNT(*) FROM identity_phone_challenges WHERE ip_hash = $7 AND created_at >= ${bind(limits.perIp.since.toISOString())}) < ${bind(limits.perIp.count)}`,
+          );
+        }
+        if (limits.global) {
+          conditions.push(
+            `(SELECT COUNT(*) FROM identity_phone_challenges WHERE created_at >= ${bind(limits.global.since.toISOString())}) < ${bind(limits.global.count)}`,
+          );
+        }
+        const result = await executor.execute(
+          `INSERT INTO identity_phone_challenges
+             (id, phone_e164, purpose, user_id, code_hash, expires_at, ip_hash, created_at)
+           SELECT $1, $2, $3, $4, $5, $6, $7, $8
+           WHERE ${conditions.join("\n             AND ")}
+           RETURNING ${COLUMNS}`,
+          params,
+        );
+        return { ok: true, value: result.rowCount === 0 ? null : mapChallenge(result.rows[0]!) };
+      } catch {
+        return internal("Failed to create phone challenge");
+      }
+    },
+
+    async tryCode(id, purpose, codeHash, at, maxAttempts) {
+      try {
+        const result = await executor.execute(
+          `UPDATE identity_phone_challenges
+           SET attempts = attempts + CASE WHEN code_hash = $3 THEN 0 ELSE 1 END
+           WHERE id = $1 AND purpose = $2 AND consumed_at IS NULL AND expires_at > $4 AND attempts < $5
+           RETURNING ${COLUMNS}`,
+          [id, purpose, codeHash, at.toISOString(), maxAttempts],
+        );
+        return { ok: true, value: result.rowCount === 0 ? null : mapChallenge(result.rows[0]!) };
+      } catch {
+        return internal("Failed to check phone code");
+      }
+    },
+
+    async countSince(since) {
+      try {
+        const result = await executor.execute(
+          `SELECT COUNT(*) AS n FROM identity_phone_challenges WHERE created_at >= $1`,
+          [since.toISOString()],
+        );
+        return { ok: true, value: Number(result.rows[0]?.n ?? 0) };
+      } catch {
+        return internal("Failed to count phone challenges");
       }
     },
 
