@@ -39,7 +39,12 @@ import {
   type MeshBridgeRequest,
   type PutNativePushRequest,
   type PutNativePushResponse,
+  type CreateReportRequest,
+  type CreateReportResponse,
   type DeleteBlockResponse,
+  type ListReportsResponse,
+  type ResolveReportRequest,
+  type ResolveReportResponse,
   type ListBlocksResponse,
   type ListConversationMutesResponse,
   type PutBlockResponse,
@@ -473,6 +478,24 @@ export class MessagingClient {
   /** GET /v1/organizations/:orgId/blocks (up-safety SF-1): the people you have blocked. */
   listBlocks(orgId: string, opts: RequestOptions = {}): Promise<ListBlocksResponse> {
     return this.transport.request<ListBlocksResponse>({ method: "GET", path: `${base(orgId)}/blocks` }, opts);
+  }
+
+  /** POST /v1/organizations/:orgId/reports (up-safety SF-2): report a member to the workspace's owners. What you attach leaves end-to-end encryption. */
+  createReport(orgId: string, body: CreateReportRequest, opts: RequestOptions = {}): Promise<CreateReportResponse> {
+    return this.transport.request<CreateReportResponse>({ method: "POST", path: `${base(orgId)}/reports`, body }, opts);
+  }
+
+  /** GET /v1/organizations/:orgId/reports (up-safety SF-2): owners only; the workspace's reports, open ones first. */
+  listReports(orgId: string, opts: RequestOptions = {}): Promise<ListReportsResponse> {
+    return this.transport.request<ListReportsResponse>({ method: "GET", path: `${base(orgId)}/reports` }, opts);
+  }
+
+  /** PATCH /v1/organizations/:orgId/reports/:reportId (up-safety SF-2): owners only; dismiss an open report or mark it acted on. */
+  resolveReport(orgId: string, reportId: string, body: ResolveReportRequest, opts: RequestOptions = {}): Promise<ResolveReportResponse> {
+    return this.transport.request<ResolveReportResponse>(
+      { method: "PATCH", path: `${base(orgId)}/reports/${encodeURIComponent(reportId)}`, body },
+      opts,
+    );
   }
 
   /** PUT /v1/organizations/:orgId/conversations/:conversationId/roles (up-groups GR-1): an admin makes members admins, or admins members; `409 last_admin` if none would be left. */

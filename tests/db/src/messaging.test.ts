@@ -130,6 +130,7 @@ describe("messaging migration", () => {
       "341_messaging_attachment_index",
       "370_messaging_conversation_mutes",
       "390_messaging_blocks",
+      "391_messaging_reports",
     ]);
     for (const id of ids.slice(ids.indexOf(MIGRATION_ID))) {
       const m = manifest.migrations.find((x) => x.id === id)!;
@@ -593,6 +594,8 @@ describe("messaging migration 201: conversations", () => {
     ).map((t) => t.name);
     // 341's two tables say who uploaded which attachment and how far a
     // backfill has got: an id and an owner, never content.
+    // 391's messaging_reports is the one table here with readable text: what a
+    // reporter chose to send the owners (up-safety SF-2). No envelope goes in it.
     expect(tables).toEqual([
       "messaging_attachment_backfill",
       "messaging_attachments",
@@ -606,6 +609,7 @@ describe("messaging migration 201: conversations", () => {
       "messaging_native_push",
       "messaging_prekeys",
       "messaging_push_subscriptions",
+      "messaging_reports",
       "messaging_status_items",
     ]);
   });

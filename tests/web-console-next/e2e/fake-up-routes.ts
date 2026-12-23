@@ -31,6 +31,10 @@ export class FakeUpNetwork {
   /** UP7: every PATCH of a profile, and every photo fetched (`viewer->owner`). */
   readonly profilePatches: { userId: string; body: unknown }[] = [];
   readonly photoFetches: string[] = [];
+  /** up-safety SF-2: members an owner removed, by account id. */
+  readonly removedMembers: string[] = [];
+  /** up-safety SF-2: bots that exist, for the owners' queue. */
+  readonly bots: { id: string; username: string; ownerUserId: string; status: "active" | "suspended" }[] = [];
   /** Attachments by id: the ciphertext and who uploaded it. Shared by everyone using these routes. */
   readonly attachments = new Map<string, { bytes: Uint8Array; uploader: string }>();
   /** `${userId}->${attachmentId}` for every attachment download. */
@@ -114,6 +118,28 @@ export class FakeUpNetwork {
     if (url.pathname === "/v1/auth/methods") return send(200, { data: { methods: ["phone", "email", "oauth"] }, meta: { requestId: "req_e2e" } });
     if ((await request.headerValue("authorization")) !== `Bearer ${token}`) return fail(401, "unauthenticated", "Authentication required");
 
+    // Bots (up-safety SF-2): enough of bots-worker for an owner to look a bot up and suspend it.
+    const byName = /^\/v1\/bots\/by-username\/([A-Za-z0-9_]+)$/.exec(url.pathname);
+    if (byName && request.method() === "GET") {
+      const found = this.bots.find((bot) => bot.username.toLowerCase() === byName[1]!.toLowerCase());
+      if (!found) return fail(404, "not_found", "Bot not found");
+      return send(200, {
+        data: { bot: { id: found.id, username: found.username, displayName: found.username, about: "", description: "", photo: null, commands: [] } },
+        meta: { requestId: "req_e2e" },
+      });
+    }
+    const suspension = /^\/v1\/bots\/(bot_[0-9a-f]{32})\/suspension$/.exec(url.pathname);
+    if (suspension && request.method() === "POST") {
+      const found = this.bots.find((bot) => bot.id === suspension[1]);
+      if (!found) return fail(404, "not_found", "Bot not found");
+      if (person.role !== "owner") return fail(403, "forbidden", "Only the workspace's owners can suspend a bot");
+      if (!this.server.people.has(found.ownerUserId)) {
+        return fail(403, "forbidden", "This bot belongs to someone outside your workspace.", { reason: "bot_owner_not_a_member" });
+      }
+      found.status = "suspended";
+      return send(200, { data: { bot: { id: found.id, status: "suspended" } }, meta: { requestId: "req_e2e" } });
+    }
+
     let body: unknown = null;
     const raw = url.pathname === "/v1/auth/profile/photo" && request.method() === "PUT";
     try {
@@ -194,6 +220,20 @@ export class FakeUpNetwork {
       });
     }
     if (rest === "/invitations" && request.method() === "GET") return data({ invitations: [] });
+    // Membership (up-safety SF-2): owners list members and remove one, by membership id.
+    if (rest === "/members" && request.method() === "GET") {
+      if (person.role !== "owner" && person.role !== "admin") return fail(403, "forbidden", "Forbidden");
+      return data({
+        members: [...this.server.people.values()].map((p) => ({ id: `mem_${p.userId.slice(4)}`, subjectId: p.userId, subjectType: "user", role: p.role })),
+      });
+    }
+    const memberPath = /^\/members\/mem_([0-9a-f]{32})$/.exec(rest);
+    if (memberPath && request.method() === "DELETE") {
+      if (person.role !== "owner") return fail(403, "forbidden", "Forbidden");
+      this.removedMembers.push(`usr_${memberPath[1]!}`);
+      this.server.people.delete(`usr_${memberPath[1]!}`);
+      return data({ removed: true });
+    }
 
     // Attachments (UP5, UP-20): ciphertext in, ciphertext out, uploader-only delete.
     if (rest === "/attachments" && request.method() === "POST") {

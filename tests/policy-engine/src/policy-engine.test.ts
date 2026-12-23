@@ -782,7 +782,9 @@ describe("listEffectivePermissions", () => {
     expect(result.derivedScope.orgId).toBe("org_1");
 
     const allowed = result.permissions.filter((p) => p.allow);
-    expect(allowed.length).toBe(33);
+    expect(allowed.length).toBe(34);
+    // up-safety SF-2: owners review members' reports; no other role does.
+    expect(allowed.map((p) => p.action)).toContain("organization.messaging.reports.review");
   });
 
   it("returns limited permissions for viewer", () => {

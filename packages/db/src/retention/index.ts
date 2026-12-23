@@ -100,6 +100,12 @@ export const RETENTION_RULES: readonly RetentionRule[] = [
     days: 0,
   },
   {
+    table: "messaging_reports",
+    rule: "reports of a person or a message, 90 days after they were made",
+    where: "created_at < $1",
+    days: 90,
+  },
+  {
     table: "events_audit_entries",
     rule: "workspace audit entries, after 365 days",
     where: "created_at < $1",

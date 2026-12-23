@@ -315,6 +315,7 @@ describe("what the server holds after a conversation", () => {
       "messaging_native_push",
       "messaging_prekeys",
       "messaging_push_subscriptions",
+      "messaging_reports",
       "messaging_status_items",
     ]);
 
@@ -416,6 +417,25 @@ describe("what the server holds after a conversation", () => {
         expires_at: isTimestamp,
         approved_at: nullable(isTimestamp),
       },
+      // Reports (up-safety SF-2): THE EXCEPTION, and the only one. `note` and
+      // `evidence` are readable text a reporter chose to send the owners from
+      // their own device. Nothing the server relays ever lands here: no row
+      // exists unless a member posts a report (this test posts none).
+      messaging_reports: {
+        id: isUuid,
+        org_id: (v) => v === ORG_A,
+        reporter_user_id: isUser,
+        reported_user_id: nullable(isUser),
+        reported_bot_id: nullable((v) => typeof v === "string" && /^bot_[0-9a-f]{32}$/.test(v)),
+        reported_bot_username: nullable((v) => typeof v === "string" && /^[A-Za-z0-9_]{3,40}$/.test(v)),
+        reason: oneOf("spam", "harassment", "illegal", "other"),
+        note: (v) => typeof v === "string",
+        evidence: (v) => typeof v === "string",
+        state: oneOf("open", "dismissed", "acted"),
+        resolved_by: nullable(isUser),
+        resolved_at: nullable(isTimestamp),
+        created_at: isTimestamp,
+      },
       // Blocked people (up-safety SF-1): two member ids and a time, nothing else.
       messaging_blocks: {
         org_id: (v) => v === ORG_A,
@@ -468,9 +488,11 @@ describe("what the server holds after a conversation", () => {
 
     for (const table of messagingTables) {
       const rows = h.database.db.prepare(`SELECT * FROM ${table}`).all() as Array<Record<string, unknown>>;
-      if (!["messaging_attachments", "messaging_attachment_backfill", "messaging_device_links", "messaging_push_subscriptions", "messaging_mesh_credentials", "messaging_native_push", "messaging_conversation_mutes", "messaging_blocks"].includes(table)) {
+      if (!["messaging_attachments", "messaging_attachment_backfill", "messaging_device_links", "messaging_push_subscriptions", "messaging_mesh_credentials", "messaging_native_push", "messaging_conversation_mutes", "messaging_blocks", "messaging_reports"].includes(table)) {
         expect(rows.length).toBeGreaterThan(0);
       }
+      // A conversation alone puts nothing in the reports table.
+      if (table === "messaging_reports") expect(rows).toEqual([]);
       for (const row of rows) {
         // No column this test does not know about.
         expect(Object.keys(row).sort()).toEqual(Object.keys(allowed[table]!).sort());

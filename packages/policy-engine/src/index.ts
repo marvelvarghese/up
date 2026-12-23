@@ -59,6 +59,8 @@ const ORG_ROLE_PERMISSIONS: Record<OrganizationRole, readonly string[]> = {
     "organization.integration.token.issue",
     "project.repo_link.write",
     "organization.messaging.use",
+    // up-safety SF-2: reading and resolving members' reports. Owners only.
+    "organization.messaging.reports.review",
   ],
   admin: [
     "organization.read",
@@ -265,6 +267,7 @@ const ALL_KNOWN_ACTIONS: ReadonlySet<string> = new Set([
   // Every organization role holds it: messaging is open to every member of a
   // workspace, and to nobody outside it.
   "organization.messaging.use",
+  "organization.messaging.reports.review",
 ]);
 
 function isOrgRole(role: string): role is OrganizationRole {

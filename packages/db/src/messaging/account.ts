@@ -14,6 +14,8 @@
 //   messaging_conversation_mutes the conversations the member muted (up-flow FL-2)
 //   messaging_blocks             the people the member blocked, and the blocks
 //                                other members made of them (up-safety SF-1)
+//   messaging_reports            the reports the member made, and the reports
+//                                made of them (up-safety SF-2)
 //   messaging_device_links       link requests the member started
 //   messaging_status_items       Status the member posted
 //   messaging_conversation_members  the member's place in every conversation;
@@ -105,6 +107,7 @@ RETURNING 1`,
         // Last, so the index the answer reads (results[8]) stays where it is.
         { text: "DELETE FROM messaging_conversation_mutes WHERE user_id = $1 RETURNING 1", params: [userId] },
         { text: "DELETE FROM messaging_blocks WHERE blocker_user_id = $1 OR blocked_user_id = $1 RETURNING 1", params: [userId] },
+        { text: "DELETE FROM messaging_reports WHERE reporter_user_id = $1 OR reported_user_id = $1 RETURNING 1", params: [userId] },
       ]);
       return {
         deviceLinks: results[0]!.rowCount,

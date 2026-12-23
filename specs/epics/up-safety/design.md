@@ -126,31 +126,106 @@ A report goes to the workspace's owners (README decision 2). The server holds
 no message content, so a report contains only what the reporter chooses to
 send from their own device.
 
-- **Making one**: "Report" in contact info, in a message's menu (other
-  people's messages only) and on a bot's page (which exists: `bots_reports`).
-  The sheet asks for a reason from a short list (spam, harassment, something
-  illegal, something else) and an optional note (500 characters). When opened
-  from a message, that message is attached and the reporter may add up to the
-  nine before it from the same sender; from contact info, attaching the last
-  five messages from that person is offered, off by default. The sheet shows
-  exactly what will be sent, and says that it leaves end-to-end encryption:
-  the owners, and the server, will be able to read what is attached. After
-  sending, it offers to block the person.
-- **Stored**: `messaging_reports` (migration 391): id, org, reporter, the
-  reported person, reason, note, the attached messages as the reporter's
-  device sent them (sender, time, text; no attachments' bytes), state (open,
-  dismissed, acted), who resolved it and when. Kept 90 days from creation,
-  then swept; listed on the retention page and in the policy. One member can
-  have at most 20 open reports.
-- **Reviewing**: Settings → Workspace → Reports, for owners only (the policy
-  engine gains `messaging.reports.review`). People's reports and bots'
-  reports in one list, newest first. An owner can dismiss a report, remove
-  the member from the workspace (the existing membership route, behind a
-  confirmation), or suspend the bot (a new owner-only route on bots-worker
-  that sets what an operator sets by SQL today). The reported person is not
-  told who reported them, and the reporter is not told the outcome.
-- **Routes**: `POST /reports` (any member), `GET /reports` and
-  `PATCH /reports/{id}` (owners), `POST /bots/{id}/suspension` (owners).
+### Making a report
+
+- **Where**: "Report" in a message's menu (other people's text messages
+  only), "Report Ben" in contact info under Block, and the existing Report on
+  a bot's chat.
+- **The dialog** asks for a reason (spam or a scam, harassment or threats,
+  something illegal, something else) and an optional note (500 characters).
+  It then offers the reported person's own text messages from the chat it was
+  opened from, each with a tick box:
+  - opened from a message: that message, ticked, and up to nine before it
+    from the same person, unticked;
+  - opened from contact info: their latest five, all unticked.
+  Nobody else's messages are ever offered, the reporter's own included.
+  Photos, files and voice notes are not attached; a captioned one offers its
+  caption.
+- **What is said before sending**: that messages are end-to-end encrypted and
+  the owners cannot see them unless attached; that a ticked message is sent
+  as readable text and kept with the report for 90 days; and a line that
+  counts exactly what will go ("1 message from Ben will be sent to the owners
+  as readable text", or "Nothing from your chats will be sent"). Send is
+  disabled until a reason is chosen.
+- **After sending**: "Report sent. The owners can now see it. Ben is not
+  told. You will not hear what the owners decide", with "Block Ben too".
+- **A bot**: reporting a bot from its chat tells Up's team as before
+  (`bots_reports`) and now also files a report with the workspace's owners:
+  the bot's id and @username and a reason, no messages (a bot's chat is not
+  this context's to quote).
+
+### What is stored, and what the server learns
+
+`messaging_reports` (migration `391_messaging_reports`): id, workspace,
+reporter, the reported member **or** the reported bot's id and @username (a
+check constraint allows exactly one), reason, note, the attached messages
+(JSON: sender, time, text; only those three fields are kept, whatever was
+sent), state (`open`, `dismissed`, `acted`), who resolved it and when, and
+when it was made.
+
+This is the one messaging table that holds readable text, and it does so on
+purpose: the reporter's note and what the reporter chose to disclose. The
+server cannot check that an attached message is what was really sent (it
+never saw the original), and the owners' screen says so on every report.
+Nothing the server relays is ever written here. `no-plaintext.test.ts`
+names the table as the exception and checks a conversation alone leaves it
+empty.
+
+- Kept 90 days from when it was made, whatever its state, then swept
+  (`RETENTION_RULES`). A report past 90 days is not listed even before the
+  sweep runs. Deleted earlier when the reporter's or the reported member's
+  account is deleted.
+- At most 20 open reports per reporter per workspace, 10 messages a report,
+  2,000 characters a message (the device cuts longer text and marks the cut).
+- Report routes never go through the edge's idempotency store, which would
+  keep a copy of an answer that can contain the attached text.
+- No audit event is written for a report or its resolution; nothing of a
+  report is logged.
+
+### Routes
+
+| Route | Who | Does |
+|---|---|---|
+| `POST /v1/organizations/{org}/reports` | any member | reports a current member of the workspace, or a bot. `422` for yourself or at the cap, `404` for someone not in the workspace |
+| `GET /v1/organizations/{org}/reports` | owners | the workspace's reports of the last 90 days, open ones first, then newest first |
+| `PATCH /v1/organizations/{org}/reports/{id}` | owners | `dismissed` or `acted`, once; `404` if it is not open |
+| `POST /v1/bots/{botId}/suspension` `{ orgId }` | owners of `orgId` | suspends the bot, if its owner is a member of that workspace |
+
+"Owners" is the policy action `organization.messaging.reports.review`, held
+by the owner role only. Another member gets `403`; someone outside the
+workspace the usual `404`.
+
+### Reviewing
+
+Settings → Workspace → **Reports**, rendered for owners only. Each report
+shows who was reported, the reason, who reported and when, the note, and the
+attached messages under "Attached by Chiara from their own device. Up cannot
+confirm these are the messages as sent." An owner can:
+
+- **Dismiss** it.
+- **Remove from workspace** (a person who is still a member): asks first,
+  uses membership's existing removal, then marks the report acted on. HD-8
+  already ends the removed member's messaging.
+- **Suspend bot** (a bot report): asks first, saying the bot stops for
+  everyone until Up's team lifts it.
+
+Resolved reports stay listed below the open ones, marked, until they are 90
+days old. The reported person is never told who reported them, and the
+reporter is not told the outcome.
+
+### Suspending a bot: what an owner can and cannot do
+
+Bots belong to people, not to workspaces: a bot has an owner and no
+workspace, and a suspension is global. So a workspace's owner may suspend a
+bot only when **the bot's owner is a member of that workspace** (their own
+people's bot). bots-worker checks both halves with membership-worker and
+policy-worker and fails closed if either cannot be asked. Anyone else's bot
+is refused with `bot_owner_not_a_member`; the screen then says it belongs to
+someone outside the workspace and that Up's team, who have the report too,
+can suspend it. The route only suspends: lifting a suspension stays with the
+operators (bots-worker runbook), so an owner cannot undo one an operator
+made. Before suspending, the owner's screen looks the reported @username up
+and refuses to act if it names a different bot from the reported id.
 
 ## 3. App lock (SF-3)
 

@@ -382,6 +382,15 @@ export const manifest: MigrationManifest = {
         "Blocked people (up-safety SF-1) — which members a member has blocked in a workspace, so the server leaves the blocked person's direct messages out of the blocker's Mailboxes",
     },
     {
+      id: "391_messaging_reports",
+      context: "messaging",
+      path: "391_messaging_reports/up.sql",
+      checksum:
+        "ff707a7c1fef22f7719c313255f31ca5d3a10c4fb4b39dc61cdc40af390d2034",
+      description:
+        "Reports of a person, a message or a bot (up-safety SF-2) — what a member chose to tell their workspace's owners, kept 90 days",
+    },
+    {
       id: "410_bots_chat_state",
       context: "bots",
       path: "410_bots_chat_state/up.sql",

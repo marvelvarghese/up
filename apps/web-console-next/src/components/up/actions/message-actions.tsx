@@ -8,7 +8,7 @@
  * in this folder.
  */
 import * as React from "react";
-import { AtSign, CheckCircle2, Forward, Info, Pencil, Star, StarOff, Trash } from "lucide-react";
+import { AtSign, CheckCircle2, Flag, Forward, Info, Pencil, Star, StarOff, Trash } from "lucide-react";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { canDeleteForEveryone, deleteForEveryone, deletedLabel } from "@/lib/up/actions/delete";
@@ -19,6 +19,7 @@ import { canStar, setStarred } from "@/lib/up/actions/star";
 import type { ConversationRecord, LastMessage, StoredMessage } from "@/lib/up/message-store";
 import { personName } from "@/lib/up/people";
 import { useConversations, useMessenger } from "../messenger-provider";
+import { useReporting } from "../safety/reporting";
 import { usePeople, useWorkspace } from "../workspace-context";
 import { EditMessageDialog } from "./edit-message";
 import { PollView } from "./poll";
@@ -63,6 +64,8 @@ export function useMessageActions(message: StoredMessage, conversationId: string
   const now = Date.now();
   const whole = album?.length ? album : [message];
   const selection = useSelection();
+  // up-safety SF-2: Report, on other people's messages.
+  const reporting = useReporting();
   const { org } = useWorkspace();
   const people = usePeople(org.id);
   const body =
@@ -131,6 +134,14 @@ export function useMessageActions(message: StoredMessage, conversationId: string
         {selection && isSelectable(message) && (
           <DropdownMenuItem data-testid="menu-select" onSelect={() => selection.start(message.id)}>
             <CheckCircle2 className="h-4 w-4 opacity-70" /> Select
+          </DropdownMenuItem>
+        )}
+        {!message.mine && message.kind === "text" && !deleted && (
+          <DropdownMenuItem
+            data-testid="menu-report"
+            onSelect={() => reporting.open({ userId: message.senderUserId, conversationId, messageId: message.id })}
+          >
+            <Flag className="h-4 w-4 opacity-70" /> Report
           </DropdownMenuItem>
         )}
         {whole.every((item) => canDeleteForEveryone(item, conversation, selfId, now)) && (

@@ -44,3 +44,11 @@ UPDATE bots_bots SET status = 'suspended' WHERE username_lower = 'spammybot';
 and back with `status = 'active'`. Run them with
 `wrangler d1 execute up-<env> --remote --command "…"` under the workspace's
 Cloudflare credentials.
+
+A workspace's owner can also suspend a bot themselves, from Settings →
+Workspace → Reports (up-safety SF-2): `POST /v1/bots/{botId}/suspension` with
+the workspace's id. It works only for a bot whose owner is a member of that
+workspace, which bots-worker checks with membership-worker and policy-worker
+over the `MEMBERSHIP_WORKER` and `POLICY_WORKER` service bindings; without
+them the route answers 503. It only suspends. Lifting any suspension is the
+SQL above.

@@ -22,6 +22,7 @@ import { handleBotApi, parseBotApiPath } from "./handlers/bot-api.js";
 import { getWebhook, putWebhook } from "./handlers/owner-webhook.js";
 import { deleteKey, getAi, playground, putAi, putKey } from "./handlers/ai.js";
 import { addMcp, getAccess, listMcp, listTools, putAccess, removeMcp, report, setBlock, updateMcp } from "./handlers/tools-access.js";
+import { suspendForWorkspace, workspaceGate, type WorkspaceGate } from "./handlers/suspension.js";
 import { fetchUserPhones } from "./identity-client.js";
 import { deleteMyBotsData } from "./handlers/account.js";
 import { chatStub, inboxStub } from "./handlers/chats.js";
@@ -33,6 +34,8 @@ const SEARCH = "/v1/bots/search";
 const BY_USERNAME_RE = /^\/v1\/bots\/by-username\/([A-Za-z0-9_]{1,32})$/;
 const BOT_RE = /^\/v1\/bots\/(bot_[0-9a-f]{32})$/;
 const TOKEN_RE = /^\/v1\/bots\/(bot_[0-9a-f]{32})\/token$/;
+// up-safety SF-2: a workspace's owner suspends a bot one of their members owns.
+const SUSPENSION_RE = /^\/v1\/bots\/(bot_[0-9a-f]{32})\/suspension$/;
 const COMMANDS_RE = /^\/v1\/bots\/(bot_[0-9a-f]{32})\/commands$/;
 const PHOTO_RE = /^\/v1\/bots\/(bot_[0-9a-f]{32})\/photo$/;
 const WEBHOOK_RE = /^\/v1\/bots\/(bot_[0-9a-f]{32})\/webhook$/;
@@ -72,6 +75,8 @@ export interface RouteDeps {
   /** Tests: a person's verified numbers, and the fetch MCP tool listing uses. */
   phonesOf?: (userId: string) => Promise<string[]>;
   mcpFetch?: typeof fetch;
+  /** Tests: the workspace's answers (membership and policy) for the owners' suspension route. */
+  workspace?: WorkspaceGate;
 }
 
 /** The two calls erasing makes on a bot's Durable Objects. */
@@ -221,6 +226,11 @@ export async function route(request: Request, env: Env, deps: RouteDeps = {}): P
     if ((m = TOKEN_RE.exec(pathname))) {
       if (method !== "POST") return methodNotAllowed(requestId);
       return await rotateToken(requestId, actor, m[1]!, d);
+    }
+    if ((m = SUSPENSION_RE.exec(pathname))) {
+      if (method !== "POST") return methodNotAllowed(requestId);
+      const workspace = deps.workspace ?? workspaceGate(env.MEMBERSHIP_WORKER, env.POLICY_WORKER, requestId);
+      return await suspendForWorkspace(request, requestId, actor, m[1]!, { ...d, workspace });
     }
     if ((m = COMMANDS_RE.exec(pathname))) {
       if (method !== "PUT") return methodNotAllowed(requestId);

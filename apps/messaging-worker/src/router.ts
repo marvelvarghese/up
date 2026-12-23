@@ -36,6 +36,7 @@ import { handleMemberRemoved } from "./handlers/member-removed.js";
 import { handleDeleteNativePush, handlePutNativePush } from "./handlers/native-push.js";
 import { handleListConversationMutes, handlePutConversationMute } from "./handlers/mutes.js";
 import { handleDeleteBlock, handleListBlocks, handlePutBlock } from "./handlers/blocks.js";
+import { handleCreateReport, handleListReports, handleResolveReport, parseReportPublicId } from "./handlers/reports.js";
 import { handleUpdateConversationRoles } from "./handlers/roles.js";
 import { handleCallRelayCredentials } from "./handlers/calls.js";
 import { errorResponse, notFound, methodNotAllowed } from "./http.js";
@@ -97,6 +98,9 @@ const CONVERSATION_MUTES_RE = /^\/v1\/organizations\/([^/]+)\/conversation-mutes
 // Blocked people (up-safety SF-1): a member's own block list.
 const BLOCK_RE = /^\/v1\/organizations\/([^/]+)\/blocks\/([^/]+)$/;
 const BLOCKS_RE = /^\/v1\/organizations\/([^/]+)\/blocks$/;
+// Reports (up-safety SF-2): a member reports another to the workspace's owners; owners review.
+const REPORTS_RE = /^\/v1\/organizations\/([^/]+)\/reports$/;
+const REPORT_RE = /^\/v1\/organizations\/([^/]+)\/reports\/([^/]+)$/;
 // Group roles (up-groups GR-1): who a group's admins are.
 const CONVERSATION_ROLES_RE = /^\/v1\/organizations\/([^/]+)\/conversations\/([^/]+)\/roles$/;
 // Calls (up-calls CL-1): short-lived credentials for the media relay.
@@ -135,6 +139,8 @@ type Matched =
   | { route: "conversation-mutes"; orgId: string }
   | { route: "block"; orgId: string; userId: string }
   | { route: "blocks"; orgId: string }
+  | { route: "reports"; orgId: string }
+  | { route: "report"; orgId: string; reportId: string }
   | { route: "conversation-roles"; orgId: string; conversationId: string }
   | { route: "call-relay"; orgId: string }
   | { route: "status"; orgId: string }
@@ -278,6 +284,19 @@ function matchRoute(pathname: string): Matched | null | undefined {
   if (m) {
     const orgId = parseOrgPublicId(m[1]!);
     return orgId ? { route: "blocks", orgId } : null;
+  }
+
+  m = pathname.match(REPORTS_RE);
+  if (m) {
+    const orgId = parseOrgPublicId(m[1]!);
+    return orgId ? { route: "reports", orgId } : null;
+  }
+
+  m = pathname.match(REPORT_RE);
+  if (m) {
+    const orgId = parseOrgPublicId(m[1]!);
+    const reportId = parseReportPublicId(m[2]!);
+    return orgId && reportId ? { route: "report", orgId, reportId } : null;
   }
 
   m = pathname.match(CALL_RELAY_RE);
@@ -506,6 +525,13 @@ export async function route(request: Request, env: Env, ctx?: ExecutionContext):
         return methodNotAllowed(requestId);
       case "blocks":
         if (request.method === "GET") return handleListBlocks(env, requestId, actor, matched.orgId);
+        return methodNotAllowed(requestId);
+      case "reports":
+        if (request.method === "POST") return handleCreateReport(request, env, requestId, actor, matched.orgId);
+        if (request.method === "GET") return handleListReports(env, requestId, actor, matched.orgId);
+        return methodNotAllowed(requestId);
+      case "report":
+        if (request.method === "PATCH") return handleResolveReport(request, env, requestId, actor, matched.orgId, matched.reportId);
         return methodNotAllowed(requestId);
       case "status":
         if (request.method === "POST") return handleCreateStatus(request, env, requestId, actor, matched.orgId);
