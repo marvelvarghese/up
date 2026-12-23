@@ -5,17 +5,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Archive,
-  ArchiveRestore,
   ArrowLeft,
   ArrowLeftRight,
-  Bell,
   BellOff,
   ChevronDown,
   EllipsisVertical,
   LogOut,
   MessageSquarePlus,
   Pin,
-  PinOff,
   Search,
   Settings,
   UserPlus,
@@ -34,9 +31,10 @@ import { LinkStateLine } from "./link-state";
 import { cn } from "@/lib/cn";
 import { useSession } from "@/lib/session";
 import type { ConversationRecord, StoredMessage } from "@/lib/up/message-store";
+import type { NavStyle } from "@/lib/up/platform";
 import { CHAT_FILTERS, personIsNamed, personName, roleLabel, visiblePeople, type ChatFilter, type Person } from "@/lib/up/people";
 import { listTime, unreadLabel, visibleConversations } from "@/lib/up/thread-layout";
-import { chatPath, settingsPath } from "@/lib/up/routes";
+import { chatPath, settingsPath, workspacePath } from "@/lib/up/routes";
 import { actionPreview } from "./actions/message-actions";
 import { GroupAvatar, PersonAvatar } from "./avatar";
 import { InviteDialog } from "./invite-dialog";
@@ -47,6 +45,11 @@ import { NewChatDialog } from "./new-chat-dialog";
 import { WorkspacesDialog } from "./workspaces-dialog";
 import { usePeople, useWorkspace } from "./workspace-context";
 import { BotChatsSection } from "./bot-chat-list";
+import { ChatActionMenuItems, SwipeableChatRow, useChatActionHost } from "./flow/chat-row-actions";
+import { chatMuted, type ChatActionId } from "@/lib/up/flow/chat-actions";
+import { isChatUnread } from "@/lib/up/flow/chat-sync";
+import { FLOW_STRINGS } from "@/lib/up/flow/strings";
+import { useNavStyle } from "./nav";
 
 /**
  * The left pane (design §3.2): the member's avatar, the workspace's name, new
@@ -97,6 +100,17 @@ export function ChatListPane({ activeChatId, activeBot = null }: { activeChatId:
       conversation.kind === "group" ? (conversation.groupName || "Group") : personName(personFor(conversation.peerUserId)),
     [personFor],
   );
+
+  // Pin, mute, archive, mark as unread and delete (up-flow FL-1): one sheet and one confirmation for the list.
+  const chatActions = useChatActionHost({
+    conversations: conversations ?? [],
+    nameOf,
+    onDeleted: (conversation) => {
+      // The deleted chat was open: back to the list.
+      if (conversation.id === activeChatId || (conversation.kind === "direct" && conversation.peerUserId === activeChatId)) router.replace(workspacePath(org.slug));
+    },
+  });
+  const swipeStyle = useNavStyle();
 
   const archivedCount = React.useMemo(
     () => (conversations ?? []).filter((c) => Boolean(c.archived)).length,
@@ -270,7 +284,7 @@ export function ChatListPane({ activeChatId, activeBot = null }: { activeChatId:
               Try again
             </Button>
           </ListNote>
-        ) : rows.length === 0 && peopleMatches.length === 0 && messageResults.length === 0 ? (
+        ) : rows.length === 0 && peopleMatches.length === 0 && messageResults.length === 0 && !(archivedCount > 0 && !showArchived && !query.trim()) ? (
           query.trim() ? (
             <ListNote testid="list-empty" title="No one matches">
               <p>Nothing in your chats matches “{query.trim()}”.</p>
@@ -357,9 +371,9 @@ export function ChatListPane({ activeChatId, activeBot = null }: { activeChatId:
                     now={now}
                     href={chatPath(org.slug, conversation.kind === "direct" ? (conversation.peerUserId ?? conversation.id) : conversation.id)}
                     active={conversation.id === activeConversation?.id}
-                    onTogglePin={messenger ? () => void messenger.setPinned(conversation.id, !conversation.pinnedAt) : undefined}
-                    onToggleMute={messenger ? () => void messenger.setMuted(conversation.id, !conversation.mutedUntil) : undefined}
-                    onToggleArchive={messenger ? () => void messenger.setArchived(conversation.id, !conversation.archived) : undefined}
+                    swipeStyle={swipeStyle}
+                    onAction={messenger ? (id) => chatActions.act(conversation, id) : undefined}
+                    onOpenActions={messenger ? () => chatActions.openSheet(conversation) : undefined}
                   />
                 </li>
               );
@@ -416,6 +430,7 @@ export function ChatListPane({ activeChatId, activeBot = null }: { activeChatId:
         <MessageSquarePlus className="h-6 w-6" />
       </button>
 
+      {chatActions.host}
       <InviteDialog open={inviteOpen} onOpenChange={setInviteOpen} />
       <NewChatDialog
         open={newChatOpen}
@@ -444,9 +459,9 @@ export function ConversationRow({
   href,
   active,
   now,
-  onTogglePin,
-  onToggleMute,
-  onToggleArchive,
+  swipeStyle = "android",
+  onAction,
+  onOpenActions,
 }: {
   conversation: ConversationRecord;
   person: Person | null;
@@ -454,29 +469,46 @@ export function ConversationRow({
   href: string;
   active: boolean;
   now: Date;
-  onTogglePin?: (() => void) | undefined;
-  onToggleMute?: (() => void) | undefined;
-  onToggleArchive?: (() => void) | undefined;
+  /** How a swipe is drawn (up-flow FL-1): Apple's revealed buttons or Material's act-on-release. */
+  swipeStyle?: NavStyle;
+  /** Take one of the chat's actions; absent while the messenger is not ready. */
+  onAction?: ((id: ChatActionId) => void) | undefined;
+  /** A long-press on a touch screen: open the chat's actions. */
+  onOpenActions?: (() => void) | undefined;
 }) {
   const last = conversation.last;
-  const unread = conversation.unread > 0;
+  const unread = isChatUnread(conversation);
   const isGroup = conversation.kind === "group";
   const pinned = Boolean(conversation.pinnedAt);
-  const muted = Boolean(conversation.mutedUntil);
-  const archived = Boolean(conversation.archived);
+  const muted = chatMuted(conversation, now.getTime());
+  const [menuOpen, setMenuOpen] = React.useState(false);
+  const pointer = React.useRef("mouse");
   const title = isGroup ? (conversation.groupName || "Group") : person ? personName(person) : "Chat";
   const lastText = last ? (actionPreview(last) ?? last.preview) : "";
   const preview = last ? (senderName ? `${senderName}: ${lastText}` : lastText) : "";
-  return (
-    <div className="group relative flex items-center">
+  const row = (
+    <div
+      className="relative flex min-w-0 flex-1 items-center"
+      onPointerDown={(event) => {
+        pointer.current = event.pointerType;
+      }}
+      onContextMenu={(event) => {
+        // A right-click opens the chat's menu; a finger's long-press opens the sheet (the swipe wrapper does that).
+        if (!onAction) return;
+        event.preventDefault();
+        if (pointer.current === "mouse") setMenuOpen(true);
+      }}
+    >
       <Link
         href={href}
+        draggable={false}
         data-testid="chat-row"
         data-conversation-id={conversation.id}
         data-kind={conversation.kind}
         data-user-id={person?.userId}
         data-pinned={pinned ? "true" : "false"}
         data-muted={muted ? "true" : "false"}
+        data-unread={unread ? "true" : "false"}
         aria-current={active ? "page" : undefined}
         className={cn(
           "flex min-w-0 flex-1 items-center gap-3 rounded-xl px-2.5 py-2.5 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
@@ -515,49 +547,39 @@ export function ConversationRow({
                   muted ? "bg-muted text-muted-foreground" : "bg-up-accent text-up-accent-foreground",
                 )}
                 data-testid="chat-row-unread"
-                aria-label={`${conversation.unread} unread`}
+                aria-label={conversation.unread > 0 ? `${conversation.unread} unread` : FLOW_STRINGS.markedUnread}
               >
-                {unreadLabel(conversation.unread)}
+                {conversation.unread > 0 ? unreadLabel(conversation.unread) : ""}
               </span>
             )}
           </span>
         </span>
       </Link>
-      {(onTogglePin || onToggleMute || onToggleArchive) && (
-        <DropdownMenu>
+      {onAction && (
+        <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
           <DropdownMenuTrigger asChild>
+            {/* A mouse's button: shown on hover, and not there at all on a phone or a touch screen, where it took taps meant for the row (FL-1). */}
             <button
               type="button"
-              aria-label={`Chat options for ${title}`}
+              aria-label={FLOW_STRINGS.chatOptionsFor(title)}
               data-testid="chat-row-menu"
-              className="absolute right-1.5 top-1/2 grid h-7 w-7 -translate-y-1/2 place-items-center rounded-full bg-up-pane/90 text-muted-foreground opacity-0 shadow-sm outline-none transition-opacity hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100 data-[state=open]:opacity-100"
+              className="absolute right-1.5 top-1/2 hidden h-7 w-7 -translate-y-1/2 place-items-center rounded-full bg-up-pane/90 text-muted-foreground opacity-0 shadow-sm outline-none transition-opacity hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100 data-[state=open]:opacity-100 [@media(hover:hover)_and_(pointer:fine)]:wide:grid"
             >
               <ChevronDown className="h-4 w-4" />
             </button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="min-w-[160px]">
-            {onTogglePin && (
-              <DropdownMenuItem data-testid="chat-action-pin" onSelect={onTogglePin}>
-                {pinned ? <PinOff className="h-4 w-4 opacity-70" /> : <Pin className="h-4 w-4 opacity-70" />}
-                {pinned ? "Unpin chat" : "Pin chat"}
-              </DropdownMenuItem>
-            )}
-            {onToggleMute && (
-              <DropdownMenuItem data-testid="chat-action-mute" onSelect={onToggleMute}>
-                {muted ? <Bell className="h-4 w-4 opacity-70" /> : <BellOff className="h-4 w-4 opacity-70" />}
-                {muted ? "Unmute" : "Mute notifications"}
-              </DropdownMenuItem>
-            )}
-            {onToggleArchive && (
-              <DropdownMenuItem data-testid="chat-action-archive" onSelect={onToggleArchive}>
-                {archived ? <ArchiveRestore className="h-4 w-4 opacity-70" /> : <Archive className="h-4 w-4 opacity-70" />}
-                {archived ? "Unarchive" : "Archive chat"}
-              </DropdownMenuItem>
-            )}
+          <DropdownMenuContent align="end" className="min-w-[180px]">
+            <ChatActionMenuItems conversation={conversation} onAction={onAction} />
           </DropdownMenuContent>
         </DropdownMenu>
       )}
     </div>
+  );
+  if (!onAction || !onOpenActions) return <div className="group relative flex items-center">{row}</div>;
+  return (
+    <SwipeableChatRow conversation={conversation} style={swipeStyle} onAction={onAction} onLongPress={onOpenActions}>
+      {row}
+    </SwipeableChatRow>
   );
 }
 

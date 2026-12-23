@@ -9,6 +9,7 @@ the code departed from the epic's README.
 | HD-2 — Firefox, Safari, mobile browsers | Merged; CI runs the suite on five engines | #24 |
 | HD-3 — threat model, review, abuse limits | Merged; tests only, no runtime change | #25 |
 | HD-4 — observability and runbooks | Merged | #26 |
+| HD-5 — sign-in codes and limits before sign-in | In review | — |
 
 ## HD-1 — strict CSP, integrity and build provenance
 
@@ -230,3 +231,103 @@ stays on.
 
 **Not yet verified**: metric lines in the stage and prod logs, and the Query
 Builder queries against real data. Both need the merge to deploy.
+
+## HD-5 — sign-in codes expire and lock; limits that hold before sign-in
+
+From the audit of 2026-12-23. The rules below live in SQL statements and
+are tested against SQLite with every migration applied, not against an
+in-memory repository.
+
+**What shipped**
+
+- **Emailed codes** (`packages/db/src/identity/repository.ts`
+  `consumeLoginChallenge`): one conditional `UPDATE` touches the challenge
+  only while it is unused, unexpired and under five tries, and on that row
+  either consumes it (right code) or counts a wrong try. Migration
+  `340_identity_code_attempts` adds `identity_login_challenges.attempts`.
+  After five wrong tries the right code is refused too ("Too many wrong
+  codes. Ask for a new one", 422).
+- **Texted codes** (`packages/db/src/identity/phone.ts`,
+  `apps/identity-worker/src/services/phone.ts`): the challenge is created by
+  one `INSERT … SELECT … WHERE` that holds the resend timer, the per-number
+  windows and the per-address window; a try at a code is one conditional
+  `UPDATE` that counts a wrong code only while the challenge is live and
+  under its tries. The reads that used to decide now only choose the message.
+- **A daily budget for texts** across every number: `SMS_DAILY_BUDGET` on
+  identity-worker (1000 in every environment's template; 1000 when unset).
+  Past it, a request for a text answers 503 `sms_unavailable` and records a
+  `phone.challenge.refused` security event with outcome `daily_budget`.
+  Codes that are not texted (test numbers, debug delivery) are not held to it.
+- **Limits before sign-in** (`apps/api-edge/src/rate-limit.ts`):
+  - sign-in start/complete, phone start/verify, the OAuth routes and
+    `/v1/auth/methods` are counted on the client address whatever
+    `Authorization` header is sent, and that header is no longer forwarded to
+    identity on them;
+  - a client address is the IPv4 address or the /64 of an IPv6 one;
+  - per-target buckets, per ten minutes: 5 codes to one email, 5 to one
+    number, 10 tries at one challenge. The bucket's name is a hash;
+  - auth routes that take a bearer also count the client address (120/min);
+  - a bearer the edge has not seen resolve is counted per client address
+    (600/min) in `resolveActor`, before identity is asked;
+  - a sign-in body is at most 4 KiB.
+- **The Bot API** (`/bot<token>/<method>`) is limited per client address and
+  per bot (1200/min each, durable whether GET or POST), and refuses in the
+  Bot API's own shape (`error_code: 429`, `parameters.retry_after`).
+- **The idempotency store** (`apps/api-edge/src/idempotency.ts`): the key is
+  `idem:v2:<workspace>:<sha256(route, key, caller, body)>`; no bearer, or a
+  body over 1 MiB, means nothing is stored or replayed; a stored answer goes
+  back only while the bearer still resolves; 401 and 403 are never stored;
+  routes whose answer carries a credential are never stored
+  (`isCredentialRoute`: everything under `/v1/auth/`, bot creation and token
+  rotation, API keys, config secrets, device links, socket tickets, mesh
+  credentials, invitations, webhook endpoints). Entries under the old
+  `idem:v1:` prefix are no longer read and expire within a day.
+- **OAuth return targets** (`apps/identity-worker/src/oauth/config.ts`): in
+  prod, only `OAUTH_ALLOWED_CONSOLE_ORIGINS` and the native apps' own origins
+  (`https://localhost` for Android, `capacitor://localhost` for iOS, exact,
+  no port). A developer's localhost is accepted in every other environment.
+
+**Verified**
+
+- `tests/identity-worker/src/login-codes.test.ts` (18 tests, SQLite):
+  expiry to the millisecond, five tries, a hundred parallel wrong codes get
+  five tries between them, one text for twenty parallel requests, the
+  per-address limit under forty parallel numbers, the daily budget, the
+  return targets. The expiry tests fail when the `expires_at` condition is
+  taken out of the statement.
+- `tests/api-edge/src/hardening-preauth.test.ts` (28 tests): address keys,
+  each sign-in route under a different bearer per request, the /64 rule, each
+  per-target bucket from a fresh address per request, the unresolved-bearer
+  gate, the Bot API's two buckets and its refusal.
+- `tests/api-edge/src/idempotency-replay.test.ts` rewritten (38 tests) for
+  the caller and body binding, the statuses and routes that are never
+  stored, and a bearer that no longer resolves.
+- `tests/api-edge/src/hardening-limits.test.ts` holds §4 of the threat model
+  to the new constants.
+
+**Departures**
+
+- A locked emailed code answers 422 `precondition_failed`, like an expired
+  one, not 429: the console and the SDK already handle that code.
+- The daily budget counts every challenge of the last 24 hours, texted or
+  not; in prod every challenge is a text (test numbers are refused there).
+- Per-address counting of a made-up bearer on routes that need a session is
+  done where the bearer is resolved (a cache miss), not as a second bucket on
+  every request: a bucket per address on every request would throttle an
+  office or a mobile carrier behind one address.
+- `capacitor://localhost` is new on the return-target list; before, the iOS
+  app's origin was refused. Whether an OAuth round trip completes inside the
+  iOS shell has not been tried on a device.
+- Retrying a request to a credential route with the same Idempotency-Key now
+  executes it again (a second API key, a second invitation), since its answer
+  is never stored.
+
+**Not yet verified**
+
+- `orun validate` and `orun plan`: the CLI is not installed in the session
+  that built this.
+- The live limits on stage and prod (needs the merge), and the 340 migration
+  applying to D1.
+- Twilio is not configured in any environment, so the daily budget has only
+  run against the fake provider.
+

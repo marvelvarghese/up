@@ -34,6 +34,9 @@ export const PHONE_LIMITS = {
   perNumberDay: { count: 10, windowMs: 24 * 60 * 60 * 1000 },
   perIpHour: { count: 20, windowMs: 60 * 60 * 1000 },
 } as const;
+/** Texted codes a day across every number, unless SMS_DAILY_BUDGET says otherwise. */
+export const PHONE_DEFAULT_DAILY_BUDGET = 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const DISPLAY_NAME_MAX = 64;
 
@@ -87,6 +90,8 @@ export interface PhoneServiceDeps {
   ctx?: RequestContext;
   /** Six digits; injectable for tests. */
   generateCode?: () => string;
+  /** Texted codes allowed per day across every number. Defaults to PHONE_DEFAULT_DAILY_BUDGET. */
+  dailyBudget?: number;
 }
 
 /** Six digits, uniform: rejection sampling over 2^32 so 10^6 divides the range evenly. */
@@ -117,6 +122,7 @@ export function placeholderEmail(userUuid: string): string {
 export function createPhoneService(deps: PhoneServiceDeps) {
   const { repo, phones, now, ctx } = deps;
   const makeCode = deps.generateCode ?? generatePhoneCode;
+  const dailyBudget = deps.dailyBudget ?? PHONE_DEFAULT_DAILY_BUDGET;
 
   function event(eventType: string, outcome: string, extra: Record<string, unknown> = {}) {
     return repo.recordSecurityEvent({
@@ -194,21 +200,54 @@ export function createPhoneService(deps: PhoneServiceDeps) {
       return fail("sms_unavailable", "Texting codes isn't set up yet", 503);
     }
 
+    // The day's budget for texts, across every number: whatever else goes
+    // wrong, the provider's bill has a ceiling. Codes that are not texted
+    // (test numbers, debug delivery) are not held to it.
+    const budget = debugReturn ? null : { count: dailyBudget, since: new Date(at.getTime() - DAY_MS) };
+    if (budget) {
+      const texted = await phones.countSince(budget.since);
+      if (!texted.ok) return fail("internal_error", "Failed to count challenges", 500);
+      if (texted.value >= budget.count) {
+        await event("phone.challenge.refused", "daily_budget", { metadata: { purpose } });
+        return fail("sms_unavailable", "We can't text codes right now. Try again later", 503);
+      }
+    }
+
     const code = makeCode();
     const challengeUuid = generateChallengeId();
     const codeHash = await hashSha256(`${challengeUuid}:${code}`);
     const expiresAt = new Date(at.getTime() + PHONE_CODE_TTL_MS);
-    const created = await phones.createChallenge({
-      id: challengeUuid,
-      phoneE164: phone,
-      purpose,
-      userId: userUuid,
-      codeHash,
-      expiresAt,
-      ipHash,
-      createdAt: at,
-    });
+    // The checks above chose the message; this statement is the rule. It
+    // inserts only while every limit still has room, so requests that arrive
+    // together cannot each pass a count and then all be texted.
+    const created = await phones.createChallengeWithinLimits(
+      {
+        id: challengeUuid,
+        phoneE164: phone,
+        purpose,
+        userId: userUuid,
+        codeHash,
+        expiresAt,
+        ipHash,
+        createdAt: at,
+      },
+      {
+        resendSince: new Date(at.getTime() - PHONE_RESEND_AFTER_MS),
+        perNumber: [PHONE_LIMITS.perNumberShort, PHONE_LIMITS.perNumberDay].map((limit) => ({
+          count: limit.count,
+          since: new Date(at.getTime() - limit.windowMs),
+        })),
+        perIp: { count: PHONE_LIMITS.perIpHour.count, since: new Date(at.getTime() - PHONE_LIMITS.perIpHour.windowMs) },
+        global: budget,
+      },
+    );
     if (!created.ok) return fail("internal_error", "Failed to create the code", 500);
+    if (!created.value) {
+      await event("phone.challenge.refused", "rate_limited", { metadata: { purpose } });
+      return fail("rate_limited", "Wait a moment before asking for another code", 429, {
+        retryAfterSeconds: Math.ceil(PHONE_RESEND_AFTER_MS / 1000),
+      });
+    }
 
     if (!debugReturn) {
       const sent = await deps.sms!.send(phone, codeMessage(code, deps.webOtpHost));
@@ -239,20 +278,24 @@ export function createPhoneService(deps: PhoneServiceDeps) {
     if (!challengeUuid || typeof code !== "string" || !/^\d{6}$/.test(code)) {
       return fail("invalid_code", "That code isn't right", 400);
     }
-    const found = await phones.getChallenge(challengeUuid);
-    if (!found.ok) return fail("invalid_code", "That code isn't right", 400);
-    const challenge = found.value;
-    if (challenge.purpose !== purpose) return fail("invalid_code", "That code isn't right", 400);
-    if (challenge.consumedAt || challenge.expiresAt.getTime() <= now().getTime()) {
-      return fail("code_expired", "That code has expired. Ask for a new one", 410);
-    }
-    if (challenge.attempts >= PHONE_MAX_ATTEMPTS) {
+    // One statement takes the try: it counts a wrong code only while the
+    // challenge is live and under its tries, so parallel wrong codes cannot
+    // get past the cap between a read and a write.
+    const hash = await hashSha256(`${challengeUuid}:${code}`);
+    const tried = await phones.tryCode(challengeUuid, purpose, hash, now(), PHONE_MAX_ATTEMPTS);
+    if (!tried.ok) return fail("internal_error", "Failed to check the code", 500);
+    if (!tried.value) {
+      // No try was taken. Say why; this read decides nothing.
+      const found = await phones.getChallenge(challengeUuid);
+      if (!found.ok || found.value.purpose !== purpose) return fail("invalid_code", "That code isn't right", 400);
+      if (found.value.consumedAt || found.value.expiresAt.getTime() <= now().getTime()) {
+        return fail("code_expired", "That code has expired. Ask for a new one", 410);
+      }
       return fail("too_many_attempts", "Too many wrong codes. Ask for a new one", 429);
     }
-    const hash = await hashSha256(`${challengeUuid}:${code}`);
+    const challenge = tried.value;
     if (!timingSafeEqualHex(hash, challenge.codeHash)) {
-      const attempts = await phones.recordAttempt(challengeUuid);
-      const used = attempts.ok ? attempts.value : PHONE_MAX_ATTEMPTS;
+      const used = challenge.attempts;
       await event("phone.verify.failed", "invalid_code", { challengeId: challengeUuid });
       if (used >= PHONE_MAX_ATTEMPTS) return fail("too_many_attempts", "Too many wrong codes. Ask for a new one", 429);
       return fail("invalid_code", "That code isn't right", 400, { attemptsLeft: PHONE_MAX_ATTEMPTS - used });

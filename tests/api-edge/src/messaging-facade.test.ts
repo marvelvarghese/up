@@ -421,8 +421,10 @@ describe("api-edge messaging facade", () => {
       const { ns, keys } = rateLimiterNamespace();
       const { env } = makeEnv({ RATE_LIMITER_DO: ns });
       await handleMessagingRoute(req(PREKEY_COUNT, "GET", { bearer: "tok_reader" }), env, "req_test", PREKEY_COUNT);
-      // An ordinary read is limited in-isolate and never calls the Durable Object.
-      expect(keys).toHaveLength(0);
+      // An ordinary read is limited in-isolate: no bucket of its family is on
+      // the Durable Object. (The one durable count is the client address's,
+      // for a bearer this location has not seen resolve yet: HD-5.)
+      expect(keys.filter((k) => !k.startsWith("rl:v1:unresolved:"))).toHaveLength(0);
     });
   });
 });

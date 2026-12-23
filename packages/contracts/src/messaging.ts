@@ -369,6 +369,14 @@ export interface SendMessageRequest {
    * (typing indicators). An ephemeral envelope has no id and is never acked.
    */
   ephemeral?: boolean;
+  /**
+   * A note from one of the member's devices to their other devices only
+   * (up-flow FL-1: a chat deleted, pinned, archived or marked unread on one
+   * device). The envelopes must then name exactly the caller's OTHER active
+   * devices, nobody else gets anything, and no push is sent. Cannot be
+   * combined with `ephemeral`.
+   */
+  ownDevicesOnly?: boolean;
 }
 
 export interface SentEnvelope {

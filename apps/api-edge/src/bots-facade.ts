@@ -2,7 +2,7 @@ import type { Env } from "./env.js";
 import { errorResponse, withEdgeTimings } from "./http.js";
 import { replayOrExecute } from "./idempotency.js";
 import { resolveActor } from "./resolve-actor.js";
-import { enforceRateLimit, mergeRateLimitHeaders } from "./rate-limit.js";
+import { BOT_API_PER_BOT, enforceRateLimit, mergeRateLimitHeaders } from "./rate-limit.js";
 import { createTimings } from "@saas/contracts/timing";
 
 // Bots (up-bots BT-2), served by `apps/bots-worker`. Every route needs a
@@ -36,6 +36,21 @@ export async function handleBotApiRoute(request: Request, env: Env, requestId: s
   }
   const declared = Number(request.headers.get("content-length") ?? 0);
   if (declared > 65_536) return Response.json({ ok: false, error_code: 413, description: "Request Entity Too Large" }, { status: 413 });
+  // No session here, so the limit is on the caller's address and on the bot
+  // the path names (its number, the part of the token before the colon).
+  // Answered in the Bot API's own shape, as Telegram answers a flood.
+  const botNumber = /^\/bot(\d{9,10}):/.exec(pathname)?.[1] ?? "";
+  const gate = await enforceRateLimit(request, requestId, env, "bot_api", {
+    anonymous: true,
+    targets: [{ name: "bot_api", value: botNumber, limits: BOT_API_PER_BOT }],
+  });
+  if (gate.kind === "denied") {
+    const retry = Number(gate.response.headers.get("Retry-After") ?? 1);
+    return Response.json(
+      { ok: false, error_code: 429, description: `Too Many Requests: retry after ${retry}`, parameters: { retry_after: retry } },
+      { status: 429, headers: { "Retry-After": String(retry) } },
+    );
+  }
   if (!env.BOTS_WORKER) return Response.json({ ok: false, error_code: 503, description: "Service Unavailable" }, { status: 503 });
   const headers = new Headers({ "x-request-id": requestId });
   const type = request.headers.get("content-type");

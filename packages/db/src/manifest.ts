@@ -336,5 +336,14 @@ export const manifest: MigrationManifest = {
       description:
         "Tools and limits for bots (up-bots BT-7) — MCP connections restricted to allowed tools (server tokens wrapped), the numbers allowed to use a listed bot, per-person limits, blocks and reports",
     },
+    {
+      id: "340_identity_code_attempts",
+      context: "identity",
+      path: "340_identity_code_attempts/up.sql",
+      checksum:
+        "7afa32509756832f942cf0346deded1c81d686c591d94fba959a84bd18cc583d",
+      description:
+        "Sign-in codes that expire and lock (up-hardening HD-5) — a count of wrong tries on each emailed-code challenge, and an index for the daily budget of texted codes",
+    },
   ],
 };

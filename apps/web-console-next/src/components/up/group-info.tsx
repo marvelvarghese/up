@@ -14,6 +14,7 @@ import { personName, visiblePeople, type Person } from "@/lib/up/people";
 import { chatPath, workspacePath } from "@/lib/up/routes";
 import { MAX_GROUP_NAME_LENGTH, MAX_GROUP_PHOTO_BYTES } from "@/lib/up/wire";
 import { GroupAvatar, PersonAvatar } from "./avatar";
+import { ChatActionsSection } from "./flow/chat-row-actions";
 import { useMessenger } from "./messenger-provider";
 import { PhotoCropDialog, usePicturePicker } from "./photo-crop";
 import { usePeople, useWorkspace } from "./workspace-context";
@@ -322,6 +323,8 @@ export function GroupInfo({ conversation }: { conversation: ConversationRecord }
           })}
         </ul>
       </div>
+
+      <ChatActionsSection conversation={conversation} name={groupName} onDeleted={() => router.replace(workspacePath(org.slug))} />
 
       {!conversation.left && (
         <div className="px-5 py-4">

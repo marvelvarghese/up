@@ -29,6 +29,7 @@
  */
 
 import { AttachmentError, validateAttachmentRef, type AttachmentRef } from "./attachments";
+import { decodeChatSyncChange, type ChatSyncPayload } from "./flow/chat-sync";
 import { decodeAction, type ActionPayload } from "./actions/wire";
 
 export const WIRE_VERSION = 1;
@@ -186,6 +187,8 @@ export type WirePayload =
   | StatusViewPayload
   | SenderKeyPayload
   | GroupStatePayload
+  /** A note between one member's own devices (up-flow FL-1, `flow/chat-sync.ts`). */
+  | ChatSyncPayload
   | ActionPayload;
 export type DecodedPayload = WirePayload | UnknownPayload;
 
@@ -368,6 +371,11 @@ export function decodePayload(bytes: Uint8Array): DecodedPayload {
     }
     const event = decodeGroupEvent(r.event);
     return { ...base, kind: "group-state", revision: r.revision, name: r.name, photo, ...(event ? { event } : {}) };
+  }
+  if (r.kind === "chat-sync") {
+    // A change this client does not know (a newer device's) falls through to "unknown".
+    const change = decodeChatSyncChange(r.change);
+    if (change) return { ...base, kind: "chat-sync", change };
   }
   // The message actions' kinds (up-actions): actions/wire.ts.
   const action = decodeAction(r, base, (message) => {

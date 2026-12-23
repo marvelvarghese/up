@@ -1,0 +1,34 @@
+/**
+ * Every sentence the up-flow screens show, in one place and whole: no
+ * sentence is put together from pieces, so each can be translated as it
+ * stands (the "reach" lane will). A sentence that names something takes it
+ * as an argument.
+ */
+export const FLOW_STRINGS = {
+  pin: "Pin chat",
+  unpin: "Unpin chat",
+  mute: "Mute notifications",
+  unmute: "Unmute",
+  archive: "Archive chat",
+  unarchive: "Unarchive",
+  markUnread: "Mark as unread",
+  markRead: "Mark as read",
+  deleteChat: "Delete chat",
+  // The short labels under a swipe's icons.
+  swipePin: "Pin",
+  swipeUnpin: "Unpin",
+  swipeMute: "Mute",
+  swipeUnmute: "Unmute",
+  swipeArchive: "Archive",
+  swipeUnarchive: "Unarchive",
+  chatOptionsFor: (name: string) => `Chat options for ${name}`,
+  markedUnread: "Marked as unread",
+  chatActionsHeading: "Chat",
+  deleteTitle: "Delete this chat?",
+  deleteDirectBody: (name: string) =>
+    `Every message in this chat is removed from this device and your linked devices. ${name} keeps their copy.`,
+  deleteGroupBody: (name: string) =>
+    `Every message in “${name}” is removed from this device and your linked devices. You stay in the group, and the others keep their copies.`,
+  deleteConfirm: "Delete chat",
+  cancel: "Cancel",
+} as const;
