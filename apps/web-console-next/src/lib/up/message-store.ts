@@ -22,7 +22,7 @@ import type { DeviceListEntry, OfflinePackResponse, SendMessageRequest } from "@
 import type { MessageBackend, SealedRecord, SealedStore } from "./message-backend";
 import { attachmentLabel, type AttachmentRef } from "./attachments";
 import type { Receipts } from "./actions/receipts";
-import type { TextExtras } from "./actions/wire";
+import type { StoredExtras } from "./actions/wire";
 import type { GroupEvent, GroupPhoto, ReplyQuote, WirePayload } from "./wire";
 import { groupNoticePreview } from "./groups/notices";
 import type { GroupSettings } from "./groups/wire";
@@ -45,7 +45,7 @@ export type MessageKind =
   /** A call that was made, missed or declined (up-calls CL-2): a notice, worded from `call` when drawn. */
   | "call";
 
-export interface StoredMessage extends TextExtras {
+export interface StoredMessage extends StoredExtras {
   /** The client message id (text), or the envelope id (`env_…`) / a local id for notices. */
   id: string;
   conversationId: string;

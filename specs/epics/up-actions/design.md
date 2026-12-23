@@ -157,10 +157,7 @@ is sent (AC-6, defined by FL-2) is named in §8.
 - **AC-4 star.** See §5b.
 - **AC-5 message info.** See §5c.
 - **AC-6 mentions.** See §7.
-- **AC-7 polls.** A poll is a `text` with `poll`. A vote is `poll-vote` with
-  the voter's whole choice; each device keeps the latest vote per member (by
-  the vote envelope's `receivedAt`, so a late or repeated one cannot double
-  count) on the poll's stored message and tallies locally.
+- **AC-7 polls.** See §5d.
 - **AC-8 location, contact.** `text` with `location` or `contact`. The
   location card opens `geo:`/the platform's maps link; no tiles are fetched.
   `Permissions-Policy` changes from `geolocation=()` to `geolocation=(self)`;
@@ -281,6 +278,41 @@ is sent (AC-6, defined by FL-2) is named in §8.
   read yet" or "Read receipts off"; "left the group" where it applies. For
   an old-format message it says that only what has been reported since is
   shown. It updates while open.
+
+## 5d. AC-7: polls
+
+- **A poll is a message**: a `text` with
+  `poll: { question, options: string[2..12], multiple }`. Its body is the
+  same in plain text ("📊 question" and a line per option), which is what a
+  client that does not know polls shows and what the chat list previews.
+  A question is 1 to 300 characters; an option 1 to 100, each different
+  (ignoring case and surrounding spaces).
+- **A vote is its own encrypted message**, `{ kind: "poll-vote", pollId, options }`,
+  sent to everyone in the chat: the voter's WHOLE current choice as indexes
+  into the poll's options. Changing a vote is sending a new one; an empty
+  choice withdraws it.
+- **Each device tallies what it has received.** On the poll's stored message
+  it keeps `pollVotes: { [userId]: { options, at } }`, one line per voter,
+  where `at` is the vote's `sentAt` (the voter's own clock). A vote replaces
+  the voter's line only when it is newer than the line there, so a vote that
+  arrives twice, or late after a newer one, changes nothing, and nobody is
+  counted twice. A vote that does not fit the poll (an option it does not
+  have, two answers where one is allowed) or names a message that is not a
+  poll is acked and ignored. There is no server tally, and polls do not
+  close.
+- **What a vote does not do:** make a bubble, move the chat in the list, or
+  raise the unread count.
+- **Screens.** The composer's paperclip opens a short attach menu: "Photo or
+  file" (the picker it always opened) and "Poll". The poll dialog takes a
+  question, 2 to 12 options and "Allow several answers". In the bubble each
+  option is a button with its count and a bar; pressing one votes (or, if it
+  is already yours, takes it back); a line says how many people voted.
+- **With the other actions.** A poll cannot be edited or forwarded (its
+  votes would not follow it). Deleting it for everyone removes the poll and
+  its votes. It can be starred, replied to and reacted to like any message.
+- **Limits.** Two devices of one voter with clocks far apart can order that
+  voter's own votes wrongly. Someone who joins the group later has the poll
+  only if it was sent after they joined, and sees only the votes sent since.
 
 ## 6. The message store
 

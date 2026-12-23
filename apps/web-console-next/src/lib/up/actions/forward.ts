@@ -26,7 +26,8 @@ export function canCopy(message: StoredMessage): boolean {
  * names nothing on the server, and a forward would carry that.
  */
 export function canForward(message: StoredMessage): boolean {
-  if (!canCopy(message)) return false;
+  // A poll belongs to the chat it was asked in: its votes would not follow it.
+  if (!canCopy(message) || message.poll) return false;
   const waiting = message.status === "pending" || message.status === "failed" || message.status === "blocked";
   return !(message.attachment && message.mine && waiting);
 }
