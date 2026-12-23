@@ -7,12 +7,44 @@
  *   { v: 1, kind: "edit",   id, conversationId, sentAt, targetId, body }   (AC-1)
  *   { v: 1, kind: "delete", id, conversationId, sentAt, targetId }         (AC-2)
  *
+ * and the optional fields they add to a `text` payload, for things that are
+ * themselves messages (an older client shows the body):
+ *
+ *   forwarded: true      the message was passed on from another chat      (AC-3)
+ *
  * This file imports only types from ../wire.ts, which calls `decodeAction`
- * for the kinds it does not know itself.
+ * for the kinds it does not know itself and `decodeTextExtras` for a text.
  */
-import type { TextPayload } from "../wire";
+interface Base {
+  v: 1;
+  id: string;
+  conversationId: string;
+  sentAt: string;
+}
 
-type Base = Pick<TextPayload, "v" | "id" | "conversationId" | "sentAt">;
+/**
+ * What the actions add to a text message. The same fields are on the wire
+ * (`TextPayload`) and in the store (`StoredMessage`).
+ */
+export interface TextExtras {
+  /** Passed on from another chat: the bubble says "Forwarded" (AC-3). */
+  forwarded?: boolean;
+}
+
+/** Read the extras of a `text` payload; `fail` throws for a malformed one. */
+export function decodeTextExtras(r: Record<string, unknown>, fail: (message: string) => never): TextExtras {
+  const extras: TextExtras = {};
+  if (r.forwarded !== undefined && r.forwarded !== null) {
+    if (typeof r.forwarded !== "boolean") fail("bad forwarded");
+    if (r.forwarded) extras.forwarded = true;
+  }
+  return extras;
+}
+
+/** The extras of a payload or a stored message, to copy onto the other. */
+export function pickTextExtras(from: TextExtras): TextExtras {
+  return { ...(from.forwarded ? { forwarded: true } : {}) };
+}
 
 /** The same cap as a text message's body (../wire.ts `MAX_TEXT_LENGTH`). */
 const MAX_BODY_LENGTH = 16_000;
