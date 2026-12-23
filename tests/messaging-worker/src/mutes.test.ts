@@ -8,7 +8,7 @@ import type {
 } from "@saas/contracts/messaging";
 import { MUTE_LIMITS } from "@saas/contracts/messaging";
 import { createSqlExecutor } from "@saas/db/d1";
-import { createMessagingAccountRepository } from "@saas/db/messaging";
+import { createConversationMuteRepository, createMessagingAccountRepository } from "@saas/db/messaging";
 import { applyRetention } from "@saas/db/retention";
 import {
   ALICE,
@@ -227,5 +227,39 @@ describe("muted conversations (FL-2)", () => {
       await executor.dispose();
     }
     expect(rows().map((row) => row.user_id)).toEqual([CAROL]);
+  });
+  it("a group with more members than D1 takes bound parameters (100): the muted ones are still found", async () => {
+    // Bob mutes through the API; 149 more members of a large group muted it too, half of them only until an hour ago.
+    expect((await h.call("PUT", mutePath(group), BOB, { until: "forever" })).status).toBe(200);
+    const bobs = rows()[0]!;
+    const now = new Date();
+    const past = new Date(now.getTime() - 3600_000).toISOString();
+    const members = Array.from({ length: 149 }, (_, n) => `usr_${String(n).padStart(32, "0")}`);
+    const insert = h.database.db.prepare(
+      "INSERT INTO messaging_conversation_mutes (conversation_id, user_id, org_id, muted_until, updated_at) VALUES (?, ?, ?, ?, ?)",
+    );
+    members.forEach((userId, n) => insert.run(String(bobs.conversation_id), userId, String(bobs.org_id), n % 2 === 0 ? null : past, now.toISOString()));
+
+    // D1's limit, which the test database does not have of its own.
+    let most = 0;
+    const real = createSqlExecutor(h.database.binding);
+    const limited = {
+      ...real,
+      execute: ((sql: string, params: unknown[] = []) => {
+        most = Math.max(most, params.length);
+        if (params.length > 100) throw new Error("too many SQL variables");
+        return real.execute(sql, params as never);
+      }) as typeof real.execute,
+    };
+    // Asked about 150 members: Bob, 148 of the others, and one who muted nothing.
+    const asked = [BOB, ...members.slice(0, 148), CAROL];
+    const result = await createConversationMuteRepository(limited).mutedMembers(String(bobs.org_id), String(bobs.conversation_id), asked, now);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(most).toBeLessThanOrEqual(100);
+    const expected = [BOB, ...members.slice(0, 148).filter((_, n) => n % 2 === 0)].sort();
+    expect([...result.value].sort()).toEqual(expected);
+    // Not asked about, so not answered: the 149th member, muted though they are.
+    expect(result.value.has(members[148]!)).toBe(false);
   });
 });

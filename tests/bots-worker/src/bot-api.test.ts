@@ -8,7 +8,7 @@
  */
 import type { DatabaseSync } from "node:sqlite";
 import { route } from "@bots-worker/router";
-import { BotChat, BotInbox } from "@bots-worker/objects";
+import { BotChat, BotInbox, WEBHOOK_RUN_MAX } from "@bots-worker/objects";
 import { webhookProblem } from "@bots-worker/handlers/bot-api";
 import type { Env } from "@bots-worker/env";
 import { FakeNamespace, d1, migrated } from "./harness";
@@ -20,7 +20,7 @@ let db: DatabaseSync;
 let chats: FakeNamespace<BotChat>;
 let inboxes: FakeNamespace<BotInbox>;
 let env: Env;
-let deliveries: { url: string; headers: Record<string, string>; body: any }[];
+let deliveries: { url: string; headers: Record<string, string>; body: any; timed: boolean }[];
 let webhookStatus: number;
 
 beforeEach(() => {
@@ -31,7 +31,12 @@ beforeEach(() => {
   inboxes = new FakeNamespace(
     (state) =>
       new BotInbox(state, undefined, async (url, init) => {
-        deliveries.push({ url, headers: Object.fromEntries(new Headers(init.headers).entries()), body: JSON.parse(init.body as string) });
+        deliveries.push({
+          url,
+          headers: Object.fromEntries(new Headers(init.headers).entries()),
+          body: JSON.parse(init.body as string),
+          timed: init.signal instanceof AbortSignal,
+        });
         return new Response("", { status: webhookStatus });
       }),
   );
@@ -458,6 +463,40 @@ describe("the Bot API (BT-4)", () => {
       webhookStatus = 200;
       await inboxes.instance(uuid).alarm();
       expect(deliveries.slice(1).map((d) => d.body.message.text)).toEqual(["/start", "second"]);
+      expect((await api(token, "getWebhookInfo")).json.result.pending_update_count).toBe(0);
+    });
+
+    it("HD-9: delivers from the object's alarm, never inside the request that brought the update", async () => {
+      const { bot, token } = await setup();
+      const uuid = bot.id.slice(4).replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5");
+      inboxes.autoAlarms = false;
+      await api(token, "setWebhook", { url: "https://bot.example.com/hook" });
+      await person("POST", `/v1/bots/chats/${bot.id}/messages`, ASHA, { text: "hi" });
+      // Both requests have answered; nothing has been sent yet, and a run is due.
+      expect(deliveries).toHaveLength(0);
+      expect(inboxes.alarms.get(uuid)).toBeLessThanOrEqual(Date.now());
+
+      expect(await inboxes.runDue(uuid, true)).toBe(1);
+      expect(deliveries.map((d) => d.body.message.text)).toEqual(["/start", "hi"]);
+      // Each call carries a deadline.
+      expect(deliveries.every((d) => d.timed)).toBe(true);
+      expect(inboxes.alarms.get(uuid) ?? null).toBeNull();
+    });
+
+    it("HD-9: one run sends a bounded number, in order, and leaves the rest to the next", async () => {
+      const { bot, token } = await setup();
+      const uuid = bot.id.slice(4).replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5");
+      inboxes.autoAlarms = false;
+      await api(token, "setWebhook", { url: "https://bot.example.com/hook", drop_pending_updates: true });
+      const inbox = inboxes.get(inboxes.idFromName(uuid));
+      for (let i = 0; i < WEBHOOK_RUN_MAX + 5; i++) {
+        await inbox.fetch("https://bot-inbox.internal/push", { method: "POST", body: JSON.stringify({ update: { n: i } }) });
+      }
+      await inboxes.instance(uuid).alarm();
+      expect(deliveries.map((d) => d.body.n)).toEqual(Array.from({ length: WEBHOOK_RUN_MAX }, (_, i) => i));
+      expect(inboxes.alarms.get(uuid)).toBeLessThanOrEqual(Date.now());
+      await inboxes.runDue(uuid, true);
+      expect(deliveries.map((d) => d.body.n)).toEqual(Array.from({ length: WEBHOOK_RUN_MAX + 5 }, (_, i) => i));
       expect((await api(token, "getWebhookInfo")).json.result.pending_update_count).toBe(0);
     });
 

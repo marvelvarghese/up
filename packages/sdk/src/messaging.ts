@@ -42,6 +42,7 @@ import {
   type ListConversationMutesResponse,
   type PutConversationMuteRequest,
   type PutConversationMuteResponse,
+  type UpdateConversationRolesRequest,
   type MeshBridgeResponse,
 } from "@saas/contracts/messaging";
 
@@ -452,6 +453,14 @@ export class MessagingClient {
   putConversationMute(orgId: string, conversationId: string, body: PutConversationMuteRequest, opts: RequestOptions = {}): Promise<PutConversationMuteResponse> {
     return this.transport.request<PutConversationMuteResponse>(
       { method: "PUT", path: `${base(orgId)}/conversations/${encodeURIComponent(conversationId)}/mute`, body },
+      opts,
+    );
+  }
+
+  /** PUT /v1/organizations/:orgId/conversations/:conversationId/roles (up-groups GR-1): an admin makes members admins, or admins members; `409 last_admin` if none would be left. */
+  updateConversationRoles(orgId: string, conversationId: string, body: UpdateConversationRolesRequest, opts: RequestOptions = {}): Promise<ConversationResponse> {
+    return this.transport.request<ConversationResponse>(
+      { method: "PUT", path: `${base(orgId)}/conversations/${encodeURIComponent(conversationId)}/roles`, body },
       opts,
     );
   }

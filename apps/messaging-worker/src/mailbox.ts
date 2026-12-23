@@ -16,7 +16,9 @@ import type { EphemeralEnvelope, MailboxServerFrame, ReceivedEnvelope } from "@s
 // recipient device's Mailbox, which
 //   - stores the envelope in its own SQLite database,
 //   - pushes it down the device's WebSocket if one is open,
-//   - sends everything still stored, oldest first, when a socket opens,
+//   - sends what is stored, oldest first, when a socket opens: a page at a
+//     time, the next page as the device acknowledges the last (HD-9),
+//   - keeps each sender to a share of its space (HD-9),
 //   - deletes an envelope when the device acks it,
 //   - drops anything older than thirty days from an alarm.
 //
@@ -126,6 +128,19 @@ interface EnvelopeRow extends Record<string, SqlStorageValue> {
 interface SocketAttachment {
   deviceId: string;
   connectedAt: number;
+  /** The id of the last envelope sent down this socket; "" before the first. */
+  sentThrough?: string;
+}
+
+/** Worker-to-mailbox: may this device, as a sender, have `count` more packets bridged this minute? */
+export interface SpendRequest {
+  count: number;
+  limit: number;
+  windowSec: number;
+}
+
+export interface SpendResponse {
+  allowed: boolean;
 }
 
 // ── Bytes ───────────────────────────────────────────────────
@@ -203,6 +218,14 @@ export class Mailbox {
       received_at           INTEGER NOT NULL
     )`);
     this.sql.exec("CREATE INDEX IF NOT EXISTS envelopes_received_at_idx ON envelopes (received_at)");
+    // HD-9: each envelope's size, for the byte caps, and an index that answers
+    // "how much has this sender waiting here" without reading a ciphertext.
+    const columns = this.sql.exec<{ name: string }>("SELECT name FROM pragma_table_info('envelopes')").toArray();
+    if (!columns.some((column) => column.name === "size")) {
+      this.sql.exec("ALTER TABLE envelopes ADD COLUMN size INTEGER NOT NULL DEFAULT 0");
+      this.sql.exec("UPDATE envelopes SET size = length(ciphertext)");
+    }
+    this.sql.exec("CREATE INDEX IF NOT EXISTS envelopes_sender_idx ON envelopes (sender_user_id, id, size)");
     // A ticket is kept as its hash, bound to who asked for it, until it is
     // used once or expires.
     this.sql.exec(`CREATE TABLE IF NOT EXISTS tickets (
@@ -264,6 +287,8 @@ export class Mailbox {
         return json({ acked: this.ack((body as AckRequest).ids) } satisfies AckResponse);
       case "/tickets":
         return this.storeTicket(body as StoreTicketRequest);
+      case "/spend":
+        return this.spend(body as SpendRequest);
       default:
         return refused(404, "not_found");
     }
@@ -303,46 +328,101 @@ export class Mailbox {
     if (input.sendKey) {
       this.sql.exec("INSERT INTO send_keys (key, envelope_id, at) VALUES (?, ?, ?)", input.sendKey, `env_${id}`, Date.now());
     }
+    const bytes = base64ToBytes(input.ciphertext);
     this.sql.exec(
       `INSERT INTO envelopes
-         (id, conversation_id, sender_user_id, sender_device_id, sender_device_number, type, ciphertext, received_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+         (id, conversation_id, sender_user_id, sender_device_id, sender_device_number, type, ciphertext, received_at, size)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       id,
       input.conversationId,
       input.senderUserId,
       input.senderDeviceId,
       input.senderDeviceNumber,
       input.type,
-      base64ToBytes(input.ciphertext),
+      bytes,
       input.sentAt,
+      bytes.byteLength,
     );
-    // Bounded: past the cap the oldest go first, the newest are kept.
-    this.sql.exec(
-      "DELETE FROM envelopes WHERE id IN (SELECT id FROM envelopes ORDER BY id DESC LIMIT -1 OFFSET ?)",
-      MESSAGING_LIMITS.maxPendingEnvelopesPerMailbox,
-    );
+    this.enforceCaps(input.senderUserId);
 
     // Stored first, pushed second: if the push fails or nobody is connected,
-    // the envelope is still there for the next connection.
-    const pushed = this.push({
-      v: MAILBOX_FRAME_VERSION,
-      type: "envelope",
-      envelope: {
-        id: `env_${id}`,
-        conversationId: input.conversationId,
-        senderUserId: input.senderUserId,
-        senderDeviceId: input.senderDeviceId,
-        senderDeviceNumber: input.senderDeviceNumber,
-        type: input.type,
-        ciphertext: input.ciphertext,
-        receivedAt: new Date(input.sentAt).toISOString(),
-      },
-    });
+    // the envelope is still there for the next connection. It goes down a
+    // socket now only if that socket has been sent everything before it;
+    // otherwise it waits its turn in the backlog.
+    const pushed = this.pumpAll(id);
 
     if ((await this.state.storage.getAlarm()) === null) {
       await this.state.storage.setAlarm(input.sentAt + RETENTION_MS);
     }
     return json({ id: `env_${id}`, deliveredLive: pushed > 0 } satisfies DeliverResponse);
+  }
+
+  /**
+   * The caps (HD-9), after a store. First the sender's own share, by count
+   * and by bytes: past it THEIR oldest go, so a member who floods a mailbox
+   * loses their own mail and nobody else's. Then the mailbox as a whole: past
+   * it the oldest go, whoever sent them. The newest are always kept.
+   */
+  private enforceCaps(senderUserId: string): void {
+    this.sql.exec(
+      `DELETE FROM envelopes WHERE id IN (
+         SELECT id FROM envelopes WHERE sender_user_id = ? ORDER BY id DESC LIMIT -1 OFFSET ?)`,
+      senderUserId,
+      MESSAGING_LIMITS.maxPendingEnvelopesPerSender,
+    );
+    this.trimBytes("WHERE sender_user_id = ?", [senderUserId], MESSAGING_LIMITS.maxPendingBytesPerSender);
+    this.sql.exec(
+      "DELETE FROM envelopes WHERE id IN (SELECT id FROM envelopes ORDER BY id DESC LIMIT -1 OFFSET ?)",
+      MESSAGING_LIMITS.maxPendingEnvelopesPerMailbox,
+    );
+    this.trimBytes("", [], MESSAGING_LIMITS.maxPendingBytesPerMailbox);
+  }
+
+  /** Drop the oldest envelopes of `scope` until what is left is within `maxBytes`. */
+  private trimBytes(scope: string, bindings: unknown[], maxBytes: number): void {
+    const total = Number(this.sql.exec<{ n: number | null }>(`SELECT SUM(size) AS n FROM envelopes ${scope}`, ...bindings).one().n ?? 0);
+    if (total <= maxBytes) return;
+    // Newest first, keep while the running total fits; everything older goes.
+    let kept = 0;
+    let cut: string | null = null;
+    for (const row of this.sql.exec<{ id: string; size: number }>(`SELECT id, size FROM envelopes ${scope} ORDER BY id DESC`, ...bindings)) {
+      kept += Number(row.size);
+      if (kept > maxBytes) {
+        cut = row.id;
+        break;
+      }
+    }
+    if (cut === null) return;
+    this.sql.exec(`DELETE FROM envelopes ${scope ? `${scope} AND` : "WHERE"} id <= ?`, ...bindings, cut);
+  }
+
+  /**
+   * The bridge budget of this device as a SENDER (HD-9): a token bucket kept
+   * with the mailbox, so it holds whoever carries the packets and whichever
+   * Worker instance asks. All or nothing: `count` packets are allowed
+   * together or not at all.
+   */
+  private spend(input: SpendRequest): Response {
+    if (this.revoked) return refused(410, "revoked");
+    const { count, limit, windowSec } = input;
+    if (!Number.isInteger(count) || count < 1 || !(limit > 0) || !(windowSec > 0)) return refused(400, "invalid_request");
+    const now = Date.now() / 1000;
+    let tokens = limit;
+    let at = now;
+    try {
+      const saved = JSON.parse(this.readState("bridge_bucket") ?? "null") as { t?: unknown; r?: unknown } | null;
+      if (saved && typeof saved.t === "number" && typeof saved.r === "number") {
+        tokens = saved.t;
+        at = saved.r;
+      }
+    } catch {
+      // A bucket that cannot be read starts full.
+    }
+    tokens = Math.min(limit, tokens + Math.max(0, now - at) * (limit / windowSec));
+    const allowed = tokens >= count;
+    if (allowed) tokens -= count;
+    this.writeState("bridge_bucket", JSON.stringify({ t: tokens, r: now }));
+    return json({ allowed } satisfies SpendResponse);
   }
 
   /**
@@ -366,6 +446,46 @@ export class Mailbox {
 
   private openSockets(): WebSocket[] {
     return this.state.getWebSockets().filter((socket) => socket.readyState === WS_OPEN);
+  }
+
+  /**
+   * Send a socket the next envelopes it has not been sent, oldest first, while
+   * fewer than a page of what it WAS sent is still unacknowledged (HD-9). So a
+   * device that reconnects to a long backlog gets a page, and each further
+   * page as it acknowledges the one before, instead of everything in one go.
+   * Returns the id of the last envelope this socket has now been sent.
+   */
+  private pump(socket: WebSocket): string {
+    const attachment = (socket.deserializeAttachment() as SocketAttachment | null) ?? { deviceId: "", connectedAt: Date.now() };
+    let sentThrough = attachment.sentThrough ?? "";
+    const outstanding = sentThrough
+      ? Number(this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM envelopes WHERE id <= ?", sentThrough).one().n)
+      : 0;
+    const room = MESSAGING_LIMITS.backlogPageSize - outstanding;
+    if (room <= 0) return sentThrough;
+    let sent = 0;
+    for (const row of this.sql.exec<EnvelopeRow>("SELECT * FROM envelopes WHERE id > ? ORDER BY id LIMIT ?", sentThrough, room)) {
+      try {
+        socket.send(JSON.stringify({ v: MAILBOX_FRAME_VERSION, type: "envelope", envelope: toReceived(row) } satisfies MailboxServerFrame));
+      } catch {
+        // The socket is gone; what was not sent stays stored for the next one.
+        break;
+      }
+      sentThrough = row.id;
+      sent += 1;
+    }
+    if (sent > 0) socket.serializeAttachment({ ...attachment, sentThrough } satisfies SocketAttachment);
+    return sentThrough;
+  }
+
+  /** `pump` every open socket; how many of them have now been sent envelope `id`. */
+  private pumpAll(id?: string): number {
+    let reached = 0;
+    for (const socket of this.openSockets()) {
+      const sentThrough = this.pump(socket);
+      if (id !== undefined && sentThrough >= id) reached += 1;
+    }
+    return reached;
   }
 
   /** Send a frame to the device's socket, if it has one. Never throws. */
@@ -401,6 +521,8 @@ export class Mailbox {
         JSON.stringify(wanted),
       )
       .toArray();
+    // Room for the next page of a backlog, on whichever socket was waiting.
+    if (gone.length > 0) this.pumpAll();
     if (gone.length > 0) {
       // Delivery health (HD-4): how long envelopes waited between the send
       // and the device's acknowledgement. Counts and durations only.
@@ -485,9 +607,10 @@ export class Mailbox {
     this.state.acceptWebSocket(server);
     server.serializeAttachment({ deviceId, connectedAt: Date.now() } satisfies SocketAttachment);
 
-    // Everything still stored, oldest first, before anything that arrives
-    // later. No other event can run between these sends, so a delivery that
-    // lands during a reconnect is pushed after the backlog, never inside it.
+    // What is stored, oldest first, before anything that arrives later: the
+    // first page now, the rest as the device acknowledges (`pump`). A
+    // delivery that lands meanwhile is stored and takes its turn after the
+    // backlog, never inside it.
     const backlog = this.sql
       .exec<{ n: number; oldest: number | null }>("SELECT COUNT(*) AS n, MIN(received_at) AS oldest FROM envelopes")
       .one();
@@ -498,9 +621,7 @@ export class Mailbox {
       oldest_seconds: backlog.oldest === null ? 0 : Math.max(0, (Date.now() - Number(backlog.oldest)) / 1000),
     });
     this.sendTo(server, { v: MAILBOX_FRAME_VERSION, type: "hello", deviceId, pending });
-    for (const row of this.sql.exec<EnvelopeRow>("SELECT * FROM envelopes ORDER BY id")) {
-      this.sendTo(server, { v: MAILBOX_FRAME_VERSION, type: "envelope", envelope: toReceived(row) });
-    }
+    this.pump(server);
 
     return new Response(null, {
       status: 101,

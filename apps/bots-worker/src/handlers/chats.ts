@@ -11,7 +11,7 @@
 // Every message and button press becomes an update in the bot's inbox, in
 // Telegram's shape, for the bot's code (BT-4) or its AI (BT-6).
 
-import type { Bot, BotsRepository, BotChatRow, BotChatStatePatch } from "@saas/db/bots";
+import { DEFAULT_BOT_LIMITS, type Bot, type BotsRepository, type BotChatRow, type BotChatStatePatch } from "@saas/db/bots";
 import {
   BOT_CHAT_LIMITS,
   botPhotoPath,
@@ -220,7 +220,8 @@ async function deliverFromPerson(
       sender: "user",
       text,
       ...(replyTo ? { replyTo } : {}),
-      ...(limits.ok && bot.ownerUserId !== actor.subjectId ? { limits: limits.value } : {}),
+      // If the bot's own limits cannot be read, the defaults hold rather than none.
+      ...(bot.ownerUserId !== actor.subjectId ? { limits: limits.ok ? limits.value : DEFAULT_BOT_LIMITS } : {}),
     }),
   });
   if (appended.status === 429) return { limited: ((await appended.json()) as { retryAfter: number }).retryAfter };

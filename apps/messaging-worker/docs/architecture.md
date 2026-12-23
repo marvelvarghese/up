@@ -215,7 +215,7 @@ a group of everyone (one request, one Mailbox call per member device, at most
 ## Events
 
 `device.registered`, `device.revoked`, `conversation.created`,
-`conversation.member_added` and `conversation.member_removed` (never a Status
+`conversation.member_added`, `conversation.member_removed` and `conversation.roles_changed` (up-groups GR-1: the ids whose role changed) (never a Status
 event) are appended to
 the events tables with an audit entry (category `messaging`). The payload
 holds ids, kinds, counts and flags; never a key, never a message. The append

@@ -354,6 +354,32 @@ export function validateUpdateMembers(body: unknown): Validated<ValidUpdateMembe
   return { ok: true, value: { add, remove } };
 }
 
+export interface ValidUpdateRoles {
+  promote: string[];
+  demote: string[];
+}
+
+/** up-groups GR-1. Shape only: whether the ids are members of the group is the repository's question. */
+export function validateUpdateRoles(body: unknown): Validated<ValidUpdateRoles> {
+  if (!isPlainObject(body)) return { ok: false, fields: { body: ["Request body must be a JSON object"] } };
+  const c = new Collector();
+  for (const key of Object.keys(body)) {
+    if (key !== "promote" && key !== "demote") c.add(key, "Unknown field");
+  }
+  const promote =
+    body.promote === undefined ? [] : parseSubjectIds(c, "promote", body.promote, MESSAGING_LIMITS.maxConversationMembers);
+  const demote =
+    body.demote === undefined ? [] : parseSubjectIds(c, "demote", body.demote, MESSAGING_LIMITS.maxConversationMembers);
+  if (!c.empty) return { ok: false, fields: c.fields };
+  if (promote.length === 0 && demote.length === 0) {
+    return { ok: false, fields: { body: ["Provide promote or demote"] } };
+  }
+  if (promote.some((id) => demote.includes(id))) {
+    return { ok: false, fields: { body: ["A member id cannot be in both promote and demote"] } };
+  }
+  return { ok: true, value: { promote, demote } };
+}
+
 // ── Sending ─────────────────────────────────────────────────
 
 /** A send's body may be this large; every other route keeps `MAX_BODY_BYTES`. */

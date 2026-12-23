@@ -406,6 +406,134 @@ describe("the Mailbox", () => {
     });
   });
 
+  // ── One sender's share, bytes, and pages (HD-9) ───────────
+
+  describe("HD-9: the mailbox's shares", () => {
+    /** Put `n` stored envelopes from `sender` straight into Bob's mailbox, each recorded as `size` bytes. */
+    function stock(sender: string, n: number, size = 1): string[] {
+      const object = h.mailbox(bob);
+      const last = object.db.prepare("SELECT value FROM mailbox_state WHERE key = 'last_envelope_id'").get() as { value: string } | undefined;
+      let next = last ? BigInt(`0x${last.value}`) : BigInt(`0x${Date.now().toString(16).padStart(12, "0")}${"0".repeat(20)}`);
+      const insert = object.db.prepare(
+        `INSERT INTO envelopes (id, conversation_id, sender_user_id, sender_device_id, sender_device_number, type, ciphertext, received_at, size)
+         VALUES (?, 'cnv', ?, 'dev', 1, 1, x'00', ?, ?)`,
+      );
+      const ids: string[] = [];
+      object.db.exec("BEGIN");
+      for (let i = 0; i < n; i++) {
+        next += 1n;
+        const id = next.toString(16).padStart(32, "0");
+        insert.run(id, sender, Date.now(), size);
+        ids.push(`env_${id}`);
+      }
+      object.db.exec("COMMIT");
+      object.db
+        .prepare("INSERT INTO mailbox_state (key, value) VALUES ('last_envelope_id', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value")
+        .run(next.toString(16).padStart(32, "0"));
+      return ids;
+    }
+
+    it("past one sender's share, drops that sender's oldest and nobody else's", async () => {
+      const object = h.mailbox(bob);
+      await say("so the mailbox exists");
+      const others = stock("usr_someone_else", 40);
+      const mine = stock(ALICE, MESSAGING_LIMITS.maxPendingEnvelopesPerSender - 1);
+      expect(object.count("envelopes", `sender_user_id = '${ALICE}'`)).toBe(MESSAGING_LIMITS.maxPendingEnvelopesPerSender);
+
+      const newest = await say("one more");
+      const second = await say("and another");
+      expect(object.count("envelopes", `sender_user_id = '${ALICE}'`)).toBe(MESSAGING_LIMITS.maxPendingEnvelopesPerSender);
+      expect(object.count("envelopes", "sender_user_id = 'usr_someone_else'")).toBe(others.length);
+      // The two oldest of the sender's own went; the newest stayed.
+      expect(object.count("envelopes", `id = '${mine[0]!.slice(4)}'`)).toBe(0);
+      expect(object.count("envelopes", `id = '${mine[1]!.slice(4)}'`)).toBe(1);
+      expect(object.count("envelopes", `id IN ('${newest.slice(4)}', '${second.slice(4)}')`)).toBe(2);
+    });
+
+    it("holds one sender to a share of the bytes, and the mailbox to a total", async () => {
+      const object = h.mailbox(bob);
+      await say("so the mailbox exists");
+      const MIB = 1024 * 1024;
+      const others = stock("usr_someone_else", 3, MIB);
+      const perSender = MESSAGING_LIMITS.maxPendingBytesPerSender / MIB;
+      const mine = stock(ALICE, perSender, MIB);
+
+      await say("tips the sender over");
+      // Oldest of the sender's own first (the first `say`, then the megabytes) until the rest fits.
+      expect(object.count("envelopes", `id = '${mine[0]!.slice(4)}'`)).toBe(0);
+      expect(object.count("envelopes", `id = '${mine[1]!.slice(4)}'`)).toBe(1);
+      expect(object.count("envelopes", "sender_user_id = 'usr_someone_else'")).toBe(others.length);
+      const bytes = (where: string) =>
+        Number((object.db.prepare(`SELECT COALESCE(SUM(size), 0) AS n FROM envelopes WHERE ${where}`).get() as { n: number }).n);
+      expect(bytes(`sender_user_id = '${ALICE}'`)).toBeLessThanOrEqual(MESSAGING_LIMITS.maxPendingBytesPerSender);
+
+      // Many senders, each within their share, still cannot take the mailbox past its total.
+      const total = MESSAGING_LIMITS.maxPendingBytesPerMailbox / MIB;
+      for (let i = 0; i < total / 4 + 1; i++) stock(`usr_crowd_${i}`, 4, MIB);
+      await say("tips the mailbox over");
+      expect(bytes("1 = 1")).toBeLessThanOrEqual(MESSAGING_LIMITS.maxPendingBytesPerMailbox);
+      expect(object.count("envelopes", "sender_user_id = 'usr_someone_else'")).toBe(0);
+      expect(texts(envelopesIn(await connect(h, BOB, bob))).at(-1)).toBe("tips the mailbox over");
+    }, 60_000);
+
+    it("records each envelope's size as the bytes it stored", async () => {
+      await say("12345");
+      const [row] = h.mailbox(bob).dump().envelopes!;
+      expect(Number(row!.size)).toBe(5);
+    });
+
+    it("sends a long backlog a page at a time, the next as the device acknowledges", async () => {
+      const page = MESSAGING_LIMITS.backlogPageSize;
+      await say("first of all");
+      const stocked = stock("usr_someone_else", page * 2 + 99);
+      const total = stocked.length + 1;
+
+      const socket = await connect(h, BOB, bob);
+      expect(socket.frames<MailboxServerFrame>()[0]).toMatchObject({ type: "hello", pending: total });
+      expect(envelopesIn(socket)).toHaveLength(page);
+
+      // A message that arrives meanwhile is stored and waits its turn: nothing is sent out of order.
+      const live = await say("live, behind the backlog");
+      expect(envelopesIn(socket)).toHaveLength(page);
+
+      // Acknowledge 100: exactly 100 more arrive.
+      const ack = (ids: string[]) => socket.send(JSON.stringify({ v: 1, type: "ack", ids }));
+      ack(envelopesIn(socket).slice(0, 100).map((e) => e.id));
+      expect(envelopesIn(socket)).toHaveLength(page + 100);
+
+      // Acknowledge whatever has arrived until nothing is left: everything came once, in order, the live one last.
+      for (let round = 0; round < 20 && h.mailbox(bob).count("envelopes") > 0; round++) {
+        const seen = envelopesIn(socket).map((e) => e.id);
+        for (let i = 0; i < seen.length; i += MESSAGING_LIMITS.maxAckIds) ack(seen.slice(i, i + MESSAGING_LIMITS.maxAckIds));
+      }
+      const ids = envelopesIn(socket).map((e) => e.id);
+      expect(ids).toHaveLength(total + 1);
+      expect(new Set(ids).size).toBe(total + 1);
+      expect([...ids].sort()).toEqual(ids);
+      expect(ids.at(-1)).toBe(live);
+      expect(h.mailbox(bob).count("envelopes")).toBe(0);
+
+      // Caught up: the next message is pushed at once.
+      const after = await say("live again");
+      expect(envelopesIn(socket).at(-1)!.id).toBe(after);
+    }, 60_000);
+
+    it("starts a new connection from the oldest unacknowledged envelope again", async () => {
+      const page = MESSAGING_LIMITS.backlogPageSize;
+      await say("first of all");
+      stock("usr_someone_else", page + 10);
+      const first = await connect(h, BOB, bob);
+      const got = envelopesIn(first).map((e) => e.id);
+      first.send(JSON.stringify({ v: 1, type: "ack", ids: got.slice(0, 5) }));
+      first.close();
+
+      const second = await connect(h, BOB, bob);
+      expect(second.frames<MailboxServerFrame>()[0]).toMatchObject({ pending: page + 6 });
+      expect(envelopesIn(second)).toHaveLength(page);
+      expect(envelopesIn(second)[0]!.id).toBe(got[5]);
+    });
+  });
+
   // ── The socket's lock ─────────────────────────────────────
 
   describe("socket tickets", () => {

@@ -21,8 +21,10 @@
 import type { DeviceListEntry, OfflinePackResponse, SendMessageRequest } from "@saas/contracts/messaging";
 import type { MessageBackend, SealedRecord, SealedStore } from "./message-backend";
 import { attachmentLabel, type AttachmentRef } from "./attachments";
+import type { Receipts } from "./actions/receipts";
 import type { TextExtras } from "./actions/wire";
-import type { GroupPhoto, ReplyQuote, WirePayload } from "./wire";
+import type { GroupEvent, GroupPhoto, ReplyQuote, WirePayload } from "./wire";
+import { groupNoticePreview } from "./groups/notices";
 import type { MeshPreference } from "./mesh/mesh-preference";
 import type { CallNotice } from "./calls/notice";
 
@@ -54,8 +56,20 @@ export interface StoredMessage extends TextExtras {
   body?: string;
   /** The time shown in the bubble. ISO 8601. */
   sentAt: string;
-  /** Own messages only. */
+  /** Own messages only. From AC-5 it is worked out from `receipts` (actions/receipts.ts). */
   status?: MessageStatus;
+  /**
+   * Own messages only (up-actions AC-5): when each recipient said they have
+   * it and have read it. With `format: 2` there is a line for everyone it
+   * was sent to, from the start; without, only for receipts seen since.
+   */
+  receipts?: Receipts;
+  /**
+   * The stored format of an own message. 2 (AC-5): `receipts` lists every
+   * recipient and `status` is worked out from it. Absent: stored before
+   * AC-5, `status` follows the old rule (actions/receipts.ts).
+   */
+  format?: 2;
   /** identity_changed: whose code changed. */
   subjectUserId?: string;
   /** Reply quote metadata (UP6). */
@@ -86,6 +100,14 @@ export interface StoredMessage extends TextExtras {
   quoteDeleted?: boolean;
   /** kind "call" (up-calls CL-2): how the call went, as data (calls/notice.ts). No sentence is stored. */
   call?: CallNotice;
+  /**
+   * group_event: what happened, as data (up-groups GR-1). The sentence is
+   * worded when it is drawn (groups/notices.ts); a notice stored before GR-1
+   * has its sentence in `body` instead.
+   */
+  groupEvent?: GroupEvent;
+  /** group_event "created": the group's name then. */
+  groupEventName?: string;
   /**
    * When this member starred the message (up-actions AC-4). ISO 8601. Kept on
    * this member's devices only: the other side of the chat never learns of it.
@@ -119,6 +141,10 @@ export interface ConversationRecord {
   groupName?: string | null;
   groupPhoto?: GroupPhoto | null;
   groupStateRevision?: number;
+  /** The group's description, from the encrypted group state (up-groups GR-1). */
+  groupDescription?: string;
+  /** The description is new to this member: it shows under the group's name until the chat is opened (GR-1). */
+  groupDescriptionUnseen?: boolean;
   /** This device's current libsignal sender-key distribution UUID for this group (UP4). */
   senderKeyId?: string | null;
   /** Device ids (`dev_…`) that have received `senderKeyId` (UP4). */
@@ -139,6 +165,8 @@ export interface ConversationRecord {
   markedUnread?: boolean;
   /** When the chat was last deleted here (up-flow FL-1): it stays out of the list until something new arrives. */
   deletedAt?: string | null;
+  /** A message that mentions this member arrived and the chat has not been read since (up-actions AC-6): the row's @ mark. */
+  mentioned?: boolean;
   /** Disappearing-messages timer in seconds (0 or undefined = off, UP6). */
   disappearingSeconds?: number;
   /** The devices to encrypt to, as the server last said (409 or bundles). Null: not known yet. */
@@ -397,6 +425,17 @@ export class MessageStore {
     return out.reverse();
   }
 
+  /** Up to `limit` messages of a conversation that sort after `after` (a sort key), oldest first (up-flow FL-4). */
+  async pageAfter(conversationId: string, after: string, limit: number): Promise<StoredMessage[]> {
+    const records = await this.backend.pageAfter(conversationId, after, limit);
+    const out: StoredMessage[] = [];
+    for (const record of records) {
+      const value = await this.open<StoredMessage>("messages", record);
+      if (value) out.push(value);
+    }
+    return out;
+  }
+
   /**
    * The ids of a conversation's messages that sort before `before` (all when
    * null), read from the index without opening a record (up-flow FL-1).
@@ -575,7 +614,7 @@ function sortOutbox(entries: OutboxRecord[]): OutboxRecord[] {
 }
 
 /** The one-line preview of a message in the chat list. */
-export function previewOf(message: StoredMessage, names: (userId: string) => string): string {
+export function previewOf(message: StoredMessage, names: (userId: string) => string, selfId?: string): string {
   switch (message.kind) {
     case "text": {
       if (message.deletedBy) return "";
@@ -592,7 +631,7 @@ export function previewOf(message: StoredMessage, names: (userId: string) => str
     case "identity_changed":
       return `${names(message.subjectUserId ?? message.senderUserId)}'s security code changed`;
     case "group_event":
-      return (message.body ?? "Group updated").slice(0, 120);
+      return groupNoticePreview(message, { selfId, nameOf: names });
     case "disappearing_event":
       return (message.body ?? "Disappearing messages updated").slice(0, 120);
     case "call":
