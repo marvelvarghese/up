@@ -23,6 +23,7 @@ import type { MessageBackend, SealedRecord, SealedStore } from "./message-backen
 import { attachmentLabel, type AttachmentRef } from "./attachments";
 import type { Receipts } from "./actions/receipts";
 import type { StoredExtras } from "./actions/wire";
+import type { LinkPreview } from "./media/links";
 import type { GroupEvent, GroupPhoto, ReplyQuote, WirePayload } from "./wire";
 import { groupNoticePreview } from "./groups/notices";
 import type { GroupSettings } from "./groups/wire";
@@ -83,6 +84,8 @@ export interface StoredMessage extends StoredExtras {
   expiresAt?: string;
   /** An encrypted image, file or voice note (UP5). `body` is its caption or label. */
   attachment?: AttachmentRef;
+  /** The preview of a link in `body`, as the sender's device made it (up-media MD-5). */
+  preview?: LinkPreview;
   /** Carried over the offline mesh (up-mesh MS-9): received over it, or sent over it first. */
   road?: "mesh";
   /**
