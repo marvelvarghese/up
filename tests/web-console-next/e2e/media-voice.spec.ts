@@ -2,6 +2,7 @@ import { expect, test, type Browser, type BrowserContext, type Page } from "@pla
 import { ASHA, BEN, FakeUpNetwork } from "./fake-up-routes";
 import type { FakePerson } from "./fake-up-server";
 import { isCancelledByNavigation, isScreenshotNoise } from "./engine-noise";
+import { violations } from "./axe";
 
 // up-media MD-4: recording with a live level and a timer, hands-free and
 // held, paused, listened to before sending; and the received note with its
@@ -121,6 +122,8 @@ test("MD-4: record hands-free and held, listen before sending; the note plays wi
       throw new Error(`${error.message}\nmeter readings: ${await level.getAttribute("data-samples")}; the stand-in's tone: ${tones || "none"}`);
     });
   expect(Number(await level.getAttribute("data-samples"))).toBeGreaterThan(5);
+  // up-reach RC-4: the recorder bar while it records.
+  expect(await violations(page)).toEqual([]);
 
   await page.getByTestId("voice-pause").click();
   await expect(bar).toHaveAttribute("data-phase", "paused");
@@ -137,6 +140,8 @@ test("MD-4: record hands-free and held, listen before sending; the note plays wi
   const reviewLeft = seconds(await page.getByTestId("voice-review-time").textContent());
   expect(reviewLeft).toBeGreaterThanOrEqual(1);
   expect(reviewLeft).toBeLessThanOrEqual(4);
+  // RC-4: and while the recording is listened to before it is sent.
+  expect(await violations(page)).toEqual([]);
   await page.getByTestId("voice-review-play").click();
   await expect.poll(async () => Number(await page.getByTestId("voice-review-wave").getAttribute("data-fraction")), { timeout: 10_000 }).toBeGreaterThan(0);
 
@@ -145,6 +150,8 @@ test("MD-4: record hands-free and held, listen before sending; the note plays wi
   await expect(page.getByTestId("bubble-voice")).toHaveCount(1, { timeout: 15_000 });
   await expect(page.getByTestId("bubble-voice")).toHaveAttribute("data-shape", "own");
   await expect.poll(() => network.attachments.size, { timeout: 15_000 }).toBe(1);
+  // RC-4: the player in the bubble (its button, its speed control, its waveform).
+  expect(await violations(page)).toEqual([]);
 
   // --- Press and hold: it records while held, shows where to slide to lock, and letting go sends.
   const mic = page.getByTestId("voice-record");

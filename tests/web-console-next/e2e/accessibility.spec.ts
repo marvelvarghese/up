@@ -3,20 +3,10 @@
 // that the thread can be walked with the keyboard, that a full-screen viewer
 // keeps focus inside and gives it back, and runs axe (WCAG 2.2 A and AA) on
 // the main screens in both themes.
-import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { ASHA, BEN, FakeUpNetwork } from "./fake-up-routes";
 import { HOME, bubble, enter, member, newChat, say } from "./actions-helpers";
-
-const WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
-
-/** axe's violations on the page as it is now, as short lines a failure can be read from. */
-async function violations(page: Page): Promise<string[]> {
-  const results = await new AxeBuilder({ page }).withTags(WCAG).analyze();
-  return results.violations.flatMap((violation) =>
-    violation.nodes.map((node) => `${violation.id} (${violation.impact}): ${node.target.join(" ")} — ${node.failureSummary?.split("\n")[1]?.trim() ?? ""}`),
-  );
-}
+import { violations } from "./axe";
 
 test("RC-4: new messages and typing are announced; the thread is walked by keyboard; a viewer traps and restores focus", async ({ browser }) => {
   const network = new FakeUpNetwork();
@@ -113,6 +103,11 @@ for (const theme of ["light", "dark"] as const) {
     // A chat open beside the chat list: names, times, ticks, the composer.
     expect(await violations(ben.page)).toEqual([]);
     expect(await violations(asha.page)).toEqual([]);
+    // The attach menu open (a file, a photo, a location, a contact).
+    await ben.page.getByTestId("attach-button").click();
+    await expect(ben.page.getByRole("menu")).toBeVisible();
+    expect(await violations(ben.page, '[role="menu"]')).toEqual([]);
+    await ben.page.keyboard.press("Escape");
     // Status, and Settings.
     await ben.page.goto(`${HOME}/status`);
     await expect(ben.page.getByTestId("status-new-text")).toBeVisible({ timeout: 20_000 });
