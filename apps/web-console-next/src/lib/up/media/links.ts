@@ -192,3 +192,79 @@ function safeStorage(): Storage | undefined {
     return undefined;
   }
 }
+
+/**
+ * The site name to show beside the link's real host, or undefined. The name
+ * comes from whoever sent the message, so one that reads as a host name and
+ * is not this link's host ("paypal.com" on a link to somewhere else) is not
+ * shown: the real host, which the device works out from the address itself,
+ * is what the card says.
+ */
+export function shownSite(preview: Pick<LinkPreview, "site" | "url">): string | undefined {
+  const site = preview.site?.trim();
+  if (!site) return undefined;
+  const host = previewHost(preview.url);
+  const plain = site.toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/[/.]+$/, "");
+  if (plain === host.toLowerCase()) return undefined; // the same thing twice
+  // Anything shaped like a host name, an address or a web address is a claim about where the link goes.
+  if (/^[^\s/]+\.[a-z0-9-]{2,}(?:[/:].*)?$/i.test(plain) || /[/:@]/.test(site)) return undefined;
+  return site;
+}
+
+/** The most pixels a page's picture may have to be decoded for its thumbnail (a 2 MiB file can declare far more). */
+export const MAX_PREVIEW_PIXELS = 24_000_000;
+
+/**
+ * The width and height an image file declares in its header (PNG, JPEG, GIF,
+ * WebP), without decoding it, or null when they cannot be read. A picture
+ * from somewhere else is measured this way before the browser is asked to
+ * decode it: a small file can declare a size that takes gigabytes to open.
+ */
+export function declaredImageSize(bytes: Uint8Array): { width: number; height: number } | null {
+  const b = bytes;
+  const u16 = (at: number) => (b[at]! << 8) | b[at + 1]!;
+  const u16le = (at: number) => b[at]! | (b[at + 1]! << 8);
+  const u24le = (at: number) => b[at]! | (b[at + 1]! << 8) | (b[at + 2]! << 16);
+  const u32 = (at: number) => b[at]! * 0x1000000 + ((b[at + 1]! << 16) | (b[at + 2]! << 8) | b[at + 3]!);
+  const ascii = (at: number, text: string) => at + text.length <= b.length && [...text].every((ch, i) => b[at + i] === ch.charCodeAt(0));
+  // PNG: signature, then IHDR with width and height.
+  if (b.length >= 24 && b[0] === 0x89 && ascii(1, "PNG") && ascii(12, "IHDR")) return { width: u32(16), height: u32(20) };
+  // GIF: logical screen size.
+  if (b.length >= 10 && (ascii(0, "GIF87a") || ascii(0, "GIF89a"))) return { width: u16le(6), height: u16le(8) };
+  // WebP: lossy (VP8 ), lossless (VP8L) or extended (VP8X).
+  if (b.length >= 30 && ascii(0, "RIFF") && ascii(8, "WEBP")) {
+    if (ascii(12, "VP8X")) return { width: u24le(24) + 1, height: u24le(27) + 1 };
+    if (ascii(12, "VP8L") && b[20] === 0x2f) {
+      const bits = b[21]! | (b[22]! << 8) | (b[23]! << 16) | (b[24]! * 0x1000000);
+      return { width: (bits & 0x3fff) + 1, height: ((bits >>> 14) & 0x3fff) + 1 };
+    }
+    if (ascii(12, "VP8 ") && b[23] === 0x9d && b[24] === 0x01 && b[25] === 0x2a) return { width: u16le(26) & 0x3fff, height: u16le(28) & 0x3fff };
+    return null;
+  }
+  // JPEG: walk the segments to the frame header.
+  if (b.length >= 4 && b[0] === 0xff && b[1] === 0xd8) {
+    let at = 2;
+    while (at + 9 < b.length) {
+      if (b[at] !== 0xff) return null;
+      const marker = b[at + 1]!;
+      if (marker === 0xff) {
+        at++;
+        continue;
+      }
+      // Frame headers: SOF0..SOF15, except the three that are not (DHT, JPG, DAC).
+      if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) return { width: u16(at + 7), height: u16(at + 5) };
+      if (marker === 0xd9 || marker === 0xda) return null;
+      const length = u16(at + 2);
+      if (length < 2) return null;
+      at += 2 + length;
+    }
+    return null;
+  }
+  return null;
+}
+
+/** Whether a page's picture is small enough, by what it declares, to be decoded for a thumbnail. Unknown is no. */
+export function previewImageDecodable(bytes: Uint8Array): boolean {
+  const size = declaredImageSize(bytes);
+  return size !== null && size.width > 0 && size.height > 0 && size.width * size.height <= MAX_PREVIEW_PIXELS;
+}

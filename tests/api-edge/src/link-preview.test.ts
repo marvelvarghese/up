@@ -252,6 +252,47 @@ describe("MD-5 fetching a page for its preview", () => {
     expect(long.title).toHaveLength(LINK_PREVIEW_LIMITS.maxTitleLength);
   });
 
+  it("reads a hostile page in time proportional to its length: no pattern that costs its square", () => {
+    const K = LINK_PREVIEW_LIMITS.maxHtmlBytes;
+    const page = new URL("https://example.com/");
+    const hostile: [string, string][] = [
+      ["a title and half a megabyte of <", `<title>${"<".repeat(K)}`],
+      ["half a megabyte of unclosed <meta", "<meta ".repeat(Math.floor(K / 6))],
+      ["unclosed <meta, then one > at the very end", `${"<meta ".repeat(Math.floor(K / 6) - 1)}>`],
+      ["<title with no end", `<title ${"x".repeat(K)}`],
+      ["a title, then < > pairs", `<title>ok</title>${"<>".repeat(K / 2)}`],
+      ["one meta with a huge unclosed quote", `<meta property="og:title" content="${"a".repeat(K)}`],
+      ["many metas with unclosed quotes", `<meta name="x" content="y>`.repeat(Math.floor(K / 26))],
+      ["attribute names with no =", `<meta ${"a ".repeat(900)}>`.repeat(Math.floor(K / 1810))],
+      ["entities without end", `<title>${"&#x".repeat(Math.floor(K / 3))}</title>`],
+      ["a real title after the noise", `${"<meta x".repeat(1000)}><title>Still here</title>`],
+    ];
+    for (const [what, html] of hostile) {
+      const started = performance.now();
+      const parsed = parsePage(html.slice(0, K), page);
+      const took = performance.now() - started;
+      expect([what, took < 50]).toEqual([what, true]);
+      if (parsed) expect(parsed.title.length).toBeLessThanOrEqual(LINK_PREVIEW_LIMITS.maxTitleLength);
+    }
+    // What it still reads out of a page built to be slow.
+    expect(parsePage(`${"<meta x".repeat(1000)}><title>Still here</title>`, page)?.title).toBe("Still here");
+    expect(parsePage(`<title>ok</title>${"<>".repeat(1000)}`, page)?.title).toBe("ok");
+    // Nothing after </head> counts, however it is dressed.
+    expect(parsePage(`<head><title>Real</title></head><body><meta property="og:title" content="Injected"></body>`, page)?.title).toBe("Real");
+    expect(parsePage(`<metadata property="og:title" content="Not a meta tag"><title>T</title>`, page)?.title).toBe("T");
+  });
+
+  it("does not fetch a host of its own deployment by configuration, whatever name it was reached on", () => {
+    const own = ["acme.workers.dev", "app.up.example"];
+    for (const address of ["https://up-web-console-next-prod.acme.workers.dev/", "https://acme.workers.dev/", "https://app.up.example/login", "https://x.app.up.example./", "https://APP.UP.EXAMPLE/"]) {
+      expect(() => checkedUrl(address, "api.elsewhere.example", own)).toThrow(LinkNotAllowed);
+    }
+    expect(checkedUrl("https://up.example/", "api.elsewhere.example", own).hostname).toBe("up.example");
+    expect(checkedUrl("https://notapp.up.example/", "api.elsewhere.example", own).hostname).toBe("notapp.up.example");
+    // A picture a page points at on one of them is left out; a redirect to one is refused.
+    expect(parsePage(`<title>T</title><meta property="og:image" content="https://app.up.example/a.png">`, new URL("https://example.com/"), undefined, own)?.imageUrl).toBeUndefined();
+  });
+
   it("leaves out a picture whose address would not be fetched", () => {
     for (const image of ["http://169.254.169.254/latest/", "http://localhost/x.png", "http://10.0.0.1/x.png", "https://example.com:8443/x.png", "file:///etc/passwd", "https://api.up.example/x.png"]) {
       const page = parsePage(`<title>T</title><meta property="og:image" content="${image}">`, new URL("https://example.com/"), "api.up.example");
@@ -623,6 +664,41 @@ describe("MD-5 the route on the edge", () => {
     expect((await go("usr_ben.s1")).status).toBe(200);
     // And per session before the account is known.
     expect(__rateLimitConfigForTest.link_preview.identity).toEqual({ limit: 60, windowSec: 60 });
+  });
+
+  it("fetches nothing when the limiter cannot count: no binding, or a limiter that fails", async () => {
+    const page = { "https://example.com/": html("<title>T</title>"), "https://example.com/a.png": () => new Response(new Uint8Array(10), { headers: { "content-type": "image/png" } }) };
+    const broken = { idFromName: () => ({}), get: () => ({ fetch: async () => Promise.reject(new Error("limiter is down")) }) } as unknown as Env["RATE_LIMITER_DO"];
+    for (const [what, limiterBinding] of [["no binding", undefined], ["a limiter that fails", broken]] as const) {
+      const { env } = makeEnv();
+      const without = { ...env, RATE_LIMITER_DO: limiterBinding } as Env;
+      const net = internet(page);
+      const res = await handleLinkPreviewRoute(ask("/v1/link-preview", "https://example.com/"), without, "req_test", "/v1/link-preview", { deps: net.deps });
+      expect([what, res.status]).toEqual([what, 200]);
+      expect(((await res.json()) as { data: LinkPreviewResponse }).data.preview).toBeNull();
+      const picture = await handleLinkPreviewRoute(ask("/v1/link-preview/image", "https://example.com/a.png"), without, "req_test", "/v1/link-preview/image", { deps: net.deps });
+      expect([what, picture.status]).toEqual([what, 404]);
+      expect([what, net.fetched, net.lookups]).toEqual([what, [], []]);
+    }
+    // With the limiter there, the same requests are answered.
+    const { env } = makeEnv();
+    const net = internet(page);
+    const res = await handleLinkPreviewRoute(ask("/v1/link-preview", "https://example.com/"), env, "req_test", "/v1/link-preview", { deps: net.deps });
+    expect(((await res.json()) as { data: LinkPreviewResponse }).data.preview?.title).toBe("T");
+  });
+
+  it("refuses the deployment's configured hosts even when reached on another name", async () => {
+    const { env } = makeEnv();
+    const net = internet({});
+    const configured = { ...env, CONSOLE_CUSTOM_DOMAIN: "app.up.example" } as Env;
+    // No `ownHosts` override here: the route's own configuration is what is tested.
+    const deps = { fetch: net.deps.fetch, resolve: net.deps.resolve };
+    for (const address of ["https://app.up.example/login", "https://up-web-console-next-prod.cookpool.workers.dev/", "https://anything.cookpool.workers.dev/"]) {
+      const res = await handleLinkPreviewRoute(ask("/v1/link-preview", address), configured, "req_test", "/v1/link-preview", { deps });
+      expect([address, res.status]).toEqual([address, 400]);
+    }
+    expect(net.fetched).toEqual([]);
+    expect(net.lookups).toEqual([]);
   });
 
   it("logs no address, host, path or title, whatever happens", async () => {

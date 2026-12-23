@@ -1,7 +1,8 @@
 import type { Env } from "./env.js";
 import { errorResponse, withEdgeTimings } from "./http.js";
 import { resolveActor } from "./resolve-actor.js";
-import { enforceAccountRateLimit, enforceRateLimit, mergeRateLimitHeaders } from "./rate-limit.js";
+import { accountRateLimitVerdict, enforceRateLimit, mergeRateLimitHeaders } from "./rate-limit.js";
+import { WORKERS_DEV_SUBDOMAIN } from "./app-config.js";
 import { LinkNotAllowed, dohResolver, fetchLinkImage, fetchLinkPreview, type LinkPreviewDeps } from "./link-preview.js";
 import { LINK_PREVIEW_ERROR_CODES, LINK_PREVIEW_LIMITS, type LinkPreviewResponse } from "@saas/contracts/link-preview";
 import { createTimings } from "@saas/contracts/timing";
@@ -61,14 +62,19 @@ export async function handleLinkPreviewRoute(
   const actor = await timings.measure("edge_auth", () => resolveActor(request, env, requestId));
   if ("error" in actor) return actor.error;
   // The cap that follows the person, whatever number of sessions they hold.
-  const denied = await enforceAccountRateLimit(env, requestId, "link_preview", actor.subjectId);
-  if (denied) return denied;
+  const verdict = await accountRateLimitVerdict(env, requestId, "link_preview", actor.subjectId);
+  if (verdict instanceof Response) return verdict;
+  // This route makes the edge fetch somewhere else, so it does not run uncounted: with the limiter's backend
+  // missing or failing (where every other route fails open) it fetches nothing and has nothing to show.
+  const uncounted = verdict === "unlimited" || gate.unlimited === true;
 
   const outbound = (url: string, init: RequestInit) => fetch(url, init);
   const deps: LinkPreviewDeps = {
     fetch: outbound,
     resolve: dohResolver(outbound),
     selfHost: new URL(request.url).hostname,
+    // The deployment's hosts by configuration, so the rule holds whatever name the edge was reached on.
+    ownHosts: [`${WORKERS_DEV_SUBDOMAIN}.workers.dev`, ...(env.CONSOLE_CUSTOM_DOMAIN ? [env.CONSOLE_CUSTOM_DOMAIN] : [])],
     ...overrides.deps,
   };
   const notAllowed = () =>
@@ -78,7 +84,7 @@ export async function handleLinkPreviewRoute(
   let response: Response;
   try {
     if (pathname === IMAGE) {
-      const image = await timings.measure("edge_downstream", () => fetchLinkImage(target, deps));
+      const image = uncounted ? null : await timings.measure("edge_downstream", () => fetchLinkImage(target, deps));
       response = image
         ? new Response(new Uint8Array(image.bytes).buffer as ArrayBuffer, {
             status: 200,
@@ -94,7 +100,7 @@ export async function handleLinkPreviewRoute(
           })
         : errorResponse(LINK_PREVIEW_ERROR_CODES.LINK_IMAGE_UNAVAILABLE, "There is no picture to show.", 404, requestId);
     } else {
-      const preview = await timings.measure("edge_downstream", () => fetchLinkPreview(target, deps));
+      const preview = uncounted ? null : await timings.measure("edge_downstream", () => fetchLinkPreview(target, deps));
       const data: LinkPreviewResponse = { preview };
       response = Response.json({ data, meta: { requestId } }, { status: 200, headers: { "cache-control": "no-store" } });
     }

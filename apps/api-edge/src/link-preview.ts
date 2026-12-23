@@ -35,8 +35,14 @@ export interface LinkPreviewDeps {
   fetch: (url: string, init: RequestInit) => Promise<Response>;
   /** Every address `hostname` resolves to (A and AAAA). Rejects when the lookup fails. */
   resolve: (hostname: string, signal: AbortSignal) => Promise<string[]>;
-  /** The edge's own host: it does not fetch itself. */
+  /** The edge's own host, as this request reached it: it does not fetch itself. */
   selfHost?: string | undefined;
+  /**
+   * The deployment's hosts by configuration (the account's `workers.dev`
+   * subdomain, the console's custom domain): each, and every name under it,
+   * is refused whatever host the edge was reached on.
+   */
+  ownHosts?: readonly string[] | undefined;
   timeoutMs?: number;
 }
 
@@ -56,6 +62,13 @@ const USER_AGENT = "Mozilla/5.0 (compatible; UpLinkPreview/1.0)";
  * refused, not only the edge's own name. Trailing dots and case do not get
  * round it.
  */
+/** True when `hostname` is `parent` or a name under it. Case and trailing dots do not matter. */
+export function isUnder(hostname: string, parent: string): boolean {
+  const host = hostname.toLowerCase().replace(/\.+$/, "");
+  const top = parent.toLowerCase().replace(/\.+$/, "");
+  return top !== "" && (host === top || host.endsWith(`.${top}`));
+}
+
 export function isOwnHost(hostname: string, selfHost: string): boolean {
   const host = hostname.toLowerCase().replace(/\.+$/, "");
   const self = selfHost.toLowerCase().replace(/\.+$/, "");
@@ -69,7 +82,7 @@ export function isOwnHost(hostname: string, selfHost: string): boolean {
 }
 
 /** The address as the edge will fetch it, or a `LinkNotAllowed` thrown. Never mentions the address. */
-export function checkedUrl(raw: unknown, selfHost?: string): URL {
+export function checkedUrl(raw: unknown, selfHost?: string, ownHosts: readonly string[] = []): URL {
   if (typeof raw !== "string" || raw.length === 0 || raw.length > LINK_PREVIEW_LIMITS.maxUrlLength) throw new LinkNotAllowed();
   let url: URL;
   try {
@@ -83,6 +96,7 @@ export function checkedUrl(raw: unknown, selfHost?: string): URL {
   if (url.port !== "") throw new LinkNotAllowed();
   if (!isPublicHostname(url.hostname)) throw new LinkNotAllowed();
   if (selfHost && isOwnHost(url.hostname, selfHost)) throw new LinkNotAllowed();
+  if (ownHosts.some((own) => isUnder(url.hostname, own))) throw new LinkNotAllowed();
   url.hash = "";
   return url;
 }
@@ -145,7 +159,7 @@ async function fetchChecked(start: URL, accept: string, deps: LinkPreviewDeps, s
       } catch {
         throw new LinkNotAllowed();
       }
-      url = checkedUrl(next, deps.selfHost);
+      url = checkedUrl(next, deps.selfHost, deps.ownHosts);
       continue;
     }
     if (!response.ok) {
@@ -202,11 +216,36 @@ function decodeEntities(text: string): string {
   });
 }
 
+/** The most of any one value (a title, a meta tag's content) that is looked at. A card shows far less. */
+const MAX_VALUE_CHARS = 4096;
+/** The longest tag that is read as a tag; a `<` with no `>` this near is not one. */
+const MAX_TAG_CHARS = 2048;
+/** More `<meta>` tags than any real page has; the rest are not read. */
+const MAX_META_TAGS = 400;
+
+/**
+ * `text` without anything that looks like a tag. One pass, by hand: a page
+ * is an attacker's input, and a pattern like `<[^>]*>` over a megabyte of
+ * `<` with no `>` costs the square of its length.
+ */
+function withoutTags(text: string): string {
+  let out = "";
+  let at = 0;
+  for (;;) {
+    const open = text.indexOf("<", at);
+    if (open === -1) return out + text.slice(at);
+    out += text.slice(at, open);
+    const close = text.indexOf(">", open + 1);
+    if (close === -1) return out; // an unclosed tag swallows the rest
+    out += " ";
+    at = close + 1;
+  }
+}
+
 /** Plain text for a card: entities decoded, anything that looks like a tag or a control character gone, one line, capped. */
 function clean(value: string | undefined, max: number): string | undefined {
   if (!value) return undefined;
-  const text = decodeEntities(value)
-    .replace(/<[^>]*>/g, " ")
+  const text = withoutTags(decodeEntities(value.slice(0, MAX_VALUE_CHARS)))
     // Control and direction-override characters are exactly what must not reach a card.
     .replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, " ")
     .replace(/\s+/g, " ")
@@ -215,25 +254,67 @@ function clean(value: string | undefined, max: number): string | undefined {
   return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
 }
 
+/** Where `<name` starts a tag at or after `from` in `lower` (already lower-cased), or -1. */
+function findTag(lower: string, name: string, from: number): number {
+  for (let at = from; ; ) {
+    const found = lower.indexOf(`<${name}`, at);
+    if (found === -1) return -1;
+    const after = lower.charCodeAt(found + name.length + 1);
+    // The name ends here: "<meta " and "<meta>" and "<meta/", not "<metadata".
+    if (Number.isNaN(after) || after === 62 || after === 47 || after <= 32) return found;
+    at = found + 1;
+  }
+}
+
 /**
  * The title, description, site name and picture a page declares: Open Graph
  * first, then Twitter's, then the plain `<title>` and description. Reads
- * `<head>` with regular expressions on purpose: nothing is rendered, nothing
- * is executed, and what comes out is treated as text.
+ * `<head>` by scanning for tags by hand, on purpose: nothing is rendered,
+ * nothing is executed, what comes out is treated as text, and the work is in
+ * proportion to the page's length whatever the page contains.
  */
-export function parsePage(html: string, pageUrl: URL, selfHost?: string): LinkPreviewPage | null {
-  const head = html.slice(0, LINK_PREVIEW_LIMITS.maxHtmlBytes);
+export function parsePage(html: string, pageUrl: URL, selfHost?: string, ownHosts: readonly string[] = []): LinkPreviewPage | null {
+  const whole = html.slice(0, LINK_PREVIEW_LIMITS.maxHtmlBytes);
+  const lowerWhole = whole.toLowerCase();
+  // Everything a preview is made of is in the head; a page that never closes it is read to the cap.
+  const headEnd = lowerWhole.indexOf("</head");
+  const head = headEnd === -1 ? whole : whole.slice(0, headEnd);
+  const lower = headEnd === -1 ? lowerWhole : lowerWhole.slice(0, headEnd);
+
   const meta = new Map<string, string>();
-  for (const tag of head.match(/<meta\b[^>]*>/gi) ?? []) {
+  let tags = 0;
+  let at = findTag(lower, "meta", 0);
+  while (at !== -1 && tags < MAX_META_TAGS) {
+    const close = head.indexOf(">", at);
+    if (close === -1) break; // no tag closes after this point
+    if (close - at > MAX_TAG_CHARS) {
+      // Too far to be this tag's end, and so it is for every `<meta` before the last stretch: skip to there,
+      // or each of them would look for the same `>` again.
+      at = findTag(lower, "meta", Math.max(at + 5, close - MAX_TAG_CHARS));
+      continue;
+    }
+    tags++;
+    const tag = head.slice(at, close + 1);
     const attributes = new Map<string, string>();
-    for (const m of tag.matchAll(/([a-zA-Z:_-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/g)) {
+    for (const m of tag.matchAll(/([a-zA-Z:_-]{1,40})\s{0,8}=\s{0,8}(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/g)) {
       attributes.set(m[1]!.toLowerCase(), m[2] ?? m[3] ?? m[4] ?? "");
     }
     const key = (attributes.get("property") ?? attributes.get("name") ?? "").toLowerCase();
     const content = attributes.get("content");
     if (key && content !== undefined && !meta.has(key)) meta.set(key, content);
+    at = findTag(lower, "meta", close + 1);
   }
-  const titleTag = /<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(head)?.[1];
+
+  let titleTag: string | undefined;
+  const titleAt = findTag(lower, "title", 0);
+  if (titleAt !== -1) {
+    const open = head.indexOf(">", titleAt);
+    if (open !== -1 && open - titleAt <= MAX_TAG_CHARS) {
+      const end = lower.indexOf("</title", open + 1);
+      titleTag = head.slice(open + 1, end === -1 ? open + 1 + MAX_VALUE_CHARS : Math.min(end, open + 1 + MAX_VALUE_CHARS));
+    }
+  }
+
   const title = clean(meta.get("og:title") ?? meta.get("twitter:title") ?? titleTag, LINK_PREVIEW_LIMITS.maxTitleLength);
   if (!title) return null;
   const description = clean(
@@ -246,7 +327,7 @@ export function parsePage(html: string, pageUrl: URL, selfHost?: string): LinkPr
   if (image) {
     try {
       // A picture's address has to pass the same checks as the page's; one that does not is left out.
-      imageUrl = checkedUrl(new URL(decodeEntities(image).trim(), pageUrl).toString(), selfHost).toString();
+      imageUrl = checkedUrl(new URL(decodeEntities(image.slice(0, MAX_VALUE_CHARS)).trim(), pageUrl).toString(), selfHost, ownHosts).toString();
     } catch {
       imageUrl = undefined;
     }
@@ -274,7 +355,7 @@ function deadline(deps: LinkPreviewDeps): AbortSignal {
  * the address, or one it redirects to, is not one the edge will fetch.
  */
 export async function fetchLinkPreview(raw: unknown, deps: LinkPreviewDeps): Promise<LinkPreviewPage | null> {
-  const start = checkedUrl(raw, deps.selfHost);
+  const start = checkedUrl(raw, deps.selfHost, deps.ownHosts);
   const signal = deadline(deps);
   try {
     const got = await fetchChecked(start, "text/html,application/xhtml+xml;q=0.9", deps, signal);
@@ -285,7 +366,7 @@ export async function fetchLinkPreview(raw: unknown, deps: LinkPreviewDeps): Pro
       return null;
     }
     const { bytes } = await readCapped(got.response, LINK_PREVIEW_LIMITS.maxHtmlBytes);
-    return parsePage(new TextDecoder(charsetOf(type)).decode(bytes), got.url, deps.selfHost);
+    return parsePage(new TextDecoder(charsetOf(type)).decode(bytes), got.url, deps.selfHost, deps.ownHosts);
   } catch (error) {
     if (error instanceof LinkNotAllowed) throw error;
     return null;
@@ -296,7 +377,7 @@ const IMAGE_TYPES = /^image\/(jpeg|png|webp|gif|avif)\b/i;
 
 /** A page's picture, for the device to shrink. Null when there is nothing usable. Throws `LinkNotAllowed` like `fetchLinkPreview`. */
 export async function fetchLinkImage(raw: unknown, deps: LinkPreviewDeps): Promise<{ bytes: Uint8Array; type: string } | null> {
-  const start = checkedUrl(raw, deps.selfHost);
+  const start = checkedUrl(raw, deps.selfHost, deps.ownHosts);
   const signal = deadline(deps);
   try {
     const got = await fetchChecked(start, "image/avif,image/webp,image/png,image/jpeg,image/gif", deps, signal);

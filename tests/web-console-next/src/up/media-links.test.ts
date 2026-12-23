@@ -1,4 +1,17 @@
-import { firstWebLink, linkify, previewHost, readLinkPreviewsPref, safeWebHref, validateLinkPreview, writeLinkPreviewsPref, type LinkPreview } from "@web-console-next/lib/up/media/links";
+import {
+  MAX_PREVIEW_PIXELS,
+  declaredImageSize,
+  firstWebLink,
+  linkify,
+  previewHost,
+  previewImageDecodable,
+  readLinkPreviewsPref,
+  safeWebHref,
+  shownSite,
+  validateLinkPreview,
+  writeLinkPreviewsPref,
+  type LinkPreview,
+} from "@web-console-next/lib/up/media/links";
 import { decodePayload, encodePayload, type TextPayload } from "@web-console-next/lib/up/wire";
 import { FakeUpServer } from "../../e2e/fake-up-server";
 import { ASHA, BEN, addDevice, settle, stopAll, thread } from "./chat-harness";
@@ -171,6 +184,71 @@ describe("MD-5 the preview a message carries", () => {
     const received = await thread(ben, conv.id);
     expect(received.map((m) => m.preview)).toEqual([preview, undefined]);
     expect(received[0]!.body).toBe("Look: https://example.com/story");
+  });
+});
+
+describe("MD-5 what a card says about where a link goes", () => {
+  it("shows a site's name, never a name that reads as some other host", () => {
+    const url = "https://news.example.com/story";
+    expect(shownSite({ url, site: "The Harbour Times" })).toBe("The Harbour Times");
+    expect(shownSite({ url, site: "Harbour Times, Ltd." })).toBe("Harbour Times, Ltd.");
+    // Its own host again adds nothing.
+    for (const site of ["news.example.com", "www.news.example.com", "NEWS.EXAMPLE.COM", "https://news.example.com/"]) expect([site, shownSite({ url, site })]).toEqual([site, undefined]);
+    // A claim to be somewhere else: dropped, and the card shows the real host alone.
+    for (const site of ["paypal.com", "www.paypal.com", "PayPal.com", "accounts.google.com", "https://paypal.com", "paypal.com/signin", "secure-login.bank.co.uk", "user@paypal.com", "paypal.com:443", "xn--pypal-4ve.com"]) {
+      expect([site, shownSite({ url, site })]).toEqual([site, undefined]);
+    }
+    expect(shownSite({ url })).toBeUndefined();
+    expect(shownSite({ url, site: "   " })).toBeUndefined();
+  });
+});
+
+describe("MD-5 a page's picture is measured before it is opened", () => {
+  const png = (width: number, height: number) => {
+    const b = new Uint8Array(33);
+    b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
+    new DataView(b.buffer).setUint32(16, width);
+    new DataView(b.buffer).setUint32(20, height);
+    return b;
+  };
+  const jpeg = (width: number, height: number) =>
+    new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xc0, 0, 11, 8, height >> 8, height & 0xff, width >> 8, width & 0xff, 3, 1, 0x11, 0]);
+  const gif = (width: number, height: number) => new Uint8Array([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, width & 0xff, width >> 8, height & 0xff, height >> 8, 0, 0, 0]);
+  const webpX = (width: number, height: number) => {
+    const b = new Uint8Array(30);
+    b.set([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x58, 10, 0, 0, 0, 0, 0, 0, 0]);
+    const w = width - 1;
+    const h = height - 1;
+    b.set([w & 0xff, (w >> 8) & 0xff, (w >> 16) & 0xff, h & 0xff, (h >> 8) & 0xff, (h >> 16) & 0xff], 24);
+    return b;
+  };
+
+  it("reads the size a PNG, JPEG, GIF or WebP declares, without decoding it", () => {
+    expect(declaredImageSize(png(1200, 630))).toEqual({ width: 1200, height: 630 });
+    expect(declaredImageSize(jpeg(1200, 630))).toEqual({ width: 1200, height: 630 });
+    expect(declaredImageSize(gif(480, 270))).toEqual({ width: 480, height: 270 });
+    expect(declaredImageSize(webpX(1600, 900))).toEqual({ width: 1600, height: 900 });
+    for (const junk of [new Uint8Array(0), new Uint8Array(40), new TextEncoder().encode("<svg xmlns='http://www.w3.org/2000/svg'/>"), new Uint8Array([0xff, 0xd8, 0xff, 0xd9])]) {
+      expect(declaredImageSize(junk)).toBeNull();
+    }
+  });
+
+  it("a small file that declares an enormous picture is not opened; nor is one whose size cannot be read", () => {
+    expect(MAX_PREVIEW_PIXELS).toBe(24_000_000);
+    expect(previewImageDecodable(png(1200, 630))).toBe(true);
+    expect(previewImageDecodable(jpeg(4000, 6000))).toBe(true); // 24 megapixels exactly
+    // Each of these fits in a few bytes and would take gigabytes to decode.
+    for (const bomb of [png(50_000, 50_000), png(0xffffffff, 0xffffffff), png(4001, 6000), jpeg(65_535, 65_535), gif(65_535, 65_535), webpX(16_777_216, 16_777_216)]) {
+      expect(previewImageDecodable(bomb)).toBe(false);
+    }
+    expect(previewImageDecodable(png(0, 100))).toBe(false);
+    expect(previewImageDecodable(new Uint8Array(64))).toBe(false);
+    // A 2 MiB file (the most the edge hands on) is judged by its first bytes alone.
+    const large = new Uint8Array(2 * 1024 * 1024);
+    large.set(png(60_000, 60_000));
+    const started = performance.now();
+    expect(previewImageDecodable(large)).toBe(false);
+    expect(performance.now() - started).toBeLessThan(20);
   });
 });
 

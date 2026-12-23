@@ -11,7 +11,9 @@ import {
   firstWebLink,
   linkify,
   previewHost,
+  previewImageDecodable,
   readLinkPreviewsPref,
+  shownSite,
   validateLinkPreview,
   writeLinkPreviewsPref,
   type LinkPreview,
@@ -86,7 +88,7 @@ export function LinkPreviewCard({ preview, body, className }: { preview: LinkPre
         )}
         <span className="flex items-center gap-1 truncate text-[11px] text-muted-foreground" data-testid="link-preview-site">
           <Link2 className="h-3 w-3 shrink-0" aria-hidden />
-          <span className="truncate">{preview.site && preview.site !== previewHost(preview.url) ? `${preview.site} · ${previewHost(preview.url)}` : previewHost(preview.url)}</span>
+          <span className="truncate">{shownSite(preview) ? `${shownSite(preview)} · ${previewHost(preview.url)}` : previewHost(preview.url)}</span>
         </span>
       </span>
     </a>
@@ -140,7 +142,8 @@ export function useComposerLinkPreview(text: string, enabled: boolean): { card: 
             if (page.imageUrl) {
               try {
                 const got = await clientRef.current.links.image(page.imageUrl);
-                if (got.bytes) {
+                // Measured from its header first: a small file can declare a picture too large to open safely.
+                if (got.bytes && previewImageDecodable(new Uint8Array(got.bytes))) {
                   const picture = await loadImage(new Blob([got.bytes], { type: got.contentType ?? "image/jpeg" }));
                   image = await makeThumbnail(canvasEncoder(picture, { sx: 0, sy: 0, width: picture.naturalWidth, height: picture.naturalHeight }));
                 }
@@ -218,8 +221,8 @@ export function LinkPreviewsPanel() {
           </p>
           <p className="mt-0.5 text-xs text-muted-foreground">
             When you type a link, this device asks Up&apos;s server for the page&apos;s title and picture and sends them inside your encrypted
-            message. The server keeps no record of the link, and nobody&apos;s device contacts the site. If turned off, this device never
-            asks.
+            message. The server keeps no record of the link, and nobody&apos;s device contacts the site. The page is fetched as you type,
+            before you send, so a link that works only once can be used up. If turned off, this device never asks.
           </p>
         </div>
         <Button

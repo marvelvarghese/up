@@ -433,6 +433,19 @@ recorded or played on stage, and none has been on a phone.
   itself goes to Cloudflare's DNS-over-HTTPS resolver, which therefore
   learns the host name (not the path) of a link being previewed.
 
+- **After the independent security read** (same pull request). The page
+  parser no longer uses patterns that cost the square of a hostile page's
+  length: it scans for tags by hand, reads only the head, looks at no more
+  than 4 KB of any one value and 2 KB of any one tag, and a test holds ten
+  hostile 512 KiB pages to under 50 ms each. The deployment's own hosts are
+  refused by configuration too (the account's `workers.dev` subdomain and
+  the console's custom domain), whatever name the edge was reached on. The
+  route fails closed when the rate limiter cannot count (no binding, or an
+  error): it fetches nothing and has nothing to show, where every other
+  route fails open. A card never shows a sender-supplied site name that
+  reads as a host other than the link's own. A page's picture is measured
+  from its header and not decoded above 24 megapixels.
+
 **Checks**
 
 | Done when | Evidence |
@@ -444,6 +457,18 @@ recorded or played on stage, and none has been on a phone.
 
 **Departures and gaps**
 
+- **A typed link is fetched before it is sent, and a one-time link is used
+  up.** The composer asks for the preview 600 ms after the address stops
+  changing, before Send. The edge then GETs the page, so a link that works
+  once (a magic sign-in link, an unsubscribe or confirmation link) is
+  consumed by the edge, whether or not the message is ever sent. The
+  setting's text and the privacy page say so. Not changed here; whether
+  previews should wait for Send, or be off until turned on, is the owner's
+  call.
+- **Default on.** A new account makes previews until it turns them off.
+- The edge hands on AVIF pictures, but the device reads a picture's size
+  from its header before decoding it and knows only PNG, JPEG, GIF and
+  WebP: a page whose picture is AVIF gets a card without a picture.
 - In a message that carries an @-mention (up-actions AC-6) the text is drawn
   by the mention code, and web addresses in it are not made into links yet.
 - design.md first said `GET /v1/link-preview?url=…`. It is a POST with the

@@ -353,7 +353,12 @@ const memBuckets = new Map<string, MemBucketState>();
 
 /** Public result. `headers` is merged into the final response by the caller. */
 export type RateLimitResult =
-  | { kind: "allowed"; headers: Record<string, string> }
+  | {
+      kind: "allowed";
+      headers: Record<string, string>;
+      /** True when nothing was counted: the limiter's backend is missing or failed, and the limiter failed open. */
+      unlimited?: boolean;
+    }
   | { kind: "denied"; response: Response };
 
 /** Token-bucket persistence shape: `t` = tokens (float), `r` = refilledAt (epoch s). */
@@ -489,8 +494,8 @@ export async function enforceRateLimit(
   const ns = env.RATE_LIMITER_DO;
   const kv = env.IDEMPOTENCY_KV;
   if (durableRequest && !ns && !kv) {
-    // Backend missing entirely → fail open.
-    return { kind: "allowed", headers: {} };
+    // Backend missing entirely → fail open (`unlimited` tells a caller that must not run uncounted).
+    return { kind: "allowed", headers: {}, unlimited: true };
   }
 
   // Buckets are independent → evaluated concurrently.
@@ -516,7 +521,7 @@ export async function enforceRateLimit(
   // Under failure-open we do NOT deny even if a partial decision said no —
   // the fail-open contract supersedes the partial counter.
   if (failureOpen) {
-    return { kind: "allowed", headers };
+    return { kind: "allowed", headers, unlimited: true };
   }
 
   const denied = decisions.find((d) => !d.allowed);
@@ -546,6 +551,21 @@ export async function enforceAccountRateLimit(
   routeFamily: RouteFamily,
   subjectId: string,
 ): Promise<Response | null> {
+  const verdict = await accountRateLimitVerdict(env, requestId, routeFamily, subjectId);
+  return verdict === "unlimited" ? null : verdict;
+}
+
+/**
+ * The same gate, for a route that must not run uncounted: "unlimited" when
+ * the limiter's backend is missing or failed (where `enforceAccountRateLimit`
+ * fails open), so the caller can decline to do the work.
+ */
+export async function accountRateLimitVerdict(
+  env: Env,
+  requestId: string,
+  routeFamily: RouteFamily,
+  subjectId: string,
+): Promise<Response | null | "unlimited"> {
   const limits = ACCOUNT_LIMITS[routeFamily];
   if (!limits) return null;
   const key = `${KV_PREFIX}:account:${routeFamily}:${subjectId}`;
@@ -557,11 +577,11 @@ export async function enforceAccountRateLimit(
     } else if (env.IDEMPOTENCY_KV) {
       decision = await consumeToken(env.IDEMPOTENCY_KV, key, limits, "identity");
     } else {
-      return null;
+      return "unlimited";
     }
   } catch (err) {
     logLimiterFailure(env.RATE_LIMITER_DO ? "durable_object" : "kv", err, requestId);
-    return null;
+    return "unlimited";
   }
   if (decision.allowed) return null;
 
