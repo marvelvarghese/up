@@ -340,8 +340,14 @@ async function windows() {
 }
 
 async function closeCallNotifications() {
-  const showing = await self.registration.getNotifications({ tag: CALL_TAG });
-  for (const notification of showing) notification.close();
+  // Not every engine lets a worker list its notifications; where it cannot, the call's own stays until dismissed.
+  if (typeof self.registration.getNotifications !== "function") return;
+  try {
+    const showing = await self.registration.getNotifications({ tag: CALL_TAG });
+    for (const notification of showing) notification.close();
+  } catch {
+    // Nothing to take down that this worker can reach.
+  }
 }
 
 self.addEventListener("push", (event) => {
