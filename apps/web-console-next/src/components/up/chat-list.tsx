@@ -44,7 +44,8 @@ import { Ticks } from "./ticks";
 import { NewChatDialog } from "./new-chat-dialog";
 import { WorkspacesDialog } from "./workspaces-dialog";
 import { usePeople, useWorkspace } from "./workspace-context";
-import { BotChatsSection } from "./bot-chat-list";
+import { mergeChatRows } from "@/lib/up/bot-chat-rows";
+import { BotChatRow, BotChatsSection, useBotChatRows } from "./bot-chat-list";
 import { ChatActionMenuItems, SwipeableChatRow, useChatActionHost } from "./flow/chat-row-actions";
 import { chatMuted, type ChatActionId } from "@/lib/up/flow/chat-actions";
 import { isChatUnread } from "@/lib/up/flow/chat-sync";
@@ -113,9 +114,11 @@ export function ChatListPane({ activeChatId, activeBot = null }: { activeChatId:
   });
   const swipeStyle = useNavStyle();
 
+  // Bot chats sit in the list with every other chat (up-bots BT-10).
+  const botChats = useBotChatRows({ filter, query, showArchived });
   const archivedCount = React.useMemo(
-    () => (conversations ?? []).filter((c) => Boolean(c.archived)).length,
-    [conversations],
+    () => (conversations ?? []).filter((c) => Boolean(c.archived)).length + botChats.archivedCount,
+    [conversations, botChats.archivedCount],
   );
   React.useEffect(() => {
     if (showArchived && archivedCount === 0) setShowArchived(false);
@@ -285,7 +288,7 @@ export function ChatListPane({ activeChatId, activeBot = null }: { activeChatId:
               Try again
             </Button>
           </ListNote>
-        ) : rows.length === 0 && peopleMatches.length === 0 && messageResults.length === 0 && !(archivedCount > 0 && !showArchived && !query.trim()) ? (
+        ) : rows.length === 0 && botChats.visible.length === 0 && peopleMatches.length === 0 && messageResults.length === 0 && !(archivedCount > 0 && !showArchived && !query.trim()) ? (
           query.trim() ? (
             <ListNote testid="list-empty" title="No one matches">
               <p>Nothing in your chats matches “{query.trim()}”.</p>
@@ -357,7 +360,15 @@ export function ChatListPane({ activeChatId, activeBot = null }: { activeChatId:
                 </button>
               </li>
             )}
-            {rows.map((conversation) => {
+            {mergeChatRows(rows, botChats.visible).map((entry) => {
+              if (entry.kind === "bot") {
+                return (
+                  <li key={entry.chat.bot.id}>
+                    <BotChatRow chat={entry.chat} now={now} swipeStyle={swipeStyle} active={activeBot?.toLowerCase() === entry.chat.bot.username.toLowerCase()} />
+                  </li>
+                );
+              }
+              const conversation = entry.conversation;
               const person = conversation.kind === "direct" ? personFor(conversation.peerUserId) : null;
               const senderName =
                 conversation.kind === "group" && conversation.last?.kind === "text" && !conversation.last.mine && conversation.last.senderUserId

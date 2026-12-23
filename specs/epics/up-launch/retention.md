@@ -90,7 +90,7 @@ UP-15, #42).
 |---|---|---|---|
 | `bots_bots` | a bot's @username, name, description, owner, token hash, webhook URL | while the bot exists | its owner (Bot Studio → Delete); account deletion (only the number stays) |
 | `bots_commands` | a bot's command list | while the bot exists | its owner; account deletion |
-| `bots_chats` | which people have a chat with which bot, and whether they hid it | while the bot exists | the person clearing the chat; the bot's deletion; account deletion |
+| `bots_chats` | which people have a chat with which bot, and whether they hid it; since BT-10 the chat's place in the person's list: how many of the bot's messages are unread, and whether they pinned, muted or archived it | while the bot exists; the list state until the person clears the chat | the person clearing the chat; the bot's deletion; account deletion |
 | `bots_ai` | an AI bot's instructions and knowledge, and its owner's AI key encrypted under the environment's key | while the bot exists | its owner (removing the key or the bot) |
 | `bots_mcp`, `bots_access`, `bots_limits` | an AI bot's tool connections (their secrets encrypted), who may use it, its limits | while the bot exists | its owner |
 | `bots_blocks`, `bots_reports` | who blocked a bot; reports about a bot and their reason | while the bot exists | the person unblocking; the bot's deletion |

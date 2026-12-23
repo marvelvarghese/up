@@ -10,6 +10,8 @@ import type {
   UpdateBotRequest,
   BotCommand,
   BotCallbackRequest,
+  UpdateBotChatRequest,
+  UpdateBotChatResponse,
   BotChatMessage,
   BotChatMessagesResponse,
   ListBotChatsResponse,
@@ -148,6 +150,14 @@ export class BotsClient {
   press(botId: string, input: BotCallbackRequest, opts: RequestOptions = {}): Promise<{ callbackId: string }> {
     return this.transport.request<{ callbackId: string }>(
       { method: "POST", path: `/v1/bots/chats/${encodeURIComponent(botId)}/callback`, body: input },
+      opts,
+    );
+  }
+
+  /** BT-10: pin, mute, archive or mark a bot chat read. */
+  updateChat(botId: string, input: UpdateBotChatRequest, opts: RequestOptions = {}): Promise<UpdateBotChatResponse> {
+    return this.transport.request<UpdateBotChatResponse>(
+      { method: "PATCH", path: `/v1/bots/chats/${encodeURIComponent(botId)}`, body: input },
       opts,
     );
   }
