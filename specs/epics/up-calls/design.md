@@ -494,6 +494,15 @@ needs no version step; a backup carries them like any stored message.
   ephemeral envelope during a call (§7.2). The relay, when used, sees larger
   byte counts.
 
+**A picture that stops.** WebKit now and then stops drawing a live stream
+after its first frame or two while the element's clock runs on (seen in about
+half of the runs of WebKit's Linux test build, on either side, for one's own
+picture as for the other's; the same camera plays in the other element
+meanwhile). `StreamVideo` in `call-screen.tsx` therefore watches each
+picture: a live, enabled track whose element has shown no new frame for
+3 seconds has its stream attached again. An engine that counts no frames
+(Firefox, for a live stream) is left alone.
+
 ## 10. Tests
 
 - `tests/web-console-next/src/up/calls-signalling.test.ts`: the real

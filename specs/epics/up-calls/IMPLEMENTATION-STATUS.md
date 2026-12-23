@@ -314,6 +314,17 @@ behind sign-in and was not looked at live (no account was created or used).
 - **Unread (FL-5)** counts a missed incoming call; a missed video call is
   the same notice with `video` set.
 
+### WebKit
+
+In CI WebKit does connect calls (the runners resolve the `.local` names
+WebKit puts in its candidates; a machine with no mDNS responder cannot, and
+the connecting tests skip there with that reason). The first CI run of this
+task found a picture frozen on its first frame in WebKit; reproduced locally
+with a responder installed, in about half the runs. The app now re-attaches
+a live picture that has stopped (design §9.4); with that, 18 of 18 runs of
+the video spec passed on WebKit locally. Whether a real Safari freezes the
+same way is not known; the watch costs nothing where it does not.
+
 ### Not verified
 
 - **Firefox, WebKit and the phone-sized projects**: CI only, with the same

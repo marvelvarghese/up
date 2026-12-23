@@ -65,6 +65,10 @@ function useAudioOutputs(audio: React.RefObject<HTMLAudioElement | null>, active
   return { outputs: outputs.length > 1 ? outputs : [], current, choose };
 }
 
+/** How often a picture is checked for new frames, and how many checks with none before its stream is attached again. */
+const STALL_CHECK_MS = 1_500;
+const STALLED_CHECKS = 2;
+
 /** A `<video>` that plays a stream. Always muted: a call's sound comes from the page's one audio element. */
 function StreamVideo({ stream, label, testid, mirrored, className, videoRef }: {
   stream: MediaStream;
@@ -79,9 +83,34 @@ function StreamVideo({ stream, label, testid, mirrored, className, videoRef }: {
   React.useEffect(() => {
     const element = ref.current;
     if (!element) return;
-    element.srcObject = stream;
-    void element.play().catch(() => undefined);
+    const show = () => {
+      element.srcObject = stream;
+      void element.play().catch(() => undefined);
+    };
+    show();
+    // Some engines now and then stop drawing a live stream after its first frames while its clock runs on
+    // (seen in WebKit). If a live picture has shown no new frame for a few seconds, attach the stream again.
+    let seen = -1;
+    let still = 0;
+    const watch = setInterval(() => {
+      const live = stream.getVideoTracks().some((track) => track.readyState === "live" && track.enabled && !track.muted);
+      const frames = element.getVideoPlaybackQuality?.().totalVideoFrames;
+      // An engine that counts no frames at all (Firefox, for a live stream) cannot be judged this way and is left alone.
+      if (!live || !frames || document.visibilityState !== "visible") {
+        still = 0;
+        return;
+      }
+      still = frames === seen ? still + 1 : 0;
+      seen = frames;
+      if (still >= STALLED_CHECKS) {
+        still = 0;
+        seen = -1;
+        element.srcObject = null;
+        show();
+      }
+    }, STALL_CHECK_MS);
     return () => {
+      clearInterval(watch);
       element.srcObject = null;
     };
   }, [ref, stream]);
