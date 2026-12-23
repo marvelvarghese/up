@@ -6,8 +6,8 @@ the code departed from the README and `design.md`.
 | Task | State | PR |
 |---|---|---|
 | FL-1: Chat actions by long-press and swipe | Merged | #76 |
-| FL-2: Mute that mutes | Built; in review | (this pull request) |
-| FL-3: Drafts | Not started | |
+| FL-2: Mute that mutes | Merged | #80 |
+| FL-3: Drafts | Built; in review | (this pull request) |
 | FL-4: Search that lands on the message | Not started | |
 | FL-5: Where the new messages start | Not started | |
 | FL-6: The web app opens with no network | Not started | |
@@ -109,9 +109,15 @@ the code departed from the README and `design.md`.
 
 **After the merge (FL-1)**
 
-- Merged as `6acee66` (#76) with all 19 checks green. The deploy run on
-  `main` for that commit was still running when FL-2's pull request was
-  opened; the live check of stage is recorded with FL-3.
+- Merged as `6acee66` (#76) with all 19 checks green. The run on `main` for
+  that commit (CI, Messenger shell, Native app builds) finished green.
+- Live, 2026-12-23: stage and prod both serve the build of `98cc9b4` (the
+  next commit on `main`, which contains FL-1). Every one of the 121 scripts
+  listed in each environment's `/up-build.json` was fetched and matches its
+  published hash, and FL-1's code (the sheet, the swipe buttons, `chat-sync`,
+  `ownDevicesOnly`) is in the served bundle. Both edges answer `/health` 200.
+  Not done there: signing in. The check needs no account, and the gestures
+  themselves need a phone.
 
 ## FL-2: mute that mutes
 
@@ -187,5 +193,59 @@ the code departed from the README and `design.md`.
 - A real push: stage and prod need VAPID keys and the APNs and FCM secrets
   for any push to exist (the owner's list). The skipping is tested against
   the worker with a stand-in push service.
+- `orun validate` and `orun plan`: the orun CLI is not installed in these
+  sessions.
+
+**After the merge (FL-2)**
+
+- Merged as `b6bc690` (#80) with every check green. The run on `main` for it
+  was still going when FL-3's pull request was opened; the live check is
+  recorded with FL-4.
+
+## FL-3: drafts
+
+**What shipped**
+
+- What is typed and not sent is kept per chat: `draft` on the conversation
+  record, sealed in the message store (`flow/drafts.ts`,
+  `Messenger.setDraft`). The composer starts from it (`use-draft.ts`); a
+  change is written 300 ms after typing rests, and at once when the text is
+  emptied, the chat is left, or the page is hidden or closed.
+- The chat row shows "Draft:" and the text in place of the last message,
+  except in the open chat. A chat with a draft is listed even when it has no
+  messages, and is not moved up by it.
+- Sending or clearing the text removes the draft. Delete chat removes it.
+  The panic wipe deletes the database it lives in.
+- It stays on the device: no request, no envelope, not in a `chat-sync`,
+  and `portableConversation` leaves it out of a backup.
+
+**Departures from the design as first written (design.md §3 now says this)**
+
+- The draft is a field of the conversation record, not a new `drafts` object
+  store, so the store's version and shape do not change and there is no
+  upgrade step to get wrong. The contract's "the stored format" rule
+  (PROGRAM.md) is met by an older record simply having no `draft`.
+- Text only: a reply being composed is not kept with the draft.
+- The composer in `conversation.tsx` gained two optional props
+  (`initialText`, `onTextChange`) and a `key`; nothing else there changed.
+
+**Verified**
+
+- Unit, `tests/web-console-next/src/up/flow-drafts.test.ts` (8): the record
+  rules; listing and order; a backup, Delete chat and a server merge; the
+  draft survives the store being closed and reopened and is ciphertext on
+  disk; setting one makes no request and no envelope and neither the linked
+  device nor the other member has it; destroying the message database leaves
+  nothing.
+- Browser, `tests/web-console-next/e2e/drafts.spec.ts`: two chats each keep
+  their own text across switching, a reload, and closing and reopening the
+  window; the row says "Draft:"; nothing is sent meanwhile; sending and
+  clearing remove it, across a reload; at 390 px, typing and going back at
+  once (inside the 300 ms) still keeps it.
+
+**Not verified**
+
+- The native apps being killed by the system mid-word: the write on
+  "page hidden" is best effort there as anywhere.
 - `orun validate` and `orun plan`: the orun CLI is not installed in these
   sessions.

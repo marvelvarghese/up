@@ -137,6 +137,8 @@ export interface ConversationRecord {
   mutedUntil?: string | null;
   /** True when the chat is moved to Archived (UP6). */
   archived?: boolean;
+  /** Text typed and not sent (up-flow FL-3, `flow/drafts.ts`). Never leaves the device. */
+  draft?: { text: string; updatedAt: string } | null;
   /** False while the server has not been told of `mutedUntil` yet (up-flow FL-2); it is told again until it has. */
   muteSynced?: boolean;
   /** Marked unread by hand (up-flow FL-1): shows as unread until the chat is opened. */
