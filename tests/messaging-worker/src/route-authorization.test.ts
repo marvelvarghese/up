@@ -50,6 +50,8 @@ const ROUTES: Row[] = [
   { pattern: "CONVERSATION_RE", method: "GET", path: `/v1/organizations/${ORG}/conversations/${CNV}` },
   { pattern: "CONVERSATION_SUB_RE", method: "PUT", path: `/v1/organizations/${ORG}/conversations/${CNV}/members`, body: {} },
   { pattern: "CONVERSATION_SUB_RE", method: "POST", path: `/v1/organizations/${ORG}/conversations/${CNV}/messages`, body: {} },
+  { pattern: "CONVERSATION_MUTE_RE", method: "PUT", path: `/v1/organizations/${ORG}/conversations/${CNV}/mute`, body: { until: "forever" } },
+  { pattern: "CONVERSATION_MUTES_RE", method: "GET", path: `/v1/organizations/${ORG}/conversation-mutes` },
   { pattern: "STATUS_RE", method: "GET", path: `/v1/organizations/${ORG}/status` },
   { pattern: "STATUS_RE", method: "POST", path: `/v1/organizations/${ORG}/status`, body: {} },
   { pattern: "STATUS_ITEM_RE", method: "GET", path: `/v1/organizations/${ORG}/status/${STS}` },

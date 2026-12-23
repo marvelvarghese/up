@@ -368,6 +368,8 @@ export interface ValidEnvelope {
   type: number;
   /** Canonical base64, exactly as supplied. */
   ciphertext: string;
+  /** up-flow FL-2: the sender's client calls this a mention of the device's member. */
+  mention: boolean;
 }
 
 export interface ValidSendMessage {
@@ -435,9 +437,12 @@ export function validateSendMessage(body: unknown): Validated<ValidSendMessage> 
         }
       }
 
-      if (deviceId && !seen.has(deviceId) && okType && okCiphertext) {
+      const okMention = envelope.mention === undefined || typeof envelope.mention === "boolean";
+      if (!okMention) c.add(`${field}.mention`, "Must be a boolean");
+
+      if (deviceId && !seen.has(deviceId) && okType && okCiphertext && okMention) {
         seen.add(deviceId);
-        envelopes.push({ deviceId, type: envelope.type as number, ciphertext: ciphertext as string });
+        envelopes.push({ deviceId, type: envelope.type as number, ciphertext: ciphertext as string, mention: envelope.mention === true });
       }
     }
   }

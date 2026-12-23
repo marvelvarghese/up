@@ -230,6 +230,10 @@ export function apiFor(server: FakeUpServer, userId: string): MessengerApi & { c
       route("GET", `/members/${target}/prekey-bundles`, undefined, new URLSearchParams(exclude ? { excludeDevice: exclude } : {})) as never,
     sendMessage: async (conversationId, body, idempotencyKey) =>
       route("POST", `/conversations/${conversationId}/messages`, body, undefined, idempotencyKey) as never,
+    setConversationMute: async (conversationId, until) => {
+      route("PUT", `/conversations/${conversationId}/mute`, { until });
+    },
+    listConversationMutes: async () => (route("GET", "/conversation-mutes") as { mutes: { conversationId: string; until: string }[] }).mutes,
   };
 }
 

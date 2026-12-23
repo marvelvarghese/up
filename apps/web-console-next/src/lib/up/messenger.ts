@@ -86,8 +86,10 @@ import {
   ownOtherDevices,
   sortBoundThrough,
   type ChatSyncChange,
+  normalizeMuteUntil,
   type ChatSyncPayload,
 } from "./flow/chat-sync";
+import { effectiveMute, mutesToApply, type ServerMute } from "./flow/mute";
 import {
   ATTACHMENT_MAX_BYTES,
   attachmentLabel,
@@ -194,6 +196,10 @@ export interface MessengerApi {
    * or not theirs) rejects with an error whose `status` is 404.
    */
   deleteAttachment?(attachmentId: string): Promise<void>;
+  /** up-flow FL-2: mute a conversation for this member until an ISO time or "forever"; null unmutes. */
+  setConversationMute?(conversationId: string, until: string | null): Promise<void>;
+  /** up-flow FL-2: this member's mutes, as the server holds them. */
+  listConversationMutes?(): Promise<ServerMute[]>;
 }
 
 export interface MessengerDeps {
@@ -349,6 +355,7 @@ export function conversationFromServer(conversation: PublicConversation, selfId:
     ...(existing?.pinnedAt !== undefined ? { pinnedAt: existing.pinnedAt } : {}),
     ...(existing?.mutedUntil !== undefined ? { mutedUntil: existing.mutedUntil } : {}),
     ...(existing?.archived !== undefined ? { archived: existing.archived } : {}),
+    ...(existing?.muteSynced !== undefined ? { muteSynced: existing.muteSynced } : {}),
     ...(existing?.markedUnread !== undefined ? { markedUnread: existing.markedUnread } : {}),
     ...(existing?.deletedAt !== undefined ? { deletedAt: existing.deletedAt } : {}),
     ...(existing?.disappearingSeconds !== undefined ? { disappearingSeconds: existing.disappearingSeconds } : {}),
@@ -582,6 +589,9 @@ export class Messenger {
       if (merged.length > 0) await this.deps.store.commit({ conversations: merged });
       return merged;
     });
+    // up-flow FL-2: with the conversations known, the mutes. The server's list is read once (later
+    // changes arrive as chat-sync notes); what it has not confirmed is told again every time.
+    void (this.mutesRead ? this.pushMutes() : this.syncMutes()).catch(() => undefined);
     if (changed.length === 0) return;
     this.emit({ type: "conversations" });
   }
@@ -917,14 +927,77 @@ export class Messenger {
   }
 
   async setMuted(conversationId: string, muted: boolean): Promise<void> {
-    await this.serial(async () => {
+    await this.setMutedUntil(conversationId, muted ? "forever" : null);
+  }
+
+  /**
+   * Mute a chat until an ISO 8601 time or "forever", or unmute it (null), on
+   * every device of this member (up-flow FL-2): the server is told, so it
+   * leaves out the push, and so are this member's other devices.
+   */
+  async setMutedUntil(conversationId: string, until: string | null): Promise<void> {
+    const mutedUntil = normalizeMuteUntil(until);
+    if (mutedUntil === undefined) throw new Error("Invalid mute time.");
+    const changed = await this.serial(async () => {
       const conversation = this.deps.store.conversation(conversationId);
-      if (!conversation) return;
-      await this.deps.store.commit({
-        conversations: [{ ...conversation, mutedUntil: muted ? "forever" : null }],
-      });
+      if (!conversation) return false;
+      await this.deps.store.commit({ conversations: [{ ...conversation, mutedUntil, muteSynced: false }] });
+      return true;
     });
+    if (!changed) return;
     this.emit({ type: "conversations" });
+    void this.pushMutes().catch(() => undefined);
+    await this.noteOwnDevices(conversationId, { type: "muted", until: mutedUntil });
+  }
+
+  /** Tell the server every mute it has not confirmed, then take the mutes it holds (set on another device). */
+  async syncMutes(): Promise<void> {
+    await this.pushMutes();
+    const list = this.deps.api.listConversationMutes;
+    if (!list || this.stopped) return;
+    const server = await list.call(this.deps.api);
+    this.mutesRead = true;
+    const changed = await this.serial(async () => {
+      const next: ConversationRecord[] = [];
+      for (const { conversationId, until } of mutesToApply(this.deps.store.conversations(), server, this.deps.now())) {
+        const conversation = this.deps.store.conversation(conversationId);
+        if (conversation) next.push({ ...conversation, mutedUntil: until, muteSynced: true });
+      }
+      if (next.length > 0) await this.deps.store.commit({ conversations: next });
+      return next.length > 0;
+    });
+    if (changed) this.emit({ type: "conversations" });
+  }
+
+  /** The server's list of mutes has been read since this messenger started. */
+  private mutesRead = false;
+  /** One at a time: a second call waits for the first and then looks again. */
+  private pushingMutes: Promise<void> = Promise.resolve();
+  private pushMutes(): Promise<void> {
+    const run = this.pushingMutes.then(() => this.pushMutesNow());
+    this.pushingMutes = run.catch(() => undefined);
+    return run;
+  }
+
+  private async pushMutesNow(): Promise<void> {
+    const put = this.deps.api.setConversationMute;
+    if (!put) return;
+    for (const pending of this.deps.store.conversations().filter((conversation) => conversation.muteSynced === false)) {
+      if (this.stopped) return;
+      const until = effectiveMute(pending, this.deps.now());
+      try {
+        await put.call(this.deps.api, pending.id, until);
+      } catch (error) {
+        // Not in that conversation any more: nothing to tell. Anything else: the next sync tries again.
+        if (statusOf(error) !== 404) continue;
+      }
+      await this.serial(async () => {
+        const conversation = this.deps.store.conversation(pending.id);
+        // Changed again meanwhile: that change is still to be told.
+        if (!conversation || (conversation.mutedUntil ?? null) !== (pending.mutedUntil ?? null)) return;
+        await this.deps.store.commit({ conversations: [{ ...conversation, mutedUntil: until, muteSynced: true }] });
+      });
+    }
   }
 
   async setArchived(conversationId: string, archived: boolean): Promise<void> {
@@ -2294,6 +2367,7 @@ export class Messenger {
 
     let shouldSyncGroup = false;
     let clearedIds: string[] = [];
+    let mutesToPush = false;
     const emitted: StoredMessage[] = [...changes.messages!];
     if (payload.kind === "text") {
       if (!fromSelf) this.setTypingUser(current.id, envelope.senderUserId, false);
@@ -2491,6 +2565,7 @@ export class Messenger {
         clearedIds = cleared.ids;
       } else {
         current = applyChatChange(current, payload.change, envelope.receivedAt);
+        mutesToPush = payload.change.type === "muted" && current.muteSynced === false;
       }
     } else if (isActionPayload(payload)) {
       const outcome = await receiveAction(this.actions, payload, { envelope, fromSelf, conversation: current });
@@ -2504,6 +2579,7 @@ export class Messenger {
     changes.conversations!.unshift(current);
     await store.commit(changes);
     if (clearedIds.length > 0) this.emit({ type: "removed", conversationId: current.id, ids: clearedIds });
+    if (mutesToPush) void this.pushMutes().catch(() => undefined);
     if (changes.contacts!.length) this.emit({ type: "contacts" });
     this.emitMessages(emitted);
     this.emit({ type: "conversations" });

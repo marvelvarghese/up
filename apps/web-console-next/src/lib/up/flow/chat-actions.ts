@@ -61,12 +61,18 @@ export function chatActions(conversation: ConversationRecord, now: number = Date
 export interface ChatActionTarget {
   setPinned(conversationId: string, pinned: boolean): Promise<void>;
   setMuted(conversationId: string, muted: boolean): Promise<void>;
+  /** FL-2: until an ISO 8601 time or "forever"; null unmutes. */
+  setMutedUntil(conversationId: string, until: string | null): Promise<void>;
   setArchived(conversationId: string, archived: boolean): Promise<void>;
   setMarkedUnread(conversationId: string, unread: boolean): Promise<void>;
   deleteChat(conversationId: string): Promise<void>;
 }
 
-/** Take an action. "delete" deletes at once: ask first (the screens do). */
+/**
+ * Take an action. "delete" deletes at once: ask first (the screens do). "mute"
+ * on a chat that is not muted mutes for good: the screens ask for how long
+ * first and call `setMutedUntil` themselves (FL-2).
+ */
 export function runChatAction(target: ChatActionTarget, conversation: ConversationRecord, id: ChatActionId, now: number = Date.now()): Promise<void> {
   const { active } = chatAction(conversation, id, now);
   switch (id) {
