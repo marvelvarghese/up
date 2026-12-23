@@ -147,6 +147,7 @@ describe("FL-5 read receipts for what was shown", () => {
     const filler = (n: number) => Array.from({ length: n }, (_, i) => `${String(i).padStart(4, "0")}${"f".repeat(28)}`);
     // Two receipts already waiting that name other ids (as a long scroll would), to fill the first receipt.
     const stamp = () => new Date().toISOString();
+    const began = ben.store.conversation(id)!.createdAt;
     await ben.store.commit({
       outbox: [0, 1].map((k) => {
         const at = stamp();
@@ -154,7 +155,8 @@ describe("FL-5 read receipts for what was shown", () => {
         return {
           id: rid,
           conversationId: id,
-          createdAt: `2000-01-01T00:00:0${k}.000Z`,
+          // Queued just after the chat began: before the real receipt below, and recent (the outbox gives up on a week-old entry, HD-10).
+          createdAt: new Date(Date.parse(began) + k + 1).toISOString(),
           payload: { v: 1 as const, kind: "receipt" as const, id: rid, conversationId: id, sentAt: at, receipt: { type: "read" as const, ids: filler(MAX_RECEIPT_IDS).map((f) => `${k}${f.slice(1)}`) } },
           attempt: null,
           tries: 0,
