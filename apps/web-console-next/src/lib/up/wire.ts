@@ -127,7 +127,8 @@ export interface TypingPayload extends Base {
 
 export interface ReceiptPayload extends Base {
   kind: "receipt";
-  receipt: { type: ReceiptType; ids: string[] };
+  /** `reads: false` on a delivered receipt: this member does not send read receipts (up-actions AC-5). */
+  receipt: { type: ReceiptType; ids: string[]; reads?: false };
 }
 
 /** A kind this client does not understand yet (a newer sender). */
@@ -341,7 +342,7 @@ export function decodePayload(bytes: Uint8Array): DecodedPayload {
     if (!Array.isArray(ids) || ids.length === 0 || ids.length > MAX_RECEIPT_IDS || !ids.every(isMessageId)) {
       throw new WireError("bad receipt ids");
     }
-    return { ...base, kind: "receipt", receipt: { type: receipt.type, ids: [...ids] } };
+    return { ...base, kind: "receipt", receipt: { type: receipt.type, ids: [...ids], ...(receipt.reads === false ? { reads: false as const } : {}) } };
   }
   if (r.kind === "status-key" || r.kind === "status-view") {
     if (typeof r.statusId !== "string" || !STATUS_ID.test(r.statusId)) throw new WireError("bad status id");

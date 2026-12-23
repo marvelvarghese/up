@@ -12,7 +12,9 @@ the code departed from the epic's README.
 | HD-5 — sign-in codes and limits before sign-in | Merged | #72 |
 | HD-6 — CI runs the unit tests | Merged | #79 |
 | HD-7 — patched web framework and dependencies | Merged | #82 |
-| HD-8 — removal from a workspace ends messaging | In review | — |
+| HD-8 — removal from a workspace ends messaging | Merged | #89 |
+| HD-9a — retention that matches the published policy | Merged | #92 |
+| HD-9b — caps on stored keys, waiting mail and bot use | In review | — |
 
 ## HD-1 — strict CSP, integrity and build provenance
 
@@ -576,3 +578,194 @@ in-memory repository.
 - `orun validate` / `orun plan`: the CLI is not installed in the session
   that built this.
 
+## HD-9a — data retention that matches the published policy
+
+HD-9 is two pull requests. This is the first: what is removed, and when
+(items a, b, h and i of the task). The caps and delivery changes are HD-9b.
+
+**What shipped**
+
+- **Deleting a bot erases it** (`DELETE /v1/bots/{id}`). One atomic batch
+  retires it: its commands, its AI persona, knowledge and wrapped key, its
+  tool connections and their wrapped tokens, who may use it, its limits,
+  blocks and reports are deleted, and its row is scrubbed to a number (the
+  username becomes `deleted`, the token can never match). Then its update
+  queue, webhook address and webhook secret are erased (a new `/erase` on
+  the BotInbox object, which also cancels its alarm), and its chats are
+  cleared: each chat's messages, then its `bots_chats` row. The response
+  gains `pending`. Before this, deleting freed the name and left the rest.
+- **Bounded and resumable.** A chat is a Durable Object, so clearing chats
+  is one call each. A deletion clears up to 200 before it answers; account
+  deletion makes at most 300 such calls a request and answers 503 ("try
+  again") with what it did kept. A chat's row goes only once its messages
+  have, so the rows left are exactly the work left, whoever does it next.
+- **A Cron Trigger on bots-worker** (every ten minutes) finishes deleted bots
+  that still have chats to clear, 400 calls a run. It also erases what a bot
+  deleted *before* this change left behind: such a bot still has its
+  username, which is how it is recognised.
+- **Account deletion** (`DELETE /v1/me/bots-data`) now includes the bots the
+  person had already deleted (the filter on `status <> 'deleted'` is gone;
+  fully erased ones are skipped).
+- **Texted sign-in codes** (`identity_phone_challenges`) have a retention
+  rule (a day after they expire, as the retention page already said) and go
+  with the account: the codes the account asked for and every code sent to a
+  number on it.
+- **An index of uploads** (migration `341_messaging_attachment_index`):
+  `messaging_attachments` has one row per attachment (workspace, id,
+  uploader, size), written before the object is stored and removed with it.
+  Account deletion reads a person's uploads from it in pages of 500, ten
+  pages a call, and answers 503 with more to do; it no longer lists every
+  object of every workspace the person was in. Uploads made before the index
+  are recorded by a one-time backfill on messaging-worker's Cron Trigger (a
+  few pages of the bucket a run, its cursor in
+  `messaging_attachment_backfill`); until it has finished, account deletion
+  also looks the old way.
+- **Indexes for the retention sweep** (migration `342_retention_indexes`):
+  one on each column a rule filters on (ten tables), on
+  `events_audit_entries.event_id` for "once no audit entry refers to it",
+  and on texted codes' `expires_at` and `user_id`.
+
+**Verified**
+
+- `tests/bots-worker/src/erasure.test.ts` (7 tests, SQLite and the real
+  objects): every table and the webhook after a deletion; no secret left in
+  any column; nothing delivered to the webhook afterwards; 330 chats over a
+  deletion and the sweep; a bot deleted the old way, by the sweep and by
+  account deletion; account deletion over several requests.
+- `tests/messaging-worker/src/attachment-index.test.ts` (12 tests): the row
+  on upload and its removal; account deletion from the index with no
+  workspace listed; more than a call's worth; the 503 and its repeat; the
+  backfill with and without metadata in the listing, cut short and resumed.
+- `tests/messaging-worker/src/account-deletion.test.ts` holds the retention
+  page to the rules and to every table the migrations create;
+  `no-plaintext.test.ts` knows what the two new tables may hold.
+- The whole unit suite, `pnpm typecheck` and `pnpm lint` pass.
+
+**Departures**
+
+- The uploads index is two tables, not one: the second holds only the
+  backfill's cursor. Both are on the retention page and in the policy.
+- A request that still has uploads or chats to erase answers 503, which the
+  edge's account deletion already treats as "try again"; nothing is lost
+  between tries, but a person with thousands of uploads presses Delete more
+  than once.
+- The retention rule for texted codes shipped here although HD-5 added the
+  index for the texts budget; this migration adds the one the sweep uses.
+
+**Not yet verified**
+
+- Migrations 341 and 342 on D1, the backfill against the real buckets, and
+  bots-worker's first Cron Trigger: they need the merge.
+- `orun validate` / `orun plan`: the CLI is not installed in the session
+  that built this.
+
+## HD-7 and HD-8, live
+
+Checked on 23 December 2026, without signing in.
+
+- **HD-7** (main `072a2a7`): the run on main was green for Unit tests,
+  Dependency audit, the five browser engines, both native builds and the
+  console's stage and prod lanes. On stage and on prod: `/login` answers
+  200; the policy is the strict one (`script-src 'self' 'nonce-…'
+  'strict-dynamic' 'wasm-unsafe-eval'`, no `unsafe-inline` for scripts or
+  style elements) and the nonce differs between two requests;
+  `/up-build.json` is served, names commit `072a2a7`, lists 129 files, and
+  four sampled files (the build id, the two manifests, one chunk) hash to
+  what it lists.
+- **HD-8** (main `e643b37`): Unit tests and the dev lanes green;
+  messaging-worker's stage check green; the membership-worker stage and
+  prod checks and messaging-worker's prod check had not finished when this
+  was written (the runner queue was over half an hour deep that day). On
+  stage and prod the edge answers 404 to `POST /v1/internal/…/removed` and
+  200 to `/health`. No member was removed from a workspace to try the
+  change itself: the two stage test accounts have to stay.
+
+## HD-9b — caps on stored keys, waiting mail and bot use
+
+The second HD-9 pull request: items c, d, e, f, g and j of the task. No
+migration; the Mailbox and bot objects add their own columns and tables the
+first time they run.
+
+**What shipped**
+
+- **One-time keys are capped per device** (c). A device keeps at most 500
+  unused one-time keys of each kind (`MESSAGING_LIMITS.maxStoredOneTimePreKeys`).
+  The cap is inside the statement that inserts them, so parallel uploads
+  cannot each count and then all insert; an upload past it stores keys up
+  to the cap and answers as before. The app tops up to 100.
+- **A mailbox has shares** (d). Each envelope's size is recorded. After a
+  store, one sender's envelopes in a mailbox are held to 2 500 and 8 MiB
+  (their own oldest go first), then the mailbox to 10 000 and 32 MiB (the
+  oldest go first, whoever sent them).
+- **A backlog is sent in pages** (d). A socket is sent at most 500 envelopes
+  it has not acknowledged; the next go as it acknowledges. A live envelope
+  is pushed only to a socket that has been sent everything before it, so
+  order holds. `hello.pending` is still the whole count. The position is in
+  the socket's attachment, so it survives the object being evicted; a new
+  connection starts from the oldest unacknowledged envelope again.
+- **Bridged envelopes count against their sender** (d). The mesh bridge
+  takes one unit from the sending device's budget (600 a minute, a token
+  bucket kept in that device's Mailbox object) for each packet, after the
+  signature has shown the packet is that sender's and before it is stored;
+  past it the answer for the packet is `retry`. Whoever carries the packets,
+  and however many carriers, it is one budget.
+- **The bridge dates a packet by its signed time** (j): its age, and the day
+  its hint is checked against, come from the `sentAt` the sender signed, not
+  the `created` field the carrier writes.
+- **Bot limits outlast a cleared chat, and hold when they cannot be read**
+  (e). A BotChat keeps the times a person wrote in their own table
+  (`user_sends`, times only, 24 hours); the per-minute and per-day limits
+  count from it. Clearing the chat leaves it; erasing (the account or the
+  bot is gone) drops it. If `bots_limits` cannot be read, the default
+  limits apply instead of none.
+- **Webhook delivery runs from the alarm** (e). A new update, or a new
+  webhook, sets the BotInbox alarm for now; only the alarm calls the owner's
+  server: one update at a time, in order, each with a 10-second
+  `AbortSignal.timeout`, at most 50 updates or 20 seconds a run, the rest on
+  the next alarm. Backoff after a failure is unchanged.
+- **Lists travel as one JSON parameter** (f): native-push token lookups and
+  a bot's access list use `json_each`, so no statement depends on the list
+  fitting D1's 100 bound parameters.
+- **Web Push endpoints are limited to the push services** (g):
+  `fcm.googleapis.com`, `*.push.services.mozilla.com`, `*.notify.windows.com`,
+  `web.push.apple.com` and `*.push.apple.com`, HTTPS, default port, no
+  credentials in the URL. Registration refuses anything else; a
+  subscription stored earlier for another host is never called and is
+  removed the first time a wake-up would have gone to it.
+
+**Departures**
+
+- The per-sender share is new behaviour for honest heavy use: a device that
+  stays offline while ONE person sends it more than 2 500 messages (or
+  8 MiB) loses the oldest of those, where before it lost nothing until
+  10 000 in all. The mailbox was always a bounded queue; the bound per
+  sender is now tighter than the bound overall.
+- The bridge budget is per sending device and kept in that device's Mailbox
+  object, not in the edge's rate limiter: the edge sees the carrier, and
+  only the worker knows who signed a packet. It is the same number as the
+  account's send cap (600/min) but a separate bucket, so a member's own
+  sends and their bridged packets together can reach twice that.
+- AI replies still run in the worker (after the response, via `waitUntil`),
+  not inside the BotChat object. Moving them would put the provider call,
+  the tool loop and the key unwrap inside the object; the limits that
+  protect the owner's bill are now independent of where the reply runs, so
+  this was left as it is.
+- A page is 500 envelopes that the device has not acknowledged. The web
+  client acknowledges each envelope once it is stored; an envelope it
+  cannot store stays unacknowledged for that connection. If 500 such
+  envelopes sat at the head of a mailbox the socket would be sent nothing
+  more until they expire (30 days) or are acknowledged. Storing fails as a
+  whole (the local database is unavailable) rather than per envelope, in
+  which case nothing later could be stored either.
+
+**Not verified**
+
+- The Mailbox and bot objects are tested against SQLite and a fake socket
+  and alarm runtime, not a deployed Durable Object: the `size` column added
+  to existing mailboxes (`ALTER TABLE`, then each stored row's size set from
+  its ciphertext, once), the alarm firing straight after a request sets it for
+  now, and `AbortSignal.timeout` cutting off a webhook that does not answer.
+- No live check creates the load these caps are for. After the merge the
+  live check is limited to: sends, sockets and the bridge still answer for
+  the stage test accounts' existing sessions, and unauthenticated probes
+  still get what they got.

@@ -30,6 +30,7 @@ import {
   type PublicBot,
 } from "@saas/contracts/bots";
 import { errorResponse, readJsonObject, successResponse, validationError } from "../http.js";
+import { clearBotChats } from "./erase.js";
 import { botPublicId, newBotId, newBotNumber, newBotToken, parseBotPublicId, photoVersion, sha256Hex } from "../ids.js";
 
 export interface Actor {
@@ -41,6 +42,18 @@ export interface RegistryDeps {
   repo: BotsRepository;
   now: () => Date;
 }
+
+/** What deleting a bot needs beyond the database: its Durable Objects. */
+export interface DeleteBotDeps extends RegistryDeps {
+  /** null where the objects are not bound: nothing is deleted then (503), since their contents could not be. */
+  objects: {
+    clearChat: (botId: string, userId: string) => Promise<void>;
+    eraseInbox: (botId: string) => Promise<void>;
+  } | null;
+}
+
+/** Chats a bot's deletion clears before it answers; the scheduled sweep clears the rest. */
+export const DELETE_BOT_CHATS_PER_REQUEST = 200;
 
 function publicView(bot: Bot, commands: BotCommand[]): PublicBot {
   const id = botPublicId(bot.id);
@@ -195,12 +208,36 @@ export async function updateBot(request: Request, requestId: string, actor: Acto
   return successResponse({ bot: ownedView(updated.value, await commandsOf(deps.repo, updated.value)) }, requestId);
 }
 
-export async function deleteBot(requestId: string, actor: Actor, idParam: string, deps: RegistryDeps): Promise<Response> {
+/**
+ * DELETE /v1/bots/{id}: the bot is gone, and so is everything kept about it
+ * (HD-9; specs/epics/up-launch/retention.md).
+ *
+ * 1. One atomic batch retires it: its commands, its AI persona, knowledge
+ *    and wrapped key, its tool connections and their wrapped tokens, who may
+ *    use it, its limits, blocks and reports are deleted; its names are
+ *    scrubbed and its token can never match again. From here the bot cannot
+ *    be used.
+ * 2. Its update queue, its webhook address and the webhook's secret are
+ *    erased.
+ * 3. Its chats are cleared, each one's messages and then its row, up to
+ *    DELETE_BOT_CHATS_PER_REQUEST of them here; `pending` says more remain,
+ *    and the scheduled sweep clears those.
+ */
+export async function deleteBot(requestId: string, actor: Actor, idParam: string, deps: DeleteBotDeps): Promise<Response> {
   const bot = await ownBot(deps.repo, idParam, actor);
   if (!bot) return notYours(requestId);
+  if (!deps.objects) return errorResponse("service_unavailable", "Bots unavailable", 503, requestId);
   const deleted = await deps.repo.deleteBot(bot.id, deps.now());
   if (!deleted.ok) return errorResponse("internal_error", "An unexpected error occurred", 500, requestId);
-  return successResponse({ deleted: true }, requestId);
+  let pending = true;
+  try {
+    await deps.objects.eraseInbox(bot.id);
+    const cleared = await clearBotChats({ repo: deps.repo, clearChat: deps.objects.clearChat }, bot.id, { left: DELETE_BOT_CHATS_PER_REQUEST });
+    pending = !cleared || cleared.more;
+  } catch {
+    // The bot is retired; the sweep finishes its chats.
+  }
+  return successResponse({ deleted: true, pending }, requestId);
 }
 
 export async function rotateToken(requestId: string, actor: Actor, idParam: string, deps: RegistryDeps): Promise<Response> {

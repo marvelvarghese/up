@@ -8,8 +8,8 @@ the code departed from the README and `design.md`.
 | AC-1: Edit a sent message | Merged | #73 |
 | AC-2: Delete for everyone | Merged | #77 |
 | AC-3: Forward, and select several messages | Merged | #83 |
-| AC-4: Starred messages | Built; in review | this pull request |
-| AC-5: Message info: who has it and who has read it | Not started | |
+| AC-4: Starred messages | Merged | #88 |
+| AC-5: Message info: who has it and who has read it | Built; in review | this pull request |
 | AC-6: Mentions in groups | Not started | |
 | AC-7: Polls | Not started | |
 | AC-8: Share a location or a contact | Not started | |
@@ -279,6 +279,60 @@ page of messages, chat info, unstar).
 member; the two-device sync is covered by the unit test). A real phone.
 Stage with signed-in accounts. `orun validate` / `orun plan` (no CLI here).
 
+## AC-5: message info, and group ticks that mean everyone
+
+**What shipped.** An own message keeps a line per recipient (delivered,
+read, read receipts off). In a group the ticks now wait for everyone: one
+tick until every member still in the group has it, two when they all do,
+coloured when every member who sends read receipts has read it. "Info" in
+the menu of one's own messages shows each recipient's times and updates as
+receipts arrive. A delivered receipt may carry `reads: false`. No server
+code, route, table or migration changed.
+
+**The stored format.** New own messages carry `format: 2` and complete
+`receipts`. Messages stored before open unchanged and keep following the old
+rule; nothing is rewritten at open and the record encryption is untouched.
+The test "a history stored before this task" writes a store in the old
+shape, reopens it, and checks what Message info and a late receipt do.
+
+**Where the code is.** `lib/up/actions/receipts.ts` (the lines, the rule
+for the ticks, the old-format rule, the rows for Message info),
+`components/up/actions/message-info.tsx`, one more item in
+`message-actions.tsx`. Shared files: `message-store.ts` (`receipts`,
+`format`), `wire.ts` (`receipt.reads?: false`, kept by the decoder),
+`messenger.ts` (a sent message starts with `sentState(…)`; a delivered
+receipt says `reads: false` when read receipts are off; the receipt branch
+calls `applyReceipt` instead of setting the status from the first receipt).
+
+**Departures from the README and the design.**
+
+- The README says "two ticks when every member's device has it". The lines
+  are per member: the first of a member's devices to report counts. Waiting
+  for every device would let one forgotten browser hold the ticks at one.
+- `reads: false` is new on the wire (the design did not have it): without
+  it "everyone with read receipts on has read it" cannot be known. It lets
+  the sender of a message see that a recipient has read receipts off.
+- The format mark is a field on the message (`format: 2`), not a store-wide
+  version: old and new messages live side by side and no migration runs.
+- A member's line is not removed when they leave; it is shown as "left the
+  group" and no longer counted.
+- The ticks are recomputed when a receipt arrives, not when membership
+  changes: after someone leaves, a message they were holding at one tick
+  moves on with the next receipt from anyone.
+
+**Tests.** `tests/web-console-next/src/up/actions-receipts.test.ts` (11
+tests: the rule, repeats, read receipts off, leaving and joining, forward
+only, the wire field, a group of three with one member offline, a member
+with read receipts off, a direct chat, the old stored format).
+`tests/web-console-next/e2e/actions-info.spec.ts` (three browsers: one tick
+while a member's tab is closed, two when she returns, coloured when both
+have read, with Message info open throughout). The existing suites that
+assert ticks in direct chats and groups pass unchanged.
+
+**Not verified.** A real store from a browser that ran the previous version
+(the old shape is reproduced in the test, not taken from a device). A real
+phone. Stage with signed-in accounts. `orun validate` / `orun plan`.
+
 ## Live checks
 
 What was looked at on the deployed environments after each merge, without
@@ -289,9 +343,10 @@ not use them).
 |---|---|---|---|
 | AC-1 (#73, `57da03f`) | all 13 checks green, no re-run needed (plan; dev, stage and prod lanes; the tests lane; five browser engines; Android and iOS builds) | `/up-build.json` names commit `57da03f`; the app and the API's `/health` answer 200; the workspace bundle it serves contains the edit dialog ("Edit message", `menu-edit`) | `/up-build.json` names commit `57da03f` |
 | AC-2 (#77, `f35c9c2`) | all checks green (plan; dev, stage and prod lanes; the tests lane; unit tests; five browser engines; Android and iOS builds) | `/up-build.json` names commit `f35c9c2`; the app and the API's `/health` answer 200; the workspace bundle it serves contains "Delete for everyone", `menu-delete-everyone` and "This message was deleted by an admin" | `/up-build.json` names commit `f35c9c2`; the app answers 200 |
-| AC-3 (#83, `3016974`) | not finished when AC-4's pull request went up: the runners' queue was long, and the stage and prod lanes had not started | still serving `ccdbb7b` (the merge before it) | still serving `ccdbb7b` |
+| AC-3 (#83, `3016974`) | all 14 checks green (it had not started when AC-4's pull request went up: the runners' queue was long) | serves `035456c`, a later merge that contains it; the app and the API's `/health` answer 200; the workspace bundle contains the forward dialog and the selection bar (`forward-dialog`, `menu-forward`, `selection-forward`) | serves `035456c` |
+| AC-4 (#88, `696c2cb`) | not finished when AC-5's pull request went up (three checks in, the rest queued) | still serving `072a2a7`, three merges earlier | not looked at |
 
-AC-3's row is completed in AC-5's pull request, once its run has finished.
+AC-4's row is completed in AC-6's pull request.
 
 Not checked live: an edit or a delete for everyone between two signed-in
 accounts.

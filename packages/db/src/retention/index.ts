@@ -33,6 +33,12 @@ export const RETENTION_RULES: readonly RetentionRule[] = [
     days: 1,
   },
   {
+    table: "identity_phone_challenges",
+    rule: "text-message sign-in codes, 1 day after they expire",
+    where: "expires_at < $1",
+    days: 1,
+  },
+  {
     table: "identity_sessions",
     rule: "sessions, 30 days after they expire or are signed out",
     where: "(expires_at < $1 OR (revoked_at IS NOT NULL AND revoked_at < $1))",

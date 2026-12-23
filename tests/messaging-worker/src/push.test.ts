@@ -1,3 +1,4 @@
+import { isPushServiceEndpoint } from "../../../apps/messaging-worker/src/vapid";
 import type {
   ConversationResponse,
   DeletePushSubscriptionResponse,
@@ -117,6 +118,43 @@ describe("messaging-worker Web Push (UP-16)", () => {
       new TextEncoder().encode(`${hB64}.${pB64}`),
     );
     expect(valid).toBe(true);
+  });
+
+  it("HD-9: accepts only the endpoints of the browsers' push services", async () => {
+    const device = await registerDevice(h, ALICE, ORG_A_PUBLIC);
+    const put = (endpoint: string) => h.call("PUT", subPath(device.id), ALICE, { ...SAMPLE_SUB, endpoint });
+    for (const endpoint of [
+      "https://fcm.googleapis.com/fcm/send/abc",
+      "https://updates.push.services.mozilla.com/wpush/v2/abc",
+      "https://wns2-par02p.notify.windows.com/w/?token=abc",
+      "https://web.push.apple.com/abc",
+    ]) {
+      expect([endpoint, (await put(endpoint)).status]).toEqual([endpoint, 200]);
+    }
+    for (const endpoint of [
+      "https://example.com/push",
+      "https://internal.service.local/hook",
+      "https://169.254.169.254/latest/meta-data",
+      "https://localhost/push",
+      "https://fcm.googleapis.com.example.com/fcm/send/abc",
+      "https://notfcm.googleapis.com/fcm/send/abc",
+      "https://push.services.mozilla.com.evil.example/x",
+      "https://.notify.windows.com/x",
+      "https://fcm.googleapis.com:8443/fcm/send/abc",
+      "https://user:pass@fcm.googleapis.com/fcm/send/abc",
+      "http://fcm.googleapis.com/fcm/send/abc",
+    ]) {
+      const res = await put(endpoint);
+      expect([endpoint, res.status]).toEqual([endpoint, 422]);
+    }
+    // The last accepted one is what is stored.
+    expect(h.database.db.prepare("SELECT endpoint FROM messaging_push_subscriptions").all()).toEqual([{ endpoint: "https://web.push.apple.com/abc" }]);
+  });
+
+  it("HD-9: tells a push service's endpoint from anything else", () => {
+    expect(isPushServiceEndpoint("https://fcm.googleapis.com/fcm/send/abc")).toBe(true);
+    expect(isPushServiceEndpoint("https://example.com/push")).toBe(false);
+    expect(isPushServiceEndpoint("not a url")).toBe(false);
   });
 
   it("saves, updates, isolates, validates, and deletes device push subscriptions", async () => {

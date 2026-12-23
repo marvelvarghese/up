@@ -1,0 +1,33 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: HD-9
+  title: "Retention that matches the published policy, and abuse caps"
+spec:
+  goal: "What the retention page says is removed is removed, in bounded and resumable steps, and the caps on stored keys, waiting envelopes and bot use hold."
+  affects:
+    - "apps/bots-worker/**"
+    - "apps/messaging-worker/**"
+    - "apps/identity-worker/**"
+    - "apps/api-edge/**"
+    - "apps/web-console-next/src/lib/legal/**"
+    - "packages/db/**"
+    - "packages/contracts/**"
+    - "tests/bots-worker/**"
+    - "tests/messaging-worker/**"
+    - "tests/identity-worker/**"
+    - "tests/api-edge/**"
+    - "tests/db/**"
+    - "tests/web-console-next/src/legal.test.ts"
+    - "specs/epics/up-hardening/**"
+    - "specs/epics/up-launch/retention.md"
+    - "tasks/HD-9.TaskContract.yaml"
+  doneWhen:
+    - "HD-9a: deleting a bot erases every row about it, every chat's messages, and its webhook and webhook secret; account deletion erases previously deleted bots too"
+    - "HD-9a: texted sign-in codes are swept a day after they expire and go with the account"
+    - "HD-9a: account deletion finds a person's attachments from an index of uploads, and erases bot chats, in bounded and resumable steps"
+    - "HD-9a: every column the retention sweep filters on has an index"
+    - "HD-9b: stored prekeys per device are capped; a mailbox has a per-sender share and a byte cap and pages its backlog; bridged packets count against the sender's send budget"
+    - "HD-9b: per-person AI limits survive a cleared chat and fail closed; webhook delivery is one at a time with a timeout"
+    - "HD-9b: no statement binds more than D1's 100 parameters; Web Push endpoints are limited to the push services' hosts; the bridge's age check uses the signed time"
+  gates: []
