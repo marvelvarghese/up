@@ -86,6 +86,17 @@ export class FakeNamespace<T extends { fetch(request: Request): Promise<Response
     this.live.clear();
   }
 
+  /** What every object of this class has stored, read straight from its SQLite (for "is it really gone" checks). */
+  stored(query: string): Record<string, unknown>[] {
+    return [...this.dbs.values()].flatMap((db) => {
+      try {
+        return db.prepare(query).all() as Record<string, unknown>[];
+      } catch {
+        return []; // an object that never made that table
+      }
+    });
+  }
+
   instance(name: string): T {
     const existing = this.live.get(name);
     if (existing) return existing;
