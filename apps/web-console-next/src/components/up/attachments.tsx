@@ -5,6 +5,7 @@ import { FileText, Download, Loader2, AlertTriangle } from "lucide-react";
 import { useSession } from "@/lib/session";
 import { AttachmentCache, formatBytes, formatDuration, thumbnailUrl, type AttachmentRef } from "@/lib/up/attachments";
 import { indexedDbPendingUploads, pendingUploadsDatabaseName } from "@/lib/up/media/pending-uploads";
+import { AttachmentGone, GONE_TEXT, asGone, isGone } from "@/lib/up/actions/gone";
 import { useWorkspace } from "./workspace-context";
 
 const Ctx = React.createContext<AttachmentCache | null>(null);
@@ -27,8 +28,10 @@ export function AttachmentProvider({ orgId, children }: { orgId: string; childre
           .get(id)
           .catch(() => undefined);
         if (pending) return pending.ciphertext;
-        const response = await clientRef.current.messaging.getAttachment(orgId, id);
-        if (!response.bytes) throw new Error("not found");
+        const response = await clientRef.current.messaging.getAttachment(orgId, id).catch((error: unknown) => {
+          throw asGone(error);
+        });
+        if (!response.bytes) throw new AttachmentGone();
         return new Uint8Array(response.bytes);
       }),
     [orgId, user.id],
@@ -40,7 +43,7 @@ export function useAttachmentCache(): AttachmentCache | null {
   return React.useContext(Ctx);
 }
 
-type State = { url: string } | { error: true } | null;
+type State = { url: string } | { error: true; gone?: boolean } | null;
 
 export function useAttachmentUrl(ref: AttachmentRef, enabled = true): State {
   const cache = React.useContext(Ctx);
@@ -51,7 +54,7 @@ export function useAttachmentUrl(ref: AttachmentRef, enabled = true): State {
     setState(null);
     cache.url(ref).then(
       (url) => live && setState({ url }),
-      () => live && setState({ error: true }),
+      (error: unknown) => live && setState({ error: true, gone: isGone(error) }),
     );
     return () => {
       live = false;
@@ -106,6 +109,7 @@ export function ImageAttachment({
   const seen = useSeen(box);
   const state = useAttachmentUrl(attachment, seen);
   const failed = state !== null && "error" in state;
+  const gone = state !== null && "error" in state && state.gone === true;
   const url = state !== null && "url" in state ? state.url : null;
   const preview = React.useMemo(() => (attachment.thumbnail ? thumbnailUrl(attachment.thumbnail) : null), [attachment.thumbnail]);
 
@@ -129,7 +133,9 @@ export function ImageAttachment({
       ) : null}
       {!url && (
         <div className={`absolute inset-0 grid place-items-center ${shown ? "" : "text-muted-foreground"}`}>
-          {failed ? (
+          {gone ? (
+            <span className={`rounded-md px-2 py-1 text-xs ${shown ? "bg-black/60 text-white" : ""}`} data-testid="attachment-gone">{GONE_TEXT}</span>
+          ) : failed ? (
             <AlertTriangle className={`h-5 w-5 ${shown ? "rounded-full bg-black/50 p-0.5 text-white" : ""}`} aria-label="Couldn't open this photo" />
           ) : (
             <Loader2 className={`h-5 w-5 animate-spin ${shown ? "rounded-full bg-black/40 p-0.5 text-white" : ""}`} aria-label="Loading" />
@@ -150,6 +156,7 @@ export function AttachmentView({ attachment, onOpenImage }: { attachment: Attach
 function FileOrVoiceAttachment({ attachment }: { attachment: AttachmentRef }) {
   const state = useAttachmentUrl(attachment);
   const failed = state !== null && "error" in state;
+  const gone = state !== null && "error" in state && state.gone === true;
   const url = state !== null && "url" in state ? state.url : null;
 
   if (attachment.kind === "voice") {
@@ -161,6 +168,7 @@ function FileOrVoiceAttachment({ attachment }: { attachment: AttachmentRef }) {
           <span className="flex items-center gap-2 text-sm text-muted-foreground">
             {failed ? <AlertTriangle className="h-4 w-4" /> : <Loader2 className="h-4 w-4 animate-spin" />}
             Voice message{attachment.durationMs ? ` · ${formatDuration(attachment.durationMs)}` : ""}
+            {gone && <span data-testid="attachment-gone"> · {GONE_TEXT}</span>}
           </span>
         )}
       </div>
@@ -173,7 +181,7 @@ function FileOrVoiceAttachment({ attachment }: { attachment: AttachmentRef }) {
       <FileText className="h-8 w-8 shrink-0 text-up-accent" aria-hidden />
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-medium">{name}</p>
-        <p className="text-xs text-muted-foreground">{formatBytes(attachment.size)}</p>
+        <p className="text-xs text-muted-foreground">{gone ? <span data-testid="attachment-gone">{GONE_TEXT}</span> : formatBytes(attachment.size)}</p>
       </div>
       {url ? (
         <a href={url} download={name} aria-label={`Download ${name}`} data-testid="bubble-file-download" className="grid h-8 w-8 place-items-center rounded-full hover:bg-black/10 dark:hover:bg-white/15">

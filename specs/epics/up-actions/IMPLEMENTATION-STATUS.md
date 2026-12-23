@@ -205,6 +205,31 @@ the one existing upload; one message to two chats; copy; delete two for me).
 guard it; the text is unit-tested). A real phone. Stage with signed-in
 accounts. `orun validate` / `orun plan` (no CLI here).
 
+**Known limits and follow-ups (added with AC-4's pull request, after review).**
+
+- *A forward depends on the original upload.* Forwarding is by reference
+  (the README's decision): the copy points at the file the original sender
+  uploaded. When that sender deletes their message for everyone, or it
+  disappears on its timer, their device deletes the upload, and a forwarded
+  copy stops opening for anyone who had not downloaded it yet. Those who
+  had keep it for the life of the page. The bubble then shows "No longer
+  available" in place of the photo, file size or voice player (the caption
+  and the small preview, which travel in the message, stay): a download the
+  server answers 404 or 410 is `AttachmentGone` (`lib/up/actions/gone.ts`),
+  told apart from a failure worth retrying. Covered by
+  `actions-forward.test.ts` (the rule) and a second test in
+  `actions-forward.spec.ts` (three browsers: forwarded, original deleted
+  for everyone, opened afterwards). Call-in: four small places in
+  `components/up/attachments.tsx`.
+- *The scan before an upload is deleted.* `attachmentUsedElsewhere`
+  (`actions/delete.ts`) reads every conversation's history to see whether
+  another message on this device points at the same upload. It runs only
+  when a member deletes for everyone a message of their own that has an
+  attachment, so it is rare, but it grows with the history. Follow-up, not
+  done here: look the id up in an index instead, either the media lane's
+  attachment index when MD-6 lands or a small one in the message store
+  (a shared file; better changed once, with MD-6).
+
 ## AC-4: starred messages
 
 **What shipped.** "Star" / "Unstar" in the bubble menu, a star beside the
