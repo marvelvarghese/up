@@ -20,9 +20,24 @@ export type GroupsEvent =
    * and a prompt to read the server's list again: roles are never taken from
    * it (groups/roles.ts).
    */
-  | { type: "admins_changed"; promoted: string[]; demoted: string[] };
+  | { type: "admins_changed"; promoted: string[]; demoted: string[] }
+  /** An admin changed who may send messages or edit the group's details (GR-2): the values that changed. */
+  | { type: "settings_changed"; send?: GroupPermission; edit?: GroupPermission };
 
-const GROUPS_EVENT_TYPES = new Set(["description_changed", "description_removed", "admins_changed"]);
+/** Who a group setting lets do something (GR-2). */
+export type GroupPermission = "everyone" | "admins";
+
+/** A group's settings, in its encrypted state (GR-2). */
+export interface GroupSettings {
+  /** Who may send messages. */
+  send: GroupPermission;
+  /** Who may change the name, photo and description. */
+  edit: GroupPermission;
+}
+
+const GROUPS_EVENT_TYPES = new Set(["description_changed", "description_removed", "admins_changed", "settings_changed"]);
+
+const isPermission = (value: unknown): value is GroupPermission => value === "everyone" || value === "admins";
 
 export function isGroupsEvent(event: { type: string }): event is GroupsEvent {
   return GROUPS_EVENT_TYPES.has(event.type);
@@ -46,9 +61,26 @@ export function decodeGroupsEvent(e: Record<string, unknown>, fail: (message: st
       if (!promoted || !demoted || promoted.length + demoted.length === 0) return fail("bad group event admins");
       return { type: "admins_changed", promoted, demoted };
     }
+    case "settings_changed": {
+      const send = e.send === undefined || e.send === null ? undefined : e.send;
+      const edit = e.edit === undefined || e.edit === null ? undefined : e.edit;
+      if ((send === undefined && edit === undefined) || (send !== undefined && !isPermission(send)) || (edit !== undefined && !isPermission(edit))) {
+        return fail("bad group event settings");
+      }
+      return { type: "settings_changed", ...(send !== undefined ? { send } : {}), ...(edit !== undefined ? { edit } : {}) };
+    }
     default:
       return undefined;
   }
+}
+
+/** The state's settings: absent when the sender did not say (a client older than GR-2), which leaves them as they are. */
+export function decodeGroupSettings(raw: unknown, fail: (message: string) => never): GroupSettings | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw !== "object" || Array.isArray(raw)) return fail("bad group settings");
+  const s = raw as Record<string, unknown>;
+  if (!isPermission(s.send) || !isPermission(s.edit)) return fail("bad group settings");
+  return { send: s.send, edit: s.edit };
 }
 
 /**

@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/cn";
 import { forwardMessages, type ForwardTarget } from "@/lib/up/actions/forward";
+import { mayPost } from "@/lib/up/groups/settings";
 import type { ConversationRecord, StoredMessage } from "@/lib/up/message-store";
 import { personName, type Person } from "@/lib/up/people";
 import { GroupAvatar, PersonAvatar } from "../avatar";
@@ -48,6 +49,8 @@ export function ForwardDialog({
     const withChat = new Set<string>();
     const chats = [...(conversations ?? [])]
       .filter((conversation) => !conversation.left && conversation.id !== excludeConversationId)
+      // up-groups GR-2: not a group where only admins send and this member is not one.
+      .filter((conversation) => mayPost(conversation, user.id))
       .filter((conversation) => conversation.kind === "group" || conversation.last !== null)
       .sort((a, b) => (a.lastActivityAt < b.lastActivityAt ? 1 : -1));
     for (const conversation of chats) {
