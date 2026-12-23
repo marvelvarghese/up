@@ -146,6 +146,10 @@ as them, and sign-in codes are not to be read.
   its own instant: two landing in one millisecond were ordered by their
   random ids, which is what failed now and then. The file ran 30 times over
   with every core busy: no failure.
+- **A one-in-128 assertion from MD-1, fixed here.** `media-preview.spec.ts`
+  checked that stored ciphertext does not start with 0x89 or 0xFF; a random
+  first byte is one of those once in 128. It now compares the whole PNG and
+  JPEG signatures.
 
 **Checks**
 
