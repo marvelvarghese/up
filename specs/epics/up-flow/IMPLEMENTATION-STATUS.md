@@ -8,8 +8,8 @@ the code departed from the README and `design.md`.
 | FL-1: Chat actions by long-press and swipe | Merged | #76 |
 | FL-2: Mute that mutes | Merged | #80 |
 | FL-3: Drafts | Merged | #84 |
-| FL-4: Search that lands on the message | Built; in review | (this pull request) |
-| FL-5: Where the new messages start | Not started | |
+| FL-4: Search that lands on the message | Merged | #97 |
+| FL-5: Where the new messages start | Built; in review | (this pull request) |
 | FL-6: The web app opens with no network | Not started | |
 | FL-7: Badges and sounds | Not started | |
 | FL-8: Keyboard shortcuts | Not started | |
@@ -371,6 +371,92 @@ the code departed from the README and `design.md`.
 
 **After the merge (FL-3)**
 
-- Merged as `b638528` (#84), 14 of 14 checks green on its head. The live
-  check is recorded with FL-5.
+- Merged as `b638528` (#84), 14 of 14 checks green on its head.
+- Live, 2026-12-23 13:50 UTC: not yet. The run on `main` for `b638528` was
+  still queued (the runners are busy), and stage and prod both served the
+  build of `74d58c1`, the commit before it (119 of 119 chunks matching
+  `/up-build.json`, both edges' `/health` 200). FL-4 merged as `a7753d0`
+  (#97, 18 checks green) with its run queued too. Both are checked again
+  with FL-6.
 
+## FL-5: where the new messages start
+
+**What shipped**
+
+- **The divider** (`flow/unread.ts`, `thread-extras.tsx`): opening a chat
+  with unread messages puts "Unread messages" above the first of them and
+  opens the chat there, reading further back when the first unread message is
+  not in the first page.
+- **The way back**: a round button at the bottom right whenever the thread is
+  scrolled up, with the number of unread messages still below. It replaces
+  the "new messages" pill.
+- **Read receipts for what was shown**: an observer reports the messages
+  that have been on screen (`use-shown-messages.ts`) and
+  `Messenger.markShown` sends a read receipt for each, however old.
+
+**Found and fixed on the way**
+
+- Read receipts waiting together were merged into one receipt and cut off at
+  500 ids, the rest silently dropped. Now nothing is cut off.
+- The way back scrolled smoothly, which put every message it passed on screen
+  and so acknowledged all of them as read. It now goes straight to the end.
+- The thread's scroll logic handles "go to this place" (the divider, a
+  search hit, a quote) before anything else, so a pending jump can never be
+  left over for a later change to pick up.
+
+**Seen, and left to the actions lane**
+
+- Choosing "Reply" from a message's menu returns keyboard focus to the
+  menu's button on that message when the menu has closed, not to the
+  composer; the browser then scrolls that message into view. A reply typed
+  and sent faster than the menu closes is followed to the end and then
+  pulled back up. The search test waits for the menu, as a person does.
+
+**Departures from the contract and the design**
+
+- Opening a chat still sends read receipts for its newest page whether or
+  not each of those is on screen, as before FL-5. The contract asks that
+  every shown message gets one, which is now true; it does not ask to stop
+  the older behaviour, and several existing tests rely on it.
+- Photos folded into one album bubble are reported as shown by their first
+  photo; the others get their receipt from opening the chat (newest page)
+  or not until MD's album bubble exposes each photo's id.
+- The position is found from the unread count, not kept as a "read up to
+  here" key on the record (the design allowed either).
+
+**Verified**
+
+- Unit, `tests/web-console-next/src/up/flow-unread.test.ts` (9): the first
+  unread message for any count, and when it is further back than what is
+  loaded; what is still unread below; which shown messages are owed a
+  receipt; and over the real Messenger: opening reads the newest sixty,
+  showing an older message reads that one too, nothing is sent twice, for
+  one's own messages or with receipts off; three receipts waiting together
+  (1,006 ids) all arrive.
+- Browser, `tests/web-console-next/e2e/unread-divider.spec.ts`: with 90
+  unread messages the chat opens at the divider, which sits between the last
+  read message and the first unread one; the button's count matches what is
+  not yet on screen; on the sender's side the first unread message turns to
+  "read" while one that was never on screen and is older than the newest
+  page stays "delivered", through the jump to the latest, until it is
+  scrolled to; a message arriving meanwhile is counted and does not move the
+  thread.
+
+**Not verified**
+
+- A screen reader's reading of the divider and the button (they carry
+  `role="separator"` and a full label; nobody has listened to them).
+- `orun validate` and `orun plan`: the orun CLI is not installed in these
+  sessions.
+
+**Rebuilt on main before the pull request**
+
+- AC-5 (per-recipient receipts and group ticks) and HD-9 (the mailbox hands a
+  backlog over 500 at a time) landed first. FL-5's receipts go through the
+  same `read` receipt as before and its tests pass on top of AC-5. A new
+  test puts 520 messages in a device's mailbox while it is away: on return
+  all 520 are unread, the newest page reports the first unread as further
+  back than loaded, and within the look-back the divider lands on the
+  backlog's first message, straight after the last one that was read. The
+  fake server delivers the whole backlog on connect; the real mailbox's
+  paging by acknowledgement is HD-9's own test.
