@@ -8,7 +8,7 @@ the code departed from the README and `design.md`.
 | GR-1: Group description and more than one admin | Merged 2026-12-23 (`b25b21b`) | #91 |
 | GR-2: Groups where only admins post | Merged 2026-12-23 (`3e3de68`) | #103 |
 | GR-3: Join a group by link or QR code | Built; in review | this one |
-| GR-4: Answer a Status | Not started | |
+| GR-4: Answer a Status | Built; in review | this one |
 | GR-5: Choose who sees your Status | Not started | |
 | GR-6: Broadcast lists | Not started | |
 
@@ -301,5 +301,54 @@ the code departed from the README and `design.md`.
 - Scanning the QR with a phone's camera (no phone here). The encoder is the
   one the device-link screen already uses, and the link stays within its
   byte limit (tested).
+- Firefox and WebKit locally; `orun validate` / `orun plan`.
+
+## GR-4: answer a Status
+
+**What shipped**
+
+- **`text.statusReply`** `{ statusId, kind, excerpt, reaction? }`
+  (`lib/up/groups/status-reply.ts`), read and copied through the text
+  extras the actions lane made (`actions/wire.ts`: three lines call in). A
+  client older than GR-4 shows the body.
+- **The viewer** of someone else's Status has six quick reactions and a
+  reply field under the item (`components/up/groups/status-answer.tsx`).
+  Either is sent as a message in the direct chat with the poster (opened if
+  need be). The clock holds while the member writes. A toast says it went.
+- **In the chat** the bubble carries a quote: "Status" on the answerer's
+  side, "Your status" on the poster's, with the item's text or caption (or
+  "Photo").
+- **The poster's viewer list** shows the emoji beside whoever reacted
+  (`StatusRecord.viewers[].reaction`); a newer reaction replaces the older.
+  A reaction from someone who had not been recorded as a viewer adds them.
+  Every device of the poster records it, since each gets the message.
+- **The server learns nothing new**: no route, table or field.
+
+**Departures**
+
+- None from `design.md` §6.
+
+**Known limits**
+
+- The quote does not open the Status (it may have expired; nothing marks
+  that either).
+- A written reply is not marked on the viewer list, only a reaction is.
+- A reaction is a message: it notifies the poster and counts as unread, as
+  on WhatsApp.
+
+**Verified**
+
+- `tests/web-console-next/src/up/groups-status-reply.test.ts` (7 tests): the
+  wire format and malformed ones; what is quoted; a reply arriving in the
+  direct chat on both sides, as an ordinary unread message; reactions on the
+  poster's viewer list on both her devices, replaced by a newer one; the
+  rule for when a reaction is recorded.
+- `tests/web-console-next/e2e/status-reply.spec.ts`: two browser contexts
+  (a desktop and a phone): reply and react from the viewer, both bubbles
+  with their quote on each side, the emoji on the viewer list, the fake
+  server holding no reply text. Three runs in a row on Chromium.
+
+**Not verified**
+
 - Firefox and WebKit locally; `orun validate` / `orun plan`.
 

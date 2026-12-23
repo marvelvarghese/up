@@ -254,8 +254,8 @@ export interface StatusRecord {
   seen: boolean;
   /** A `status-view` has been queued to the author. */
   viewSent: boolean;
-  /** Own items: who has viewed it, as their `status-view` envelopes said. */
-  viewers: { userId: string; at: string }[];
+  /** Own items: who has viewed it, as their `status-view` envelopes said, and the emoji they answered with, if any (up-groups GR-4). */
+  viewers: { userId: string; at: string; reaction?: string }[];
 }
 
 /**

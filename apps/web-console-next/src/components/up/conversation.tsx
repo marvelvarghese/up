@@ -34,6 +34,7 @@ import { AWAY_FROM_END_PX, UNREAD_LOOKBACK, firstUnread, keyBefore, receiptsOwed
 import { onJump, takeJump } from "@/lib/up/flow/jump";
 import { FLOW_STRINGS } from "@/lib/up/flow/strings";
 import { useToast } from "@/components/ui/toast";
+import { StatusReplyQuote } from "./groups/status-answer";
 import { mayPost } from "@/lib/up/groups/settings";
 import { GROUP_STRINGS } from "@/lib/up/groups/strings";
 import { AttachmentView, ImageLightbox, useAttachmentCache, useForgetRemovedAttachments, useVoiceRecorder } from "./attachments";
@@ -937,6 +938,7 @@ function Bubble({
           </p>
         )}
         {actions.header}
+        {message.statusReply && <StatusReplyQuote reply={message.statusReply} mine={message.mine} />}
         {message.replyTo && (
           <button
             type="button"

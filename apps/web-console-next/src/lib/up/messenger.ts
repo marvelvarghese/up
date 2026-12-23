@@ -88,6 +88,7 @@ import { groupNoticeFields } from "./groups/notices";
 import { confirmMemberLeft } from "./groups/roles";
 import { checkGroupState, checkPost, droppedPost } from "./groups/receive";
 import { mayEditGroup, mayPost } from "./groups/settings";
+import { statusReactionChange } from "./groups/status-reply";
 import { keptGroupFields, receivedStateExtras, stateExtras } from "./groups/state";
 import {
   CHAT_SYNC_MAX_TRIES,
@@ -2746,6 +2747,16 @@ export class Messenger {
         current = noteMention(this.withLast(current, message, unread), payload, { selfId: this.deps.userId, fromSelf, viewing: viewingNow });
         changes.messages!.push(message);
         emitted.push(message);
+        // up-groups GR-4: a reaction to this member's own Status shows on its viewer list.
+        const reacted = statusReactionChange(payload.statusReply ? store.status(payload.statusReply.statusId) : null, payload.statusReply, {
+          senderUserId: envelope.senderUserId,
+          fromSelf,
+          direct: current.kind === "direct",
+          emoji: payload.body,
+          at: envelope.receivedAt,
+          selfId: this.deps.userId,
+        });
+        if (reacted) changes.statuses = [reacted];
         if (!fromSelf) {
           // Two ticks for the sender: delivered receipt, plus read receipt when viewing and enabled.
           const outboxEntries: OutboxRecord[] = [];

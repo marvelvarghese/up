@@ -19,6 +19,8 @@
  * This file imports only types from ../wire.ts, which calls `decodeAction`
  * for the kinds it does not know itself and `decodeTextExtras` for a text.
  */
+import { decodeStatusReply, pickStatusReply, type StatusReplyExtra } from "../groups/status-reply";
+
 interface Base {
   v: 1;
   id: string;
@@ -30,7 +32,7 @@ interface Base {
  * What the actions add to a text message. The same fields are on the wire
  * (`TextPayload`) and in the store (`StoredMessage`).
  */
-export interface TextExtras {
+export interface TextExtras extends StatusReplyExtra {
   /** Passed on from another chat: the bubble says "Forwarded" (AC-3). */
   forwarded?: boolean;
   /** The members this message mentions: ids, each once, in order of first mention (AC-6). */
@@ -116,7 +118,8 @@ export function decodeTextExtras(r: Record<string, unknown>, fail: (message: str
     if (!poll) fail("bad poll");
     extras.poll = poll as Poll;
   }
-  return extras;
+  // up-groups GR-4: an answer to a Status (groups/status-reply.ts).
+  return { ...extras, ...decodeStatusReply(r, fail) };
 }
 
 /** The extras of a payload or a stored message, to copy onto the other. */
@@ -126,6 +129,8 @@ export function pickTextExtras(from: TextExtras): TextExtras {
     ...(from.mentions?.length ? { mentions: [...from.mentions] } : {}),
     ...(from.mentions?.length && from.mentionSpans?.length ? { mentionSpans: from.mentionSpans.map((span) => [...span] as [number, number, number]) } : {}),
     ...(from.poll ? { poll: { question: from.poll.question, options: [...from.poll.options], multiple: from.poll.multiple } } : {}),
+    // up-groups GR-4: an answer to a Status.
+    ...pickStatusReply(from),
   };
 }
 

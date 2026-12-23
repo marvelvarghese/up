@@ -116,6 +116,22 @@ export const GROUP_STRINGS = {
     joinFull: "This group is full.",
     joinFailed: "Could not join the group. Check your connection and try again.",
   },
+  statusReply: {
+    reactions: "React to this status",
+    reactWith: (emoji: string) => `React with ${emoji}`,
+    fieldLabel: (name: string) => `Reply to ${name}`,
+    placeholder: (name: string) => `Reply to ${name}…`,
+    send: "Send reply",
+    sentReply: "Reply sent",
+    sentReaction: "Reaction sent",
+    failed: "Could not send. Check your connection and try again.",
+    /** The quote's heading in the chat: on the answerer's side, and on the poster's. */
+    quoteTheirs: "Status",
+    quoteYours: "Your status",
+    photo: "Photo",
+    status: "Status",
+    reacted: (emoji: string) => `Reacted ${emoji}`,
+  },
   remove: {
     action: "Remove from group",
     label: (name: string) => `Remove ${name}`,
