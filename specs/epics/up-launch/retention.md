@@ -94,6 +94,7 @@ UP-15, #42).
 | `bots_mcp`, `bots_access`, `bots_limits` | an AI bot's tool connections (their secrets encrypted), who may use it, its limits | while the bot exists | its owner |
 | `bots_blocks`, `bots_reports` | who blocked a bot; reports about a bot and their reason | while the bot exists | the person unblocking; the bot's deletion |
 | Bot chats (Durable Object storage) | the messages between a person and a bot (not end-to-end encrypted: the bot's owner reads them) | while the chat exists | the person clearing the chat; the bot's deletion; account deletion |
+| Bot chat signals (the same Durable Object) | that a bot is typing; the text of a bot's answer to a button press (up-bots BT-9) | typing: 5 seconds; an answer's text: at most 1 minute | emptied when the time passes; the person clearing the chat |
 
 ### Mail (notifications)
 

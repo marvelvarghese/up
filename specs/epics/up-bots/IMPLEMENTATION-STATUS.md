@@ -10,6 +10,7 @@ the code departed from `design.md`.
 | BT2: Bot Studio | Built (BT-5) | #57 |
 | BT3: AI bots | Built (BT-6); a real reply needs an owner's Anthropic key | #58 |
 | BT4: tools and limits | Built (BT-7); account deletion reaches bots (BT-8) | #61, #63 |
+| After BT4: typing and answers to presses | Built (BT-9) | this PR |
 
 ## BT-2: the bots worker and the registry
 
@@ -85,7 +86,8 @@ the code departed from `design.md`.
 
 - **`answerCallbackQuery` and `sendChatAction` are accepted and do nothing
   visible yet**: no toast, no "typing…". The person's screen has no channel
-  for them besides messages; they are a later polish.
+  for them besides messages; they are a later polish. *Since BT-9 both are
+  shown: see below.*
 - **Reply keyboards are refused** (only inline keyboards), as the design's
   out-of-scope list implies.
 - **The token is in the URL path**, as Telegram's is, so it appears in the
@@ -200,3 +202,58 @@ the code departed from `design.md`.
   before memberships) and stops with 503 if it fails; asking again finishes.
 - Tests: `tests/bots-worker/src/account.test.ts` (2) and the edge's
   deletion order (`tests/api-edge/src/account-deletion.test.ts`).
+
+## BT-9: typing, and answers to button presses
+
+Until now `sendChatAction` and `answerCallbackQuery` were accepted and showed
+nothing. Both now reach the person's screen.
+
+- **Signals.** A BotChat keeps a short list of things for the person's
+  screen that are not messages: "typing" and "answer". They ride on the poll
+  the chat already holds: `GET …/messages?since=&signal=&wait=` answers with
+  `signal` (the newest signal's number) and `signals` (those after the
+  poll's `signal`), and a held poll is woken by a new one. A first look
+  (no `signal`) is told only whether the bot is typing now; old answers are
+  not replayed. `BotChatSignal` is in `@saas/contracts/bots`.
+- **`sendChatAction {action: "typing"}`** shows "typing…" under the bot's
+  name and as a bubble in the chat, until the bot's next message arrives or
+  five seconds pass. The other Telegram actions are accepted and show
+  nothing (Up's bots send text); an unknown action is refused, as Telegram
+  refuses it.
+- **An AI bot shows typing while it thinks.** The "…" placeholder message is
+  gone: the worker sends "typing" before it calls Claude and renews it every
+  four seconds; the message is posted with the first words and grows by
+  edits as before. A turn that fails or is refused ends typing with the
+  message that says so.
+- **`answerCallbackQuery {text, show_alert}`** shows the text once to the
+  person who pressed: a brief notice over the composer (four seconds), or
+  with `show_alert` a dialog that stays until dismissed. Up to 200
+  characters, as Telegram's. Without text nothing is shown. A press's id
+  names the person's chat with this bot and when it was pressed, so a bot
+  can answer only its own presses, within five minutes, once each.
+- **What is kept.** An answer's text waits at most a minute for the person's
+  screen and is then emptied (the newest signal's row stays for its number
+  only); clearing the chat empties it at once. No D1 table, no migration, no
+  new route. `up-launch/retention.md` has the line, and the privacy policy's
+  list (`lib/legal`) names it.
+- **Older clients and servers.** A messenger from before BT-9 does not send
+  `signal` and ignores the two new fields; it shows no typing and no answers,
+  as before. A messenger from BT-9 on against an older server gets no
+  `signal` back and sends none.
+- Tests: `tests/bots-worker/src/bot-api.test.ts` (10 new: five seconds and
+  the message ending it, the held poll woken, refusals, once-only answers,
+  another bot's press, a blocked person, eviction, the text not kept),
+  `tests/bots-worker/src/ai.test.ts` (typing while Claude thinks, no
+  placeholder), `tests/web-console-next/src/up/bot-signals.test.ts` (4) and
+  `tests/web-console-next/e2e/bots.spec.ts` (typing until the message, typing
+  timing out, the notice, the dialog), against a mocked API.
+- **Not verified here:** a real bot's code calling these on stage (no bot
+  token is used from this session), and an AI bot's typing with a real
+  Anthropic key (none is available; the test uses a scripted client).
+
+### Departures from `design.md`
+
+- **Signals ride on the held poll**, not a socket (BT-3's departure, carried
+  on).
+- **An AI bot no longer posts a "…" message first** (BT-6 did): typing takes
+  its place, so the chat list's last line is never "…".
