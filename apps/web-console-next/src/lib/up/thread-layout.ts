@@ -6,6 +6,7 @@
  */
 
 import { isChatHidden, isChatUnread } from "./flow/chat-sync";
+import { hasDraft } from "./flow/drafts";
 import type { ChatFilter } from "./people";
 import type { ConversationRecord, StoredMessage } from "./message-store";
 
@@ -103,9 +104,10 @@ export function visibleConversations(
   const needle = options.query.trim().toLowerCase();
   const showArchived = options.showArchived ?? false;
   return conversations
-    .filter((conversation) => conversation.last !== null || conversation.kind === "group" || conversation.id === options.activeId)
+    // A chat with a draft is listed even while it is empty (up-flow FL-3).
+    .filter((conversation) => conversation.last !== null || conversation.kind === "group" || conversation.id === options.activeId || hasDraft(conversation))
     // A deleted chat (up-flow FL-1) is gone from the list until something new arrives in it.
-    .filter((conversation) => !isChatHidden(conversation) || conversation.id === options.activeId)
+    .filter((conversation) => !isChatHidden(conversation) || conversation.id === options.activeId || hasDraft(conversation))
     .filter((conversation) => {
       if (needle) return true;
       return showArchived ? Boolean(conversation.archived) : !conversation.archived;

@@ -89,6 +89,7 @@ import {
   normalizeMuteUntil,
   type ChatSyncPayload,
 } from "./flow/chat-sync";
+import { applyDraft } from "./flow/drafts";
 import { effectiveMute, mutesToApply, type ServerMute } from "./flow/mute";
 import {
   ATTACHMENT_MAX_BYTES,
@@ -356,6 +357,7 @@ export function conversationFromServer(conversation: PublicConversation, selfId:
     ...(existing?.mutedUntil !== undefined ? { mutedUntil: existing.mutedUntil } : {}),
     ...(existing?.archived !== undefined ? { archived: existing.archived } : {}),
     ...(existing?.muteSynced !== undefined ? { muteSynced: existing.muteSynced } : {}),
+    ...(existing?.draft ? { draft: existing.draft } : {}),
     ...(existing?.markedUnread !== undefined ? { markedUnread: existing.markedUnread } : {}),
     ...(existing?.deletedAt !== undefined ? { deletedAt: existing.deletedAt } : {}),
     ...(existing?.disappearingSeconds !== undefined ? { disappearingSeconds: existing.disappearingSeconds } : {}),
@@ -1054,6 +1056,19 @@ export class Messenger {
     this.emit({ type: "removed", conversationId, ids: removed });
     this.emit({ type: "conversations" });
     await this.noteOwnDevices(conversationId, { type: "deleted", through });
+  }
+
+  /** Keep (or, for empty text, forget) what is typed and not sent in a chat (up-flow FL-3). This device only. */
+  async setDraft(conversationId: string, text: string): Promise<void> {
+    const changed = await this.serial(async () => {
+      const conversation = this.deps.store.conversation(conversationId);
+      if (!conversation) return false;
+      const next = applyDraft(conversation, text, this.iso());
+      if (next === conversation) return false;
+      await this.deps.store.commit({ conversations: [next] });
+      return true;
+    });
+    if (changed) this.emit({ type: "conversations" });
   }
 
   /** What deleting every message sorted at or before `through` changes. The caller commits it. */
