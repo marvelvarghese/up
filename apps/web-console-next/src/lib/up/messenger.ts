@@ -1412,6 +1412,11 @@ export class Messenger {
       await this.finish([entry.id], entry, "failed");
       return "done";
     }
+    // Deleted since the read above (`deleteForMe` takes the entry out): checked with no await before the call.
+    if (!this.deps.store.outbox().some((other) => other.id === entry.id)) {
+      await this.uploads.delete(upload.localId).catch(() => undefined);
+      return "done";
+    }
     let id: string;
     try {
       ({ id } = await this.deps.api.uploadAttachment(pending.ciphertext));
@@ -1425,11 +1430,21 @@ export class Messenger {
     const next: OutboxRecord = { ...entry, payload: { ...payload, attachment: { ...payload.attachment, id } }, upload: { ...upload, id } };
     const changed = await this.serial(async () => {
       const stored = await this.deps.store.message(entry.id);
-      const updated = stored?.attachment ? { ...stored, attachment: { ...stored.attachment, id } } : null;
-      await this.deps.store.commit({ outbox: [next], ...(updated ? { messages: [updated] } : {}) });
+      // Deleted while its bytes were on their way up: nothing is recorded, and nothing goes out.
+      if (!stored?.attachment || !this.deps.store.outbox().some((other) => other.id === entry.id)) return null;
+      const updated = { ...stored, attachment: { ...stored.attachment, id } };
+      await this.deps.store.commit({ outbox: [next], messages: [updated] });
       return updated;
     });
-    if (changed) this.emitMessages([changed]);
+    if (!changed) {
+      // The upload is nobody's now: take it off the server (its uploader may) and drop this device's copy.
+      this.attachmentsToDelete.add(id);
+      await this.deleteExpiredAttachments();
+      await this.uploads.delete(upload.localId).catch(() => undefined);
+      await this.finish([entry.id], entry, "failed");
+      return "done";
+    }
+    this.emitMessages([changed]);
     await this.uploads.delete(upload.localId).catch(() => undefined);
     return next;
   }
@@ -1604,6 +1619,12 @@ export class Messenger {
     await this.serial(async () => {
       const conversation = this.deps.store.conversation(conversationId);
       const changes: StoreChanges = { deleteMessages: [messageId] };
+      // An attachment still waiting to upload goes with its message (up-media MD-1): nothing is uploaded for it.
+      const waiting = this.deps.store.outbox().find((entry) => entry.id === messageId && entry.upload && !entry.upload.id);
+      if (waiting?.upload) {
+        changes.deleteOutbox = [messageId];
+        void this.uploads.delete(waiting.upload.localId).catch(() => undefined);
+      }
       if (conversation?.last?.id === messageId) {
         const [previous] = await this.deps.store.page(conversationId, null, 2).then((page) =>
           page.filter((message) => message.id !== messageId).slice(-1),
