@@ -151,12 +151,21 @@ on each contains the block code, the edge's `/health` answers 200 and the
 new `/blocks` route answers 401 without a session. Not checked signed-in,
 and not on a phone.
 
-One thing went wrong on the way and is over: messaging-worker deployed
-before migration 390 had been applied (its dependency on `db-migrate` is
-advisory, so nothing orders the two). For about 12 minutes on stage and 2
-minutes on prod the send path read a table that did not exist yet and, as it
-is written to when blocks cannot be read, answered direct sends with 503.
-Clients keep such a message and retry, so messages were delayed rather than
-lost; error rates could not be read from here. Reported to the orchestrator.
-SF-2's tables are read only by its own new routes, so the same order would
-affect only those.
+**Incident, 2026-12-23: direct sends answered 503 while SF-1 deployed.**
+messaging-worker deployed before migration 390 had been applied (its
+dependency on `db-migrate` is advisory, so nothing orders the two). On stage
+the Worker went out at 15:51 UTC and the migration finished at 16:03: about
+12 minutes. On prod the Worker went out at 16:01 and the migration finished
+at 16:03: about 2 minutes. In that time the send path read a table that did
+not exist yet and, as it is written to do when blocks cannot be read,
+answered direct sends with 503. Group sends were unaffected (blocks are read
+for direct conversations only). A client keeps a refused message in its
+outbox and retries, so messages were delayed rather than lost. Error rates
+were not observed: nothing here can read them. Both environments have the
+table now, and SF-1's behaviour is left as it is (reading a missing table as
+"nobody is blocked" would be a permanent fail-open for a one-time window).
+
+**The rule from this, for every lane:** a migration that an existing route
+will read or write lands and deploys in its own pull request before the code
+that uses it (expand, then use). New tables read only by new routes may ship
+with those routes, as SF-2's do.
