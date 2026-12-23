@@ -40,15 +40,27 @@ export function useMentionPicker({
   const [query, setQuery] = React.useState<{ start: number; end: number; text: string } | null>(null);
   const [active, setActive] = React.useState(0);
 
-  // After every change, look at what is left of the caret: "@" at the start of a word, and what follows it.
+  // Where the "@" stood when the member closed the list with Escape: that mention is left alone until it is gone.
+  const dismissedAt = React.useRef<number | null>(null);
+  // Whether there is anyone to offer. The list itself is rebuilt by the chat on every render, so the
+  // effect below must not run because of it: it would bring back a list the member has just closed.
+  const anyone = Boolean(people?.length);
+
+  // After every change of the text, look at what is left of the caret: "@" at the start of a word, and what follows it.
   React.useEffect(() => {
-    if (!people?.length) return setQuery(null);
+    if (!anyone) return setQuery(null);
     const end = field.current?.selectionStart ?? text.length;
     const match = /(?:^|[\s(])@([^@\n]{0,30})$/.exec(text.slice(0, end));
-    if (!match) return setQuery(null);
-    setQuery({ start: end - match[1]!.length - 1, end, text: match[1]!.toLowerCase() });
+    if (!match) {
+      dismissedAt.current = null;
+      return setQuery(null);
+    }
+    const start = end - match[1]!.length - 1;
+    if (dismissedAt.current === start) return setQuery(null);
+    dismissedAt.current = null;
+    setQuery({ start, end, text: match[1]!.toLowerCase() });
     setActive(0);
-  }, [text, people, field]);
+  }, [text, anyone, field]);
 
   const matches = React.useMemo(() => {
     if (!query || !people) return [];
@@ -120,6 +132,7 @@ export function useMentionPicker({
       }
       if (event.key === "Escape") {
         event.preventDefault();
+        dismissedAt.current = query?.start ?? null;
         setQuery(null);
         return true;
       }

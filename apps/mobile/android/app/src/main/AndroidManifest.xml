@@ -50,7 +50,13 @@
     <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
-    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30" />
+    <!--
+      Sharing a location in a chat (up-actions AC-8): asked for only when the member presses
+      "Location", read once, sent end-to-end encrypted to that chat, never in the background.
+      Before Android 12 the same permission also lets the mesh scan for Bluetooth LE devices.
+    -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
     <!-- Voice notes and calls (up-calls CL-2): the microphone, asked for when the person records or calls.
          MODIFY_AUDIO_SETTINGS is what the web view needs to capture sound for a call. -->

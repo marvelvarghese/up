@@ -373,6 +373,15 @@ export const manifest: MigrationManifest = {
         "Muted conversations (up-flow FL-2) — which conversations a member has muted and until when, so the server leaves out the content-free push for a muted conversation",
     },
     {
+      id: "380_messaging_conversation_invites",
+      context: "messaging",
+      path: "380_messaging_conversation_invites/up.sql",
+      checksum:
+        "b600e2d42c49b3d07d87f4dd8b5d230772366182d3ccf441cee77e6a8e0aa133",
+      description:
+        "Group invite links (up-groups GR-3) — the token that lets a member of the workspace join a group by link or QR code, who made it and when",
+    },
+    {
       id: "390_messaging_blocks",
       context: "messaging",
       path: "390_messaging_blocks/up.sql",

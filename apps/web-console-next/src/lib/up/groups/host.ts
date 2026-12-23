@@ -3,7 +3,7 @@
  * parts of `Messenger` it needs, handed over as one object
  * (`messenger.groups`), the way ../actions/host.ts does for message actions.
  */
-import type { ConversationResponse, PublicConversation, UpdateConversationRolesRequest } from "@saas/contracts/messaging";
+import type { ConversationInvite, ConversationResponse, PublicConversation, UpdateConversationRolesRequest } from "@saas/contracts/messaging";
 import type { ConversationRecord, MessageStore, StoredMessage } from "../message-store";
 import type { MessengerEvent } from "../messenger";
 
@@ -33,4 +33,16 @@ export interface GroupHost {
   leave(conversationId: string): Promise<void>;
   /** Run something after a pause, unless the messenger has stopped by then. */
   later(work: () => void, ms: number): void;
+  /** The group invite link's routes (GR-3). Absent on a client built without them. */
+  invites?: GroupInviteApi | undefined;
+}
+
+export interface GroupInviteApi {
+  /** The group's link, for an admin; null when it has none. */
+  get(conversationId: string): Promise<ConversationInvite | null>;
+  /** Make the link, or reset it. */
+  reset(conversationId: string): Promise<ConversationInvite>;
+  /** Turn the link off. */
+  remove(conversationId: string): Promise<void>;
+  join(conversationId: string, token: string): Promise<ConversationResponse>;
 }

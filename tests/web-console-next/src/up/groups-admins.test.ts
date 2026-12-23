@@ -7,18 +7,21 @@ import { markGroupDescriptionSeen, receivedStateExtras, setGroupDescription } fr
 import type { ConversationRecord, StoredMessage } from "@web-console-next/lib/up/message-store";
 import { WireError, decodePayload, encodePayload, newMessageId, type GroupEvent, type GroupStatePayload } from "@web-console-next/lib/up/wire";
 import { FakeUpServer } from "../../e2e/fake-up-server";
-import { ASHA, BEN, CHIARA, addDevice, settle, stopAll, thread, type TestDevice } from "./chat-harness";
+import { ASHA, BEN, CHIARA, addDevice, settle, stopAll, thread, tick, type TestDevice } from "./chat-harness";
 
 const DAVE = "usr_000000000000000000000000000000d3";
 const NAMES: Record<string, string> = { [ASHA]: "Asha", [BEN]: "Ben", [CHIARA]: "Chiara", [DAVE]: "Dave" };
 
 function server4(): FakeUpServer {
-  return new FakeUpServer([
+  const server = new FakeUpServer([
     { userId: ASHA, displayName: "Asha Rao", email: "asha@example.com", role: "owner" },
     { userId: BEN, displayName: "Ben Okafor", email: "ben@example.com", role: "viewer" },
     { userId: CHIARA, displayName: "Chiara Bianchi", email: "chiara@example.com", role: "admin" },
     { userId: DAVE, displayName: "Dave Patel", email: "dave@example.com", role: "viewer" },
   ]);
+  // The server's clock never stamps two envelopes alike, so a thread's order is the order things were sent in.
+  server.now = () => new Date(tick());
+  return server;
 }
 
 async function threeInAGroup() {
@@ -265,12 +268,10 @@ describe("GR-1 more than one admin", () => {
     expect(server.conversations.get(id)?.roles).toEqual({ [ASHA]: "member", [CHIARA]: "admin" });
     expect(ben.store.conversation(id)?.left).toBe(true);
     expect(roles(asha, id)).toEqual({ [ASHA]: "member", [CHIARA]: "admin" });
-    // Both arrive (the fake server stamps to the millisecond, so their order in the thread can tie).
+    // Both arrive, in the order Ben said them.
     const heard = (await thread(asha, id)).filter((m) => m.kind === "group_event").slice(-2);
-    expect(heard.map((m) => m.groupEvent)).toEqual(
-      expect.arrayContaining([{ type: "admins_changed", promoted: [CHIARA], demoted: [BEN] }, { type: "member_left" }]),
-    );
-    expect(lines(heard.find((m) => m.groupEvent?.type === "member_left")!, ASHA)).toEqual(["Ben left the group"]);
+    expect(heard.map((m) => m.groupEvent)).toEqual([{ type: "admins_changed", promoted: [CHIARA], demoted: [BEN] }, { type: "member_left" }]);
+    expect(lines(heard[1]!, ASHA)).toEqual(["Ben left the group"]);
     const farewell = (await thread(ben, id)).filter((m) => m.groupEvent?.type === "member_left");
     expect(farewell.map((m) => lines(m, BEN))).toEqual([["You left the group"]]);
     expect(chiara.messenger.isGroupAdmin(chiara.store.conversation(id)!)).toBe(true);
