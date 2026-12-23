@@ -69,6 +69,14 @@ Permissions: iOS `NSBluetoothAlwaysUsageDescription` and the
 `BLUETOOTH_ADVERTISE`, asked for when the mesh starts; Android 11 and older,
 location.
 
+Settings → Mesh (up-mesh MS-14) reads what the system allows through the
+plugin's `permissions()` (`{ bluetooth, localNetwork }`, each `granted`,
+`denied`, `prompt`, `unsupported` or `unknown`; it never raises a prompt) and
+sends the person to Up's page in the system's settings with `openSettings()`.
+iOS has no way to ask about the local network, so it answers `unknown`;
+Android needs no runtime permission for it. The page starts the plugin with
+only the radios the person left on (`start({ transports })`).
+
 ### With the screen off (expected; not yet measured on phones)
 
 | | iOS | Android |

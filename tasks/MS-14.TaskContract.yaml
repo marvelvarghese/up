@@ -21,4 +21,5 @@ spec:
     - "offline readiness: until when this phone's mesh credential is valid, when the offline keys were last refreshed, and a Refresh now button"
     - "relaying: a switch, how many messages and bytes this phone holds for others, and on iPhone the background relay"
     - "unit tests for the preference and its effect on the runtime, and a browser test of the page"
+    - "on iPhone the page gets its mesh plugin: it is a plain object on both platforms, because awaiting Capacitor's own (a Proxy that answers `then`) never settles"
   gates: []

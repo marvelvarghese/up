@@ -10,6 +10,7 @@ the code departed from `design.md`.
 | MS2: no internet, same room | Built and merged: credentials and packs (MS-4), the protocol (MS-5), the LAN transport and the first mesh chat (MS-6); the hotspot check on real phones is still to do | #32, #34, #35 |
 | MS3: Bluetooth and hops | Built: the Bluetooth LE transport (MS-7), relay with store-and-forward (MS-8), and the iPhone's background relay (MS-13); the phone checks (iPhone ↔ Android over Bluetooth, three phones in a line, a pocketed iPhone relaying) are still to do | #36, #37, #45 |
 | MS4: offline and online are one app | Built: one outbox, two roads and groups (MS-9), the bridge (MS-10) | #38, #39 |
+| MS-14: the Mesh page in Settings | Built: the person chooses when the mesh runs, the radios and relaying; the page was checked in a browser standing in for the native shell, not on a phone | this PR |
 | MS5: ready for the stores | Built: hardening (MS-11), native push and the release workflow (MS-12). Waiting on the owner: Apple and Google developer accounts, signing secrets and push keys; then the store uploads and the push to a closed app can be checked | #40, #41 |
 
 ## MS-2: the messenger as a static, offline-first bundle
@@ -265,7 +266,91 @@ the screen), so this is its fallback.
   two phones, and the battery cost with the relay running. The steps are in
   `apps/mobile/docs/runbook.md` ("Check the background relay").
 
+## MS-14: the Mesh page in Settings
+
+Until now the mesh had no settings: its only trace was the "Nearby mesh" line
+on the chat list. Settings now has a Mesh page (in the App group, amber), and
+the mesh runs as the person set it.
+
+- **The preference** (`lib/up/mesh/mesh-preference.ts`): when the mesh runs
+  (`off`, `offline`, `always`), Wi-Fi, Bluetooth, relaying, and on iPhone the
+  background relay. It is one more field of the sealed mesh record in the
+  message store, so it never leaves the device and the server never learns
+  it. An older store has no such field and opens with the defaults (tested);
+  the stored format's version did not need to change.
+- **When it runs** (`lib/up/mesh/mesh-control.ts`): `offline`, the default,
+  starts the mesh once Up has had no connection for 4 seconds (at once if the
+  phone says it has no network) and stops it when the connection is back,
+  after handing the server everything it still held for others (the bridge,
+  with no 30 s wait). `always` runs whenever Up does. `off` never runs. A
+  change on the page takes effect at once, and the choice is read at start-up.
+- **Radios**: the plugin is started with only the radios left on
+  (`start({ transports })`, which both native halves already took). A radio
+  switched while the mesh runs ends the links and starts the plugin again on
+  the new set. With both off the mesh does not run, and the page says why.
+- **Permissions**: the native plugin gained `permissions()` (Bluetooth and
+  local network, without asking for anything) and `openSettings()` (Up's page
+  in the system's settings) on iOS and Android. iOS has no way to ask whether
+  the local network is allowed: the page says so instead of guessing.
+- **Relaying** (`packages/mesh`: `MeshNode`'s `relay` option, `setRelaying`,
+  `heldForOthers`): off, a phone still sends, holds its own waiting messages
+  and takes what is addressed to it, and neither passes on nor holds anything
+  else; what it held for others is dropped (the other phones keep their
+  copies). The page shows how many messages and bytes it holds for others,
+  apart from its own.
+- **The iPhone's background relay** is given its kit only while relaying and
+  the background-relay switch are both on; switched off, it is cleared (its
+  key and what it held). The Swift relay cannot receive without relaying, so
+  with relaying off there is no background relay and the switch says so.
+- **Offline readiness**: until when the credential is valid, when the offline
+  keys were last fetched, and Refresh now (both again, whatever their age;
+  it says so if the server could not be reached).
+- **On the web** the page says the mesh works in the phone apps; there is
+  nothing to switch.
+- Screenshots from the browser test (not from phones):
+  `design/ms14-settings/`.
+- **Found and fixed on the way: on iOS the page never got its mesh plugin.**
+  Since MS-13 `nativeMeshPlugin()` resolved with Capacitor's own plugin object
+  on iOS. That object is a Proxy that answers every property with a function,
+  `then` included, so the promise took it for a thenable and never settled:
+  the mesh never started, native push (set up after it) never registered, and
+  the panic wipe's `clearNativeRelay()` would not have returned. Android was
+  not affected (it already got a plain object). The plugin is now a plain
+  object on both. This was seen in the browser test below, which runs the
+  same `@capacitor/core`; it has not been seen on an iPhone, because nobody
+  has held the app on one.
+- **Tests**: `packages/mesh/test/relay.test.ts` (the relay switch),
+  `tests/web-console-next/src/up/mesh-settings.test.ts` (the preference in the
+  real sealed store, the real runtime honouring it, MeshControl, the page's
+  words, the plain plugin), `tests/web-console-next/e2e/mesh-settings.spec.ts`
+  (the web page; and the phone's page on the real provider, runtime and
+  control, with the test standing in for Capacitor's bridge and the `UpMesh`
+  plugin on Android and iOS).
+- **Not verified here:** anything on a phone. Nobody has real phones in this
+  programme: the Swift and Java additions are compiled by `mobile.yml` and
+  nothing more. Still to check on phones: the permission states each system
+  reports, that "Open the system's settings" lands on Up's page, that a
+  switched-off radio really goes quiet, the 4-second start when a connection
+  drops, and the names of people in reach (the browser test has no second
+  phone; names are covered by the unit tests only). `apps/mobile/docs/runbook.md`
+  has the steps.
+
 ## Departures from the design
+
+- **MS-14: the mesh no longer starts whenever the app opens.** Before MS-14
+  the app joined the mesh at every start and stayed on it while online (which
+  is what open question MS-Q2 calls "always on", though its default was "only
+  when the server is unreachable"). The default is now MS-Q2's: only with no
+  connection. A phone left on the default is therefore not a bridge or a relay
+  for others while it is online; "Always on" brings that back, and the page
+  says what it costs.
+- **MS-14: on iPhone, "only with no connection" is judged while Up is on
+  screen.** The page is suspended off screen, so it cannot notice a
+  connection going; the background relay carries on only from a mesh that was
+  running when Up left the screen.
+- **MS-14: stopping the mesh drops what the phone held in memory.** On the
+  way out with signal it bridges what it can first; what the server will not
+  take yet is left to the other phones that hold copies.
 
 - **MS-13: the relay's rules exist twice**, in TypeScript (the page) and
   Swift (the iPhone in the background), against design decision 1 (every

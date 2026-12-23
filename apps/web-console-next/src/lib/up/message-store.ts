@@ -22,6 +22,7 @@ import type { DeviceListEntry, OfflinePackResponse, SendMessageRequest } from "@
 import type { MessageBackend, SealedRecord, SealedStore } from "./message-backend";
 import { attachmentLabel, type AttachmentRef } from "./attachments";
 import type { GroupPhoto, ReplyQuote, WirePayload } from "./wire";
+import type { MeshPreference } from "./mesh/mesh-preference";
 
 export type MessageStatus = "pending" | "sent" | "delivered" | "read" | "failed" | "blocked";
 
@@ -196,6 +197,8 @@ export interface MeshStateRecord {
   pack: OfflinePackResponse | null;
   /** Epoch ms of the last pack fetch. */
   packFetchedAt: number | null;
+  /** How the person set the mesh on this phone (MS-14). Absent in older stores: the defaults apply. */
+  preference?: MeshPreference;
 }
 
 export interface StoreChanges {

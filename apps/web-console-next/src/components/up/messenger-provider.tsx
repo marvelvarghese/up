@@ -11,6 +11,7 @@ import { personName } from "@/lib/up/people";
 import { upPlatform } from "@/lib/up/platform";
 import { onPanicWipe } from "@/lib/up/panic-wipe";
 import { meshAwareApi } from "@/lib/up/mesh/mesh-api";
+import type { MeshControl } from "@/lib/up/mesh/mesh-control";
 import type { MeshRuntime, MeshStatus } from "@/lib/up/mesh/mesh-runtime";
 import { useDevice } from "./device-provider";
 import { usePeople, useWorkspace } from "./workspace-context";
@@ -23,9 +24,11 @@ interface MessengerCtx {
   reconnect(): void;
   /** The offline mesh, in the native app only (up-mesh MS-6); null on the web. */
   mesh: MeshStatus | null;
+  /** What Settings → Mesh reads and changes (MS-14); null on the web and until the mesh is set up. */
+  meshControl: MeshControl | null;
 }
 
-const Ctx = React.createContext<MessengerCtx>({ messenger: null, connection: "stopped", failed: null, reconnect: () => {}, mesh: null });
+const Ctx = React.createContext<MessengerCtx>({ messenger: null, connection: "stopped", failed: null, reconnect: () => {}, mesh: null, meshControl: null });
 
 export function readReceiptsPrefKey(userId: string): string {
   return `up:prefs:read-receipts:${userId}`;
@@ -79,6 +82,8 @@ export function MessengerProvider({ children }: { children: React.ReactNode }) {
   const socketRef = React.useRef<MailboxSocket | null>(null);
   const meshRef = React.useRef<MeshRuntime | null>(null);
   const [mesh, setMesh] = React.useState<MeshStatus | null>(null);
+  const controlRef = React.useRef<MeshControl | null>(null);
+  const [meshControl, setMeshControl] = React.useState<MeshControl | null>(null);
 
   React.useEffect(() => {
     if (!deviceId || !deviceNumber || !crypto || !session) return;
@@ -131,15 +136,14 @@ export function MessengerProvider({ children }: { children: React.ReactNode }) {
         },
         onState: (next) => {
           setConnection(next);
+          controlRef.current?.setConnection(next);
           if (next === "revoked") session.markRevoked();
         },
         onConnected: () => {
           created.pump();
           void created.syncConversations().catch(() => undefined);
-          void meshRef.current
-            ?.refresh()
-            .then(() => meshRef.current?.start())
-            .then(() => meshRef.current?.bridge());
+          // The mesh fetches what is due, then runs or stops as the person set it (MS-14), then bridges.
+          void controlRef.current?.connected();
         },
       });
       built = { messenger: created, socket, store };
@@ -154,9 +158,10 @@ export function MessengerProvider({ children }: { children: React.ReactNode }) {
         const { nativeMeshPlugin } = await import("@/lib/up/mesh/plugin");
         const plugin = await nativeMeshPlugin();
         if (plugin && !cancelled) {
-          const [{ MeshRuntime }, { loadMeshCrypto }] = await Promise.all([
+          const [{ MeshRuntime }, { loadMeshCrypto }, { MeshControl }] = await Promise.all([
             import("@/lib/up/mesh/mesh-runtime"),
             import("@/lib/up/mesh/mesh-crypto"),
+            import("@/lib/up/mesh/mesh-control"),
           ]);
           const runtime = new MeshRuntime({
             userId: user.id,
@@ -181,7 +186,17 @@ export function MessengerProvider({ children }: { children: React.ReactNode }) {
             if (status.nearby > 0) created.pump();
           });
           await runtime.refresh();
-          await runtime.start();
+          if (cancelled) return;
+          // MS-14: whether it runs now is the person's choice (off, only with no connection, always).
+          const control = new MeshControl({
+            runtime,
+            plugin,
+            platform: upPlatform() === "ios" ? "ios" : "android",
+            deviceOffline: () => navigator.onLine === false,
+          });
+          controlRef.current = control;
+          setMeshControl(control);
+          control.setConnection(socket.state);
         }
         // Native push (MS-12): the server can wake this phone with a content-free "New message".
         const { startNativePush } = await import("@/lib/up/native-push");
@@ -198,6 +213,7 @@ export function MessengerProvider({ children }: { children: React.ReactNode }) {
     // A panic wipe closes everything that holds the message database open first.
     const offPanic = onPanicWipe(async () => {
       cancelled = true;
+      controlRef.current?.dispose();
       await built?.mesh?.stop({ forget: true });
       // The iPhone's relay may hold a key from an earlier page, even if the mesh never started this time (MS-13).
       if (upPlatform() !== "web") await (await import("@/lib/up/mesh/plugin")).clearNativeRelay();
@@ -230,6 +246,9 @@ export function MessengerProvider({ children }: { children: React.ReactNode }) {
       setConnection("stopped");
       meshRef.current = null;
       setMesh(null);
+      controlRef.current?.dispose();
+      controlRef.current = null;
+      setMeshControl(null);
       stopNativePush?.();
       if (built) {
         void built.mesh?.stop();
@@ -241,7 +260,10 @@ export function MessengerProvider({ children }: { children: React.ReactNode }) {
   }, [deviceId, deviceNumber, crypto, session, org.id, user.id]);
 
   const reconnect = React.useCallback(() => socketRef.current?.reconnectNow(), []);
-  const value = React.useMemo(() => ({ messenger, connection, failed, reconnect, mesh }), [messenger, connection, failed, reconnect, mesh]);
+  const value = React.useMemo(
+    () => ({ messenger, connection, failed, reconnect, mesh, meshControl }),
+    [messenger, connection, failed, reconnect, mesh, meshControl],
+  );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
