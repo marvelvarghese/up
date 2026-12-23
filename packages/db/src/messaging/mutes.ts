@@ -87,14 +87,16 @@ export function createConversationMuteRepository(executor: SqlExecutor): Convers
     async mutedMembers(orgId, conversationId, userIds, now) {
       if (userIds.length === 0) return { ok: true, value: new Set() };
       try {
-        const placeholders = userIds.map((_, i) => `$${i + 4}`).join(", ");
+        // Everyone who has this conversation muted, then the ones asked about. Not `user_id IN (…)`
+        // with a parameter per member: D1 takes at most 100 bound parameters, and a group can be
+        // larger. The rows are bounded by the conversation's size.
         const res = await executor.execute(
           `SELECT user_id FROM messaging_conversation_mutes
-           WHERE org_id = $1 AND conversation_id = $2 AND (muted_until IS NULL OR muted_until > $3)
-             AND user_id IN (${placeholders})`,
-          [orgId, conversationId, now.toISOString(), ...userIds],
+           WHERE org_id = $1 AND conversation_id = $2 AND (muted_until IS NULL OR muted_until > $3)`,
+          [orgId, conversationId, now.toISOString()],
         );
-        return { ok: true, value: new Set(res.rows.map((row) => String(row.user_id))) };
+        const asked = new Set(userIds);
+        return { ok: true, value: new Set(res.rows.map((row) => String(row.user_id)).filter((userId) => asked.has(userId))) };
       } catch {
         return fail("Could not read mutes");
       }

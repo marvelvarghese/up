@@ -403,6 +403,17 @@ export class MessageStore {
     return out.reverse();
   }
 
+  /** Up to `limit` messages of a conversation that sort after `after` (a sort key), oldest first (up-flow FL-4). */
+  async pageAfter(conversationId: string, after: string, limit: number): Promise<StoredMessage[]> {
+    const records = await this.backend.pageAfter(conversationId, after, limit);
+    const out: StoredMessage[] = [];
+    for (const record of records) {
+      const value = await this.open<StoredMessage>("messages", record);
+      if (value) out.push(value);
+    }
+    return out;
+  }
+
   /**
    * The ids of a conversation's messages that sort before `before` (all when
    * null), read from the index without opening a record (up-flow FL-1).
