@@ -3,8 +3,9 @@
 import * as React from "react";
 import { FileText, Download, Loader2, AlertTriangle } from "lucide-react";
 import { useSession } from "@/lib/session";
-import { AttachmentCache, formatBytes, formatDuration, thumbnailUrl, type AttachmentRef } from "@/lib/up/attachments";
+import { AttachmentCache, formatBytes, formatDuration, isVideo, thumbnailUrl, type AttachmentRef } from "@/lib/up/attachments";
 import { indexedDbPendingUploads, pendingUploadsDatabaseName } from "@/lib/up/media/pending-uploads";
+import { VideoAttachment } from "./media/video";
 import { AttachmentGone, GONE_TEXT, asGone, isGone } from "@/lib/up/actions/gone";
 import { useWorkspace } from "./workspace-context";
 
@@ -150,6 +151,7 @@ export function ImageAttachment({
 /** The attachment part of a bubble: an image, a voice note player, or a file row. */
 export function AttachmentView({ attachment, onOpenImage }: { attachment: AttachmentRef; onOpenImage?: (url: string) => void }) {
   if (attachment.kind === "image") return <ImageAttachment attachment={attachment} onOpenImage={onOpenImage} />;
+  if (isVideo(attachment)) return <VideoAttachment attachment={attachment} />;
   return <FileOrVoiceAttachment attachment={attachment} />;
 }
 

@@ -81,7 +81,7 @@ export const SERVER_STORES: readonly StoredSection[] = [
     items: [
       { what: "The bots you make: their @username, name, description, commands, and where to deliver their messages", kept: "While the bot exists", tables: ["bots_bots", "bots_commands"] },
       { what: "An AI bot's instructions and knowledge, its tool connections and who may use it; your AI and tool keys stored encrypted", kept: "While the bot exists", tables: ["bots_ai", "bots_mcp", "bots_access", "bots_limits"] },
-      { what: "Which bots you talk to, and the messages between you and each bot. Bot chats are not end-to-end encrypted: the bot's owner reads them", kept: "Until you clear the chat, or the bot is deleted", tables: ["bots_chats", "bots:chats"] },
+      { what: "Which bots you talk to, the messages between you and each bot, and each bot chat's place in your list (unread, pinned, muted, archived). Bot chats are not end-to-end encrypted: the bot's owner reads the messages", kept: "Until you clear the chat, or the bot is deleted", tables: ["bots_chats", "bots:chats"] },
       { what: "That a bot is typing, and the short answer a bot gives when you press one of its buttons", kept: "Typing: 5 seconds. An answer: at most 1 minute, or until you clear the chat", tables: ["bots:signals"] },
       { what: "Bots you blocked, and reports you made about a bot", kept: "Until you unblock it, or the bot is deleted", tables: ["bots_blocks", "bots_reports"] },
     ],

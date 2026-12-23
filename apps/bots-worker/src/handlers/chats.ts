@@ -5,16 +5,18 @@
 //   GET    /v1/bots/chats/{botId}/messages         a page (?before=), or what's new (?after=&wait=)
 //   POST   /v1/bots/chats/{botId}/messages         send a message to the bot
 //   POST   /v1/bots/chats/{botId}/callback         press a button of a bot's message
+//   PATCH  /v1/bots/chats/{botId}                  its place in my list: pin, mute, archive, mark read (BT-10)
 //   DELETE /v1/bots/chats/{botId}                  clear the chat and leave the list
 //
 // Every message and button press becomes an update in the bot's inbox, in
 // Telegram's shape, for the bot's code (BT-4) or its AI (BT-6).
 
-import type { Bot, BotsRepository, BotChatRow } from "@saas/db/bots";
+import type { Bot, BotsRepository, BotChatRow, BotChatStatePatch } from "@saas/db/bots";
 import {
   BOT_CHAT_LIMITS,
   botPhotoPath,
   type BotChatMessage,
+  type BotChatSummary,
   type PublicBot,
 } from "@saas/contracts/bots";
 import { errorResponse, readJsonObject, successResponse, validationError } from "../http.js";
@@ -127,13 +129,58 @@ export async function listChats(requestId: string, actor: Actor, deps: ChatDeps)
   if (!listed.ok) return errorResponse("internal_error", "An unexpected error occurred", 500, requestId);
   const chats = listed.value
     .filter((entry) => entry.bot.status === "active")
-    .map((entry) => ({
-      bot: summaryBot(entry.bot),
-      lastMessageAt: entry.lastMessageAt.toISOString(),
-      lastText: entry.lastText,
-      lastFrom: entry.lastFrom,
-    }));
+    .map((entry) => ({ bot: summaryBot(entry.bot), ...chatState(entry) }));
   return successResponse({ chats }, requestId);
+}
+
+/** A chat as the list shows it (BT-10: with its unread count, pin, mute and archive). */
+function chatState(chat: BotChatRow): Omit<BotChatSummary, "bot"> {
+  return {
+    lastMessageAt: chat.lastMessageAt.toISOString(),
+    lastText: chat.lastText,
+    lastFrom: chat.lastFrom,
+    unread: chat.unread,
+    pinnedAt: chat.pinnedAt ? chat.pinnedAt.toISOString() : null,
+    mutedUntil: chat.mutedUntil instanceof Date ? chat.mutedUntil.toISOString() : chat.mutedUntil,
+    archived: chat.archived,
+  };
+}
+
+/**
+ * The chat's place in the person's own list (BT-10): pin, mute, archive, mark
+ * read. Theirs alone: the bot is not told, and it changes nothing the bot can
+ * do. Works for a blocked or suspended bot's chat too, since the chat is
+ * still in the list.
+ */
+export async function updateChat(request: Request, requestId: string, actor: Actor, idParam: string, deps: ChatDeps): Promise<Response> {
+  const uuid = parseBotPublicId(idParam);
+  if (!uuid) return noBot(requestId);
+  const body = await readJsonObject(request);
+  if (!body) return errorResponse("bad_request", "Invalid JSON body", 400, requestId);
+  const fields: Record<string, string[]> = {};
+  const patch: BotChatStatePatch = {};
+  for (const key of ["pinned", "archived", "read"] as const) {
+    if (body[key] === undefined) continue;
+    if (typeof body[key] !== "boolean") fields[key] = ["true or false"];
+    else patch[key] = body[key] as boolean;
+  }
+  if (body.mutedUntil !== undefined) {
+    const until = body.mutedUntil;
+    if (until === null || until === "forever") patch.mutedUntil = until;
+    else {
+      const at = typeof until === "string" ? Date.parse(until) : Number.NaN;
+      if (Number.isNaN(at) || at <= deps.now().getTime()) fields.mutedUntil = ['"forever", a time in the future, or null'];
+      else patch.mutedUntil = new Date(at);
+    }
+  }
+  if (Object.keys(fields).length > 0) return validationError(requestId, fields);
+  const saved = await deps.repo.setChatState(uuid, actor.subjectId, patch, deps.now());
+  if (!saved.ok) {
+    return saved.error.kind === "not_found"
+      ? errorResponse("not_found", "You have no chat with this bot", 404, requestId)
+      : errorResponse("internal_error", "An unexpected error occurred", 500, requestId);
+  }
+  return successResponse({ chat: chatState(saved.value) }, requestId);
 }
 
 /** A person's message to the bot: stored, listed, and handed to the bot as an update. */

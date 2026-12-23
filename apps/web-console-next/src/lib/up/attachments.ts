@@ -66,6 +66,21 @@ export interface AttachmentRef {
   thumbnail?: string;
   /** Photos sent together (up-media MD-1): which album, and this photo's place in it. */
   album?: AttachmentAlbum;
+  /**
+   * A video (up-media MD-3): a `file` whose type is `video/*`, with this
+   * marker. Not a kind of its own, because a client that does not know a kind
+   * refuses the whole message, and one that does not know this marker shows a
+   * file it can download. `thumbnail`, `width` and `height` are its first frame.
+   */
+  video?: { durationMs: number };
+}
+
+/** Longest video length a reference may claim, in milliseconds. */
+export const MAX_VIDEO_MS = 24 * 60 * 60 * 1000;
+
+/** True for an attachment to show as a video. */
+export function isVideo(ref: Pick<AttachmentRef, "kind" | "video">): boolean {
+  return ref.kind === "file" && ref.video !== undefined;
 }
 
 /**
@@ -144,7 +159,12 @@ export function validateAttachmentRef(value: unknown): AttachmentRef {
   }
   // A preview that is not one is dropped, not the message: the photo itself
   // still opens. Clients older than UP-20 send none and ignore it.
-  if (ref.kind === "image" && typeof r.thumbnail === "string" && isThumbnail(r.thumbnail)) ref.thumbnail = r.thumbnail;
+  // A video marker that is not one is dropped too: the file still downloads.
+  if (ref.kind === "file" && /^video\//i.test(ref.mime) && r.video && typeof r.video === "object" && !Array.isArray(r.video)) {
+    const d = (r.video as Record<string, unknown>).durationMs;
+    if (typeof d === "number" && Number.isInteger(d) && d >= 0 && d <= MAX_VIDEO_MS) ref.video = { durationMs: d };
+  }
+  if ((ref.kind === "image" || ref.video) && typeof r.thumbnail === "string" && isThumbnail(r.thumbnail)) ref.thumbnail = r.thumbnail;
   const album = ref.kind === "image" ? validateAlbum(r.album) : undefined;
   if (album) ref.album = album;
   return ref;
@@ -252,8 +272,9 @@ export async function openAttachment(ref: Pick<AttachmentRef, "key" | "digest">,
 }
 
 /** What a chat list or a notification shows for a message with an attachment. */
-export function attachmentLabel(ref: Pick<AttachmentRef, "kind" | "name" | "durationMs">): string {
+export function attachmentLabel(ref: Pick<AttachmentRef, "kind" | "name" | "durationMs" | "video">): string {
   if (ref.kind === "image") return "📷 Photo";
+  if (ref.kind === "file" && ref.video) return `🎥 Video${ref.video.durationMs ? ` (${formatDuration(ref.video.durationMs)})` : ""}`;
   if (ref.kind === "voice") return `🎤 Voice message${ref.durationMs ? ` (${formatDuration(ref.durationMs)})` : ""}`;
   return `📄 ${ref.name ?? "File"}`;
 }
@@ -268,6 +289,13 @@ export function formatBytes(bytes: number): string {
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} kB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
+
+/**
+ * What `Messenger.sendAttachment` is given: the bytes, and everything about
+ * them that goes into the reference. The id, key, digest and size are made
+ * when it is sealed.
+ */
+export type AttachmentSource = { bytes: Uint8Array } & Omit<AttachmentRef, "id" | "key" | "digest" | "size">;
 
 /** Decide how a picked file is sent. */
 export function kindOf(mime: string): AttachmentKind {

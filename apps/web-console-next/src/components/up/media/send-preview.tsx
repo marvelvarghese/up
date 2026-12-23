@@ -2,10 +2,10 @@
 
 import * as React from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { Crop, FileText, Loader2, Plus, RotateCw, SendHorizontal, Trash2, X } from "lucide-react";
+import { Crop, FileText, Film, Loader2, Plus, RotateCw, SendHorizontal, Trash2, X } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/cn";
-import { formatBytes } from "@/lib/up/attachments";
+import { ATTACHMENT_MAX_BYTES, formatBytes, formatDuration } from "@/lib/up/attachments";
 import {
   FULL_CROP,
   NO_EDITS,
@@ -223,9 +223,11 @@ export function SendPreview({
     ? "Preview"
     : items.length > 1
       ? `${index + 1} of ${items.length}`
-      : item.type === "file" || state.sendAsFile
-        ? "File"
-        : "Photo";
+      : item.type === "video"
+        ? "Video"
+        : item.type === "file" || state.sendAsFile
+          ? "File"
+          : "Photo";
 
   return (
     <DialogPrimitive.Root open onOpenChange={(open) => !open && !busy && onClose()}>
@@ -454,9 +456,37 @@ function Stage({ item, state }: { item: PickedItem; state: ItemState }) {
   );
   const edited = useEditedUrl(photo ? item : undefined, state.edits, 1280);
   const original = useFileUrl(item.type !== "file" && !photo ? item.file : undefined);
-  const { ref, size } = useFit(geometry ? geometry.width / geometry.height : 1);
+  const { ref, size } = useFit(geometry ? geometry.width / geometry.height : 16 / 9);
   const url = photo ? edited : original;
 
+  if (item.type === "video") {
+    return (
+      <>
+        <div ref={ref} className="grid min-h-0 flex-1 place-items-center overflow-hidden">
+          {size && url ? (
+            <video
+              src={url}
+              {...(item.posterUrl ? { poster: item.posterUrl } : {})}
+              controls
+              playsInline
+              preload="metadata"
+              style={size}
+              className="rounded-md bg-black object-contain"
+              data-testid="preview-video"
+              aria-label={item.file.name || "Video"}
+            />
+          ) : (
+            <Loader2 className="h-6 w-6 animate-spin text-white/60" aria-label="Loading" />
+          )}
+        </div>
+        <p className="shrink-0 pt-2 text-center text-xs text-white/70" data-testid="preview-video-size">
+          {item.durationMs ? `${formatDuration(item.durationMs)} · ` : ""}
+          {formatBytes(item.file.size)} of the {formatBytes(ATTACHMENT_MAX_BYTES)} a video can be. It is sent as it is: Up does not shrink videos.
+          {!item.poster && " This browser can't play it, so it goes without a first frame."}
+        </p>
+      </>
+    );
+  }
   if (item.type === "file") {
     return (
       <div className="grid min-h-0 flex-1 place-items-center" data-testid="preview-file">
@@ -502,8 +532,8 @@ function StripThumb({
 }) {
   const photo = item.type === "photo" && !state.sendAsFile;
   const edited = useEditedUrl(photo ? item : undefined, state.edits, 160);
-  const original = useFileUrl(item.type !== "file" && !photo ? item.file : undefined);
-  const url = photo ? edited : original;
+  const original = useFileUrl(item.type === "animation" || (item.type === "photo" && !photo) ? item.file : undefined);
+  const url = item.type === "video" ? (item.posterUrl ?? null) : photo ? edited : original;
   return (
     <button
       type="button"
@@ -516,7 +546,18 @@ function StripThumb({
         selected ? "ring-2 ring-up-accent" : "opacity-70 hover:opacity-100",
       )}
     >
-      {url ? <img src={url} alt="" className="h-full w-full object-cover" /> : <FileText className="h-6 w-6 text-white/70" aria-hidden />}
+      {url ? (
+        <img src={url} alt="" className="h-full w-full object-cover" />
+      ) : item.type === "video" ? (
+        <Film className="h-6 w-6 text-white/70" aria-hidden />
+      ) : (
+        <FileText className="h-6 w-6 text-white/70" aria-hidden />
+      )}
+      {item.type === "video" && url && (
+        <span className="absolute bottom-0.5 left-0.5 rounded bg-black/60 p-0.5 text-white" aria-hidden>
+          <Film className="h-3 w-3" />
+        </span>
+      )}
     </button>
   );
 }
