@@ -198,19 +198,37 @@ Mute travels differently (§2), because the server has to act on it.
 
 ## 5. Where the new messages start (FL-5)
 
-- Opening a chat with unread messages records, before marking it read, the
-  sort key of the first unread message (the conversation's `unread` count
-  back from the newest received message, or the `readThrough` key kept on
-  the record from then on). The thread opens with an "Unread messages"
-  divider above that message, scrolled so the divider is near the top. The
-  divider stays until the chat is left.
-- **Jump to latest.** Whenever the thread is scrolled up more than a screen,
-  a round button sits above the composer with the count of messages that
-  arrived below. It replaces today's "new messages" pill.
-- **Read receipts.** A read receipt is queued for a message when it has been
-  on screen (an `IntersectionObserver` on the bubbles, batched), not for "the
-  newest 60 on open". Receipts already batch per conversation in the outbox.
-  Marking the chat read (the unread count) still happens on open.
+- **The divider.** When a chat is opened, the thread notes how many messages
+  the chat's record counted as unread, before opening marks it read. It finds
+  the first of them by counting back from the newest (other people's
+  messages, readable or not, are what the record counts), reading further
+  back if it is not in the first page (up to 600 messages; beyond that the
+  divider sits above the oldest one loaded). An "Unread messages" divider
+  goes above it and the chat opens with the divider just under the top. The
+  divider stays until the chat is left. Nothing unread: no divider, and the
+  chat opens at the end as before.
+- **The way back.** Whenever the thread is more than 320 px from its end (or
+  its window was moved back, §4), a round button sits at the bottom right.
+  It carries the number of unread messages below: other people's messages
+  that have not been on screen yet, plus any that arrived past a window that
+  was moved back. It goes straight to the end, without a smooth scroll: a
+  smooth scroll would put everything in between on screen for a moment, and
+  what is on screen is acknowledged as read. It replaces the "new messages"
+  pill.
+- **What has been seen.** An `IntersectionObserver` on the bubbles reports a
+  message once at least half of it has been inside the thread while the page
+  is visible. That moves "read up to here" forward (which is what the
+  button's count is measured from) and asks for read receipts.
+- **Read receipts.** `Messenger.markShown(conversationId, ids)` queues a read
+  receipt for each shown message of someone else's that has none yet,
+  however far back it is. Opening a chat still acknowledges its newest page
+  at once, as it always has (`markRead`); `markShown` adds every other
+  message that is actually shown. Receipts respect the member's setting, and
+  nothing is sent for a group the member has left.
+- Receipts that wait together (offline, a long scroll) used to be merged
+  into one and cut off at the 500 ids one receipt may carry, the rest
+  dropped. They are now merged only as far as one receipt holds, and the
+  rest go in the next.
 
 ## 6. The web app with no network (FL-6)
 

@@ -1403,6 +1403,44 @@ export class Messenger {
     if (clearedMark) await this.noteOwnDevices(conversationId, { type: "unread", value: false });
   }
 
+  /**
+   * Read receipts for messages that have been on screen (up-flow FL-5):
+   * however far back they are, not only the newest page that `markRead`
+   * covers when a chat is opened. Nothing is sent for a message that already
+   * has its receipt, with receipts turned off, or in a group this member left.
+   */
+  async markShown(conversationId: string, ids: readonly string[]): Promise<void> {
+    if (!this._readReceiptsEnabled || ids.length === 0) return;
+    let queued = false;
+    await this.serial(async () => {
+      const conversation = this.deps.store.conversation(conversationId);
+      if (!conversation || conversation.left) return;
+      const toAck: StoredMessage[] = [];
+      for (const id of new Set(ids)) {
+        const message = await this.deps.store.message(id);
+        if (message && message.conversationId === conversationId && !message.mine && message.kind === "text" && !message.readReceiptSent) toAck.push(message);
+      }
+      if (toAck.length === 0) return;
+      const outbox: OutboxRecord[] = [];
+      for (let i = 0; i < toAck.length; i += MAX_RECEIPT_IDS) {
+        const id = (this.deps.newId ?? newMessageId)();
+        const now = this.iso();
+        const receipt: ReceiptPayload = {
+          v: 1,
+          kind: "receipt",
+          id,
+          conversationId,
+          sentAt: now,
+          receipt: { type: "read", ids: toAck.slice(i, i + MAX_RECEIPT_IDS).map((message) => message.id) },
+        };
+        outbox.push({ id, conversationId, createdAt: now, payload: receipt, attempt: null, tries: 0 });
+      }
+      await this.deps.store.commit({ messages: toAck.map((message) => ({ ...message, readReceiptSent: true })), outbox });
+      queued = true;
+    });
+    if (queued) this.pump();
+  }
+
   // -- contacts and safety numbers ------------------------------------------------
 
   /** The sixty-digit safety number and the QR bytes, or null before any key of theirs is known. */
@@ -2058,8 +2096,17 @@ export class Messenger {
             other.conversationId === entry.conversationId &&
             other.payload.receipt.type === (entry.payload as ReceiptPayload).receipt.type,
         );
-      const ids = [...new Set(group.flatMap((other) => (other.payload as ReceiptPayload).receipt.ids))].slice(0, MAX_RECEIPT_IDS);
-      merged = group.map((other) => other.id);
+      // As many of them as fit in one receipt; the rest go in the next (up-flow FL-5: nothing is cut off).
+      const together = new Set<string>();
+      merged = [];
+      for (const other of group) {
+        const theirs = (other.payload as ReceiptPayload).receipt.ids;
+        const more = theirs.filter((id) => !together.has(id)).length;
+        if (merged.length > 0 && together.size + more > MAX_RECEIPT_IDS) break;
+        for (const id of theirs) together.add(id);
+        merged.push(other.id);
+      }
+      const ids = [...together].slice(0, MAX_RECEIPT_IDS);
       entry = { ...entry, payload: { ...(entry.payload as ReceiptPayload), receipt: { ...(entry.payload as ReceiptPayload).receipt, ids } } };
     }
 

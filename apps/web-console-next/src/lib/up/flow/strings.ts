@@ -31,6 +31,10 @@ export const FLOW_STRINGS = {
     `Every message in “${name}” is removed from this device and your linked devices. You stay in the group, and the others keep their copies.`,
   deleteConfirm: "Delete chat",
   cancel: "Cancel",
+  // Where the new messages start (FL-5).
+  unreadMessages: "Unread messages",
+  goToLatest: "Go to the latest messages",
+  unreadBelow: (count: number) => (count === 1 ? "1 unread message below" : `${count} unread messages below`),
   // Search and getting to a message (FL-4).
   messageNotOnDevice: "That message is not on this device any more.",
   latestMessages: "Latest messages",
