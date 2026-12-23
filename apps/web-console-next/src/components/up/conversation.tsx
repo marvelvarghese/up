@@ -32,6 +32,7 @@ import { GroupNoticeText } from "./groups/group-notice";
 import { useDraft } from "./flow/use-draft";
 import { useThreadWindow } from "./flow/use-thread-window";
 import { ChatSearchBar, ChatSearchButton } from "./flow/chat-search";
+import { COMPOSER_FIELD, useShortcut } from "./flow/shortcuts";
 import { JumpToLatestButton, UnreadDivider } from "./flow/thread-extras";
 import { useShownMessages } from "./flow/use-shown-messages";
 import { AWAY_FROM_END_PX, UNREAD_LOOKBACK, firstUnread, keyBefore, receiptsOwed, unreadAfter } from "@/lib/up/flow/unread";
@@ -141,6 +142,7 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
   const typingIds = useTyping(conversationId);
   const draft = useDraft(messenger, conversation);
   const [searching, setSearching] = React.useState(false);
+  useShortcut("searchInChat", () => (conversation ? setSearching(true) : false));
   React.useEffect(() => {
     setSearching(false);
   }, [conversationId]);
@@ -1481,6 +1483,7 @@ export function Composer({
         }}
         placeholder={disabled ? (disabledReason ?? "Message") : "Message"}
         aria-label="Message"
+        {...COMPOSER_FIELD}
         data-testid="composer-input"
         className="max-h-[120px] min-h-11 flex-1 resize-none rounded-[1.375rem] border border-transparent bg-up-row px-4 py-3 text-[16px] wide:min-h-10 wide:px-3.5 wide:py-2.5 leading-5 wide:text-[14.5px] outline-none placeholder:text-muted-foreground focus-visible:border-up-accent disabled:cursor-not-allowed disabled:opacity-70"
       />

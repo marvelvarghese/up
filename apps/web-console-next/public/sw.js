@@ -118,14 +118,46 @@ async function precache() {
   return kept;
 }
 
-/** A static file: from the build's cache; otherwise the network, and kept for next time. */
-async function staticFile(request) {
-  const cache = await caches.open(STATIC_CACHE);
-  const kept = await cache.match(request, { ignoreVary: true });
-  if (kept) return kept;
-  const response = await fetch(request);
-  if (response.status === 200 && response.type === "basic") {
-    await cache.put(request, response.clone()).catch(() => undefined);
+/**
+ * What is answered when a request this worker took cannot be met: the network
+ * failed (or the page let go of the request) and nothing is kept. A plain
+ * failed answer, never a rejection: a worker that rejects makes the browser
+ * report the worker as broken (Firefox logs it as an error of the page, and
+ * shows "Corrupted Content" for a navigation) where the truth is only that
+ * there is no network.
+ */
+function unreachable() {
+  return new Response("Up could not be reached, and this device has no copy of what was asked for.", {
+    status: 504,
+    statusText: "No network",
+    headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
+  });
+}
+
+/**
+ * A static file: from the build's cache; otherwise the network, and kept for
+ * next time. The answer is not held back while it is being kept, and a cache
+ * that cannot be read is the same as an empty one.
+ */
+async function staticFile(event) {
+  const request = event.request;
+  let cache = null;
+  try {
+    cache = await caches.open(STATIC_CACHE);
+    const kept = await cache.match(request, { ignoreVary: true });
+    if (kept) return kept;
+  } catch {
+    cache = null;
+  }
+  let response;
+  try {
+    response = await fetch(request);
+  } catch {
+    return unreachable();
+  }
+  if (cache && response.status === 200 && response.type === "basic") {
+    const copy = response.clone();
+    event.waitUntil(cache.put(request, copy).catch(() => undefined));
   }
   return response;
 }
@@ -171,20 +203,27 @@ async function keptPage(url) {
   return last ? Response.redirect(last.url, 302) : undefined;
 }
 
-/** A page: the network, always. The kept copy is answered only when the network cannot be reached. */
+/**
+ * A page: the network, always. The kept copy is answered only when the network
+ * cannot be reached, and the page from the network is handed on at once: it is
+ * kept in the background, never waited for.
+ */
 async function page(event, url) {
   let response;
   try {
     response = await fetch(event.request);
-  } catch (error) {
-    const kept = await keptPage(url);
-    if (kept) return kept;
-    throw error;
+  } catch {
+    const kept = await keptPage(url).catch(() => undefined);
+    return kept || unreachable();
   }
-  const root = workspaceRoot(url.pathname);
-  if (root && plainPage(response)) {
-    if (url.pathname === root && url.search === "") await keepPage(root, response.clone()).catch(() => undefined);
-    else event.waitUntil(keepWorkspacePage(url.pathname).catch(() => undefined));
+  try {
+    const root = workspaceRoot(url.pathname);
+    if (root && plainPage(response)) {
+      if (url.pathname === root && url.search === "") event.waitUntil(keepPage(root, response.clone()).catch(() => undefined));
+      else event.waitUntil(keepWorkspacePage(url.pathname).catch(() => undefined));
+    }
+  } catch {
+    // Keeping a copy is a convenience; the page itself is what was asked for.
   }
   return response;
 }
@@ -227,7 +266,7 @@ self.addEventListener("fetch", (event) => {
     if (isAppPage(url.pathname)) event.respondWith(page(event, url));
     return;
   }
-  if (isStaticPath(url.pathname)) event.respondWith(staticFile(request));
+  if (isStaticPath(url.pathname)) event.respondWith(staticFile(event));
   // Everything else (the pages' data requests, /up-build.json, /sw.js): the network, untouched.
 });
 
@@ -284,6 +323,12 @@ self.addEventListener("push", (event) => {
       const clients = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
       const hasFocusedClient = clients.some((client) => client.focused && client.visibilityState === "visible");
       if (hasFocusedClient) return;
+
+      // The installed app's icon (up-flow FL-7): a push cannot say how many, so a dot. The app
+      // writes the real count over it when it opens.
+      if (self.navigator && typeof self.navigator.setAppBadge === "function") {
+        await self.navigator.setAppBadge().catch(() => undefined);
+      }
 
       await self.registration.showNotification("Up", {
         body: "You may have new messages",

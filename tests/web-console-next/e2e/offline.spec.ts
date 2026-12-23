@@ -21,7 +21,8 @@ function watch(page: Page, state: { offline: boolean }): string[] {
     if (/\/v1\/invitations\/mine$/.test(url)) return;
     // The first send to a chat learns the other side's devices from a 409: the protocol, not a problem.
     if (/\/conversations\/cnv_[0-9a-f]{32}\/messages$/.test(url) && message.text().includes("409")) return;
-    if (state.offline && /ERR_INTERNET_DISCONNECTED|ERR_FAILED|NetworkError|Failed to fetch|WebSocket/i.test(message.text())) return;
+    // With no network, a file the worker does not hold is answered 504 by the worker (it never rejects).
+    if (state.offline && /ERR_INTERNET_DISCONNECTED|ERR_FAILED|NetworkError|Failed to fetch|WebSocket|status of 504/i.test(message.text())) return;
     problems.push(`console: ${message.text()} (${url})`);
   });
   return problems;

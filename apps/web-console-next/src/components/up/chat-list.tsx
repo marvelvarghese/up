@@ -34,6 +34,7 @@ import { useSession } from "@/lib/session";
 import type { ConversationRecord, StoredMessage } from "@/lib/up/message-store";
 import type { NavStyle } from "@/lib/up/platform";
 import { CHAT_FILTERS, personIsNamed, personName, roleLabel, visiblePeople, type ChatFilter, type Person } from "@/lib/up/people";
+import { useShortcut } from "./flow/shortcuts";
 import { listTime, unreadLabel, visibleConversations } from "@/lib/up/thread-layout";
 import { chatPath, settingsPath, workspacePath } from "@/lib/up/routes";
 import { BLOCKED_MESSAGE_LABEL } from "@/lib/up/safety/blocks";
@@ -84,6 +85,13 @@ export function ChatListPane({ activeChatId, activeBot = null }: { activeChatId:
   const [messageResults, setMessageResults] = React.useState<StoredMessage[]>([]);
   const [inviteOpen, setInviteOpen] = React.useState(false);
   const [newChatOpen, setNewChatOpen] = React.useState(false);
+  // up-flow FL-8: the keys for search and for a new chat.
+  const searchInput = React.useRef<HTMLInputElement>(null);
+  useShortcut("search", () => {
+    searchInput.current?.focus();
+    searchInput.current?.select();
+  });
+  useShortcut("newChat", () => setNewChatOpen(true));
   const [newGroupOpen, setNewGroupOpen] = React.useState(false);
   const [broadcastOpen, setBroadcastOpen] = React.useState(false);
   const [workspacesOpen, setWorkspacesOpen] = React.useState(false);
@@ -266,6 +274,7 @@ export function ChatListPane({ activeChatId, activeBot = null }: { activeChatId:
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Search"
+            ref={searchInput}
             data-testid="chat-search"
             className="h-10 w-full rounded-xl border border-transparent bg-up-row pl-9 pr-3 text-[16px] outline-none wide:h-9 wide:text-sm placeholder:text-muted-foreground focus-visible:border-up-accent"
           />
