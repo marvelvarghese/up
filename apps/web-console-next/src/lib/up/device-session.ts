@@ -296,6 +296,28 @@ export class DeviceSession<C extends CryptoPort = CryptoPort> {
     await this.resume(run);
   }
 
+  /** Opened without the server's word (no network): `confirm` asks when it can. */
+  private unconfirmed = false;
+
+  /**
+   * Ask the server what could not be asked when this browser opened offline:
+   * is it still one of the member's devices? Quiet unless the answer is no.
+   */
+  async confirm(): Promise<void> {
+    if (!this.unconfirmed || this.disposed || this.state.status !== "ready") return;
+    const record = this.record;
+    if (!record) return;
+    let devices: PublicDevice[];
+    try {
+      devices = (await this.deps.api.listDevices()).devices.filter((device) => !device.revokedAt);
+    } catch {
+      return; // Still not reachable: the next time, then.
+    }
+    if (this.disposed || this.state.status !== "ready") return;
+    this.unconfirmed = false;
+    if (!devices.some((device) => device.id === record.deviceId)) this.set({ status: "revoked" });
+  }
+
   /** With the store open: is this browser a device the server knows? */
   private async resume(run: number): Promise<void> {
     const crypto = this.crypto;
@@ -307,6 +329,12 @@ export class DeviceSession<C extends CryptoPort = CryptoPort> {
       devices = (await this.deps.api.listDevices()).devices.filter((device) => !device.revokedAt);
     } catch (error) {
       if (run !== this.generation) return;
+      // up-flow FL-6: with no network, a browser that already is a device opens as one. The server
+      // is asked again once it can be reached (`confirm`), and a socket it refuses says so sooner.
+      if (this.record && errorStatus(error) === 0) {
+        this.unconfirmed = true;
+        return this.ready(this.record);
+      }
       return this.fail(error);
     }
     if (run !== this.generation) return;

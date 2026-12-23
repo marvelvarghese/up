@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { forgetRemembered } from "@/lib/up/flow/remembered";
 import type { Up } from "@saas/sdk";
 import {
   apiTargets,
@@ -67,6 +68,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
 
   const setToken = React.useCallback((t: string | null) => {
     setTokenState(t);
+    // What was remembered for starting offline belongs to the session that is ending (up-flow FL-6).
+    forgetRemembered();
     if (typeof window !== "undefined") {
       try {
         if (t) window.localStorage.setItem(tokenKey(), t);

@@ -47,6 +47,33 @@ function commitOf() {
   return null;
 }
 
+export const SW_FILE = "/sw.js";
+const SW_BUILD_LINE = /^const BUILD = "[^"]*";$/m;
+
+/**
+ * Give the service worker this build's name (up-flow FL-6), so that a new
+ * build is a new worker: the browser installs it, it keeps the new build's
+ * files, and the old build's caches are deleted. The name is a hash of every
+ * other file's hash, so it changes exactly when something served changes,
+ * and the same files always give the same worker. `files[SW_FILE]` is
+ * updated to the stamped file's hash.
+ */
+export function stampServiceWorker(assets, files) {
+  const file = path.join(assets, SW_FILE.slice(1));
+  if (!(SW_FILE in files) || !fs.existsSync(file)) return null;
+  const source = fs.readFileSync(file, "utf8");
+  if (!SW_BUILD_LINE.test(source)) return null;
+  const lines = Object.keys(files)
+    .filter((rel) => rel !== SW_FILE)
+    .sort()
+    .map((rel) => `${files[rel]}  ${rel}`);
+  const build = sha256(`${lines.join("\n")}\n`).slice(0, 16);
+  const stamped = source.replace(SW_BUILD_LINE, `const BUILD = "${build}";`);
+  fs.writeFileSync(file, stamped);
+  files[SW_FILE] = sha256(stamped);
+  return build;
+}
+
 /**
  * `assetsDir` defaults to the web build's `.open-next/assets`; the native
  * app's bundle (up-mesh MS-3) passes `out-mobile`, so its About panel can
@@ -64,6 +91,7 @@ export function writeBuildHashes(appDir, assetsDir = path.join(appDir, ".open-ne
     if (rel === `/${MANIFEST}` || rel === "/_headers") continue;
     files[rel] = sha256(fs.readFileSync(file));
   }
+  stampServiceWorker(assets, files);
   const lines = Object.keys(files)
     .sort()
     .map((rel) => `${files[rel]}  ${rel}`);

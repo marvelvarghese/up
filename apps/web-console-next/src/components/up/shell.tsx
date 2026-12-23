@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { useRouter, useSelectedLayoutSegments } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { LastOrgRecorder } from "@/components/shell/last-org-recorder";
 import { wrap } from "@/lib/api";
@@ -12,6 +12,9 @@ import { useSession } from "@/lib/session";
 import { useRequireAuth } from "@/lib/use-async";
 import { paneVisibility, shellView, showsTabBar, workspacePath } from "@/lib/up/routes";
 import { registerServiceWorker } from "@/lib/up/push";
+import { forgetWorker, offlineLinkHref, pathSegments, tellWorkerWhatLoaded } from "@/lib/up/flow/offline-shell";
+import { onPanicWipe } from "@/lib/up/panic-wipe";
+import { useRemembered } from "./flow/use-remembered";
 import { ChatListPane } from "./chat-list";
 import { ChatPanel } from "./contact-info";
 import { ConversationPane, EmptyDetail, Splash } from "./conversation";
@@ -45,14 +48,17 @@ export function WorkspaceShell({ orgSlug }: { orgSlug: string }) {
   const ready = useRequireAuth();
   const router = useRouter();
   const { client, setToken } = useSession();
-  const orgs = useApiQuery(
+  const orgsQuery = useApiQuery(
     qk.orgs(),
     () => wrap(async () => (await client.organizations.list()).organizations),
     { enabled: ready },
   );
-  const profile = useApiQuery(qk.profile(), () => wrap(async () => (await client.auth.getProfile()).user), {
+  const liveProfile = useApiQuery(qk.profile(), () => wrap(async () => (await client.auth.getProfile()).user), {
     enabled: ready,
   });
+  // up-flow FL-6: with no network, Up starts from who the member was and where, the last time it started with one.
+  const profile = { ...liveProfile, ...useRemembered("profile", "", liveProfile, ready) };
+  const orgs = { ...orgsQuery, ...useRemembered("orgs", "", orgsQuery, ready) };
 
   const org = orgs.data?.find((candidate) => candidate.slug === orgSlug) ?? null;
   const noWorkspaces = orgs.data !== null && orgs.data.length === 0;
@@ -137,13 +143,34 @@ export function WorkspaceShell({ orgSlug }: { orgSlug: string }) {
 }
 
 function Panes({ orgSlug }: { orgSlug: string }) {
-  const segments = useSelectedLayoutSegments();
+  // The view comes from the address itself (up-flow FL-6): the page the service worker answers
+  // with no network was rendered for one address and has to show whichever was asked for.
+  const pathname = usePathname();
+  const segments = React.useMemo(() => pathSegments(pathname ?? "", orgSlug), [pathname, orgSlug]);
   const view = shellView(orgSlug, segments);
   const activeSection = view.detail.kind === "settings" && view.phonePane === "detail" ? view.detail.section : null;
 
   React.useEffect(() => {
-    void registerServiceWorker();
+    void registerServiceWorker().then(() => tellWorkerWhatLoaded());
+    // A panic wipe leaves no worker behind to keep files again.
+    return onPanicWipe(forgetWorker);
   }, []);
+
+  // With no network a link inside the workspace changes the address in place; the router would ask the server.
+  React.useEffect(() => {
+    const onClick = (event: MouseEvent) => {
+      // Only under Next's router, which follows an address changed in place. The native apps'
+      // router is in the page already and needs no server: their links are left alone.
+      if (navigator.onLine || !("next" in window)) return;
+      const anchor = (event.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
+      const href = offlineLinkHref(event, anchor, window.location.origin, orgSlug);
+      if (!href) return;
+      event.preventDefault();
+      if (href !== `${window.location.pathname}${window.location.search}${window.location.hash}`) window.history.pushState(null, "", href);
+    };
+    document.addEventListener("click", onClick, true);
+    return () => document.removeEventListener("click", onClick, true);
+  }, [orgSlug]);
 
   return (
     <div className="relative flex h-dvh overflow-hidden bg-up-thread text-foreground" data-testid="messenger-shell">
