@@ -297,9 +297,13 @@ Nothing of the description, which is ciphertext like the name.
   draws the quote as "Status" with the excerpt. An older client shows the
   body.
 - The poster's device, on a `statusReply` with `reaction` for one of its own
-  live items, also records the emoji against that viewer in the item's
-  viewer list. Nothing is recorded for an item that has expired or is not
-  its own.
+  live items, from someone else, in a direct chat, also records the emoji
+  against that viewer in the item's viewer list (a newer one replaces it).
+  Nothing is recorded for an item that has expired or is not its own. Each
+  of the poster's devices gets the message, so each records it.
+- **Screens.** Under someone else's Status: six quick reactions and a reply
+  field; the viewer's clock holds while the member writes. The poster's
+  "Viewed by" sheet shows the emoji beside the person.
 - **What the server learns:** nothing new: a direct message.
 
 ## 7. GR-5: choose who sees a Status

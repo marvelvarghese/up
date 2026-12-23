@@ -29,6 +29,8 @@ import { toBase64 } from "@/lib/up/base64";
 import { PersonAvatar, StatusRing } from "./avatar";
 import { IconButton } from "./chat-list";
 import { useStatus, type OpenedStatus } from "./status-provider";
+import { StatusAnswerBar } from "./groups/status-answer";
+import { GROUP_STRINGS } from "@/lib/up/groups/strings";
 import { usePeople, useWorkspace } from "./workspace-context";
 
 type Viewing = { author: string; index: number } | null;
@@ -310,6 +312,8 @@ function StatusViewer({
   const [held, setHeld] = React.useState(false);
   const [sheet, setSheet] = React.useState(false);
   const [deleting, setDeleting] = React.useState(false);
+  // up-groups GR-4: the clock holds while the member writes a reply.
+  const [answering, setAnswering] = React.useState(false);
   const press = React.useRef<{ x: number; y: number; at: number } | null>(null);
   const [dragY, setDragY] = React.useState(0);
 
@@ -349,7 +353,7 @@ function StatusViewer({
   const previous = () => setIndex((i) => Math.max(0, i - 1));
 
   // The clock: runs while the item is open and not held.
-  const paused = held || sheet || deleting || (!opened && !failed && hasKey);
+  const paused = held || sheet || deleting || answering || (!opened && !failed && hasKey);
   const duration = opened?.content.type === "image" ? STATUS_IMAGE_MS : STATUS_TEXT_MS;
   React.useEffect(() => {
     if (paused) return;
@@ -518,6 +522,17 @@ function StatusViewer({
           )}
         </div>
 
+        {!mine && hasKey && !failed && (
+          <StatusAnswerBar
+            authorUserId={authorId}
+            authorName={personName(person)}
+            statusId={entry.id}
+            content={content}
+            onActive={setAnswering}
+            onSent={(kind) => toast({ kind: "success", title: kind === "reaction" ? GROUP_STRINGS.statusReply.sentReaction : GROUP_STRINGS.statusReply.sentReply })}
+          />
+        )}
+
         {mine && (
           <div className="pb-[calc(env(safe-area-inset-bottom)+0.75rem)] pt-2 text-center">
             <button
@@ -556,6 +571,11 @@ function StatusViewer({
                       <span className="block truncate text-sm font-medium">{personName(p)}</span>
                       <span className="block text-xs text-muted-foreground">{statusTimeAgo(viewer.at, now)}</span>
                     </span>
+                    {viewer.reaction && (
+                      <span className="text-xl" role="img" aria-label={GROUP_STRINGS.statusReply.reacted(viewer.reaction)} data-testid="status-viewer-reaction">
+                        {viewer.reaction}
+                      </span>
+                    )}
                   </li>
                 );
               })}
