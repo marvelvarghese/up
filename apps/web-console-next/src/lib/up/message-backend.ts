@@ -14,6 +14,7 @@
  *   status         one sealed record per Status item this device holds a key for (UP7)
  *   envelopes      ids of envelopes already processed (`env_…`), to drop redeliveries
  *   mesh           one sealed record: this device's mesh link key, credential and offline pack (up-mesh)
+ *   settings       one sealed record per thing the member chose on this device: who sees their Status (up-groups GR-5)
  *
  * What is NOT sealed, because an index needs it: a message's conversation id
  * and its sort key (a server or local timestamp plus the message id), the
@@ -21,7 +22,7 @@
  * outbox record's creation time. The server knows all of those anyway.
  */
 
-export type SealedStore = "conversations" | "contacts" | "messages" | "outbox" | "status" | "mesh";
+export type SealedStore = "conversations" | "contacts" | "messages" | "outbox" | "status" | "mesh" | "settings";
 
 export interface SealedRecord {
   key: string;
@@ -63,9 +64,15 @@ export interface MessageBackend {
 // IndexedDB
 // ---------------------------------------------------------------------------
 
-/** 2: the `status` store (UP7). 3: the `mesh` store (up-mesh MS-6). An upgrade only adds stores. */
-const VERSION = 3;
-const STORES = ["conversations", "contacts", "messages", "outbox", "status", "mesh"] as const;
+/**
+ * 2: the `status` store (UP7). 3: the `mesh` store (up-mesh MS-6). 4: the
+ * `settings` store (up-groups GR-5). An upgrade only adds stores, so a
+ * database of any earlier version opens with its records as they were.
+ * WHOEVER ADDS A STORE RAISES THIS, even if another change raised it too: a
+ * database already at a version is never upgraded to the same one.
+ */
+export const VERSION = 4;
+export const STORES = ["conversations", "contacts", "messages", "outbox", "status", "mesh", "settings"] as const;
 
 function req<T>(request: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -201,6 +208,7 @@ export function memoryBackend(): MemoryBackend {
     outbox: new Map<string, SealedRecord>(),
     status: new Map<string, SealedRecord>(),
     mesh: new Map<string, SealedRecord>(),
+    settings: new Map<string, SealedRecord>(),
   };
   const envelopeIds = new Map<string, number>();
   let key: CryptoKey | undefined;

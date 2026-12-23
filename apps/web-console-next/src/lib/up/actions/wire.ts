@@ -24,6 +24,8 @@
  * This file imports only types from ../wire.ts, which calls `decodeAction`
  * for the kinds it does not know itself and `decodeTextExtras` for a text.
  */
+import { decodeStatusReply, pickStatusReply, type StatusReplyExtra } from "../groups/status-reply";
+
 interface Base {
   v: 1;
   id: string;
@@ -35,7 +37,7 @@ interface Base {
  * What the actions add to a text message. The same fields are on the wire
  * (`TextPayload`) and in the store (`StoredMessage`).
  */
-export interface TextExtras {
+export interface TextExtras extends StatusReplyExtra {
   /** Passed on from another chat: the bubble says "Forwarded" (AC-3). */
   forwarded?: boolean;
   /** The members this message mentions: ids, each once, in order of first mention (AC-6). */
@@ -200,7 +202,8 @@ export function decodeTextExtras(r: Record<string, unknown>, fail: (message: str
     if (!contact) fail("bad contact");
     extras.contact = contact as SharedContact;
   }
-  return extras;
+  // up-groups GR-4: an answer to a Status (groups/status-reply.ts).
+  return { ...extras, ...decodeStatusReply(r, fail) };
 }
 
 /** The extras of a payload or a stored message, to copy onto the other. */
@@ -212,6 +215,8 @@ export function pickTextExtras(from: TextExtras): TextExtras {
     ...(from.poll ? { poll: { question: from.poll.question, options: [...from.poll.options], multiple: from.poll.multiple } } : {}),
     ...(from.location ? { location: { ...from.location } } : {}),
     ...(from.contact ? { contact: { ...from.contact } } : {}),
+    // up-groups GR-4: an answer to a Status.
+    ...pickStatusReply(from),
   };
 }
 
@@ -292,7 +297,8 @@ export function isActionKind(kind: string): kind is ActionPayload["kind"] {
 
 /** Kinds that go to the sender's own other devices only (the request is marked `ownDevicesOnly`). */
 export function isOwnDevicesKind(kind: string): boolean {
-  return kind === "star";
+  // "own-sync": up-groups GR-6 (groups/own-sync.ts).
+  return kind === "star" || kind === "own-sync";
 }
 
 export function isActionPayload(payload: { kind: string }): payload is ActionPayload {

@@ -89,6 +89,9 @@ import { groupNoticeFields } from "./groups/notices";
 import { confirmMemberLeft } from "./groups/roles";
 import { checkGroupState, checkPost, droppedPost } from "./groups/receive";
 import { mayEditGroup, mayPost } from "./groups/settings";
+import { applyOwnSync } from "./groups/own-sync";
+import { skippedStatusRecord, statusSkipFor, type StatusSkipPayload } from "./groups/status-audience";
+import { statusReactionChange } from "./groups/status-reply";
 import { keptGroupFields, receivedStateExtras, stateExtras } from "./groups/state";
 import {
   CHAT_SYNC_MAX_TRIES,
@@ -584,12 +587,14 @@ export class Messenger {
     const { api } = this.deps;
     return {
       userId: this.deps.userId,
+      deviceId: this.deps.deviceId,
       store: this.deps.store,
       now: () => this.deps.now(),
       newId: () => (this.deps.newId ?? newMessageId)(),
       serial: (work) => this.serial(work),
       emit: (event) => this.emit(event),
       pump: () => this.pump(),
+      primeDevices: (conversationId) => this.primeDevices(conversationId),
       idle: () => this.idle(),
       lastOf: (message) => this.lastOf(message),
       merge: (conversation, existing) => conversationFromServer(conversation, this.deps.userId, existing),
@@ -2534,12 +2539,14 @@ export class Messenger {
    * shows in no chat list until it holds a message). Each send also reaches
    * the author's own other devices. Resolves once everything is queued.
    */
-  async shareStatus(record: StatusRecord, memberIds: readonly string[]): Promise<void> {
+  async shareStatus(record: StatusRecord, memberIds: readonly string[], skippedIds: readonly string[] = []): Promise<void> {
     await this.serial(() => this.deps.store.commit({ statuses: [record] }));
     this.emit({ type: "status" });
-    for (const userId of new Set(memberIds)) {
+    const audience = new Set(memberIds);
+    // up-groups GR-5: members left out of the audience get a skip of the same length instead of the key.
+    for (const userId of new Set([...memberIds, ...skippedIds])) {
       if (userId === this.deps.userId) continue;
-      // SF-1: someone the member blocked is given no key, so they cannot open this Status.
+      // SF-1: someone the member blocked is sent nothing at all: no key, and no skip either (the server knows of the block already).
       if (this.isPersonBlocked(userId)) continue;
       let conversation: ConversationRecord;
       try {
@@ -2547,16 +2554,19 @@ export class Messenger {
       } catch {
         continue; // Someone who left: nobody to send to.
       }
-      await this.enqueue(conversation.id, (id, sentAt): StatusKeyPayload => ({
-        v: 1,
-        kind: "status-key",
-        id,
-        conversationId: conversation.id,
-        sentAt,
-        statusId: record.id,
-        key: record.key,
-        expiresAt: record.expiresAt,
-      }));
+      await this.enqueue(conversation.id, (id, sentAt): StatusKeyPayload | StatusSkipPayload => {
+        const key: StatusKeyPayload = {
+          v: 1,
+          kind: "status-key",
+          id,
+          conversationId: conversation.id,
+          sentAt,
+          statusId: record.id,
+          key: record.key,
+          expiresAt: record.expiresAt,
+        };
+        return audience.has(userId) ? key : statusSkipFor(key, key);
+      });
     }
     this.pump();
   }
@@ -2782,6 +2792,16 @@ export class Messenger {
         current = noteMention(this.withLast(current, message, unread), payload, { selfId: this.deps.userId, fromSelf, viewing: viewingNow });
         changes.messages!.push(message);
         emitted.push(message);
+        // up-groups GR-4: a reaction to this member's own Status shows on its viewer list.
+        const reacted = statusReactionChange(payload.statusReply ? store.status(payload.statusReply.statusId) : null, payload.statusReply, {
+          senderUserId: envelope.senderUserId,
+          fromSelf,
+          direct: current.kind === "direct",
+          emoji: payload.body,
+          at: envelope.receivedAt,
+          selfId: this.deps.userId,
+        });
+        if (reacted) changes.statuses = [reacted];
         if (!fromSelf) {
           // Two ticks for the sender: delivered receipt, plus read receipt when viewing and enabled.
           const outboxEntries: OutboxRecord[] = [];
@@ -2879,7 +2899,9 @@ export class Messenger {
     } else if (payload.kind === "status-key") {
       // The envelope's sender is the author: a key cannot be claimed for someone else's item.
       const known = store.status(payload.statusId);
-      if (!known && Date.parse(payload.expiresAt) > this.deps.now()) {
+      // up-groups GR-5: a skip that someone other than this sender sent does not stand in a key's way.
+      const free = !known || (known.skipped === true && known.authorUserId !== envelope.senderUserId);
+      if (free && Date.parse(payload.expiresAt) > this.deps.now()) {
         changes.statuses = [
           {
             id: payload.statusId,
@@ -2893,6 +2915,21 @@ export class Messenger {
           },
         ];
       }
+    } else if (payload.kind === "own-sync") {
+      // up-groups GR-6: this member's Status audience or a broadcast list, from another of their devices. From anyone else it is ignored.
+      const settings = fromSelf ? applyOwnSync(store, payload.change) : null;
+      if (settings) {
+        changes.settings = settings;
+        changes.statuses ??= [];
+      }
+    } else if (payload.kind === "status-skip") {
+      // up-groups GR-5: the author left this member out; the item is not shown here.
+      const skipped = skippedStatusRecord(store.status(payload.statusId), payload, {
+        senderUserId: envelope.senderUserId,
+        receivedAt: envelope.receivedAt,
+        now: this.deps.now(),
+      });
+      if (skipped && !fromSelf) changes.statuses = [skipped];
     } else if (payload.kind === "status-view") {
       const known = store.status(payload.statusId);
       if (known && fromSelf && !known.seen) {
