@@ -2,6 +2,7 @@ import type { Env } from "./env";
 import { errorResponse } from "./http";
 import { replayOrExecute } from "./idempotency";
 import { cacheApiStore, bearerToken } from "./actor-cache";
+import { AUTH_TARGET_LIMITS, type RateLimitTarget } from "./rate-limit";
 
 const LOGOUT_PATH = "/v1/auth/logout";
 
@@ -28,6 +29,47 @@ const AUTH_MULTI_METHOD_ROUTES: Record<string, Set<string>> = {
 };
 
 const PROFILE_PHOTO_PATH = "/v1/auth/profile/photo";
+
+// The routes a person uses before they have a session (HD-5). Whatever
+// `Authorization` header comes with them is not forwarded and not counted:
+// they are limited by the client address and by what they aim at (the email,
+// the number, the challenge), read from the body here.
+const SIGN_IN_ROUTES: ReadonlySet<string> = new Set([
+  "/v1/auth/login/start",
+  "/v1/auth/login/complete",
+  "/v1/auth/phone/start",
+  "/v1/auth/phone/verify",
+]);
+const SESSIONLESS_GET_ROUTES: ReadonlySet<string> = new Set(["/v1/auth/methods"]);
+/** A sign-in body is an address or a number and a code: far below this. */
+const SIGN_IN_BODY_MAX_BYTES = 4096;
+
+function signInTargets(pathname: string, body: string): RateLimitTarget[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return [];
+  }
+  if (!parsed || typeof parsed !== "object") return [];
+  const fields = parsed as Record<string, unknown>;
+  const text = (value: unknown): string | null =>
+    typeof value === "string" && value.trim().length > 0 ? value.trim().slice(0, 320) : null;
+
+  if (pathname === "/v1/auth/login/start") {
+    const email = text(fields.email)?.toLowerCase();
+    return email ? [{ name: "login_email", value: email, limits: AUTH_TARGET_LIMITS.login_email }] : [];
+  }
+  if (pathname === "/v1/auth/phone/start") {
+    const digits = text(fields.phone)?.replace(/[^0-9]/g, "");
+    return digits ? [{ name: "phone_number", value: digits, limits: AUTH_TARGET_LIMITS.phone_number }] : [];
+  }
+  const challenge = text(fields.challengeId);
+  if (!challenge) return [];
+  return pathname === "/v1/auth/login/complete"
+    ? [{ name: "login_challenge", value: challenge, limits: AUTH_TARGET_LIMITS.login_challenge }]
+    : [{ name: "phone_challenge", value: challenge, limits: AUTH_TARGET_LIMITS.phone_challenge }];
+}
 
 // OAuth sign-in routes (all GET). `start` and `callback` are browser-redirect
 // navigations; `providers` is a JSON read. The `:provider` segment is dynamic,
@@ -89,6 +131,31 @@ export async function handleAuthRoute(
   }
 
   const family = pathname === PROFILE_PHOTO_PATH ? "profile_photo" : "auth";
+
+  // Before a session: no bearer is honoured, and the body is read here (it is
+  // small by rule) so the limiter can see what the request aims at.
+  const signIn = SIGN_IN_ROUTES.has(pathname);
+  const sessionless = signIn || oauth || SESSIONLESS_GET_ROUTES.has(pathname);
+  let signInBody: string | null = null;
+  if (signIn) {
+    const declared = Number(request.headers.get("content-length") ?? 0);
+    if (declared > SIGN_IN_BODY_MAX_BYTES) {
+      return errorResponse("bad_request", "Request body too large", 413, requestId);
+    }
+    signInBody = await request.text();
+    if (signInBody.length > SIGN_IN_BODY_MAX_BYTES) {
+      return errorResponse("bad_request", "Request body too large", 413, requestId);
+    }
+  }
+  const gateOptions = {
+    // Nothing these routes answer is stored for replay: a session token, a
+    // challenge, a sign-out. (`/v1/auth/` is a credential route as a whole.)
+    store: false,
+    rateLimit: sessionless
+      ? { anonymous: true, targets: signInBody !== null ? signInTargets(pathname, signInBody) : [] }
+      : {},
+  };
+
   return replayOrExecute(request, requestId, env, family, async () => {
     if (!env.IDENTITY_WORKER) {
       return errorResponse(
@@ -103,6 +170,7 @@ export async function handleAuthRoute(
     headers.set("x-request-id", requestId);
     for (const name of FORWARDED_HEADERS) {
       if (name === "x-request-id") continue;
+      if (name === "authorization" && sessionless) continue;
       const value = request.headers.get(name);
       if (value) headers.set(name, value);
     }
@@ -120,7 +188,9 @@ export async function handleAuthRoute(
       redirect: "manual",
     };
 
-    if (request.method === "POST" || request.method === "PATCH" || request.method === "PUT") {
+    if (signInBody !== null) {
+      init.body = signInBody;
+    } else if (request.method === "POST" || request.method === "PATCH" || request.method === "PUT") {
       init.body = request.body;
     }
 
@@ -144,5 +214,5 @@ export async function handleAuthRoute(
         requestId,
       );
     }
-  });
+  }, gateOptions);
 }

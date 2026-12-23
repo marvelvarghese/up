@@ -369,7 +369,7 @@ describe("IdentityRepository", () => {
   });
 
   describe("consumeLoginChallenge", () => {
-    it("uses parameterized update with code_hash and consumed_at IS NULL guard", async () => {
+    it("uses one parameterized update guarded by consumed_at, expires_at and attempts", async () => {
       const { executor, queries } = createFakeExecutor({
         rows: [{ ...SAMPLE_CHALLENGE_ROW, consumed_at: NOW.toISOString() }],
       });
@@ -379,17 +379,23 @@ describe("IdentityRepository", () => {
 
       expect(queries[0]!.text).toContain("code_hash = $2");
       expect(queries[0]!.text).toContain("consumed_at IS NULL");
-      expect(queries[0]!.params).toEqual(["ch-001", "sha256-hashed-code", NOW.toISOString()]);
+      expect(queries[0]!.text).toContain("expires_at > $3");
+      expect(queries[0]!.text).toContain("attempts < $4");
+      expect(queries[0]!.params).toEqual(["ch-001", "sha256-hashed-code", NOW.toISOString(), 5]);
+      // The row was consumed: nothing else is asked.
+      expect(queries).toHaveLength(1);
     });
 
-    it("returns already_consumed when no rows affected", async () => {
+    it("returns not_found when the update touched nothing and no such challenge exists", async () => {
+      // What the statement does against a real engine (expiry, tries, a used
+      // code) is in tests/identity-worker/src/login-codes.test.ts.
       const { executor } = createFakeExecutor({ rows: [], rowCount: 0 });
       const repo = createIdentityRepository(executor);
 
       const result = await repo.consumeLoginChallenge("ch-001", "sha256-hashed-code", NOW);
 
       expect(result.ok).toBe(false);
-      if (!result.ok) expect(result.error.kind).toBe("already_consumed");
+      if (!result.ok) expect(result.error.kind).toBe("not_found");
     });
 
     it("does not expose codeHash in returned challenge", async () => {

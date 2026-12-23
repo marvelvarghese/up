@@ -39,4 +39,6 @@ export interface Env {
   TWILIO_ACCOUNT_SID?: string;
   TWILIO_AUTH_TOKEN?: string;
   TWILIO_MESSAGING_SERVICE_SID?: string;
+  /** Texted codes allowed per day across every number (HD-5). Unset: 1000. */
+  SMS_DAILY_BUDGET?: string;
 }

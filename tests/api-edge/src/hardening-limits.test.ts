@@ -2,7 +2,14 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { handleMessagingRoute, isMessagingRoute, messagingRouteFamily } from "@api-edge/messaging-facade";
 import { RateLimiterDO } from "@api-edge/rate-limit-do";
-import { __rateLimitConfigForTest, __resetRateLimitMemoryForTest } from "@api-edge/rate-limit";
+import {
+  AUTH_IP_LIMITS,
+  AUTH_TARGET_LIMITS,
+  BOT_API_PER_BOT,
+  UNRESOLVED_BEARER_LIMITS,
+  __rateLimitConfigForTest,
+  __resetRateLimitMemoryForTest,
+} from "@api-edge/rate-limit";
 import type { Env } from "@api-edge/env";
 import worker from "@api-edge/index";
 
@@ -176,11 +183,24 @@ describe("HD-3: the limits table in the threat model is the code's", () => {
     account: m[4] === "—" ? null : Number(m[4]),
   }));
 
-  it("lists sends, bundles, Status, uploads, other messaging and sign-in", () => {
-    expect(rows.map((r) => r.family).sort()).toEqual(["attachments", "auth", "messaging", "messaging_send", "prekey_bundles", "status"]);
+  it("lists sends, bundles, Status, uploads, other messaging, sign-in and the Bot API", () => {
+    expect(rows.map((r) => r.family).sort()).toEqual(["attachments", "auth", "bot_api", "messaging", "messaging_send", "prekey_bundles", "status"]);
   });
 
-  it.each(["attachments", "auth", "messaging", "messaging_send", "prekey_bundles", "status"])("%s matches rate-limit.ts", (family) => {
+  it("states the sign-in targets, the per-bot budget and the address budgets as the code has them (HD-5)", () => {
+    const perTenMinutes = Object.values(AUTH_TARGET_LIMITS).every((l) => l.windowSec === 600);
+    expect(perTenMinutes).toBe(true);
+    expect(doc).toContain(
+      `Per target, per 10 min: ${AUTH_TARGET_LIMITS.login_email.limit} codes to one email, ${AUTH_TARGET_LIMITS.phone_number.limit} to one number, ${AUTH_TARGET_LIMITS.login_challenge.limit} tries at one challenge`,
+    );
+    expect(AUTH_TARGET_LIMITS.phone_challenge).toEqual(AUTH_TARGET_LIMITS.login_challenge);
+    expect(BOT_API_PER_BOT).toEqual({ limit: 1200, windowSec: 60 });
+    expect(doc).toContain(`${BOT_API_PER_BOT.limit}/min per bot`);
+    expect(doc).toContain(`also count the client address (${AUTH_IP_LIMITS.limit}/min)`);
+    expect(doc).toContain(`(${UNRESOLVED_BEARER_LIMITS.limit}/min) before identity is asked`);
+  });
+
+  it.each(["attachments", "auth", "bot_api", "messaging", "messaging_send", "prekey_bundles", "status"])("%s matches rate-limit.ts", (family) => {
     const row = rows.find((r) => r.family === family)!;
     const config = __rateLimitConfigForTest[family as keyof typeof __rateLimitConfigForTest];
     expect(config.identity).toEqual({ limit: row.identity, windowSec: 60 });
