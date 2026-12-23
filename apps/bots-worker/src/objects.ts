@@ -237,12 +237,20 @@ export class BotChat {
       const nothingToShow = () => signalAfter === null || this.signals(signalAfter, Date.now()).signals.length === 0;
       if ((after !== null || since !== null) && messages.length === 0 && wait > 0 && nothingToShow()) {
         await new Promise<void>((resolve) => {
-          const waiter = { after, wake: () => resolve() };
-          this.waiters.add(waiter);
-          setTimeout(() => {
+          // The timer is cleared when a message wakes the wait: left pending,
+          // it would hold the object (and a test's process) for the full wait.
+          const timer = setTimeout(() => {
             this.waiters.delete(waiter);
             resolve();
           }, wait * 1000);
+          const waiter = {
+            after,
+            wake: () => {
+              clearTimeout(timer);
+              resolve();
+            },
+          };
+          this.waiters.add(waiter);
         });
         messages = this.page(after, null, limit, since);
       }
@@ -477,12 +485,15 @@ export class BotInbox {
       let updates = read();
       if (updates.length === 0 && wait > 0) {
         await new Promise<void>((resolve) => {
-          const wake = () => resolve();
-          this.waiters.add(wake);
-          setTimeout(() => {
+          const timer = setTimeout(() => {
             this.waiters.delete(wake);
             resolve();
           }, wait * 1000);
+          const wake = () => {
+            clearTimeout(timer);
+            resolve();
+          };
+          this.waiters.add(wake);
         });
         updates = read();
       }

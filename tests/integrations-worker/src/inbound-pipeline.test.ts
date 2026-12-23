@@ -140,6 +140,9 @@ function connectionRow(overrides?: Record<string, unknown>): Record<string, unkn
   };
 }
 
+// The rows the two statements of appendEventWithAudit return: the event
+// insert and its audit entry are one atomic batch on D1 (it was one statement
+// returning both, which SQLite cannot run).
 const EVENT_ROW = {
   _event: {
     id: "evt", type: "scm.push", version: 1, source: "integrations-worker",
@@ -291,7 +294,8 @@ describe("inbox drain — attribute, lifecycle, normalize, emit", () => {
       if (text.includes("FROM integrations_github_installations WHERE installation_id"))
         return [installationRow()];
       if (text.includes("FROM integrations_connections WHERE id = $1")) return [connectionRow()];
-      if (text.includes("events_event_log")) return [EVENT_ROW];
+      if (text.includes("INSERT INTO events_event_log")) return [EVENT_ROW._event];
+      if (text.includes("INSERT INTO events_audit_entries")) return [EVENT_ROW._audit];
       if (text.includes("UPDATE integrations_inbound_deliveries"))
         return [deliveryRow({ status: "emitted" })];
       return [];
@@ -331,7 +335,8 @@ describe("inbox drain — attribute, lifecycle, normalize, emit", () => {
             updated_at: NOW.toISOString(),
           },
         ];
-      if (text.includes("events_event_log")) return [EVENT_ROW];
+      if (text.includes("INSERT INTO events_event_log")) return [EVENT_ROW._event];
+      if (text.includes("INSERT INTO events_audit_entries")) return [EVENT_ROW._audit];
       if (text.includes("UPDATE integrations_inbound_deliveries"))
         return [deliveryRow({ status: "emitted" })];
       return [];
@@ -372,8 +377,8 @@ describe("inbox drain — attribute, lifecycle, normalize, emit", () => {
       if (text.includes("FROM integrations_connections WHERE id = $1")) return [connectionRow()];
       if (text.includes("SET status = $3"))
         return [connectionRow({ status: "revoked", revoked_at: NOW.toISOString() })];
-      if (text.includes("events_event_log"))
-        return [{ ...EVENT_ROW, _event: { ...EVENT_ROW._event, type: "integration.revoked" } }];
+      if (text.includes("INSERT INTO events_event_log")) return [{ ...EVENT_ROW._event, type: "integration.revoked" }];
+      if (text.includes("INSERT INTO events_audit_entries")) return [{ ...EVENT_ROW._audit, event_type: "integration.revoked" }];
       if (text.includes("UPDATE integrations_inbound_deliveries"))
         return [deliveryRow({ status: "emitted" })];
       return [];
@@ -404,7 +409,8 @@ describe("inbox drain — attribute, lifecycle, normalize, emit", () => {
           return [installationRow()];
         if (text.includes("FROM integrations_connections WHERE id = $1")) return [connectionRow()];
         if (text.includes("SET status = $3")) return [connectionRow({ status })];
-        if (text.includes("events_event_log")) return [EVENT_ROW];
+        if (text.includes("INSERT INTO events_event_log")) return [EVENT_ROW._event];
+        if (text.includes("INSERT INTO events_audit_entries")) return [EVENT_ROW._audit];
         if (text.includes("UPDATE integrations_inbound_deliveries"))
           return [deliveryRow({ status: "emitted" })];
         return [];
@@ -500,7 +506,8 @@ describe("inbox drain — attribute, lifecycle, normalize, emit", () => {
       if (text.includes("FROM integrations_github_installations WHERE installation_id"))
         return [installationRow()];
       if (text.includes("FROM integrations_connections WHERE id = $1")) return [connectionRow()];
-      if (text.includes("events_event_log")) return [EVENT_ROW];
+      if (text.includes("INSERT INTO events_event_log")) return [EVENT_ROW._event];
+      if (text.includes("INSERT INTO events_audit_entries")) return [EVENT_ROW._audit];
       if (text.includes("UPDATE integrations_inbound_deliveries")) return [deliveryRow()];
       return [];
     });
