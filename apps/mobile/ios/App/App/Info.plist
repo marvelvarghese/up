@@ -29,6 +29,8 @@
 		<string>bluetooth-central</string>
 		<string>bluetooth-peripheral</string>
 	</array>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Up uses the microphone when you record a voice note or are on a call.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Up uses the camera to take photos you choose to send, and to scan the code that links a device.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

@@ -5,7 +5,7 @@
  * messenger.ts only calls it. The same shape as actions/host.ts.
  */
 import type { DeviceListEntry, SendMessageRequest, SendMessageResponse } from "@saas/contracts/messaging";
-import type { ConversationRecord } from "../message-store";
+import type { ConversationRecord, StoredMessage } from "../message-store";
 import type { CallPayload } from "./wire";
 
 /** A call signal as it arrived, with who the server says sent it. */
@@ -38,6 +38,8 @@ export interface CallHost {
   encrypt(conversation: ConversationRecord, payload: CallPayload): Promise<SendMessageRequest>;
   post(conversationId: string, body: SendMessageRequest): Promise<SendMessageResponse>;
   setDevices(conversationId: string, devices: DeviceListEntry[]): Promise<void>;
+  /** Keep a call's notice in its thread, once per id. `unread`: it counts as something the member has not seen. */
+  note(message: StoredMessage, unread: boolean): Promise<void>;
   /** Hear every call signal this device receives. One listener; returns how to stop. */
   listen(listener: (received: ReceivedCall) => void): () => void;
 }

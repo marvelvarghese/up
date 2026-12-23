@@ -7,25 +7,34 @@ import type { ConversationRecord, StoredMessage } from "../message-store";
 import type { GroupEvent, GroupStatePayload } from "../wire";
 import type { GroupHost } from "./host";
 import { groupNoticeFields } from "./notices";
+import { mayEditGroup } from "./settings";
 import { MAX_GROUP_DESCRIPTION_LENGTH } from "./wire";
 
 /** The up-groups fields of a state this device sends: every state carries them, so a member added later has them. */
-export function stateExtras(conversation: ConversationRecord): Pick<GroupStatePayload, "description"> {
-  return conversation.groupDescription !== undefined ? { description: conversation.groupDescription } : {};
+export function stateExtras(conversation: ConversationRecord): Pick<GroupStatePayload, "description" | "settings"> {
+  return {
+    ...(conversation.groupDescription !== undefined ? { description: conversation.groupDescription } : {}),
+    ...(conversation.groupSettings !== undefined ? { settings: conversation.groupSettings } : {}),
+  };
 }
 
 /**
  * The up-groups fields of a state that arrived, for the stored conversation.
- * Called only for a state this device accepts (its sender is an admin). A
- * state without `description` (an older client's) leaves it as it is.
+ * Called only for a state this device takes (groups/receive.ts): the
+ * settings are an admin's to say (`apply: "all"`), the description anyone's
+ * who may edit. A field the state does not carry (an older client's) is left
+ * as it is.
  */
 export function receivedStateExtras(
   current: ConversationRecord,
   payload: GroupStatePayload,
   fromSelf: boolean,
-): Pick<ConversationRecord, "groupDescription" | "groupDescriptionUnseen"> {
-  if (payload.description === undefined || payload.description === (current.groupDescription ?? "")) return {};
+  apply: "all" | "details" = "all",
+): Pick<ConversationRecord, "groupDescription" | "groupDescriptionUnseen" | "groupSettings"> {
+  const settings = apply === "all" && payload.settings ? { groupSettings: payload.settings } : {};
+  if (payload.description === undefined || payload.description === (current.groupDescription ?? "")) return settings;
   return {
+    ...settings,
     groupDescription: payload.description,
     // New to this member: shown under the group's name the next time they open the chat.
     groupDescriptionUnseen: !fromSelf && payload.description.length > 0,
@@ -109,7 +118,7 @@ export async function setGroupDescription(host: GroupHost, conversationId: strin
   }
   const queued = await host.serial(async () => {
     const conversation = openGroup(host, conversationId);
-    if (conversation.memberRoles?.[host.userId] !== "admin") throw new Error("Only group admins can edit the description.");
+    if (!mayEditGroup(conversation, host.userId)) throw new Error("Only group admins can edit the description.");
     if (description === (conversation.groupDescription ?? "")) return null;
     return queueGroupState(
       host,
@@ -134,8 +143,11 @@ export async function markGroupDescriptionSeen(host: GroupHost, conversationId: 
 export { announce as announceGroupState };
 
 /** The up-groups fields a conversation keeps when the server's copy is laid over it (`conversationFromServer`). */
-export function keptGroupFields(existing: ConversationRecord | null): Pick<ConversationRecord, "groupDescription" | "groupDescriptionUnseen"> {
+export function keptGroupFields(
+  existing: ConversationRecord | null,
+): Pick<ConversationRecord, "groupDescription" | "groupDescriptionUnseen" | "groupSettings"> {
   return {
+    ...(existing?.groupSettings !== undefined ? { groupSettings: existing.groupSettings } : {}),
     ...(existing?.groupDescription !== undefined ? { groupDescription: existing.groupDescription } : {}),
     ...(existing?.groupDescriptionUnseen !== undefined ? { groupDescriptionUnseen: existing.groupDescriptionUnseen } : {}),
   };

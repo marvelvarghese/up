@@ -80,6 +80,8 @@ export interface CallView {
   phase: CallPhase;
   /** Outgoing: a device of the person called says it is ringing. */
   ringing: boolean;
+  /** This side's microphone is muted. */
+  muted: boolean;
   /** This device's clock, ms. */
   startedAt: number;
   connectedAt: number | null;
@@ -128,6 +130,9 @@ export interface CallTimings {
   settleMs: number;
   /** How long to wait for the server's clock before trusting this device's. */
   clockWaitMs: number;
+  /** A relayed call renews its credential this long before it runs out, and never sooner than `relayRenewFloorMs` from now. */
+  relayRenewLeadMs: number;
+  relayRenewFloorMs: number;
 }
 
 export const CALL_TIMINGS: CallTimings = {
@@ -137,6 +142,8 @@ export const CALL_TIMINGS: CallTimings = {
   reconnectMs: 15_000,
   settleMs: 3_000,
   clockWaitMs: 3_000,
+  relayRenewLeadMs: 10 * 60_000,
+  relayRenewFloorMs: 30_000,
 };
 
 /** One person can make a device ring this many times in the window; further calls are recorded as missed without ringing. */
@@ -158,6 +165,8 @@ export interface CallManagerDeps {
   host: CallHost;
   media: CallMediaLayer;
   relay: RelaySource;
+  /** The member asked for calls to go through the relay only (design §5.6). Read when a call opens its media. */
+  relayOnly?: () => boolean;
   timings?: Partial<CallTimings>;
   setTimer?: (callback: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
@@ -189,6 +198,7 @@ interface Active {
   ringTimer: unknown;
   connectTimer: unknown;
   reconnectTimer: unknown;
+  renewTimer: unknown;
 }
 
 interface Observed {
@@ -298,6 +308,15 @@ export class CallManager {
     this.end(active, direction === "outgoing" ? "cancelled" : "ended", "ended");
   }
 
+  /** Mute or unmute this side's microphone, at any point of the call. */
+  setMuted(callId: string, muted: boolean): void {
+    const active = this.active;
+    if (!active || active.view.callId !== callId || active.view.muted === muted) return;
+    active.view.muted = muted;
+    active.session?.setMicrophone(!muted);
+    this.emitCall(active);
+  }
+
   /** Drop everything without telling anyone (the tab is going away). */
   stop(): void {
     this.stopped = true;
@@ -317,7 +336,7 @@ export class CallManager {
 
   private begin(view: Pick<CallView, "callId" | "conversationId" | "peerUserId" | "direction" | "media" | "phase" | "startedAt">, offeredAt: number): Active {
     const active: Active = {
-      view: { ...view, ringing: false, connectedAt: null, endedAt: null, end: null, relay: null, verified: null },
+      view: { ...view, ringing: false, muted: false, connectedAt: null, endedAt: null, end: null, relay: null, verified: null },
       offeredAt,
       session: null,
       local: null,
@@ -334,6 +353,7 @@ export class CallManager {
       ringTimer: null,
       connectTimer: null,
       reconnectTimer: null,
+      renewTimer: null,
     };
     this.active = active;
     return active;
@@ -353,6 +373,7 @@ export class CallManager {
         callId: active.view.callId,
         media: active.view.media,
         iceServers: relay.iceServers,
+        relayOnly: this.deps.relayOnly?.() ?? false,
         events: {
           candidates: (batch) => this.onLocalCandidates(active, batch),
           state: (state) => void this.onMediaState(active, state),
@@ -367,7 +388,25 @@ export class CallManager {
       return null;
     }
     active.session = session;
+    // The person may have muted while the microphone was still being opened.
+    if (active.view.muted) session.setMicrophone(false);
+    this.scheduleRenewal(active, relay);
     return session;
+  }
+
+  /** A relay credential must be valid for as long as the call uses the relay: renew it before it runs out. */
+  private scheduleRenewal(active: Active, relay: RelayInfo): void {
+    this.clear(active, "renewTimer");
+    if (relay.relay !== "ok" || relay.expiresAt === null) return;
+    const wait = Math.max(relay.expiresAt - this.deps.host.now() - this.timings.relayRenewLeadMs, this.timings.relayRenewFloorMs);
+    active.renewTimer = this.setTimer(() => {
+      active.renewTimer = null;
+      void this.deps.relay.renew().then((next) => {
+        if (!this.isCurrent(active) || !active.session) return;
+        if (next.relay === "ok") active.session.setIceServers(next.iceServers);
+        this.scheduleRenewal(active, next.relay === "ok" ? next : { ...relay, expiresAt: this.deps.host.now() + this.timings.relayRenewLeadMs + 60_000 });
+      });
+    }, wait);
   }
 
   private async place(active: Active): Promise<void> {
@@ -818,7 +857,7 @@ export class CallManager {
     if (this.finished.size > MAX_FINISHED) this.finished.delete(this.finished.values().next().value as string);
   }
 
-  private clear(active: Active, timer: "ringTimer" | "connectTimer" | "reconnectTimer"): void {
+  private clear(active: Active, timer: "ringTimer" | "connectTimer" | "reconnectTimer" | "renewTimer"): void {
     if (active[timer] !== null) this.clearTimer(active[timer]);
     active[timer] = null;
   }
@@ -827,6 +866,7 @@ export class CallManager {
     this.clear(active, "ringTimer");
     this.clear(active, "connectTimer");
     this.clear(active, "reconnectTimer");
+    this.clear(active, "renewTimer");
   }
 
   /** End the call this device is part of. `signal`: what to tell the other devices, or null to tell nobody. */

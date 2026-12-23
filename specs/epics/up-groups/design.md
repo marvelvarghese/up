@@ -188,13 +188,22 @@ Nothing of the description, which is ciphertext like the name.
 - **`send: "admins"`.** A `text` (which is every message that says
   something: text, attachment, poll, location, contact, forward) from a
   member who is not an admin is acked and dropped by every device: not
-  stored, not shown, not counted, no notification. Before dropping, a device
-  that does not hold the sender as an admin reads the server's copy of the
-  conversation, at most once a minute per conversation, in case its roles are
-  stale. Reactions, poll votes, receipts, edits and deletes of one's own
-  earlier messages, and `member_left` stay open to everyone: they are not new
-  posts. The sender's own client closes the composer and says why ("Only
-  admins can send messages"), and refuses in `sendText` too.
+  stored, not shown, not counted, no notification
+  (`groups/receive.ts#checkPost`). So is an `edit`, which would otherwise
+  rewrite a message sent before the group was closed into a new one. Before
+  dropping, a device that does not hold the sender as an admin reads the
+  server's copy of the conversation, at most once a minute per conversation,
+  in case its roles are behind. Reactions, poll votes, receipts, deleting
+  one's own earlier messages, and `member_left` stay open to everyone: they
+  are not posts. The sender's own client closes the composer and says why
+  ("Only admins can send messages"), refuses in `sendText` too, and leaves
+  the group out of the forward dialog.
+- **Every event is held to a rule** (`groups/receive.ts#checkGroupState`):
+  `renamed`, `photo_changed`, `photo_removed` and the description's events
+  need a sender who may edit; `created`, `members_added`, `members_removed`
+  and `settings_changed` an admin; `member_left` is anyone's to say of
+  themselves; `admins_changed` is §3.2. An event that fails is not drawn and
+  nothing follows from it.
 - **Is it also enforced by the server? No, and this is why.** The server
   knows who is an admin, so it could refuse a non-admin's `POST …/messages`
   in a group with a flag set. But it cannot tell a post from the other things
@@ -208,8 +217,13 @@ Nothing of the description, which is ciphertext like the name.
   every recipient makes, against roles the server vouches for; that is where
   it is.
 - **What the server learns:** nothing. No flag, no column, no route.
-- **A limit.** A modified client's refused post still reaches the devices
-  (and is dropped there), and may cause a content-free push.
+- **Limits.** A modified client's refused post still reaches the devices
+  (and is dropped there), and may cause a content-free push. A device takes
+  an admin's dismissal from the `admins_changed` event or its next sync; if
+  it has had neither, it still takes that member's posts as an admin's. A
+  message a member had queued before the group was closed is dropped by the
+  others, while the sender's own copy shows it as sent. A client older than
+  GR-2 holds nobody to the settings.
 
 ## 5. GR-3: join by link or QR code
 

@@ -35,6 +35,14 @@ export const GROUP_NOTICES = {
       count === 1 ? `${actor} removed ${names} as an admin` : `${actor} removed ${names} as admins`,
     you: (actor: string) => `${actor} removed you as an admin`,
   },
+  sendSetting: {
+    admins: { self: "You changed this group so that only admins can send messages", other: (actor: string) => `${actor} changed this group so that only admins can send messages` },
+    everyone: { self: "You changed this group so that everyone can send messages", other: (actor: string) => `${actor} changed this group so that everyone can send messages` },
+  },
+  editSetting: {
+    admins: { self: "You changed this group so that only admins can edit its name, photo and description", other: (actor: string) => `${actor} changed this group so that only admins can edit its name, photo and description` },
+    everyone: { self: "You changed this group so that everyone can edit its name, photo and description", other: (actor: string) => `${actor} changed this group so that everyone can edit its name, photo and description` },
+  },
   /** Someone gave up the role themselves. */
   steppedDown: { self: "You are no longer an admin", other: (actor: string) => `${actor} is no longer an admin` },
 } as const;
@@ -67,6 +75,17 @@ export const GROUP_STRINGS = {
     successorStepDown: "You are the only admin. Choose who takes over before you stop being one.",
     successorNeeded: "Choose a member.",
     successorConfirm: "Make admin and step down",
+  },
+  settings: {
+    heading: "Group settings",
+    send: "Send messages",
+    sendHelp: "Who can send messages to this group.",
+    edit: "Edit group info",
+    editHelp: "Who can change the name, photo and description.",
+    everyone: "Everyone",
+    admins: "Only admins",
+    failed: "Could not change the setting.",
+    composerClosed: "Only admins can send messages",
   },
   remove: {
     action: "Remove from group",

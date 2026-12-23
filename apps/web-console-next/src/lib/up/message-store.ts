@@ -22,10 +22,12 @@ import type { DeviceListEntry, OfflinePackResponse, SendMessageRequest } from "@
 import type { MessageBackend, SealedRecord, SealedStore } from "./message-backend";
 import { attachmentLabel, type AttachmentRef } from "./attachments";
 import type { Receipts } from "./actions/receipts";
-import type { TextExtras } from "./actions/wire";
+import type { StoredExtras } from "./actions/wire";
 import type { GroupEvent, GroupPhoto, ReplyQuote, WirePayload } from "./wire";
 import { groupNoticePreview } from "./groups/notices";
+import type { GroupSettings } from "./groups/wire";
 import type { MeshPreference } from "./mesh/mesh-preference";
+import type { CallNotice } from "./calls/notice";
 
 export type MessageStatus = "pending" | "sent" | "delivered" | "read" | "failed" | "blocked";
 
@@ -39,9 +41,11 @@ export type MessageKind =
   /** A group state/membership notice: created, renamed, photo changed, added/removed/left (UP4). */
   | "group_event"
   /** A disappearing-messages timer change notice (UP6). */
-  | "disappearing_event";
+  | "disappearing_event"
+  /** A call that was made, missed or declined (up-calls CL-2): a notice, worded from `call` when drawn. */
+  | "call";
 
-export interface StoredMessage extends TextExtras {
+export interface StoredMessage extends StoredExtras {
   /** The client message id (text), or the envelope id (`env_…`) / a local id for notices. */
   id: string;
   conversationId: string;
@@ -95,6 +99,8 @@ export interface StoredMessage extends TextExtras {
   deletedAt?: string;
   /** The message this one replies to was deleted for everyone: its quote has no text (AC-2). */
   quoteDeleted?: boolean;
+  /** kind "call" (up-calls CL-2): how the call went, as data (calls/notice.ts). No sentence is stored. */
+  call?: CallNotice;
   /**
    * group_event: what happened, as data (up-groups GR-1). The sentence is
    * worded when it is drawn (groups/notices.ts); a notice stored before GR-1
@@ -120,6 +126,8 @@ export interface LastMessage {
   at: string;
   /** The message was deleted for everyone (AC-2): `preview` is empty and the list words it. */
   deleted?: boolean;
+  /** The last thing in the chat is a call (up-calls CL-2): `preview` is empty and the list words it. */
+  call?: CallNotice;
 }
 
 export interface ConversationRecord {
@@ -138,6 +146,8 @@ export interface ConversationRecord {
   groupDescription?: string;
   /** The description is new to this member: it shows under the group's name until the chat is opened (GR-1). */
   groupDescriptionUnseen?: boolean;
+  /** Who may send and who may edit, from the encrypted group state (up-groups GR-2). Absent: everyone sends, admins edit. */
+  groupSettings?: GroupSettings;
   /** This device's current libsignal sender-key distribution UUID for this group (UP4). */
   senderKeyId?: string | null;
   /** Device ids (`dev_…`) that have received `senderKeyId` (UP4). */
@@ -538,6 +548,7 @@ export class MessageStore {
               ...(latest.status ? { status: latest.status } : {}),
               at: latest.sortAt,
               ...(latest.deletedBy ? { deleted: true } : {}),
+              ...(latest.call ? { call: latest.call } : {}),
             }
           : null,
       });
@@ -656,6 +667,9 @@ export function previewOf(message: StoredMessage, names: (userId: string) => str
       return groupNoticePreview(message, { selfId, nameOf: names });
     case "disappearing_event":
       return (message.body ?? "Disappearing messages updated").slice(0, 120);
+    case "call":
+      // Worded where it is drawn, from `call` (calls/strings.ts).
+      return "";
   }
 }
 

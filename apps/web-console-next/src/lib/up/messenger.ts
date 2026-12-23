@@ -84,7 +84,9 @@ import { applyReceipt, sentState } from "./actions/receipts";
 import { isActionKind, isActionPayload, isOwnDevicesKind, pickTextExtras, type TextExtras } from "./actions/wire";
 import type { GroupHost } from "./groups/host";
 import { groupNoticeFields } from "./groups/notices";
-import { checkGroupEvent } from "./groups/roles";
+import { confirmMemberLeft } from "./groups/roles";
+import { checkGroupState, checkPost, droppedPost } from "./groups/receive";
+import { mayEditGroup, mayPost } from "./groups/settings";
 import { keptGroupFields, receivedStateExtras, stateExtras } from "./groups/state";
 import {
   CHAT_SYNC_MAX_TRIES,
@@ -578,6 +580,11 @@ export class Messenger {
       getConversation: (conversationId) => api.getConversation(conversationId),
       updateRoles: api.updateConversationRoles ? (conversationId, body) => api.updateConversationRoles!(conversationId, body) : undefined,
       leave: (conversationId) => this.leaveGroup(conversationId),
+      later: (work, ms) => {
+        (this.deps.setTimer ?? setTimeout)(() => {
+          if (!this.stopped) work();
+        }, ms);
+      },
     };
   }
 
@@ -595,6 +602,7 @@ export class Messenger {
       encrypt: async (conversation, payload) => (await this.exclusive(() => this.prepare(conversation, payload))).body,
       post: (id, body) => this.deps.api.sendMessage(id, body, (this.deps.newIdempotencyKey ?? randomUuid)()),
       setDevices: (id, devices) => this.setDevices(id, devices),
+      note: (message, unread) => this.noteCall(message, unread),
       listen: (listener) => {
         this.callListener = listener;
         return () => {
@@ -602,6 +610,18 @@ export class Messenger {
         };
       },
     };
+  }
+
+  /** Keep a call's notice in its thread, once (up-calls CL-2, calls/notice.ts). A chat that is open and visible takes it as read. */
+  private noteCall(message: StoredMessage, unread: boolean): Promise<void> {
+    return this.serial(async () => {
+      const conversation = this.deps.store.conversation(message.conversationId);
+      if (!conversation || (await this.deps.store.message(message.id))) return;
+      const counted = unread && this.viewing !== conversation.id ? 1 : 0;
+      await this.deps.store.commit({ messages: [message], conversations: [this.withLast(conversation, message, counted)] });
+      this.emitMessages([message]);
+      this.emit({ type: "conversations" });
+    });
   }
 
   private iso(): string {
@@ -776,7 +796,7 @@ export class Messenger {
     const notice = await this.serial(async () => {
       const conversation = this.deps.store.conversation(conversationId);
       if (!conversation || conversation.kind !== "group") throw new Error("That group is not open in this browser.");
-      if (!this.isGroupAdmin(conversation)) throw new Error("Only group admins can edit group info.");
+      if (!mayEditGroup(conversation, this.deps.userId)) throw new Error("Only group admins can edit group info.");
       const nextName = patch.name !== undefined ? patch.name.trim() : (conversation.groupName ?? "Group");
       if (!nextName || nextName.length > MAX_GROUP_NAME_LENGTH) {
         throw new Error(`Group name must be 1 to ${MAX_GROUP_NAME_LENGTH} characters.`);
@@ -1383,6 +1403,44 @@ export class Messenger {
     if (clearedMark) await this.noteOwnDevices(conversationId, { type: "unread", value: false });
   }
 
+  /**
+   * Read receipts for messages that have been on screen (up-flow FL-5):
+   * however far back they are, not only the newest page that `markRead`
+   * covers when a chat is opened. Nothing is sent for a message that already
+   * has its receipt, with receipts turned off, or in a group this member left.
+   */
+  async markShown(conversationId: string, ids: readonly string[]): Promise<void> {
+    if (!this._readReceiptsEnabled || ids.length === 0) return;
+    let queued = false;
+    await this.serial(async () => {
+      const conversation = this.deps.store.conversation(conversationId);
+      if (!conversation || conversation.left) return;
+      const toAck: StoredMessage[] = [];
+      for (const id of new Set(ids)) {
+        const message = await this.deps.store.message(id);
+        if (message && message.conversationId === conversationId && !message.mine && message.kind === "text" && !message.readReceiptSent) toAck.push(message);
+      }
+      if (toAck.length === 0) return;
+      const outbox: OutboxRecord[] = [];
+      for (let i = 0; i < toAck.length; i += MAX_RECEIPT_IDS) {
+        const id = (this.deps.newId ?? newMessageId)();
+        const now = this.iso();
+        const receipt: ReceiptPayload = {
+          v: 1,
+          kind: "receipt",
+          id,
+          conversationId,
+          sentAt: now,
+          receipt: { type: "read", ids: toAck.slice(i, i + MAX_RECEIPT_IDS).map((message) => message.id) },
+        };
+        outbox.push({ id, conversationId, createdAt: now, payload: receipt, attempt: null, tries: 0 });
+      }
+      await this.deps.store.commit({ messages: toAck.map((message) => ({ ...message, readReceiptSent: true })), outbox });
+      queued = true;
+    });
+    if (queued) this.pump();
+  }
+
   // -- contacts and safety numbers ------------------------------------------------
 
   /** The sixty-digit safety number and the QR bytes, or null before any key of theirs is known. */
@@ -1528,6 +1586,7 @@ export class Messenger {
     const message = await this.serial(async () => {
       const conversation = this.deps.store.conversation(conversationId);
       if (!conversation) throw new Error("That conversation is not open in this browser.");
+      if (!mayPost(conversation, this.deps.userId)) throw new Error("Only admins can send messages to this group.");
       const nowMs = this.deps.now();
       const now = new Date(nowMs).toISOString();
       const id = options?.id ?? (this.deps.newId ?? newMessageId)();
@@ -1892,6 +1951,7 @@ export class Messenger {
       ...(message.status ? { status: message.status } : {}),
       at: message.sentAt,
       ...(message.deletedBy ? { deleted: true } : {}),
+      ...(message.call ? { call: message.call } : {}),
     };
   }
 
@@ -2036,8 +2096,17 @@ export class Messenger {
             other.conversationId === entry.conversationId &&
             other.payload.receipt.type === (entry.payload as ReceiptPayload).receipt.type,
         );
-      const ids = [...new Set(group.flatMap((other) => (other.payload as ReceiptPayload).receipt.ids))].slice(0, MAX_RECEIPT_IDS);
-      merged = group.map((other) => other.id);
+      // As many of them as fit in one receipt; the rest go in the next (up-flow FL-5: nothing is cut off).
+      const together = new Set<string>();
+      merged = [];
+      for (const other of group) {
+        const theirs = (other.payload as ReceiptPayload).receipt.ids;
+        const more = theirs.filter((id) => !together.has(id)).length;
+        if (merged.length > 0 && together.size + more > MAX_RECEIPT_IDS) break;
+        for (const id of theirs) together.add(id);
+        merged.push(other.id);
+      }
+      const ids = [...together].slice(0, MAX_RECEIPT_IDS);
       entry = { ...entry, payload: { ...(entry.payload as ReceiptPayload), receipt: { ...(entry.payload as ReceiptPayload).receipt, ids } } };
     }
 
@@ -2629,10 +2698,17 @@ export class Messenger {
     }
 
     let shouldSyncGroup = false;
+    let leaver: string | null = null;
     let forget: string[] = [];
     let clearedIds: string[] = [];
     let mutesToPush = false;
     const emitted: StoredMessage[] = [...changes.messages!];
+    // up-groups GR-2: where only admins may send, anyone else's post is acked and dropped (groups/receive.ts).
+    if ((payload.kind === "text" || payload.kind === "edit") && current.kind === "group") {
+      const post = await checkPost(this.groups, current, envelope.senderUserId);
+      current = post.conversation;
+      if (!post.allowed) payload = droppedPost(payload);
+    }
     if (payload.kind === "text") {
       if (!fromSelf) this.setTypingUser(current.id, envelope.senderUserId, false);
       const existing = await store.message(payload.id);
@@ -2785,22 +2861,18 @@ export class Messenger {
         changes.statuses = [{ ...known, viewers: [...known.viewers, { userId: envelope.senderUserId, at: envelope.receivedAt }] }];
       }
     } else if (payload.kind === "group-state" && current.kind === "group") {
-      // up-groups: an event about the description or the admins is held against the server's roles first (groups/roles.ts).
-      const checked = payload.event ? await checkGroupEvent(this.groups, current, payload.event, envelope.senderUserId) : null;
-      if (checked) current = checked.conversation;
-      const event = checked?.event ?? null;
+      // up-groups: the state and its event are held against the group's settings and the server's roles (groups/receive.ts).
+      const checked = await checkGroupState(this.groups, current, payload, envelope.senderUserId);
+      current = checked.conversation;
+      const event = checked.event;
       const rev = current.groupStateRevision ?? 0;
-      const senderIsAdmin =
-        !current.memberRoles ||
-        Object.keys(current.memberRoles).length === 0 ||
-        current.memberRoles[envelope.senderUserId] === "admin";
-      if (senderIsAdmin && (payload.revision >= rev || !current.groupName)) {
+      if (checked.apply !== "none" && (payload.revision >= rev || !current.groupName)) {
         current = {
           ...current,
           groupName: payload.name,
           groupPhoto: payload.photo,
           groupStateRevision: payload.revision,
-          ...receivedStateExtras(current, payload, fromSelf),
+          ...receivedStateExtras(current, payload, fromSelf, checked.apply),
         };
       }
       if (event) {
@@ -2811,6 +2883,8 @@ export class Messenger {
         } else if (event.type === "members_added" || event.type === "member_left") {
           current = { ...current, devices: null };
           shouldSyncGroup = true;
+          // up-groups: "left" is said before the leaver is off the server's list; look again until they are (groups/roles.ts).
+          if (event.type === "member_left" && !fromSelf) leaver = envelope.senderUserId;
         }
         const existingNotice = await store.message(payload.id);
         if (!existingNotice) {
@@ -2868,6 +2942,7 @@ export class Messenger {
     if (changes.outbox) this.pump();
     if (forget.length) this.actions.forgetAttachments(forget);
     if (shouldSyncGroup) void this.syncConversations().catch(() => undefined);
+    if (leaver) confirmMemberLeft(this.groups, current.id, leaver);
   }
 
   private async storeUndecryptable(

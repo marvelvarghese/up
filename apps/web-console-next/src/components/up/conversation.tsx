@@ -2,12 +2,12 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowDown, ArrowLeft, Ban, ChevronDown, Copy, LockKeyhole, Mic, Paperclip, Radio, Reply, RotateCw, SendHorizontal, ShieldAlert, Smile, Timer, Trash2, X } from "lucide-react";
+import { ArrowLeft, Ban, ChevronDown, Copy, LockKeyhole, Mic, Radio, Reply, RotateCw, SendHorizontal, ShieldAlert, Smile, Timer, Trash2, X } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { tapFeedback } from "@/lib/up/native-shell";
 import { cn } from "@/lib/cn";
-import { previewOf, type ConversationRecord, type StoredMessage } from "@/lib/up/message-store";
+import { messageSortKey, previewOf, type ConversationRecord, type StoredMessage } from "@/lib/up/message-store";
 import { captureProblem } from "@/lib/up/media/capture-errors";
 import { senderNameColors } from "@/lib/up/a11y/contrast";
 import { hueFor, personName, type Person } from "@/lib/up/people";
@@ -20,7 +20,10 @@ import { onThreadKeyDown } from "./a11y/thread-keys";
 import { GroupAvatar, PersonAvatar } from "./avatar";
 import { findMentions, type Mentionable } from "@/lib/up/actions/mentions";
 import { mentionablesOf, useMentionPicker } from "./actions/mention-picker";
+import { AttachMenu } from "./actions/attach-menu";
 import { useMessageActions } from "./actions/message-actions";
+import { CallButton } from "./calls/call-button";
+import { CallNoticeIcon, callNoticeLabel } from "./calls/call-notice";
 import { useOpenAtMessage } from "./actions/open-at";
 import { SelectableRow, SelectionProvider } from "./actions/selection";
 import { GroupDescriptionBanner } from "./groups/group-description";
@@ -28,9 +31,14 @@ import { GroupNoticeText } from "./groups/group-notice";
 import { useDraft } from "./flow/use-draft";
 import { useThreadWindow } from "./flow/use-thread-window";
 import { ChatSearchBar, ChatSearchButton } from "./flow/chat-search";
+import { JumpToLatestButton, UnreadDivider } from "./flow/thread-extras";
+import { useShownMessages } from "./flow/use-shown-messages";
+import { AWAY_FROM_END_PX, UNREAD_LOOKBACK, firstUnread, keyBefore, receiptsOwed, unreadAfter } from "@/lib/up/flow/unread";
 import { onJump, takeJump } from "@/lib/up/flow/jump";
 import { FLOW_STRINGS } from "@/lib/up/flow/strings";
 import { useToast } from "@/components/ui/toast";
+import { mayPost } from "@/lib/up/groups/settings";
+import { GROUP_STRINGS } from "@/lib/up/groups/strings";
 import { AttachmentView, ImageLightbox, useAttachmentCache, useForgetRemovedAttachments, useVoiceRecorder } from "./attachments";
 import { attachmentLabel, cleanMime, formatDuration } from "@/lib/up/attachments";
 import { albumCaptions, collapseAlbums, type AlbumThreadItem } from "@/lib/up/media/albums";
@@ -115,7 +123,7 @@ export function useChatTarget(chatId: string): {
  * messages with date chips, bubbles and ticks, and the composer.
  */
 export function ConversationPane({ chatId, backHref }: { chatId: string; backHref: string }) {
-  const { org } = useWorkspace();
+  const { org, user } = useWorkspace();
   const people = usePeople(org.id);
   const { messenger, connection } = useMessenger();
   const attachmentCache = useAttachmentCache();
@@ -239,7 +247,12 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
           infoHref={infoHref}
           connection={connection}
           typingText={typingText}
-          actions={searchButton}
+          actions={
+            <>
+              {searchButton}
+              <CallButton conversation={conversation} name={personName(person)} />
+            </>
+          }
         />
       ) : null}
       {isGroup && conversation && <GroupDescriptionBanner conversation={conversation} />}
@@ -285,10 +298,13 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
         initialText={draft.initialText}
         onTextChange={draft.onTextChange}
         mentionable={mentionable}
+        conversationId={!leftGroup && messenger && conversation ? conversation.id : undefined}
         replyTo={replyTo ? { quote: replyTo, senderName: personName(personFor(replyTo.senderUserId)) } : null}
         onCancelReply={() => setReplyTo(null)}
         {...(leftGroup
           ? { disabledReason: "You are no longer a member of this group" }
+          : conversation && !mayPost(conversation, user.id)
+            ? { disabledReason: GROUP_STRINGS.settings.composerClosed }
           : messenger && conversation
             ? {
                 onSend: (text: string) => {
@@ -385,7 +401,7 @@ export function ConversationHeader({
   infoHref?: string;
   connection?: string;
   typingText?: string | null;
-  /** Buttons at the header's end (up-flow FL-4: search in this chat). */
+  /** Buttons at the header's end (up-flow FL-4: search in this chat; up-calls: the call button). */
   actions?: React.ReactNode;
 }) {
   const status =
@@ -520,7 +536,18 @@ function ThreadView({
   const isGroup = conversation.kind === "group";
   const ref = React.useRef<HTMLDivElement>(null);
   const atBottom = React.useRef(true);
-  const [unseen, setUnseen] = React.useState(0);
+  // up-flow FL-5: where the unread messages start, how many are still below, and what has been on screen.
+  const [opened] = React.useState(() => ({ unread: conversation.unread }));
+  const [dividerId, setDividerId] = React.useState<string | null>(null);
+  const dividerSettled = React.useRef(opened.unread === 0);
+  const openAtDivider = React.useRef(false);
+  const [shownEpoch, setShownEpoch] = React.useState(0);
+  const [away, setAway] = React.useState(false);
+  const [seenThrough, setSeenThrough] = React.useState<string | null>(null);
+  const seenStarted = React.useRef(false);
+  const receiptsAsked = React.useRef(new Set<string>());
+  const windowMessages = React.useRef(thread.messages);
+  windowMessages.current = thread.messages;
   const [announcement, announce] = useAnnouncement();
   /** The message last read out. Its words do not stay in the page once it is deleted or changed, or after a few seconds. */
   const announced = React.useRef<{ id: string; body: string | undefined } | null>(null);
@@ -589,23 +616,74 @@ function ThreadView({
 
   const items = React.useMemo(() => collapseAlbums(layoutThread(thread.messages, now)), [thread.messages, now]);
 
+  // FL-5: find the first unread message (reading further back if it is not in the first page) and open there.
+  const loadOlderPage = thread.loadOlder;
+  React.useEffect(() => {
+    if (thread.loading) return;
+    if (dividerSettled.current) {
+      // Nothing unread on opening: everything loaded has been read.
+      if (!seenStarted.current && thread.messages.length > 0) {
+        seenStarted.current = true;
+        setSeenThrough(messageSortKey(thread.messages[thread.messages.length - 1]!));
+      }
+      return;
+    }
+    const found = firstUnread(thread.messages, opened.unread);
+    if (!found.complete && thread.hasOlder && thread.messages.length < UNREAD_LOOKBACK) {
+      void loadOlderPage();
+      return;
+    }
+    dividerSettled.current = true;
+    seenStarted.current = true;
+    if (!found.id) return;
+    setDividerId(found.id);
+    setSeenThrough(keyBefore(thread.messages, found.id));
+    openAtDivider.current = true;
+    setScrollRequest((count) => count + 1);
+    // What is on screen once the thread is at the divider is reported from scratch.
+    setShownEpoch((epoch) => epoch + 1);
+  }, [thread.loading, thread.messages, thread.hasOlder, loadOlderPage, opened.unread]);
+
+  // FL-5: a read receipt for every message that has been on screen, and how far the member has read.
+  useShownMessages(
+    ref,
+    thread.messages,
+    (ids) => {
+      if (!dividerSettled.current) return;
+      const shown = windowMessages.current.filter((message) => ids.includes(message.id));
+      if (shown.length === 0) return;
+      const newest = messageSortKey(shown[shown.length - 1]!);
+      setSeenThrough((current) => (current === null || newest > current ? newest : current));
+      const owed = receiptsOwed(shown, receiptsAsked.current);
+      if (owed.length === 0 || !messenger) return;
+      for (const id of owed) receiptsAsked.current.add(id);
+      void messenger.markShown(conversation.id, owed);
+    },
+    shownEpoch,
+  );
+  const unreadBelowCount = unreadAfter(thread.messages, seenThrough) + thread.below;
+
   // New messages: follow them if the member is at the bottom (or sent one), else count them in the pill.
   React.useLayoutEffect(() => {
     const element = ref.current;
     if (!element) return;
-    if (restore.current !== null) {
-      const asked = restore.current;
-      restore.current = null;
-      // An older page was put above: keep what the member was looking at where it was. If nothing
-      // was added above (there was nothing older after all), this change is something else.
-      if ((thread.messages[0]?.id ?? null) !== asked.firstId) {
-        element.scrollTop = element.scrollHeight - asked.fromEnd;
-        return;
-      }
-    }
     const last = thread.messages[thread.messages.length - 1];
     const previous = lastId.current;
     lastId.current = last?.id ?? null;
+    // A place the thread was asked to go to comes before everything else, and settles the rest.
+    if (openAtDivider.current) {
+      const divider = element.querySelector('[data-testid="unread-divider"]');
+      if (divider) {
+        // The chat opens with the divider just under the top, the unread messages below it.
+        element.scrollTop += divider.getBoundingClientRect().top - element.getBoundingClientRect().top - 12;
+        openAtDivider.current = false;
+        restore.current = null;
+        const fromEnd = element.scrollHeight - element.scrollTop - element.clientHeight;
+        atBottom.current = fromEnd < NEAR_BOTTOM_PX;
+        setAway(fromEnd > AWAY_FROM_END_PX);
+        return;
+      }
+    }
     if (pendingScroll.current) {
       const target = element.querySelector(`[data-message-id="${pendingScroll.current}"]`) as HTMLElement | null;
       if (target) {
@@ -616,7 +694,18 @@ function ThreadView({
         if (highlightTimer.current) clearTimeout(highlightTimer.current);
         highlightTimer.current = setTimeout(() => setHighlightedId(null), 2000);
         pendingScroll.current = null;
+        restore.current = null;
         atBottom.current = element.scrollHeight - element.scrollTop - element.clientHeight < NEAR_BOTTOM_PX;
+        return;
+      }
+    }
+    if (restore.current !== null) {
+      const asked = restore.current;
+      restore.current = null;
+      // An older page was put above: keep what the member was looking at where it was. If nothing
+      // was added above (there was nothing older after all), this change is something else.
+      if ((thread.messages[0]?.id ?? null) !== asked.firstId) {
+        element.scrollTop = element.scrollHeight - asked.fromEnd;
         return;
       }
     }
@@ -631,18 +720,17 @@ function ThreadView({
     if (previous === null || atBottom.current || last.mine) {
       element.scrollTop = element.scrollHeight;
       atBottom.current = true;
-      setUnseen(0);
-    } else {
-      setUnseen((count) => count + 1);
+      setAway(false);
     }
   }, [thread.messages, thread.hasNewer, scrollRequest]);
 
   const onScroll = () => {
     const element = ref.current;
     if (!element) return;
-    const nearEnd = element.scrollHeight - element.scrollTop - element.clientHeight < NEAR_BOTTOM_PX;
+    const fromEnd = element.scrollHeight - element.scrollTop - element.clientHeight;
+    const nearEnd = fromEnd < NEAR_BOTTOM_PX;
     atBottom.current = nearEnd && !thread.hasNewer;
-    if (atBottom.current) setUnseen(0);
+    setAway(fromEnd > AWAY_FROM_END_PX);
     if (element.scrollTop < 200 && thread.hasOlder && restore.current === null) {
       restore.current = { fromEnd: element.scrollHeight - element.scrollTop, firstId: thread.messages[0]?.id ?? null };
       void thread.loadOlder();
@@ -654,14 +742,15 @@ function ThreadView({
   const toBottom = () => {
     const element = ref.current;
     if (!element) return;
-    setUnseen(0);
     if (thread.hasNewer) {
       // Back to the newest page; the effect above follows it to the end.
       atBottom.current = true;
       void thread.toLatest();
       return;
     }
-    element.scrollTo({ top: element.scrollHeight, behavior: "smooth" });
+    // Straight there: a smooth scroll would put everything in between on screen for a moment, and
+    // what is on screen is acknowledged as read (FL-5).
+    element.scrollTop = element.scrollHeight;
   };
 
   return (
@@ -680,8 +769,9 @@ function ThreadView({
           aria-label={isGroup ? `Messages in ${conversation.groupName || "Group"}` : `Messages with ${person ? personName(person) : "chat"}`}
         >
           {items.map((item) => (
-            <ThreadRow
-              key={item.key}
+            <React.Fragment key={item.key}>
+              {item.type === "message" && dividerId !== null && (item.message.id === dividerId || Boolean(item.album?.some((photo) => photo.id === dividerId))) && <UnreadDivider />}
+              <ThreadRow
               item={item}
               isGroup={isGroup}
               person={person}
@@ -693,20 +783,11 @@ function ThreadView({
               onReact={(id, emoji) => void messenger?.sendReaction(conversation.id, id, emoji)}
               onJumpToMessage={jumpToMessage}
             />
+            </React.Fragment>
           ))}
         </ol>
       </Thread>
-      {(unseen > 0 || thread.hasNewer) && (
-        <button
-          type="button"
-          onClick={toBottom}
-          data-testid="new-messages-pill"
-          className="absolute bottom-3 left-1/2 inline-flex -translate-x-1/2 items-center gap-1 rounded-full bg-up-accent px-3 py-1.5 text-xs font-medium text-up-accent-foreground shadow-lg outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <ArrowDown className="h-3.5 w-3.5" aria-hidden />
-          {thread.hasNewer ? FLOW_STRINGS.latestMessages : unseen === 1 ? "1 new message" : `${unseen} new messages`}
-        </button>
-      )}
+      {(away || thread.hasNewer) && <JumpToLatestButton count={unreadBelowCount} onClick={toBottom} />}
       </SelectionProvider>
     </div>
   );
@@ -761,6 +842,13 @@ function ThreadRow({
         <ThreadNotice>
           <GroupNoticeText message={message} nameOf={(userId) => personName(personFor(userId))} />
         </ThreadNotice>
+      </li>
+    );
+  }
+  if (message.kind === "call" && message.call) {
+    return (
+      <li data-testid="call-notice" data-outcome={message.call.outcome} data-direction={message.call.direction}>
+        <ThreadNotice icon={<CallNoticeIcon notice={message.call} className="h-3.5 w-3.5 shrink-0" />}>{callNoticeLabel(message.call)}</ThreadNotice>
       </li>
     );
   }
@@ -1086,12 +1174,15 @@ export function Composer({
   initialText = "",
   onTextChange,
   mentionable,
+  conversationId,
 }: {
   /** up-flow FL-3: the chat's draft, and where every change of the text goes. */
   initialText?: string;
   onTextChange?: (text: string) => void;
   /** The group's members, for the "@" picker (up-actions AC-6). */
   mentionable?: Mentionable[] | undefined;
+  /** The chat this composer writes to: its attach menu then offers more than files (up-actions AC-7). */
+  conversationId?: string | undefined;
   onSend?: (text: string) => void | Promise<void>;
   onAttach?: (file: AttachInput, caption?: string) => Promise<void>;
   onTyping?: (action: "started" | "stopped") => void;
@@ -1327,16 +1418,7 @@ export function Composer({
               }}
             />
           )}
-          <button
-            type="button"
-            aria-label="Attach a photo or file"
-            disabled={disabled || sending || voice.recording}
-            data-testid="attach-button"
-            onClick={() => fileInput.current?.click()}
-            className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-muted-foreground outline-none wide:h-10 wide:w-10 hover:bg-up-row hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-          >
-            <Paperclip className="h-5 w-5" />
-          </button>
+          <AttachMenu conversationId={conversationId} disabled={disabled || sending || voice.recording} onPickFile={() => fileInput.current?.click()} />
         </>
       )}
       {voice.recording ? (

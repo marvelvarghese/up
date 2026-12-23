@@ -2,6 +2,7 @@
 import type { ActionHost, ActionOutcome, ReceivedAction } from "./host";
 import { receiveDelete } from "./delete";
 import { receiveEdit } from "./edit";
+import { receivePollVote } from "./polls";
 import { receiveStar } from "./star";
 import type { ActionPayload } from "./wire";
 
@@ -13,5 +14,7 @@ export function receiveAction(host: ActionHost, payload: ActionPayload, received
       return receiveDelete(host, payload, received);
     case "star":
       return receiveStar(host, payload, received);
+    case "poll-vote":
+      return receivePollVote(host, payload, received);
   }
 }
