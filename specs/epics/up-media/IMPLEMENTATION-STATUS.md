@@ -296,6 +296,11 @@ MD-5's pull request.
 - Recording uses whatever the browser's MediaRecorder writes (Opus in WebM
   or Ogg; AAC in MP4 on Safari), as before. A browser that cannot play the
   other's format shows "Couldn't play".
+- Firefox holds Web Audio back until a page may make sound, which a granted
+  microphone allows. The test's microphone has no grant behind it, so
+  `playwright.config.ts` gives the Firefox project the autoplay preferences
+  that a grant would, and the stand-in no longer waits for the context to
+  resume (in Firefox that wait never ended, and no recording bar appeared).
 - The test's microphone is a real audio stream but not a real device, and
   the test skips itself in an engine with no MediaRecorder (where Up shows
   no microphone button at all). The phone apps declare no microphone

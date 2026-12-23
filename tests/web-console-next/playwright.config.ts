@@ -27,7 +27,16 @@ export default defineConfig({
   // job per engine); by default, all of them.
   projects: [
     { name: "chromium", use: { ...devices["Desktop Chrome"] } },
-    { name: "firefox", use: { ...devices["Desktop Firefox"] } },
+    // Firefox holds Web Audio back until the page may make sound; a page that
+    // has been granted the microphone may. The voice-note test's microphone is
+    // a Web Audio tone with no grant behind it, so the engine is told the same.
+    {
+      name: "firefox",
+      use: {
+        ...devices["Desktop Firefox"],
+        launchOptions: { firefoxUserPrefs: { "media.autoplay.default": 0, "media.autoplay.blocking_policy": 0, "media.autoplay.block-webaudio": false } },
+      },
+    },
     // In WebKit, once the app's service worker is registered, the page's
     // requests go past Playwright's request routing to the real network (the
     // stage API answers 401 to the fake session). Up's worker only handles

@@ -17,7 +17,8 @@ async function fakeMicrophone(context: BrowserContext): Promise<void> {
     navigator.mediaDevices.getUserMedia = async () => {
       const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       const audio = new Ctor();
-      await audio.resume().catch(() => undefined);
+      // Not awaited: where the engine holds a context back until it decides sound is allowed, the promise stays pending.
+      void audio.resume().catch(() => undefined);
       const tone = audio.createOscillator();
       tone.frequency.value = 330;
       const volume = audio.createGain();
@@ -73,6 +74,18 @@ test("MD-4: record hands-free and held, listen before sending; the note plays wi
   await expect(page.getByTestId("composer-input")).toBeEnabled({ timeout: 15_000 });
   // Up hides the microphone where the browser cannot record at all.
   test.skip(!(await page.evaluate(() => typeof window.MediaRecorder !== "undefined")), "this engine has no MediaRecorder, so Up offers no voice notes in it");
+
+  // The stand-in microphone answers in this engine (a clear failure here, rather than a bar that never appears).
+  const microphone = await page.evaluate(() =>
+    Promise.race([
+      navigator.mediaDevices.getUserMedia({ audio: true }).then(
+        (stream) => `tracks ${stream.getAudioTracks().length}`,
+        (error: Error) => `refused ${error.name}`,
+      ),
+      new Promise<string>((resolve) => setTimeout(() => resolve("no answer"), 5_000)),
+    ]),
+  );
+  expect(microphone).toBe("tracks 1");
 
   const bar = page.getByTestId("voice-recording");
   const timer = page.getByTestId("voice-timer");
