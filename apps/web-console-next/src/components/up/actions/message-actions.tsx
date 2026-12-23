@@ -25,6 +25,7 @@ import { EditMessageDialog } from "./edit-message";
 import { PollView } from "./poll";
 import { ContactCard, LocationCard } from "./share";
 import { MessageInfoDialog } from "./message-info";
+import { AskAgain } from "./resend";
 import { isSelectable, useSelection } from "./selection";
 
 export interface MessageActions {
@@ -46,6 +47,8 @@ export interface MessageActions {
   quote: string | null;
   /** The text with its mentions marked and named as the members are named now. Null: show the stored body. */
   body: React.ReactNode | null;
+  /** Under a message that would not open: asking its sender to send it again (AC-9). */
+  undecryptable: React.ReactNode;
 }
 
 /**
@@ -97,6 +100,7 @@ export function useMessageActions(message: StoredMessage, conversationId: string
       : null;
   return {
     body,
+    undecryptable: <AskAgain message={message} conversationId={conversationId} canAsk={Boolean(conversation) && !conversation?.left} />,
     header:
       message.forwarded && !deleted ? (
         <p className="mb-0.5 flex items-center gap-1 text-xs italic leading-4 text-muted-foreground" data-testid="bubble-forwarded">

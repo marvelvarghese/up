@@ -9,8 +9,8 @@ the code departed from the README and `design.md`.
 | FL-2: Mute that mutes | Merged | #80 |
 | FL-3: Drafts | Merged | #84 |
 | FL-4: Search that lands on the message | Merged | #97 |
-| FL-5: Where the new messages start | Built; in review | (this pull request) |
-| FL-6: The web app opens with no network | Not started | |
+| FL-5: Where the new messages start | Merged | #101 |
+| FL-6: The web app opens with no network | Built; in review | (this pull request) |
 | FL-7: Badges and sounds | Not started | |
 | FL-8: Keyboard shortcuts | Not started | |
 
@@ -468,4 +468,117 @@ the code departed from the README and `design.md`.
   incoming call as unread: `countsAsUnread` now counts exactly that (and no
   other call notice), so the divider and the button's count treat a missed
   call as any other unread message. A unit test covers each kind of call.
+
+## FL-6: the web app opens with no network
+
+**What shipped**
+
+- `public/sw.js` now keeps the build's static files (each checked against
+  the hash `/up-build.json` publishes) and one copy of the app's page per
+  workspace, and answers from them when the network cannot be reached.
+  Pages are network-first; the API edge and every other origin are not
+  touched; a new build replaces the caches. Design §6 has the rules.
+- `scripts/build-hashes.mjs` stamps the worker with the build's name, so a
+  new build is a new worker, and publishes the stamped worker's hash.
+- The shell reads its view from the address, moves between chats in place
+  when offline, and tells a newly installed worker which workspace it is in
+  (`lib/up/flow/offline-shell.ts`).
+- The profile, the workspaces and each workspace's people are remembered in
+  local storage for a start with no network, and forgotten on sign-out
+  (`lib/up/flow/remembered.ts`, `components/up/flow/use-remembered.ts`).
+- A browser that already is a device opens as that device with no network
+  and asks the server about itself when the network returns
+  (`DeviceSession.confirm`).
+- The panic wipe tells the worker to drop what it keeps and unregisters it,
+  so nothing is written back after the wipe (the existing MS-11 browser test
+  requires zero caches afterwards, and caught this).
+
+**Departures from the contract and the design**
+
+- README decision 3 says the offline shell never caches API answers. The
+  worker does not. Three API answers (profile, workspaces, people) are kept
+  in local storage by the page, beside the session token that can fetch
+  them; the app cannot say whose chats it is showing without them.
+- The design said the worker keeps the last copy of each shell route. It
+  keeps one copy per workspace (the page at `/w/{workspace}`) and answers
+  every address under it with that, so that no chat's address, which names
+  another member, is written outside the sealed stores.
+- Photos and files that were not already downloaded do not open offline, and
+  nothing new is said about that on screen: the existing "Offline" state in
+  the header is the only sign.
+- With no network, people's names come from the remembered list; a person
+  who joined since the last online start shows as the app shows any unknown
+  member until the network returns.
+
+**Verified**
+
+- Unit, `tests/web-console-next/src/up/flow-offline.test.ts` (35): the real
+  worker file against a made-up browser: what install keeps and refuses (a
+  file whose bytes differ from the list, a list that does not match its
+  digest), cache-first answers with no network, one page copy per workspace
+  with its policy header and nonce intact, no chat address in any cache key,
+  the entry address, what is never touched (API edge, other origins,
+  non-GET, the build list, data requests, sign-in), the native origins, the
+  panic wipe's word, a new
+  build deleting the old caches; the build stamp changing exactly when a
+  served file does and the list still matching what is served; the address
+  rules; what is remembered, forgotten, and never overruled.
+- Unit, `device-session.test.ts` (6 more): opening offline as the same
+  device, confirming later, revoked meanwhile, still unreachable, a server
+  refusal staying a failure.
+- Browser, `tests/web-console-next/e2e/offline.spec.ts` (Chromium locally):
+  load, cut the network, reload at a chat's address and read it; open the
+  entry address and the chat from the list; write a message, which is shown
+  and not sent; restore the network and the server receives it once. The
+  page-copy cache holds the workspace's address alone. No console error other
+  than the failed requests themselves, so the kept page's policy held.
+
+**Not verified**
+
+- A deployed build's install from the real `/up-build.json`: the local test
+  build publishes no list, so the browser test keeps files as the page loads
+  them (one extra online visit). The list path is covered by the unit tests
+  and is checked on stage after the merge.
+- Safari and iOS Safari: the WebKit test projects block service workers, so
+  no browser test runs the worker there.
+- Firefox in a browser test. The first CI run failed there at the offline
+  reload with `NS_ERROR_OFFLINE`: the harness's only way to remove the
+  network is Firefox's "Work Offline" switch, and with it on Firefox refuses
+  the navigation itself before the service worker is asked. That is that
+  switch's behaviour, not what a device with no signal does, and the harness
+  cannot fail a worker's own requests outside Chromium, so the browser test
+  is skipped on Firefox with that reason in the file. Whether Firefox with
+  no signal opens the app from the worker has therefore not been seen; the
+  worker's logic is the same file the unit tests run.
+- The native apps on a device: the worker is inert there by rule and by unit
+  test; nobody has opened a build on a phone.
+- `orun validate` and `orun plan`: the orun CLI is not installed in these
+  sessions.
+
+**After the merges of FL-3, FL-4 and FL-5 (checked before FL-6 went up)**
+
+- The runs on `main`: `b638528` (FL-3) 10 of 10 green, `a7753d0` (FL-4) 19
+  of 19 green; `7ace96a` (FL-5, #101) still running, nothing red.
+- Live, 2026-12-23 16:35 UTC: stage serves the build of `3860649` and prod
+  the build of `7ace96a`; on each, 119 of 119 script chunks match
+  `/up-build.json` and the edge's `/health` answers 200. Both carry FL-3
+  ("Draft:") and FL-4 (the chat's search bar) in the bundle; prod also
+  carries FL-5 (the divider and the button), and stage's deploy of it was
+  still in progress. Looked at as bundles only: no account was signed in.
+
+**Rebuilt on main before the pull request (GR-3's invite links)**
+
+- A group invite opens the workspace with its token after the `#`, and a
+  workspace invite opens `/join` the same way. The worker never handles
+  `/join` (it is not one of the app's pages), and its cache keys are built
+  from the workspace's path alone, so no token is kept. Writing the test for
+  that found one gap: the "keep this page" message used the path it was
+  given as text, so a path with a fragment would have become part of a key.
+  The page only ever sends a bare pathname, but the worker now parses it and
+  takes the pathname itself.
+- With no network, a link with an invite still opens the app (from the
+  workspace's kept page) and the join question is shown, since it is kept
+  in the tab; answering "Join" says "Could not join the group. Check your
+  connection and try again." `/join` itself, with no network, is the
+  browser's own offline page.
 

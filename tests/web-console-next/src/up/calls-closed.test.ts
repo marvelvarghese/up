@@ -333,6 +333,8 @@ function worker(clients: { focused: boolean; visibilityState: string; messages: 
   const self = {
     addEventListener: (type: string, handler: (event: never) => void) => void handlers.set(type, handler),
     skipWaiting: () => undefined,
+    // The worker reads where it is served from as it loads (FL-6: it keeps nothing in the native apps).
+    location: { protocol: "https:", origin: "https://up.test" },
     clients: {
       claim: async () => undefined,
       matchAll: async () =>

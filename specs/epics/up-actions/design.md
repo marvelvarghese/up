@@ -68,7 +68,9 @@ departure in `IMPLEMENTATION-STATUS.md`.
 | `poll-vote` | AC-7 | `pollId`, `options: number[]` (the voter's whole current choice; empty withdraws) | nothing; its own poll bubble is plain text |
 | `text.location` | AC-8 | `{ latitude, longitude, accuracyMeters?, label? }` | the body: "📍 label" and a line with the coordinates |
 | `text.contact` | AC-8 | `{ userId, name }` (name as the sender saw it, for a client that cannot look the member up) | the body: "👤 name" |
-| `resend-request` | AC-9 | `receivedAt` of the envelope that would not open, `senderDeviceNumber` it came from | nothing; the placeholder stays, as today |
+| `resend-request` | AC-9 | `to` (the member whose message would not open), `at` (the server's time for that envelope) | nothing; the placeholder stays, as today |
+| `text.resentFor` | AC-9 | the server's time (ISO 8601) of the envelope this message is sent again for | the message, as a new one at the end; its placeholder stays |
+| `resend-skip` | AC-9 | nothing | nothing |
 
 No new server route, table or column is expected. The one mark the server
 is sent (AC-6, defined by FL-2) is named in §8.
@@ -159,14 +161,7 @@ is sent (AC-6, defined by FL-2) is named in §8.
 - **AC-6 mentions.** See §7.
 - **AC-7 polls.** See §5d.
 - **AC-8 location, contact.** See §5e.
-- **AC-9 ask again.** The placeholder offers "Ask to send again", which
-  sends `resend-request` to the sender's devices. A device that still has a
-  message it sent in that conversation at that server time (`sentAt` of the
-  send's answer, kept on its own messages from AC-9 on) sends it again as an
-  ordinary send, after resetting the session or sender key with the asking
-  device; the receiver drops the placeholder when the message arrives. One
-  request per placeholder, and at most a few per chat per hour, counted on
-  both sides.
+- **AC-9 ask again.** See §5f.
 
 ## 5a. AC-3: forward, and select several messages
 
@@ -306,6 +301,10 @@ is sent (AC-6, defined by FL-2) is named in §8.
 - **With the other actions.** A poll cannot be edited or forwarded (its
   votes would not follow it). Deleting it for everyone removes the poll and
   its votes. It can be starred, replied to and reacted to like any message.
+- **Where only admins send (GR-2).** A poll is a post: only an admin can
+  send one, and anyone else's is dropped. A vote is an answer, as a
+  reaction is: every member can vote on an admin's poll. The group
+  settings say so ("Everyone can still react and vote in polls").
 - **Limits.** Two devices of one voter with clocks far apart can order that
   voter's own votes wrongly. Someone who joins the group later has the poll
   only if it was sent after they joined, and sees only the votes sent since.
@@ -344,6 +343,57 @@ is sent (AC-6, defined by FL-2) is named in §8.
 - **With the other actions.** Neither can be edited. Forwarded, each stays
   what it is (the field is carried). Deleting for everyone removes the
   point or the card with the rest of the message.
+
+## 5f. AC-9: ask for a message again
+
+- **What the asking device knows** about a message that would not open is
+  who sent it and the server's time for its envelope (the placeholder's
+  `sortAt`). "Ask to send again" sends `resend-request { to, at }` in the
+  chat as an ordinary encrypted send, and marks the placeholder ("Asked to
+  send again"): one request per placeholder.
+- **What the sender's device knows.** From AC-9 on, an own message keeps
+  the server's time for the send that carried it (`serverAt`, from the
+  send's answer; every envelope of one send has that time). A device
+  answers a request addressed to its member when it still has a text it
+  sent in that chat with that `serverAt` (a copy that came from another of
+  the member's devices is matched by its arrival time; a message from
+  before AC-9 by its own clock within a minute). A message deleted for
+  everyone, or for the sender, is not there to send.
+- **The answer** is the original payload (same id, same body, attachment,
+  quote and extras; what is left of a disappearing timer) with
+  `resentFor: at`. Before it is encrypted the sender's device takes a new
+  prekey bundle for the asking device and starts a fresh session with it,
+  replacing the one that failed.
+- **Only the asking device gets it.** A send must name every device in the
+  chat. The asking device's envelope carries the message, encrypted
+  pairwise in the fresh session (in a group too: not under the sender
+  key). Every other device's envelope carries `resend-skip`, which says
+  nothing. In a group the asking device is also taken off the list of
+  devices holding the sender key, so the next group message brings the key
+  to it again.
+- **Who may ask.** In a direct chat, the other member (or one's own other
+  device). In a group, only a member the message was sent to: the
+  recipients were recorded with the message when it was sent (AC-5's
+  `receipts`, `format: 2`). So nobody who joined later can pull an older
+  message out of a member's device, and a group message from before AC-5
+  is not answered.
+- **The receiving device** puts the message where the placeholder stood
+  (same place in the thread, no second unread count, the placeholder
+  removed), sends its delivered receipt as for any message, and the
+  sender's ticks move.
+- **Limits.** Five requests per chat per hour from one device, and a
+  device answers five per chat per member per hour; at most three messages
+  per request. Both counts live in the page's memory: a reload forgets
+  them, which the other side's count covers.
+- **Where only admins send (GR-2).** The answer is a `text`, and every
+  device drops a `text` from a member who may not post. So a message a
+  member sent before the group was closed to them cannot be asked for
+  again afterwards: their device does not answer, and the placeholder
+  stays. An admin's messages are asked for and answered as anywhere.
+- **What it does not do.** It does not repair the asking device's own
+  outgoing session (its next message starts or continues its own); it
+  cannot bring back a message every sending device has lost; an edit made
+  since is sent as the current text without the "edited" mark.
 
 ## 6. The message store
 
@@ -417,6 +467,15 @@ One thing does reach the server, and it is metadata:
 
 Deleting for everyone removes an attachment's ciphertext from the server
 sooner than it would have gone; that is less data, not more.
+
+AC-9 adds two ordinary sends (the request, the answer) and one fetch of a
+prekey bundle, which a first message to a device already makes. The server
+can see that a send in one direction was followed by a bundle fetch and a
+send in the other, as it can for any exchange; it is told nothing of which
+message was asked for. The answer's envelopes differ in padded length
+(the asking device's is as long as the message, the others' the shortest
+size), so the server can tell which device the answer was for; it could
+already tell which device had just sent a request.
 
 ## 9. Tests
 

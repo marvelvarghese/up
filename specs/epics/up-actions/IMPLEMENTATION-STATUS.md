@@ -12,8 +12,8 @@ the code departed from the README and `design.md`.
 | AC-5: Message info: who has it and who has read it | Merged | #96 |
 | AC-6: Mentions in groups | Merged | #99 |
 | AC-7: Polls | Merged | #102 |
-| AC-8: Share a location or a contact | Built; in review | this pull request |
-| AC-9: Ask for a message again | Not started | |
+| AC-8: Share a location or a contact | Merged | #105 |
+| AC-9: Ask for a message again | Built; in review | this pull request |
 
 ## AC-1: edit a sent message
 
@@ -482,7 +482,9 @@ request; a contact card opening the profile).
 - A refusal of the permission in a browser (the words are unit-tested; the
   engines differ in how a test can refuse).
 - That the store listings' data-safety forms name location: an owner task
-  when the store accounts exist.
+  when the store accounts exist. What to declare is written down in
+  `apps/mobile/docs/runbook.md` ("Before a store submission: location"),
+  added with AC-9's pull request.
 - Stage with signed-in accounts. `orun validate` / `orun plan`.
 
 **Fixes to earlier tasks carried in AC-8's pull request.**
@@ -501,6 +503,74 @@ request; a contact card opening the profile).
   allows location for this origin, so the expected header is now
   `camera=(self), geolocation=(self), microphone=(self), payment=(), usb=()`.
 
+## AC-9: ask for a message again
+
+**What shipped.** A message that would not decrypt offers "Ask to send
+again". The request is an encrypted message to the chat naming the sender
+and the server's time of the envelope; a device of the sender that still
+has the message starts a fresh session with the asking device (a new
+prekey bundle) and sends the message to that device alone, and it takes
+the placeholder's place. Requests are limited per chat on both sides. No
+server code, route, table or migration changed.
+
+**Where the code is.** `lib/up/actions/resend.ts` (asking, answering, the
+limits, which envelope gets what, finding the placeholder),
+`actions/wire.ts` (`resend-request`, `resend-skip`, `text.resentFor`; the
+stored `serverAt` and `resendRequestedAt`), `actions/host.ts`
+(`renewSession`), `components/up/actions/resend.tsx` (the button). Call-ins
+in shared files: `messenger.ts` (the host's `renewSession`; `prepare`
+hands a resent text to `resendEnvelopes`; the send's answer is kept as
+`serverAt`; a received text with `resentFor` takes its placeholder's place
+and time and adds no unread), `conversation.tsx` (one line in the
+undecryptable bubble).
+
+**Departures from the README and the design.**
+
+- The design's first sketch named the envelope's `receivedAt` and the
+  sender's device number. The request carries the member and the time
+  only; each of the sender's devices looks for itself.
+- "Sends it again in a fresh session": the fresh session is pairwise, with
+  the asking device only, and the message goes to that device only. Every
+  other device gets an empty `resend-skip`, because the server accepts a
+  send only when it names every device.
+- In a group a request is answered only for a message whose recorded
+  recipients include the asking member, so a message from before AC-5 (no
+  recorded recipients) is not sent again in a group.
+- The limits are five an hour per chat each way, kept in memory.
+- In a group closed to everyone but admins (GR-2), a non-admin's earlier
+  message cannot be asked for again: sent again it would be a post from
+  someone who may not post, which every device drops, so their device
+  does not answer.
+
+**Test doubles changed.** `tests/web-console-next/e2e/fake-up-server.ts`
+gained `garbleNextFor` (damage the next send's ciphertext for a member).
+`tests/web-console-next/src/up/chat-harness.ts`'s fake crypto now starts
+its counters again when the peer starts a fresh session, as libsignal
+does; before, a second session's first message read as a repeat.
+
+**Tests.** `tests/web-console-next/src/up/actions-resend.test.ts` (10 tests:
+the wire shapes and their checks; a direct chat end to end with position,
+unread count, ticks, the bundle fetch and what the server was sent; a
+message the sender no longer has or has deleted; both limits; requests for
+someone else's message or a time nothing was sent at; one's own other
+device; a group, where only the asking device is sent the message and the
+sender key reaches it again; a later joiner's request refused; a group
+since closed to non-admins, where an admin's message is still answered and
+a member's is not).
+`tests/web-console-next/e2e/actions-resend.spec.ts` (two browsers with the
+real crypto: one ciphertext damaged on the way, the placeholder, the
+request, the message in its place, and the chat carrying on both ways).
+
+**Not verified.**
+
+- A real failure in the field: the tests damage a ciphertext; a session
+  that has truly drifted (a restored backup, a reinstalled app) was not
+  reproduced.
+- A group in real browsers (unit-tested with the fake crypto only).
+- An attachment sent again (the payload carries the same attachment key
+  and id; not exercised in a test).
+- Stage with signed-in accounts. `orun validate` / `orun plan`.
+
 ## Live checks
 
 What was looked at on the deployed environments after each merge, without
@@ -515,9 +585,11 @@ not use them).
 | AC-4 (#88, `696c2cb`) | all 8 checks of its run green (the deploy waited about two hours in the runners' queue) | serves `b638528`, a later merge that contains it; the API's `/health` answers 200; the workspace bundle contains the star menu and the starred list (`menu-star`, `starred-row`) | serves `b638528` |
 | AC-5 (#96, `3c66dde`) | all 15 checks green | serves `6959935`, a later merge that contains it; the API's `/health` answers 200; the workspace bundle contains the message info dialog ("Message info", `message-info-read`) | serves `6959935` |
 | AC-6 (#99, `b9f1848`) | all 10 checks of its run green. A later run on `main` (for `9386805`) went red once on mobile-safari in `actions-mentions.spec.ts`: the @ list reopening after Escape, fixed in AC-8's pull request | serves `6959935`, which contains it; the bundle contains the @ list (`mention-picker`, `mention-option`) | serves `6959935` |
-| AC-7 (#102, `3860649`) | running when AC-8's pull request went up | still serving `6959935`, from before it | still serving `6959935` |
+| AC-7 (#102, `3860649`) | the deploy lanes, unit tests and both app builds green; all five browser jobs red, each at `actions-star.spec.ts` with "resolved to 2 elements": they ran between 16:14 and 16:22 UTC, the hour in which that spec's filler text collided with the time (fixed in AC-8). Nothing of AC-7's failed | serves `d6c4b07`, a later merge that contains it; the API's `/health` answers 200; the workspace bundle contains the attach menu's poll item (`attach-poll`) | serves `d6c4b07` |
+| AC-8 (#105, `7415411`) | 12 checks green and three still running when AC-9's pull request went up; none red | serves `346e7fe`, a later merge that contains it; the API's `/health` answers 200; `/login` answers with `Permissions-Policy: camera=(self), geolocation=(self), …`; the workspace bundle contains the attach menu's location and contact items (`attach-location`, `attach-contact`) | serves `346e7fe` |
 
-AC-7's row is completed in AC-9's pull request.
+AC-9's own row is given in the lane's closing report rather than in a
+further pull request.
 
 Not checked live: an edit or a delete for everyone between two signed-in
 accounts.

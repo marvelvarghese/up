@@ -8,6 +8,7 @@ import { useSession } from "@/lib/session";
 import { useApiQuery, type AsyncState } from "@/lib/query";
 import { fetchDirectory, isNotFound } from "@/lib/up/api";
 import { peopleFromMembers, personFromDirectory, type Person } from "@/lib/up/people";
+import { useRemembered } from "./flow/use-remembered";
 
 export interface Workspace {
   org: PublicOrganization;
@@ -48,6 +49,16 @@ export const myInvitationsKey = () => ["up", "my-invitations"] as const;
  */
 export function usePeople(orgId: string): AsyncState<PeopleResult> {
   const { client } = useSession();
+  const live = usePeopleQuery(orgId, client);
+  // up-flow FL-6: with no network, the people as they were when the app last had one.
+  const shown = useRemembered("people", orgId, live);
+  return React.useMemo(
+    () => ({ data: shown.data, loading: shown.loading, error: shown.error, reload: live.reload }),
+    [shown.data, shown.loading, shown.error, live.reload],
+  );
+}
+
+function usePeopleQuery(orgId: string, client: ReturnType<typeof useSession>["client"]): AsyncState<PeopleResult> {
   return useApiQuery(peopleKey(orgId), async (): Promise<ApiResult<PeopleResult>> => {
     const directory = await wrap(() => fetchDirectory(client.transport, orgId));
     if (directory.ok) {

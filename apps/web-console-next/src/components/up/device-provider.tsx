@@ -68,7 +68,11 @@ export function DeviceProvider({
     void created.start();
     // A panic wipe closes the crypto store (and its worker) before deleting it.
     const offPanic = onPanicWipe(() => created.dispose());
+    // Opened with no network (up-flow FL-6): ask the server once there is one.
+    const onOnline = () => void created.confirm();
+    window.addEventListener("online", onOnline);
     return () => {
+      window.removeEventListener("online", onOnline);
       offPanic();
       setSession(null);
       void created.dispose();
