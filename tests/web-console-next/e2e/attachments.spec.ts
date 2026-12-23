@@ -84,9 +84,11 @@ test("UP-20: a photo shows from its preview at once; the file is fetched when th
   await expect(asha.page.getByTestId("composer-input")).toBeEnabled({ timeout: 15_000 });
   const photo = png(1200, 800);
   await asha.page.getByTestId("attach-input").setInputFiles({ name: "harbour.png", mimeType: "image/png", buffer: photo });
+  // The preview first (up-media MD-1); then it is sent.
+  await asha.page.getByTestId("preview-send").click();
   // Her own copy shows from the file she picked, without a download.
   await expect(asha.page.getByTestId("bubble-image")).toHaveAttribute("data-loaded", "full", { timeout: 15_000 });
-  expect(network.attachments.size).toBe(1);
+  await expect.poll(() => network.attachments.size, { timeout: 15_000 }).toBe(1);
   const [id, stored] = [...network.attachments.entries()][0]!;
   expect(network.attachmentFetches).toEqual([]);
   // The server holds ciphertext, not the picture.

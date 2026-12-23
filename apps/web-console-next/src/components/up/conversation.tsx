@@ -10,13 +10,16 @@ import { cn } from "@/lib/cn";
 import type { ConversationRecord, StoredMessage } from "@/lib/up/message-store";
 import { hueFor, personName, type Person } from "@/lib/up/people";
 import { chatPanelPath } from "@/lib/up/routes";
-import { bubbleTime, layoutThread, type ThreadItem } from "@/lib/up/thread-layout";
+import { bubbleTime, layoutThread } from "@/lib/up/thread-layout";
 import { MAX_REPLY_EXCERPT_LENGTH, type ReplyQuote } from "@/lib/up/wire";
 import { GroupAvatar, PersonAvatar } from "./avatar";
 import { useMessageActions } from "./actions/message-actions";
 import { AttachmentView, ImageLightbox, useAttachmentCache, useVoiceRecorder } from "./attachments";
-import { ATTACHMENT_MAX_BYTES, attachmentLabel, cleanMime, cleanName, formatDuration, kindOf, makeThumbnail } from "@/lib/up/attachments";
-import { canvasEncoder, loadImage } from "@/lib/up/image";
+import { attachmentLabel, cleanMime, formatDuration } from "@/lib/up/attachments";
+import { albumCaptions, collapseAlbums, type AlbumThreadItem } from "@/lib/up/media/albums";
+import type { AttachInput } from "@/lib/up/media/prepare";
+import { AlbumView } from "./media/album";
+import { SendPreview } from "./media/send-preview";
 import { useContact, useConversations, useMessenger, useThread, useTyping } from "./messenger-provider";
 import { Ticks } from "./ticks";
 import { UpMark } from "./up-mark";
@@ -253,7 +256,7 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
                     { ...(caption ? { caption } : {}), ...(quote ? { replyTo: quote } : {}) },
                   );
                   // The sender's own copy shows from what it already has, without a download.
-                  attachmentCache?.seed(attachment.id, new Blob([file.bytes as BlobPart], { type: attachment.mime }));
+                  attachmentCache?.seed(attachment.digest, new Blob([file.bytes as BlobPart], { type: attachment.mime }));
                 },
                 onTyping: (action: "started" | "stopped") => {
                   void messenger.sendTyping(conversation.id, action);
@@ -470,7 +473,7 @@ function ThreadView({
     highlightTimer.current = setTimeout(() => setHighlightedId(null), 1500);
   }, []);
 
-  const items = React.useMemo(() => layoutThread(thread.messages, now), [thread.messages, now]);
+  const items = React.useMemo(() => collapseAlbums(layoutThread(thread.messages, now)), [thread.messages, now]);
 
   // New messages: follow them if the member is at the bottom (or sent one), else count them in the pill.
   React.useLayoutEffect(() => {
@@ -572,7 +575,7 @@ function ThreadRow({
   onReact,
   onJumpToMessage,
 }: {
-  item: ThreadItem;
+  item: AlbumThreadItem;
   isGroup: boolean;
   person: Person | null;
   personFor: (userId: string) => Person;
@@ -628,6 +631,7 @@ function ThreadRow({
       )}
       <Bubble
         message={message}
+        album={item.album}
         tail={item.firstOfRun}
         senderLabel={sender && item.firstOfRun ? { name: personName(sender), hue: hueFor(sender.userId) } : null}
         quoteSenderName={quoteSender}
@@ -644,6 +648,7 @@ function ThreadRow({
 
 function Bubble({
   message,
+  album,
   tail,
   senderLabel,
   quoteSenderName,
@@ -655,6 +660,8 @@ function Bubble({
   onJumpToMessage,
 }: {
   message: StoredMessage;
+  /** Photos sent together, this message first: shown as one grid (up-media MD-1). */
+  album?: StoredMessage[] | undefined;
   tail: boolean;
   senderLabel?: { name: string; hue: number } | null;
   quoteSenderName?: string | null;
@@ -673,6 +680,7 @@ function Bubble({
   const actions = useMessageActions(message, conversationId);
   const time = bubbleTime(message.sentAt);
   const selfId = messenger?.selfId ?? "";
+  const albumText = album ? albumCaptions(album, (photo) => (photo.attachment ? attachmentLabel(photo.attachment) : "")).join("\n") : null;
 
   const reactionSummary = React.useMemo(() => {
     const entries = Object.entries(message.reactions ?? {});
@@ -748,12 +756,14 @@ function Bubble({
           </p>
         ) : (
           <>
-            {message.attachment && (
+            {album ? (
+              <AlbumView album={album} onRetry={onRetry} />
+            ) : message.attachment && (
               <AttachmentView attachment={message.attachment} onOpenImage={(url) => setLightbox(url)} />
             )}
-            {!message.attachment || (message.body && message.body !== attachmentLabel(message.attachment)) ? (
+            {(albumText ?? (!message.attachment || (message.body && message.body !== attachmentLabel(message.attachment)))) ? (
               <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]" data-testid="bubble-text">
-                {message.body}
+                {albumText ?? message.body}
                 <MetaSpacer time={actions.metaText + time} mine={message.mine} />
               </p>
             ) : (
@@ -890,42 +900,7 @@ const EMOJI = [
  * lines, and a round send button that appears when there is text. Enter sends
  * on wide screens; Shift+Enter is a new line. Attach arrives with UP5.
  */
-/** A picked file or a recording, ready to seal and send (UP5). */
-export interface AttachInput {
-  bytes: Uint8Array;
-  kind: "image" | "file" | "voice";
-  mime: string;
-  name?: string;
-  width?: number;
-  height?: number;
-  durationMs?: number;
-  thumbnail?: string;
-}
-
-async function readPicked(file: File): Promise<AttachInput> {
-  if (file.size > ATTACHMENT_MAX_BYTES) throw new Error("Files can be at most 25 MB.");
-  if (file.size === 0) throw new Error("That file is empty.");
-  const kind = kindOf(file.type);
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  const name = cleanName(file.name);
-  const input: AttachInput = { bytes, kind, mime: cleanMime(file.type, kind), ...(name ? { name } : {}) };
-  if (kind === "image") {
-    try {
-      const image = await loadImage(file);
-      input.width = image.naturalWidth;
-      input.height = image.naturalHeight;
-      // The preview rides in the encrypted message (UP-20); none if it cannot be made.
-      const thumbnail = await makeThumbnail(
-        canvasEncoder(image, { sx: 0, sy: 0, width: image.naturalWidth, height: image.naturalHeight }),
-      );
-      if (thumbnail) input.thumbnail = thumbnail;
-    } catch {
-      // Not decodable here: send it as a file instead.
-      return { ...input, kind: "file", mime: cleanMime(file.type, "file") };
-    }
-  }
-  return input;
-}
+export type { AttachInput };
 
 export function Composer({
   onSend,
@@ -952,6 +927,8 @@ export function Composer({
   const fileInput = React.useRef<HTMLInputElement>(null);
   const [sending, setSending] = React.useState(false);
   const [attachError, setAttachError] = React.useState<string | null>(null);
+  /** What was picked, open in the preview until it is sent or closed (up-media MD-1). */
+  const [picked, setPicked] = React.useState<File[] | null>(null);
   const voice = useVoiceRecorder();
 
   const attach = async (input: AttachInput, caption?: string) => {
@@ -968,18 +945,11 @@ export function Composer({
     }
   };
 
-  const onPicked = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
+  const onPicked = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(event.target.files ?? []);
     event.target.value = "";
-    if (!file) return;
-    try {
-      const input = await readPicked(file);
-      const caption = text.trim();
-      if (caption) setText("");
-      await attach(input, caption || undefined);
-    } catch (error) {
-      setAttachError(error instanceof Error ? error.message : "Couldn't read that file.");
-    }
+    setAttachError(null);
+    if (files.length > 0) setPicked(files);
   };
 
   const finishVoice = async () => {
@@ -1131,7 +1101,19 @@ export function Composer({
       </button>
       {onAttach && (
         <>
-          <input ref={fileInput} type="file" className="hidden" onChange={onPicked} data-testid="attach-input" />
+          <input ref={fileInput} type="file" multiple className="hidden" onChange={onPicked} data-testid="attach-input" />
+          {picked && (
+            <SendPreview
+              files={picked}
+              initialCaption={text.trim()}
+              onClose={() => setPicked(null)}
+              onSend={async (items) => {
+                for (const { input, caption } of items) await onAttach(input, caption);
+                // What was typed went as the first caption.
+                setText("");
+              }}
+            />
+          )}
           <button
             type="button"
             aria-label="Attach a photo or file"
