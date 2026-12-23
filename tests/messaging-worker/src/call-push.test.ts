@@ -157,6 +157,24 @@ describe("up-calls CL-4: the call push", () => {
     expect(row.voip_token).toBeNull();
   });
 
+  it("works while the database is still as it was before migration 400: tokens are saved and read without the call-token column", async () => {
+    // A Worker can be live for some minutes before the migration has run.
+    h.database.db.exec("ALTER TABLE messaging_native_push DROP COLUMN voip_token");
+    withFcm(h);
+    const { calls, fetcher } = recorder();
+    h.env.PUSH_FETCH = fetcher;
+    const alice = await registerDevice(h, ALICE, ORG_A_PUBLIC);
+    const bob = await registerDevice(h, BOB, ORG_A_PUBLIC);
+    // An iPhone's call token cannot be kept yet; its registration still succeeds, with the token for messages.
+    expect((await h.call("PUT", nativePath(bob.id), BOB, { platform: "apns", token: APNS_TOKEN, voipToken: VOIP_TOKEN })).status).toBe(200);
+    // The same device registered again, as an Android phone: the row is replaced, and read back for the call.
+    expect((await h.call("PUT", nativePath(bob.id), BOB, { platform: "fcm", token: FCM_TOKEN })).status).toBe(200);
+    await send(h, await direct(h), alice, [bob], { call: true });
+    await settle();
+    expect(calls).toHaveLength(1);
+    expect(JSON.parse(calls[0]!.text).message.data).toEqual({ up: "call" });
+  });
+
   it("rings an Android phone with a data message and no notification part, dropped if it cannot be delivered while the call rings", async () => {
     withFcm(h);
     const { calls, fetcher } = recorder();

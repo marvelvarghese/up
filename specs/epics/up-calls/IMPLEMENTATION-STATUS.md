@@ -371,7 +371,10 @@ behind sign-in and was not looked at live (no account was created or used).
   and for a muted chat, the ordinary rules of a message push apply.
 - **Migration `400_messaging_native_push_voip`**: one nullable column,
   `voip_token`, on `messaging_native_push`. `PUT …/native-push` takes
-  `voipToken` for an APNs device.
+  `voipToken` for an APNs device. The push-token statements are tried
+  with the column and, failing that, as they were before, so a Worker that
+  is live before the migration has run keeps saving and reading tokens
+  (`call-push.test.ts`: "works while the database is still as it was…").
 - **The browser**: the service worker shows "Incoming call" with Accept and
   Decline and takes it down when the call is over; a press reaches the page
   as a wish (`calls/intent.ts`) that is applied when the offer arrives.
