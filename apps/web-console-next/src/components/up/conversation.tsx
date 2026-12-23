@@ -13,6 +13,7 @@ import { chatPanelPath } from "@/lib/up/routes";
 import { bubbleTime, layoutThread, type ThreadItem } from "@/lib/up/thread-layout";
 import { MAX_REPLY_EXCERPT_LENGTH, type ReplyQuote } from "@/lib/up/wire";
 import { GroupAvatar, PersonAvatar } from "./avatar";
+import { useMessageActions } from "./actions/message-actions";
 import { AttachmentView, ImageLightbox, useAttachmentCache, useVoiceRecorder } from "./attachments";
 import { ATTACHMENT_MAX_BYTES, attachmentLabel, cleanMime, cleanName, formatDuration, kindOf, makeThumbnail } from "@/lib/up/attachments";
 import { canvasEncoder, loadImage } from "@/lib/up/image";
@@ -669,6 +670,7 @@ function Bubble({
   const [menuOpen, setMenuOpen] = React.useState(false);
   const press = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const undecryptable = message.kind === "undecryptable";
+  const actions = useMessageActions(message, conversationId);
   const time = bubbleTime(message.sentAt);
   const selfId = messenger?.selfId ?? "";
 
@@ -752,7 +754,7 @@ function Bubble({
             {!message.attachment || (message.body && message.body !== attachmentLabel(message.attachment)) ? (
               <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]" data-testid="bubble-text">
                 {message.body}
-                <MetaSpacer time={time} mine={message.mine} />
+                <MetaSpacer time={actions.metaText + time} mine={message.mine} />
               </p>
             ) : (
               <p className="h-3" aria-hidden>
@@ -760,6 +762,7 @@ function Bubble({
               </p>
             )}
             {lightbox && <ImageLightbox url={lightbox} onClose={() => setLightbox(null)} />}
+            {actions.overlays}
           </>
         )}
         <span className="absolute bottom-1 right-2 flex items-center gap-0.5 text-[11px] leading-none text-muted-foreground">
@@ -768,6 +771,7 @@ function Bubble({
               <Radio className="h-3 w-3" aria-hidden />
             </span>
           )}
+          {actions.meta}
           <time dateTime={message.sentAt} data-testid="bubble-time">
             {time}
           </time>
@@ -823,6 +827,7 @@ function Bubble({
                 <DropdownMenuItem data-testid="menu-copy" onSelect={() => void navigator.clipboard?.writeText(message.body ?? "").catch(() => undefined)}>
                   <Copy className="h-4 w-4 opacity-70" /> Copy
                 </DropdownMenuItem>
+                {actions.menu}
               </>
             )}
             {message.mine && message.status === "failed" && (
