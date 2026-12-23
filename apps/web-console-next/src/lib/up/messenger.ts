@@ -75,6 +75,9 @@ import type {
   UpdateConversationMembersRequest,
 } from "@saas/contracts/messaging";
 import { fromBase64, toBase64 } from "./base64";
+import type { ActionHost } from "./actions/host";
+import { receiveAction } from "./actions/receive";
+import { isActionKind, isActionPayload } from "./actions/wire";
 import {
   ATTACHMENT_MAX_BYTES,
   attachmentLabel,
@@ -450,6 +453,20 @@ export class Messenger {
 
   get selfId(): string {
     return this.deps.userId;
+  }
+
+  /** What the message actions (actions/*.ts, up-actions) drive this messenger through. */
+  get actions(): ActionHost {
+    return {
+      userId: this.deps.userId,
+      store: this.deps.store,
+      now: () => this.deps.now(),
+      newId: () => (this.deps.newId ?? newMessageId)(),
+      serial: (work) => this.serial(work),
+      emit: (event) => this.emit(event),
+      pump: () => this.pump(),
+      lastOf: (message) => this.lastOf(message),
+    };
   }
 
   private iso(): string {
@@ -2347,6 +2364,12 @@ export class Messenger {
           emitted.push(notice);
         }
       }
+    } else if (isActionPayload(payload)) {
+      const outcome = await receiveAction(this.actions, payload, { envelope, fromSelf, conversation: current });
+      current = outcome.conversation;
+      changes.messages!.push(...outcome.messages);
+      emitted.push(...outcome.messages);
+      if (outcome.outbox?.length) changes.outbox = [...(changes.outbox ?? []), ...outcome.outbox];
     }
     // Other kinds (a newer client's, or bare sender-key): acked and ignored.
 
@@ -2419,7 +2442,8 @@ function laneOf(entry: OutboxRecord): Lane {
   return entry.payload.kind === "text" ||
     entry.payload.kind === "group-state" ||
     entry.payload.kind === "reaction" ||
-    entry.payload.kind === "disappearing"
+    entry.payload.kind === "disappearing" ||
+    isActionKind(entry.payload.kind)
     ? "text"
     : "receipt";
 }
