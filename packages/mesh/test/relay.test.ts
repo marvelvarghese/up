@@ -124,3 +124,82 @@ describe("a 20-phone mesh with 10 % loss", () => {
     for (const n of names) expect(p[n]!.node.held.bytes).toBeLessThanOrEqual(8 * 1024 * 1024);
   }, 60_000);
 });
+
+describe("the relay switch (MS-14)", () => {
+  it("counts what a phone holds for others apart from its own waiting messages", async () => {
+    const net = new SimNetwork();
+    const p = await phones(net, ["a", "b", "c"]);
+    net.connect("a", "b");
+    net.run(1000);
+    p.a!.node.send({ kind: PacketKind.envelope, to: await hintFor("dev_c", net.now()), body: new Uint8Array(100) });
+    p.b!.node.send({ kind: PacketKind.envelope, to: await hintFor("dev_c", net.now()), body: new Uint8Array(40) });
+    net.run(1000);
+    // A holds its own message and B's; B holds its own and A's.
+    expect(p.a!.node.held.packets).toBe(2);
+    expect(p.a!.node.heldForOthers).toMatchObject({ messages: 1, packets: 1 });
+    expect(p.b!.node.heldForOthers).toMatchObject({ messages: 1, packets: 1 });
+    expect(p.b!.node.heldForOthers.bytes).toBeGreaterThan(100);
+    expect(p.a!.node.heldForOthers.bytes).toBeLessThan(p.b!.node.heldForOthers.bytes);
+  });
+
+  it("off: a phone neither relays nor holds for others, and still sends and receives its own", async () => {
+    const net = new SimNetwork();
+    const s = newSigner();
+    const a = await join(net, phone(s, "a", net.now()), s);
+    const b = await join(net, phone(s, "b", net.now()), s, ORG, { relay: false });
+    const c = await join(net, phone(s, "c", net.now()), s);
+    net.connect("a", "b");
+    net.connect("b", "c");
+    net.run(2000);
+
+    a.node.send({ kind: PacketKind.envelope, to: await hintFor("dev_c", net.now()), body: Uint8Array.of(1) });
+    net.run(2000);
+    expect(c.received).toEqual([]); // B did not carry it on
+    expect(b.node.heldForOthers).toEqual({ messages: 0, packets: 0, bytes: 0 });
+    expect(b.node.held.packets).toBe(0);
+
+    // What is for B still arrives, and B's own still goes out and waits for a phone not in range.
+    a.node.send({ kind: PacketKind.envelope, to: await hintFor("dev_b", net.now()), body: Uint8Array.of(2) });
+    b.node.send({ kind: PacketKind.envelope, to: await hintFor("dev_c", net.now()), body: Uint8Array.of(3) });
+    b.node.send({ kind: PacketKind.envelope, to: await hintFor("dev_zed", net.now()), body: Uint8Array.of(4) });
+    net.run(2000);
+    expect(b.received).toEqual([{ body: Uint8Array.of(2), from: "dev_a" }]);
+    expect(c.received).toEqual([{ body: Uint8Array.of(3), from: "dev_b" }]);
+    expect(b.node.held.packets).toBe(1); // its own, for the phone that is not here
+    expect(b.node.heldForOthers.packets).toBe(0);
+  });
+
+  it("turned off while holding: drops what it held for others, keeps its own; turned on again it relays", async () => {
+    const net = new SimNetwork();
+    const p = await phones(net, ["a", "b", "c"]);
+    net.connect("a", "b");
+    net.run(1000);
+    p.a!.node.send({ kind: PacketKind.envelope, to: await hintFor("dev_c", net.now()), body: Uint8Array.of(1) });
+    p.b!.node.send({ kind: PacketKind.envelope, to: await hintFor("dev_c", net.now()), body: Uint8Array.of(2) });
+    net.run(1000);
+    expect(p.b!.node.held.packets).toBe(2);
+
+    p.b!.node.setRelaying(false);
+    expect(p.b!.node.relays).toBe(false);
+    expect(p.b!.node.held.packets).toBe(1);
+    expect(p.b!.node.heldForOthers.packets).toBe(0);
+
+    p.b!.node.setRelaying(true);
+    net.connect("b", "c");
+    net.run(2000);
+    p.a!.node.send({ kind: PacketKind.envelope, to: await hintFor("dev_c", net.now()), body: Uint8Array.of(9) });
+    net.run(2000);
+    expect(p.c!.received.map((r) => r.body[0]).sort()).toEqual([2, 9]);
+  });
+
+  it("closeLinks ends every link and tells the page", async () => {
+    const net = new SimNetwork();
+    const p = await phones(net, ["a", "b"]);
+    net.connect("a", "b");
+    net.run(1000);
+    expect(p.a!.node.openPeers()).toHaveLength(1);
+    p.a!.node.closeLinks();
+    expect(p.a!.node.openPeers()).toHaveLength(0);
+    expect(p.a!.closed).toEqual(["closed"]);
+  });
+});

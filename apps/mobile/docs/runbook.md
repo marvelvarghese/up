@@ -98,6 +98,34 @@ once online so it has its credential and pack.
 On a Mac without phones: `swift test --package-path apps/mobile/ios/UpMeshCore`
 and `pnpm --filter @saas/mesh exec vitest run test/native-relay.test.ts`.
 
+## Check the Mesh page (up-mesh MS-14)
+
+Settings → Mesh, on an iPhone and on an Android phone signed in to one
+workspace. None of this has been done on a phone yet.
+
+1. On the default ("Whenever Up is open"): the page says "On" while online,
+   and the other phone appears by name under "In reach now".
+2. "Only with no connection", online: the page says "Standing by". Turn on
+   airplane mode with Wi-Fi and Bluetooth back on: within a few seconds it
+   says "On". Turn airplane mode off: it stands by again. "Off": the chat
+   list never shows "Nearby mesh", with no connection either.
+3. Switch Bluetooth off on the page, with the phones on no common Wi-Fi: the
+   other phone leaves "In reach now". Switch it on: it comes back.
+4. Refuse Bluetooth for Up in the system's settings: the page says "Not
+   allowed". "Open the system's settings for Up" lands on Up's page there.
+   On iPhone the local-network line says iOS does not tell apps.
+5. "Refresh now" online: both dates move. In airplane mode: it says it could
+   not reach the server, and the dates stay.
+6. Three phones in a line, the middle one with "Relay for others" off: a
+   message from one end does not reach the other; switched on, it does. With
+   it on and the far phone away, the middle phone's page counts what it holds.
+7. iPhone, "Background relay" off: repeat the MS-13 check; the pocketed
+   iPhone does not relay.
+8. Close and reopen Up: every choice is as it was left.
+
+In a browser, without phones: `tests/web-console-next/e2e/mesh-settings.spec.ts`
+draws the phone's page with the test standing in for the native plugin.
+
 ## Panic wipe
 
 Settings → About: tap the Up mark three times (no question asked), or "Wipe
