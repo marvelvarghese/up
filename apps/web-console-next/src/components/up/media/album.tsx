@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { Overlay } from "../a11y/overlay";
 import { AlertTriangle, ChevronLeft, ChevronRight, Clock, Loader2, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { thumbnailUrl, type AttachmentRef } from "@/lib/up/attachments";
@@ -88,10 +89,9 @@ export function PhotoViewer({ photos, start, onClose }: { photos: readonly Attac
   const button =
     "grid h-11 w-11 place-items-center rounded-full bg-black/50 text-white outline-none hover:bg-black/70 focus-visible:ring-2 focus-visible:ring-white";
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={many ? `Photo ${at + 1} of ${photos.length}` : "Photo"}
+    <Overlay
+      label={many ? `Photo ${at + 1} of ${photos.length}` : "Photo"}
+      onClose={onClose}
       className="fixed inset-0 z-50 grid place-items-center bg-black/90 p-4"
       onClick={onClose}
       data-testid="image-lightbox"
@@ -138,7 +138,7 @@ export function PhotoViewer({ photos, start, onClose }: { photos: readonly Attac
           </p>
         </>
       )}
-    </div>
+    </Overlay>
   );
 }
 

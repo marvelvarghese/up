@@ -1,4 +1,5 @@
 import * as React from "react";
+import { Overlay } from "./a11y/overlay";
 import { Users, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import type { PhotoRef } from "@/lib/up/api";
@@ -42,18 +43,18 @@ export function PersonAvatar({
       aria-hidden
       data-testid="avatar"
       data-photo={url ? "true" : undefined}
+      // RC-4: the initials are drawn, not written into the page. An avatar is a picture of the
+      // person; the name is always beside it or on the control it sits in, and a control's
+      // name must not differ from text inside it.
+      data-initials={url ? undefined : personInitials(person)}
       className={cn(
-        "relative inline-grid shrink-0 select-none place-items-center overflow-hidden rounded-full font-semibold text-white",
+        "relative inline-grid shrink-0 select-none place-items-center overflow-hidden rounded-full font-semibold text-white after:content-[attr(data-initials)]",
         SIZES[size],
         className,
       )}
       style={{ backgroundColor: `hsl(${hue} 42% 46%)` }}
     >
-      {url ? (
-        <img src={url} alt="" draggable={false} className="absolute inset-0 h-full w-full object-cover" />
-      ) : (
-        personInitials(person)
-      )}
+      {url ? <img src={url} alt="" draggable={false} className="absolute inset-0 h-full w-full object-cover" /> : null}
     </span>
   );
 }
@@ -154,10 +155,9 @@ export function PhotoViewer({
   }, [open, onClose]);
   if (!open) return null;
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
+    <Overlay
+      label={title}
+      onClose={onClose}
       data-testid="photo-viewer"
       className="fixed inset-0 z-[60] flex flex-col bg-black/95 text-white"
       onClick={onClose}
@@ -175,6 +175,6 @@ export function PhotoViewer({
           <PersonAvatar person={person} size="xl" className="h-48 w-48 text-6xl" />
         )}
       </div>
-    </div>
+    </Overlay>
   );
 }

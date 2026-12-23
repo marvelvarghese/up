@@ -58,8 +58,11 @@ describe("RC-4 contrast on bubbles", () => {
     expect(contrastRatio(token("up-bubble-own-danger", theme), own)).toBeGreaterThanOrEqual(4.5);
     // Icons: the read ticks in the accent colour.
     expect(contrastRatio(token("up-accent", theme), own)).toBeGreaterThanOrEqual(3);
-    // What these replaced on an own bubble did not reach them.
-    expect(contrastRatio(token("muted-foreground", theme), own)).toBeLessThan(4.5);
+    // Secondary text anywhere else it is used: the thread's background, a list row, a selected row.
+    for (const surface of ["up-thread", "up-row", "up-accent-soft", "up-pane", "muted"]) {
+      expect(contrastRatio(token("muted-foreground", theme), token(surface, theme))).toBeGreaterThanOrEqual(4.5);
+    }
+    // The plain red this replaced on an own bubble did not reach the ratio.
     expect(contrastRatio(token("destructive", theme), own)).toBeLessThan(4.5);
   });
 });

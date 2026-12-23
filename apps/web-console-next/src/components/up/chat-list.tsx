@@ -551,7 +551,8 @@ export function ConversationRow({
         aria-current={active ? "page" : undefined}
         className={cn(
           "flex min-w-0 flex-1 items-center gap-3 rounded-xl px-2.5 py-2.5 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
-          active ? "bg-up-accent-soft" : "hover:bg-up-row",
+          // RC-4: on the selected row's tint the secondary text is a shade darker, to keep 4.5:1.
+          active ? "bg-up-accent-soft [--muted-foreground:240_5%_36%] dark:[--muted-foreground:240_5%_66%]" : "hover:bg-up-row",
         )}
       >
         {isGroup ? (
@@ -648,7 +649,8 @@ export function PersonRow({
       aria-current={active ? "page" : undefined}
       className={cn(
         "flex items-center gap-3 rounded-lg px-2.5 py-2 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
-        active ? "bg-up-accent-soft" : "hover:bg-up-row",
+        // RC-4: on the selected row's tint the secondary text is a shade darker, to keep 4.5:1.
+          active ? "bg-up-accent-soft [--muted-foreground:240_5%_36%] dark:[--muted-foreground:240_5%_66%]" : "hover:bg-up-row",
       )}
     >
       <PersonAvatar person={person} />
