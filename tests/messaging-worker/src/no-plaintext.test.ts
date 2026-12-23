@@ -504,6 +504,7 @@ describe("what the server holds after a conversation", () => {
           "sender_device_id",
           "sender_device_number",
           "sender_user_id",
+          "size",
           "type",
         ]);
         const match = expected.find((s) => s.id === `env_${String(row.id)}`)!;
@@ -511,6 +512,8 @@ describe("what the server holds after a conversation", () => {
         // THE message content: exactly the bytes that were sent. Not one more, not one changed.
         expect(Buffer.from(row.ciphertext as Uint8Array).equals(match.bytes)).toBe(true);
         expect(row.type).toBe(match.type);
+        // Its length, for the byte caps (HD-9): the server has always seen that.
+        expect(row.size).toBe(match.bytes.byteLength);
         // Everything else is an id, a number or a timestamp.
         expect(String(row.id)).toMatch(/^[0-9a-f]{32}$/);
         expect(conversations.has(row.conversation_id as string)).toBe(true);

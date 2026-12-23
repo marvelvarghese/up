@@ -11,20 +11,15 @@ import type { Env } from "../env.js";
 import type { ActorContext } from "../router.js";
 import { authorizeMember } from "../authz.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
-import { isPushConfigured } from "../vapid.js";
+import { isPushConfigured, isPushServiceEndpoint } from "../vapid.js";
 import { readJsonBody } from "../validation.js";
 import { bindingsMissing, bodyError, unavailable } from "./shared.js";
 
 const BASE64URL_RE = /^[A-Za-z0-9_-]+={0,2}$/;
 
+/** A Web Push endpoint this server will store and send to: one of the browsers' push services (../vapid.ts). */
 function isValidHttpsEndpoint(raw: string): boolean {
-  if (!raw || raw.length > PUSH_LIMITS.maxEndpointLength) return false;
-  try {
-    const parsed = new URL(raw);
-    return parsed.protocol === "https:" && !parsed.username && !parsed.password && parsed.hostname.length > 0;
-  } catch {
-    return false;
-  }
+  return Boolean(raw) && raw.length <= PUSH_LIMITS.maxEndpointLength && isPushServiceEndpoint(raw);
 }
 
 /** GET /v1/organizations/{org}/push/config */
@@ -61,7 +56,7 @@ export async function handlePutPushSubscription(
   const raw = (parsed.body ?? {}) as Partial<PutPushSubscriptionRequest>;
   const fields: Record<string, string[]> = {};
   if (typeof raw.endpoint !== "string" || !isValidHttpsEndpoint(raw.endpoint)) {
-    fields.endpoint = [`Must be a valid https:// push endpoint URL (max ${PUSH_LIMITS.maxEndpointLength} chars)`];
+    fields.endpoint = [`Must be the https:// endpoint of a browser's push service (max ${PUSH_LIMITS.maxEndpointLength} chars)`];
   }
   const p256dh = typeof raw.keys?.p256dh === "string" ? raw.keys.p256dh.trim() : "";
   if (!p256dh || p256dh.length > PUSH_LIMITS.maxP256dhLength || !BASE64URL_RE.test(p256dh)) {
