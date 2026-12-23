@@ -6,14 +6,17 @@
  *              it can be rotated and cropped; sent resized and re-encoded
  *              (photo.ts), unless the member chooses "send as a file"
  *   animation  a GIF: sent as it is, so it still moves; no editing
+ *   video      a video file: sent as it is (MD-3), with its first frame and
+ *              length when this browser can play it
  *   file       everything else, and a photo sent as a file: the bytes as picked
  *
  * Browser-only (it decodes with an <img> and draws on a canvas).
  */
 
-import { ATTACHMENT_MAX_BYTES, cleanMime, cleanName, makeThumbnail, type AttachmentAlbum } from "../attachments";
+import { ATTACHMENT_MAX_BYTES, cleanMime, cleanName, formatBytes, makeThumbnail, type AttachmentAlbum } from "../attachments";
 import { canvasEncoder, loadImage } from "../image";
 import { canvasBlob, drawEdited, NO_EDITS, photoName, PHOTO_MAX_SIDE, PHOTO_QUALITY, PHOTO_TYPE, type PhotoEdits } from "./photo";
+import { probeVideo } from "./video";
 
 /** A picked file or a recording, ready to seal and send. */
 export interface AttachInput {
@@ -27,12 +30,14 @@ export interface AttachInput {
   thumbnail?: string;
   /** Photos sent together (MD-1). */
   album?: AttachmentAlbum;
+  /** A video (MD-3): its length. */
+  video?: { durationMs: number };
 }
 
 /** The most items one send takes. */
 export const MAX_PICKED = 20;
 
-export type PickedType = "photo" | "animation" | "file";
+export type PickedType = "photo" | "animation" | "video" | "file";
 
 export interface PickedItem {
   /** Stable for the preview's life. */
@@ -43,9 +48,21 @@ export interface PickedItem {
   image?: HTMLImageElement;
   width?: number;
   height?: number;
+  /** video: its length (0 when not known) and its first frame, when this browser can play it. */
+  durationMs?: number;
+  poster?: HTMLCanvasElement;
+  /** video: the first frame as a `data:` URL, for the preview's strip. */
+  posterUrl?: string;
 }
 
 export const TOO_LARGE = "Files can be at most 25 MB.";
+
+/** Why a file is left out, with its size: said before anything is uploaded. */
+export function tooLarge(file: { size: number; type: string }): string {
+  return /^video\//i.test(file.type)
+    ? `${formatBytes(file.size)}. A video can be at most 25 MB: Up sends videos as they are and does not shrink them.`
+    : `${formatBytes(file.size)}. Files can be at most 25 MB.`;
+}
 
 let counter = 0;
 
@@ -54,20 +71,38 @@ export async function inspectPicked(file: File): Promise<PickedItem> {
   if (file.size === 0) throw new Error("That file is empty.");
   const key = `picked-${++counter}`;
   const type = file.type.toLowerCase();
+  if (/^video\//.test(type)) {
+    if (file.size > ATTACHMENT_MAX_BYTES) throw new Error(tooLarge(file));
+    try {
+      const probe = await probeVideo(file);
+      return {
+        key,
+        file,
+        type: "video",
+        width: probe.width,
+        height: probe.height,
+        durationMs: probe.durationMs,
+        poster: probe.poster,
+        posterUrl: probe.poster.toDataURL("image/jpeg", 0.7),
+      };
+    } catch {
+      // This browser cannot play it; the other person's may. It still goes as a video, without a first frame.
+      return { key, file, type: "video", durationMs: 0 };
+    }
+  }
   if (!/^image\//.test(type) || type === "image/svg+xml") {
-    if (file.size > ATTACHMENT_MAX_BYTES) throw new Error(TOO_LARGE);
+    if (file.size > ATTACHMENT_MAX_BYTES) throw new Error(tooLarge(file));
     return { key, file, type: "file" };
   }
   try {
     const image = await loadImage(file);
     if (image.naturalWidth < 1 || image.naturalHeight < 1) throw new Error("no size");
     const animated = type === "image/gif";
-    if (animated && file.size > ATTACHMENT_MAX_BYTES) throw new Error(TOO_LARGE);
+    if (animated && file.size > ATTACHMENT_MAX_BYTES) throw new Error(tooLarge(file));
     return { key, file, type: animated ? "animation" : "photo", image, width: image.naturalWidth, height: image.naturalHeight };
-  } catch (error) {
-    if (error instanceof Error && error.message === TOO_LARGE) throw error;
+  } catch {
+    if (file.size > ATTACHMENT_MAX_BYTES) throw new Error(tooLarge(file));
     // Not decodable here (a HEIC outside Safari, a broken file): it goes as a file.
-    if (file.size > ATTACHMENT_MAX_BYTES) throw new Error(TOO_LARGE);
     return { key, file, type: "file" };
   }
 }
@@ -89,6 +124,18 @@ async function asFile(file: File): Promise<AttachInput> {
  * metadata behind; `sendAsFile` sends the picked bytes untouched instead.
  */
 export async function prepareItem(item: PickedItem, options: { edits?: PhotoEdits; sendAsFile?: boolean } = {}): Promise<AttachInput> {
+  if (item.type === "video") {
+    const input = await asFile(item.file);
+    if (!/^video\//i.test(input.mime)) return input;
+    const poster = item.poster;
+    const thumbnail = poster ? await makeThumbnail(canvasEncoder(poster, { sx: 0, sy: 0, width: poster.width, height: poster.height })) : undefined;
+    return {
+      ...input,
+      video: { durationMs: item.durationMs ?? 0 },
+      ...(item.width && item.height ? { width: item.width, height: item.height } : {}),
+      ...(thumbnail ? { thumbnail } : {}),
+    };
+  }
   if (item.type === "file" || !item.image || options.sendAsFile) return asFile(item.file);
   const width = item.width ?? item.image.naturalWidth;
   const height = item.height ?? item.image.naturalHeight;

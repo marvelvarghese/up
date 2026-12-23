@@ -95,8 +95,8 @@ import {
   attachmentLabel,
   sealAttachment,
   validateAttachmentRef,
-  type AttachmentKind,
   type AttachmentRef,
+  type AttachmentSource,
 } from "./attachments";
 import { memoryPendingUploads, newLocalAttachmentId, type PendingUploads } from "./media/pending-uploads";
 import {
@@ -1429,19 +1429,7 @@ export class Messenger {
    */
   async sendAttachment(
     conversationId: string,
-    file: {
-      bytes: Uint8Array;
-      kind: AttachmentKind;
-      mime: string;
-      name?: string;
-      width?: number;
-      height?: number;
-      durationMs?: number;
-      /** Images: the preview, base64 (UP-20). */
-      thumbnail?: string;
-      /** Photos sent together (up-media MD-1). */
-      album?: AttachmentRef["album"];
-    },
+    file: AttachmentSource,
     options?: { caption?: string; replyTo?: ReplyQuote },
   ): Promise<{ message: StoredMessage; attachment: AttachmentRef }> {
     if (!this.deps.api.uploadAttachment) throw new Error("Attachments are not available here.");
@@ -1449,19 +1437,8 @@ export class Messenger {
     const sealed = await sealAttachment(file.bytes);
     // A made-up id until the upload gives the server's: see `uploadFirst`.
     const id = newLocalAttachmentId();
-    const attachment = validateAttachmentRef({
-      kind: file.kind,
-      id,
-      key: sealed.key,
-      digest: sealed.digest,
-      mime: file.mime,
-      size: file.bytes.byteLength,
-      ...(file.name ? { name: file.name } : {}),
-      ...(file.width && file.height ? { width: file.width, height: file.height } : {}),
-      ...(file.durationMs !== undefined ? { durationMs: file.durationMs } : {}),
-      ...(file.thumbnail ? { thumbnail: file.thumbnail } : {}),
-      ...(file.album ? { album: file.album } : {}),
-    });
+    // Everything that describes the file goes through the same check a receiver makes.
+    const attachment = validateAttachmentRef({ ...file, bytes: undefined, id, key: sealed.key, digest: sealed.digest, size: file.bytes.byteLength });
     const caption = options?.caption?.trim().slice(0, MAX_TEXT_LENGTH);
     const messageId = (this.deps.newId ?? newMessageId)();
     await this.uploads.put({ id, messageId, conversationId, ciphertext: sealed.ciphertext, createdAt: this.deps.now() });
