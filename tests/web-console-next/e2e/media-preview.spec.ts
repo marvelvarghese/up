@@ -291,8 +291,9 @@ test("MD-1: a photo is sent smaller and without the camera's details, unless it 
 test("MD-1: a photo picked with no connection waits on the device, through a reload, and goes when it returns", async ({ browser }) => {
   test.setTimeout(150_000);
   const network = new FakeUpNetwork();
-  // The refused uploads are the point of this test.
-  const asha = await member(browser, network, ASHA, (url) => /\/attachments$/.test(url));
+  // The refused uploads are the point of this test. Each engine reports one its own way:
+  // against the request's address, or (Firefox) as a cross-origin read that did not succeed.
+  const asha = await member(browser, network, ASHA, (url, text) => /\/attachments$/.test(url) || /\/attachments\b/.test(text));
   const ben = await member(browser, network, BEN);
   await openChatWithBen(asha.page);
   await asha.page.getByTestId("composer-input").fill("hello");
