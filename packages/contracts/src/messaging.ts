@@ -1061,3 +1061,53 @@ export interface PutConversationMuteResponse {
 export interface ListConversationMutesResponse {
   mutes: ConversationMute[];
 }
+
+// ── Calls (up-calls CL-1) ───────────────────────────────────────────────────
+//
+// A call's signalling travels as ordinary encrypted envelopes, so the only
+// thing the server adds for calls is the relay's credentials: short-lived
+// TURN credentials for Cloudflare Realtime, minted by messaging-worker when
+// the owner has set a TURN key, and "no relay" when they have not. Design:
+// specs/epics/up-calls/design.md §5.
+
+export const CALL_LIMITS = {
+  /**
+   * How long a relay credential lasts, in seconds. A relayed call needs a
+   * valid credential for as long as it runs, so the client fetches a new one
+   * before this runs out (design §5.2).
+   */
+  relayCredentialTtlSeconds: 7_200,
+  /** Servers and URLs the worker passes on from the relay's answer, at most. */
+  maxIceServers: 8,
+  maxIceUrlsPerServer: 12,
+  maxIceUrlLength: 256,
+  /** A relay username is opaque and may be long; a credential is a hex string. */
+  maxIceCredentialLength: 512,
+} as const;
+
+/** One entry for `RTCPeerConnection`'s `iceServers`. */
+export interface CallIceServer {
+  urls: string[];
+  username?: string;
+  credential?: string;
+}
+
+/**
+ * Why there is, or is not, a relay:
+ *   ok              `iceServers` carries TURN servers and a credential;
+ *   not_configured  this environment has no TURN key: calls connect only
+ *                   where the two devices can reach each other directly;
+ *   unavailable     a key is set but the relay did not answer just now.
+ */
+export type CallRelayState = "ok" | "not_configured" | "unavailable";
+
+/** `POST /v1/organizations/{org}/calls/relay-credentials` */
+export interface CallRelayCredentialsResponse {
+  relay: CallRelayState;
+  /** STUN always; TURN with `username` and `credential` when `relay` is "ok". */
+  iceServers: CallIceServer[];
+  /** When the credential stops working; null when there is none. ISO 8601. */
+  expiresAt: string | null;
+  /** The server's clock, ISO 8601: a device uses it to tell an old call from a new one whatever its own clock says. */
+  serverTime: string;
+}

@@ -6,6 +6,7 @@
  *
  *   { v: 1, kind: "edit",   id, conversationId, sentAt, targetId, body }   (AC-1)
  *   { v: 1, kind: "delete", id, conversationId, sentAt, targetId }         (AC-2)
+ *   { v: 1, kind: "star",   id, conversationId, sentAt, targetId, starred }   (AC-4, own devices only)
  *
  * and the optional fields they add to a `text` payload, for things that are
  * themselves messages (an older client shows the body):
@@ -66,12 +67,30 @@ export interface DeletePayload extends Base {
   targetId: string;
 }
 
-export type ActionPayload = EditPayload | DeletePayload;
+/**
+ * A member starred or unstarred a message (AC-4). Sent to the member's own
+ * other devices only (the send is marked `ownDevicesOnly`, as up-flow's
+ * chat notes are), so nobody else in the chat receives it; a device applies
+ * one only when it came from its own member.
+ */
+export interface StarPayload extends Base {
+  kind: "star";
+  /** The client message id of the starred message, in this payload's conversation. */
+  targetId: string;
+  starred: boolean;
+}
 
-const ACTION_KINDS: ReadonlySet<string> = new Set<ActionPayload["kind"]>(["edit", "delete"]);
+export type ActionPayload = EditPayload | DeletePayload | StarPayload;
+
+const ACTION_KINDS: ReadonlySet<string> = new Set<ActionPayload["kind"]>(["edit", "delete", "star"]);
 
 export function isActionKind(kind: string): kind is ActionPayload["kind"] {
   return ACTION_KINDS.has(kind);
+}
+
+/** Kinds that go to the sender's own other devices only (the request is marked `ownDevicesOnly`). */
+export function isOwnDevicesKind(kind: string): boolean {
+  return kind === "star";
 }
 
 export function isActionPayload(payload: { kind: string }): payload is ActionPayload {
@@ -92,6 +111,11 @@ export function decodeAction(r: Record<string, unknown>, base: Base, fail: (mess
   if (r.kind === "delete") {
     if (typeof r.targetId !== "string" || !ID.test(r.targetId)) fail("bad delete targetId");
     return { ...base, kind: "delete", targetId: r.targetId as string };
+  }
+  if (r.kind === "star") {
+    if (typeof r.targetId !== "string" || !ID.test(r.targetId)) fail("bad star targetId");
+    if (typeof r.starred !== "boolean") fail("bad star state");
+    return { ...base, kind: "star", targetId: r.targetId as string, starred: r.starred as boolean };
   }
   return null;
 }

@@ -46,8 +46,12 @@ the code departed from the README and `design.md`.
   stay where they were, under Notifications.
 - A blocked person's group messages still count as unread and still raise
   the group's notification on the blocker's devices; only their content is
-  collapsed. Calls do not exist yet, so "no calls" is the named function and
-  the device check, not a tested behaviour.
+  collapsed.
+- Calls (CL-1) merged to main while this was in review. Their signals travel
+  as direct envelopes and ephemeral frames, so the server's filter and the
+  device's two checks already drop a blocked person's call before it can
+  ring. That follows from reading the code; there is no test of "a blocked
+  person's call does not ring" yet.
 
 **Not verified**
 

@@ -57,6 +57,7 @@ const ROUTES: Array<[pattern: string, method: string, path: string]> = [
   ["BLOCK_RE", "PUT", `${B}/blocks/usr_${HEX}`],
   ["BLOCK_RE", "DELETE", `${B}/blocks/usr_${HEX}`],
   ["BLOCKS_RE", "GET", `${B}/blocks`],
+  ["CALL_RELAY_CREDENTIALS_RE", "POST", `${B}/calls/relay-credentials`],
   ["STATUS_RE", "GET", `${B}/status`],
   ["STATUS_RE", "POST", `${B}/status`],
   ["STATUS_ITEM_RE", "GET", `${B}/status/sts_${HEX}`],

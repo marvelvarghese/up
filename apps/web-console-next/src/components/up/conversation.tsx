@@ -14,6 +14,7 @@ import { bubbleTime, layoutThread } from "@/lib/up/thread-layout";
 import { MAX_REPLY_EXCERPT_LENGTH, type ReplyQuote } from "@/lib/up/wire";
 import { GroupAvatar, PersonAvatar } from "./avatar";
 import { useMessageActions } from "./actions/message-actions";
+import { useOpenAtMessage } from "./actions/open-at";
 import { SelectableRow, SelectionProvider } from "./actions/selection";
 import { AttachmentView, ImageLightbox, useAttachmentCache, useVoiceRecorder } from "./attachments";
 import { attachmentLabel, cleanMime, formatDuration } from "@/lib/up/attachments";
@@ -480,6 +481,8 @@ function ThreadView({
     if (highlightTimer.current) clearTimeout(highlightTimer.current);
     highlightTimer.current = setTimeout(() => setHighlightedId(null), 1500);
   }, []);
+
+  useOpenAtMessage(conversation.id, thread, jumpToMessage);
 
   const items = React.useMemo(() => collapseAlbums(layoutThread(thread.messages, now)), [thread.messages, now]);
 

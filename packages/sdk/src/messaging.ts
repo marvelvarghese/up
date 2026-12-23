@@ -13,6 +13,7 @@ import {
   type DeleteStatusResponse,
   type DeviceLinkResponse,
   type ListStatusResponse,
+  type CallRelayCredentialsResponse,
   type PushConfigResponse,
   type PutPushSubscriptionRequest,
   type PutPushSubscriptionResponse,
@@ -490,6 +491,16 @@ export class MessagingClient {
   deleteNativePush(orgId: string, deviceId: string, opts: RequestOptions = {}): Promise<{ removed: boolean }> {
     return this.transport.request<{ removed: boolean }>(
       { method: "DELETE", path: `${base(orgId)}/devices/${encodeURIComponent(deviceId)}/native-push` },
+      opts,
+    );
+  }
+
+  // ── Calls (up-calls CL-1) ─────────────────────────────────
+
+  /** POST /v1/organizations/:orgId/calls/relay-credentials: STUN, and short-lived TURN credentials when the environment has a relay. */
+  createCallRelayCredentials(orgId: string, opts: RequestOptions = {}): Promise<CallRelayCredentialsResponse> {
+    return this.transport.request<CallRelayCredentialsResponse>(
+      { method: "POST", path: `${base(orgId)}/calls/relay-credentials` },
       opts,
     );
   }

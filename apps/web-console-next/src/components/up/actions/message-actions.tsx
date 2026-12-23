@@ -8,12 +8,13 @@
  * in this folder.
  */
 import * as React from "react";
-import { CheckCircle2, Forward, Pencil, Trash } from "lucide-react";
+import { CheckCircle2, Forward, Pencil, Star, StarOff, Trash } from "lucide-react";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { canDeleteForEveryone, deleteForEveryone, deletedLabel } from "@/lib/up/actions/delete";
 import { canEdit } from "@/lib/up/actions/edit";
 import { canForward } from "@/lib/up/actions/forward";
+import { canStar, setStarred } from "@/lib/up/actions/star";
 import type { LastMessage, StoredMessage } from "@/lib/up/message-store";
 import { useConversations, useMessenger } from "../messenger-provider";
 import { EditMessageDialog } from "./edit-message";
@@ -50,6 +51,7 @@ export function useMessageActions(message: StoredMessage, conversationId: string
   const [deleting, setDeleting] = React.useState(false);
   const deleted = message.kind === "text" && message.deletedBy ? deletedLabel(message, selfId) : null;
   const edited = message.kind === "text" && !deleted && Boolean(message.editedAt);
+  const starred = !deleted && Boolean(message.starredAt) && canStar(message);
   const now = Date.now();
   const whole = album?.length ? album : [message];
   const selection = useSelection();
@@ -62,6 +64,18 @@ export function useMessageActions(message: StoredMessage, conversationId: string
       ) : null,
     menu: (
       <>
+        {messenger && canStar(message) && (
+          <DropdownMenuItem
+            data-testid="menu-star"
+            onSelect={() => {
+              // An album bubble stands for every photo in it: star or unstar them together.
+              for (const item of whole) void setStarred(messenger, conversationId, item.id, !message.starredAt).catch(() => undefined);
+            }}
+          >
+            {message.starredAt ? <StarOff className="h-4 w-4 opacity-70" /> : <Star className="h-4 w-4 opacity-70" />}
+            {message.starredAt ? "Unstar" : "Star"}
+          </DropdownMenuItem>
+        )}
         {selection && whole.some(canForward) && (
           <DropdownMenuItem data-testid="menu-forward" onSelect={() => selection.forward(whole.filter(canForward))}>
             <Forward className="h-4 w-4 opacity-70" /> Forward
@@ -110,8 +124,18 @@ export function useMessageActions(message: StoredMessage, conversationId: string
         )}
       </>
     ),
-    meta: edited ? <span className="mr-0.5" data-testid="bubble-edited">edited</span> : null,
-    metaText: edited ? "edited " : "",
+    meta: (
+      <>
+        {starred && (
+          <span title="Starred" aria-label="Starred" role="img" data-testid="bubble-starred">
+            <Star className="h-3 w-3 fill-current" aria-hidden />
+          </span>
+        )}
+        {edited && <span className="mr-0.5" data-testid="bubble-edited">edited</span>}
+      </>
+    ),
+    // The spacer is text: two characters stand in for the star's width.
+    metaText: `${starred ? "★ " : ""}${edited ? "edited " : ""}`,
     deleted,
     quote: message.quoteDeleted ? "Deleted message" : null,
   };

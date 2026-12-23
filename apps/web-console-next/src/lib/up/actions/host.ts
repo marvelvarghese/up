@@ -11,6 +11,8 @@ import type { MessengerEvent } from "../messenger";
 export interface ActionHost {
   /** The member (`usr_…`). */
   readonly userId: string;
+  /** This device (`dev_…`). */
+  readonly deviceId: string;
   readonly store: MessageStore;
   now(): number;
   /** A fresh client message id. */

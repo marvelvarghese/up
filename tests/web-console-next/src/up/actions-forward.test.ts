@@ -222,3 +222,17 @@ describe("AC-3: copying several messages as text", () => {
     expect(lines[1]).toMatch(/^\[23\/12\/2026, \d\d:43\] Ben Okafor: Hi Asha$/);
   });
 });
+
+describe("AC-3: a forwarded attachment whose upload is gone", () => {
+  it("a download the server answers 404 or 410 is 'gone'; anything else stays an error to retry", async () => {
+    const { AttachmentGone, GONE_TEXT, asGone, isGone } = await import("@web-console-next/lib/up/actions/gone");
+    expect(isGone(asGone({ status: 404 }))).toBe(true);
+    expect(isGone(asGone({ status: 410 }))).toBe(true);
+    const offline = new Error("network");
+    expect(asGone(offline)).toBe(offline);
+    expect(isGone(asGone({ status: 500 }))).toBe(false);
+    expect(isGone(asGone(null))).toBe(false);
+    expect(isGone(new AttachmentGone())).toBe(true);
+    expect(GONE_TEXT).toBe("No longer available");
+  });
+});

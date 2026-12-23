@@ -21,6 +21,7 @@ export const SETTINGS_SECTIONS = [
   { id: "devices", label: "Linked devices", hint: "Link a browser, sign devices out" },
   { id: "notifications", label: "Notifications", hint: "Wake-up alerts and install" },
   { id: "privacy", label: "Privacy", hint: "Blocked people" },
+  { id: "starred", label: "Starred messages", hint: "Messages you marked to find again" },
   { id: "backup", label: "Chat backup", hint: "Back up and restore your chats" },
   { id: "workspace", label: "Workspace", hint: "People and invitations" },
   { id: "mesh", label: "Mesh", hint: "Nearby messaging with no internet" },

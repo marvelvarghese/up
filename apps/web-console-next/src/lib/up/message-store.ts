@@ -81,6 +81,11 @@ export interface StoredMessage extends TextExtras {
   deletedAt?: string;
   /** The message this one replies to was deleted for everyone: its quote has no text (AC-2). */
   quoteDeleted?: boolean;
+  /**
+   * When this member starred the message (up-actions AC-4). ISO 8601. Kept on
+   * this member's devices only: the other side of the chat never learns of it.
+   */
+  starredAt?: string;
 }
 
 export interface LastMessage {

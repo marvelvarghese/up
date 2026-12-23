@@ -62,7 +62,7 @@ departure in `IMPLEMENTATION-STATUS.md`.
 | `edit` | AC-1 | `targetId`, `body` | the original text, unmarked |
 | `delete` | AC-2 | `targetId` | the original message, still there |
 | `text.forwarded` | AC-3 | `true` | the message, without the "Forwarded" mark |
-| `star` | AC-4 | `targetId`, `conversationId` of the target, `starred: boolean`; sent only in the note-to-self conversation | nothing (it is the member's own older device: its stars are not synced) |
+| `star` | AC-4 | `targetId`, `starred: boolean`; sent to the member's own other devices only (`ownDevicesOnly`) | nothing (it is the member's own older device: its stars are not synced) |
 | `text.mentions` | AC-6 | `string[]` of member ids; the body carries `@name` as typed | the text with the names as plain text, no highlight, no mention notification |
 | `text.poll` | AC-7 | `{ question, options: string[2..12], multiple: boolean }` | the body: "📊 question" and the options as lines |
 | `poll-vote` | AC-7 | `pollId`, `options: number[]` (the voter's whole current choice; empty withdraws) | nothing; its own poll bubble is plain text |
@@ -70,8 +70,8 @@ departure in `IMPLEMENTATION-STATUS.md`.
 | `text.contact` | AC-8 | `{ userId, name }` (name as the sender saw it, for a client that cannot look the member up) | the body: "👤 name" |
 | `resend-request` | AC-9 | `receivedAt` of the envelope that would not open, `senderDeviceNumber` it came from | nothing; the placeholder stays, as today |
 
-No new server route, table or column is expected for AC-1 to AC-3, AC-5 and
-AC-7 to AC-9. The two exceptions are named in §8.
+No new server route, table or column is expected. The one field the server
+is sent (AC-6) is named in §8.
 
 ## 3. AC-1: edit a sent message
 
@@ -154,11 +154,7 @@ AC-7 to AC-9. The two exceptions are named in §8.
 ## 5. AC-3 to AC-9, in brief (each task completes its section)
 
 - **AC-3 forward, select.** See §5a.
-- **AC-4 star.** Stars are local data (`StoredMessage.starred`), synced to
-  the member's other devices by a `star` payload in a **note-to-self
-  conversation** (a direct conversation whose only member is oneself), so
-  the other side of the starred chat receives nothing. See §8 for the one
-  server change. Lists: Settings → Starred, and each chat's info.
+- **AC-4 star.** See §5b.
 - **AC-5 message info.** `StoredMessage.receipts: { [userId]: { deliveredAt?, readAt? } }`
   replaces "the first receipt sets the status" in groups: `status` becomes
   derived (two ticks when every current member has it; coloured when every
@@ -223,6 +219,38 @@ AC-7 to AC-9. The two exceptions are named in §8.
   number of targets. Messages go oldest first to each.
 - **Delete for me** asks once and removes them from this device.
 
+## 5b. AC-4: starred messages
+
+- **A star is the member's own mark**: `StoredMessage.starredAt` in this
+  device's encrypted store. The other people in the chat are sent nothing
+  about it and cannot learn of it.
+- **Between the member's own devices** a star travels as
+  `{ kind: "star", targetId, starred }` in the message's conversation,
+  encrypted for the member's other devices alone. The send is marked
+  `ownDevicesOnly`, the mechanism `up-flow` FL-1 added for its notes about a
+  chat: the server accepts envelopes for the caller's own other devices
+  only, and wakes nobody for it. With no other device nothing is sent.
+- **Apply** only if the envelope comes from the member themselves and the
+  message is on the device, in that conversation. A `star` from anyone else
+  is acked and ignored. Star and unstar apply in the order they arrive.
+- **Best effort.** The mark is stored first; the note waits in the outbox
+  like any send and is dropped after a few refused tries, as FL-1's notes
+  are. A device linked later does not get earlier stars this way; a backup
+  or a transfer carries them, because they are part of the stored messages.
+- **Lists.** Settings → "Starred messages" (every chat, newest first, with
+  who said it and where), and a "Starred messages" block in each chat's info.
+  They are read by walking the device's stored messages; there is no index.
+- **Open at the message.** A row opens the chat and the thread scrolls to
+  the message and marks it, loading older pages until it is there
+  (`components/up/actions/open-at.ts`: `openChatAt(conversationId, messageId)`
+  and the thread's `useOpenAtMessage`). The request is held in memory, not in
+  the address. Any other list that needs to open a chat at a message
+  (search, in `up-flow`) can call the same function.
+- **Deleting for everyone** removes the star with the rest of the message.
+- **What the server learns:** that a member sent something to their own
+  other devices in a chat, which it already learns from FL-1's notes. It
+  cannot tell a star from any of those.
+
 ## 6. The message store
 
 | Field | Task | Needs a version step |
@@ -258,17 +286,15 @@ a test when its field lands.
 
 ## 8. What the server learns
 
-Nothing new from AC-1, AC-2, AC-3, AC-5, AC-7, AC-8 and AC-9: every one is an
+Nothing new from AC-1 to AC-5 and AC-7 to AC-9: every one is an
 ordinary encrypted send, indistinguishable from a text except by padded
 length (an `edit` is as long as a message; a `delete` or a vote is short, as a
 reaction or receipt already is).
 
-Two things do reach the server, both metadata, both stated in the privacy
-page's list when they land:
+One thing does reach the server, and it is metadata:
 
-- **AC-4:** that a member has a conversation with only themselves and sends
-  to it (the server must allow a direct conversation with oneself). It
-  cannot tell a star from any other note.
+- **AC-4:** nothing new. A star is an own-devices-only send, which the
+  server already sees for `up-flow`'s chat notes and cannot tell from them.
 - **AC-6:** `mentionedUserIds` on a send, if and when FL-2 needs the server
   to let a mention through a mute it enforces.
 
