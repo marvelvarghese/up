@@ -15,9 +15,13 @@ import { chatPanelPath } from "@/lib/up/routes";
 import { bubbleTime, layoutThread } from "@/lib/up/thread-layout";
 import { MAX_REPLY_EXCERPT_LENGTH, MAX_TEXT_LENGTH, type ReplyQuote } from "@/lib/up/wire";
 import { GroupAvatar, PersonAvatar } from "./avatar";
+import { findMentions, type Mentionable } from "@/lib/up/actions/mentions";
+import { mentionablesOf, useMentionPicker } from "./actions/mention-picker";
 import { useMessageActions } from "./actions/message-actions";
 import { useOpenAtMessage } from "./actions/open-at";
 import { SelectableRow, SelectionProvider } from "./actions/selection";
+import { GroupDescriptionBanner } from "./groups/group-description";
+import { GroupNoticeText } from "./groups/group-notice";
 import { useDraft } from "./flow/use-draft";
 import { useThreadWindow } from "./flow/use-thread-window";
 import { ChatSearchBar, ChatSearchButton } from "./flow/chat-search";
@@ -184,6 +188,7 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
     );
   }
 
+  const mentionable = mentionablesOf(conversation, messenger?.selfId ?? "", (userId) => personName(personFor(userId)));
   const infoHref = chatPanelPath(org.slug, chatId, "info");
   const safetyHref = isGroup ? infoHref : chatPanelPath(org.slug, chatId, "safety");
   // up-flow FL-4: search inside this chat.
@@ -220,6 +225,7 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
           actions={searchButton}
         />
       ) : null}
+      {isGroup && conversation && <GroupDescriptionBanner conversation={conversation} />}
       {searching && conversation && <ChatSearchBar conversationId={conversation.id} onClose={() => setSearching(false)} />}
       {waiting && person && (
         <div className="flex shrink-0 items-center gap-2 border-b bg-destructive/10 px-4 py-2 text-xs" role="alert" data-testid="verified-changed-banner">
@@ -260,6 +266,7 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
         key={draft.key}
         initialText={draft.initialText}
         onTextChange={draft.onTextChange}
+        mentionable={mentionable}
         replyTo={replyTo ? { quote: replyTo, senderName: personName(personFor(replyTo.senderUserId)) } : null}
         onCancelReply={() => setReplyTo(null)}
         {...(leftGroup
@@ -270,8 +277,9 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
                   const quote = replyTo;
                   setReplyTo(null);
                   void messenger.sendTyping(conversation.id, "stopped");
+                  const extras = findMentions(text, mentionable ?? []);
                   // The composer shows what went wrong and gives the text back (HD-10).
-                  return messenger.sendText(conversation.id, text, quote ? { replyTo: quote } : undefined).then(() => undefined);
+                  return messenger.sendText(conversation.id, text, { ...(quote ? { replyTo: quote } : {}), extras }).then(() => undefined);
                 },
                 onAttach: async (file: AttachInput, caption?: string) => {
                   const quote = replyTo;
@@ -700,7 +708,9 @@ function ThreadRow({
   if (message.kind === "group_event") {
     return (
       <li data-testid="group-notice">
-        <ThreadNotice>{message.body ?? "Group updated"}</ThreadNotice>
+        <ThreadNotice>
+          <GroupNoticeText message={message} nameOf={(userId) => personName(personFor(userId))} />
+        </ThreadNotice>
       </li>
     );
   }
@@ -864,7 +874,7 @@ function Bubble({
             )}
             {(albumText ?? (!message.attachment || (message.body && message.body !== attachmentLabel(message.attachment)))) ? (
               <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]" data-testid="bubble-text">
-                {albumText ?? message.body}
+                {albumText ?? actions.body ?? message.body}
                 <MetaSpacer time={actions.metaText + time} mine={message.mine} />
               </p>
             ) : (
@@ -1014,10 +1024,13 @@ export function Composer({
   disabledReason,
   initialText = "",
   onTextChange,
+  mentionable,
 }: {
   /** up-flow FL-3: the chat's draft, and where every change of the text goes. */
   initialText?: string;
   onTextChange?: (text: string) => void;
+  /** The group's members, for the "@" picker (up-actions AC-6). */
+  mentionable?: Mentionable[] | undefined;
   onSend?: (text: string) => void | Promise<void>;
   onAttach?: (file: AttachInput, caption?: string) => Promise<void>;
   onTyping?: (action: "started" | "stopped") => void;
@@ -1116,6 +1129,7 @@ export function Composer({
     return () => document.removeEventListener("pointerdown", onDown);
   }, [picker]);
   const ref = React.useRef<HTMLTextAreaElement>(null);
+  const mention = useMentionPicker({ text, setText, field: ref, caret, people: mentionable });
   const hasText = text.trim() !== "";
 
   const send = () => {
@@ -1224,6 +1238,7 @@ export function Composer({
           </div>
         </>
       )}
+      {mention.picker}
       <button
         ref={emojiButton}
         type="button"
@@ -1289,6 +1304,7 @@ export function Composer({
           setPicked(files);
         }}
         onKeyDown={(event) => {
+          if (mention.onKeyDown(event)) return;
           // Enter sends on wide screens; a phone's Enter makes a new line.
           if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && window.matchMedia("(min-width: 641px)").matches) {
             event.preventDefault();

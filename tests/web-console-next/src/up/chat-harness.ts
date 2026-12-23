@@ -226,6 +226,7 @@ export function apiFor(server: FakeUpServer, userId: string): MessengerApi & { c
     getConversation: async (id) => route("GET", `/conversations/${id}`) as never,
     listConversations: async () => ({ ...(route("GET", "/conversations") as { conversations: never[] }), cursor: null }),
     updateConversationMembers: async (id, body) => route("PUT", `/conversations/${id}/members`, body) as never,
+    updateConversationRoles: async (id, body) => route("PUT", `/conversations/${id}/roles`, body) as never,
     fetchPreKeyBundles: async (target, exclude) =>
       route("GET", `/members/${target}/prekey-bundles`, undefined, new URLSearchParams(exclude ? { excludeDevice: exclude } : {})) as never,
     sendMessage: async (conversationId, body, idempotencyKey) =>

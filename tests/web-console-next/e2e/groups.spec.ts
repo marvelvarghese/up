@@ -116,7 +116,12 @@ test("UP4: three-person group chat with real sender keys, admin rename/remove, G
   await expect(asha.page.getByTestId("group-info-name")).toHaveText("Harbour Core");
   await expect(ben.page.getByTestId("conversation-name")).toHaveText("Harbour Core", { timeout: 20_000 });
 
-  await asha.page.locator(`[data-testid="remove-member"][data-user-id="${CHIARA.userId}"]`).click();
+  // Removing asks first (up-groups GR-1).
+  await asha.page.locator(`[data-testid="member-menu"][data-user-id="${CHIARA.userId}"]`).click();
+  await expect(asha.page.getByRole("menu")).toBeVisible();
+  await asha.page.getByTestId("remove-member").click();
+  const confirm = asha.page.getByRole("dialog").filter({ hasText: "Remove Chiara Bianchi from the group?" });
+  await confirm.getByRole("button", { name: "Remove" }).click();
   await expect(asha.page.getByTestId("group-member-count")).toContainText("2 members", { timeout: 15_000 });
 
   // Asha sends a message after removing Chiara: Ben gets it, Chiara does not.

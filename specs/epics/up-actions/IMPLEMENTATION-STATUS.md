@@ -9,8 +9,8 @@ the code departed from the README and `design.md`.
 | AC-2: Delete for everyone | Merged | #77 |
 | AC-3: Forward, and select several messages | Merged | #83 |
 | AC-4: Starred messages | Merged | #88 |
-| AC-5: Message info: who has it and who has read it | Built; in review | this pull request |
-| AC-6: Mentions in groups | Not started | |
+| AC-5: Message info: who has it and who has read it | Merged | #96 |
+| AC-6: Mentions in groups | Built; in review | this pull request |
 | AC-7: Polls | Not started | |
 | AC-8: Share a location or a contact | Not started | |
 | AC-9: Ask for a message again | Not started | |
@@ -333,6 +333,58 @@ assert ticks in direct chats and groups pass unchanged.
 (the old shape is reproduced in the test, not taken from a device). A real
 phone. Stage with signed-in accounts. `orun validate` / `orun plan`.
 
+## AC-6: mentions in groups
+
+**What shipped.** In a group, "@" opens a member picker in the composer.
+A mention is sent as member ids (`mentions`) and positions (`mentionSpans`)
+inside the encrypted message, and is drawn with the member's current name.
+A chat where a message mentioning you waits unread shows an @ mark on its
+row, muted or not. On the send, the envelopes for a mentioned member's
+devices carry FL-2's `mention: true`, so the server wakes them through a
+mute. No server code, contract, route, table or migration changed here.
+
+**Where the code is.** `lib/up/actions/mentions.ts` (finding, the "mentions
+me" test, the row's mark, marking envelopes, drawing), `actions/wire.ts`
+(the two `TextExtras` fields and their checks),
+`components/up/actions/mention-picker.tsx`, `message-actions.tsx` (the
+bubble's body with mentions marked; `MentionMark` for the chat row). Shared
+files, call-ins only: `message-store.ts` (`ConversationRecord.mentioned`),
+`messenger.ts` (`noteMention` on receive; the mark survives a sync and is
+cleared by `markRead`; both `prepare` paths pass their envelopes through
+`markMentions`), `conversation.tsx` (the composer takes `mentionable`,
+calls `useMentionPicker`, shows its list and gives it the keys first; the
+pane sends `findMentions(text, …)`; the bubble shows `actions.body`),
+`chat-list.tsx` (one line: `MentionMark`).
+
+**Departures from the README and the design.**
+
+- **The flag on the send is FL-2's**, per envelope, not the request-level
+  `mentionedUserIds` this epic's design first named (and told the
+  orchestrator in AC-1's READY). FL-2 landed first; its mark wakes only the
+  people mentioned. The request-level field was built, then removed before
+  review.
+- `mentionSpans` was added to the design's `mentions: string[]` so the name
+  can be redrawn; "mentions me" is still `mentions.includes(selfId)`.
+- Nothing here shows a notification of its own: the wake-up is the
+  server's content-free push, which FL-2 now holds back for a muted chat
+  unless the envelope is marked.
+- A caption does not mention; an edit drops mentions; a forward does not
+  carry them.
+
+**Tests.** `tests/web-console-next/src/up/actions-mentions.test.ts` (11
+tests: finding names; the wire fields and their checks; drawing with
+current names; a group of three with a muted member, whose envelope alone
+is marked, a sync and a read; an open chat and the sender's other device;
+an edit and a retry; `markMentions`). `tests/web-console-next/e2e/actions-mentions.spec.ts`
+(three browsers: the picker by keys and by press, a muted row's mark, the
+bubble, the marked envelope). The server's side of the mark is FL-2's and
+is tested there (`tests/messaging-worker/src/mutes.test.ts`).
+
+**Not verified.** A real push reaching a muted, mentioned phone (needs the
+owner's push keys and a phone). The "current name" redraw in a browser
+(unit tested). A real phone's keyboard with the picker. Stage with
+signed-in accounts. `orun validate` / `orun plan`.
+
 ## Live checks
 
 What was looked at on the deployed environments after each merge, without
@@ -344,9 +396,10 @@ not use them).
 | AC-1 (#73, `57da03f`) | all 13 checks green, no re-run needed (plan; dev, stage and prod lanes; the tests lane; five browser engines; Android and iOS builds) | `/up-build.json` names commit `57da03f`; the app and the API's `/health` answer 200; the workspace bundle it serves contains the edit dialog ("Edit message", `menu-edit`) | `/up-build.json` names commit `57da03f` |
 | AC-2 (#77, `f35c9c2`) | all checks green (plan; dev, stage and prod lanes; the tests lane; unit tests; five browser engines; Android and iOS builds) | `/up-build.json` names commit `f35c9c2`; the app and the API's `/health` answer 200; the workspace bundle it serves contains "Delete for everyone", `menu-delete-everyone` and "This message was deleted by an admin" | `/up-build.json` names commit `f35c9c2`; the app answers 200 |
 | AC-3 (#83, `3016974`) | all 14 checks green (it had not started when AC-4's pull request went up: the runners' queue was long) | serves `035456c`, a later merge that contains it; the app and the API's `/health` answer 200; the workspace bundle contains the forward dialog and the selection bar (`forward-dialog`, `menu-forward`, `selection-forward`) | serves `035456c` |
-| AC-4 (#88, `696c2cb`) | not finished when AC-5's pull request went up (three checks in, the rest queued) | still serving `072a2a7`, three merges earlier | not looked at |
+| AC-4 (#88, `696c2cb`) | not finished when AC-6's pull request went up, about ninety minutes after the merge: unit tests and the dependency audit green, the deploy plan still queued behind earlier merges | still serving `a0b5576`, from before it | still serving `a0b5576` |
+| AC-5 (#96, `3c66dde`) | queued behind AC-4's | as above | as above |
 
-AC-4's row is completed in AC-6's pull request.
+AC-4's and AC-5's rows are completed in AC-7's pull request.
 
 Not checked live: an edit or a delete for everyone between two signed-in
 accounts.
