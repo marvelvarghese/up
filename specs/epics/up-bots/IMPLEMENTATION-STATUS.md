@@ -326,6 +326,23 @@ chat list, with no unread count and nothing to do to them but open them.
   gestures themselves are FL-1's and tested there on encrypted rows), a real
   bot writing to a person on stage, and anything on a phone.
 
+### Live check of the task before it (BT-9, merged as 9078d51)
+
+On 2026-12-23, once main's run for the merge had deployed (it sat in the
+runner queue for about forty minutes first):
+
+- `up-build.json` on the stage and the prod console both name commit
+  `9078d51`, and the script each serves holds the bot chat's typing line,
+  notice and alert dialog.
+- The bots worker's deploy lanes for stage and prod were green.
+- Main's run had one red lane: the console's `dev` verify lane failed
+  fetching Node (a 500 from the download, at `setup-node`), not on the
+  change; `dev` deploys nothing. It was queued again when this was written.
+- **Not done:** a bot's code calling `sendChatAction` or
+  `answerCallbackQuery` on stage (no bot token is used from these sessions),
+  so the signals have not been seen travelling on a live environment; and
+  the page was not viewed signed in.
+
 ### Departures from `design.md`
 
 - **The list state is on the server**, in `bots_chats`, not in the device's
