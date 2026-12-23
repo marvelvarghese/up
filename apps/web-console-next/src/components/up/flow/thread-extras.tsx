@@ -8,10 +8,13 @@ import { unreadLabel } from "@/lib/up/thread-layout";
 /** The line above the first unread message (up-flow FL-5). */
 export function UnreadDivider() {
   return (
-    <li className="my-2 flex items-center gap-3 px-3" role="separator" aria-label={FLOW_STRINGS.unreadMessages} data-testid="unread-divider">
-      <span className="h-px flex-1 bg-up-accent/40" aria-hidden />
-      <span className="rounded-full bg-up-pane px-3 py-1 text-[12px] font-medium leading-4 text-up-accent shadow-sm">{FLOW_STRINGS.unreadMessages}</span>
-      <span className="h-px flex-1 bg-up-accent/40" aria-hidden />
+    // RC-4: the list's item stays an item (a list may hold nothing else); the separator is inside it.
+    <li className="my-2 px-3" data-testid="unread-divider">
+      <div className="flex items-center gap-3" role="separator" aria-label={FLOW_STRINGS.unreadMessages}>
+        <span className="h-px flex-1 bg-up-accent/40" aria-hidden />
+        <span className="rounded-full bg-up-pane px-3 py-1 text-[12px] font-medium leading-4 text-up-accent shadow-sm">{FLOW_STRINGS.unreadMessages}</span>
+        <span className="h-px flex-1 bg-up-accent/40" aria-hidden />
+      </div>
     </li>
   );
 }

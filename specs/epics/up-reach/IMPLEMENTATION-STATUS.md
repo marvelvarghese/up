@@ -39,6 +39,9 @@ the code departed from the README and `design.md`.
   Close button (the single-image viewer gained one).
 - **Avatars** draw their initials with CSS instead of page text, so a link
   around an avatar no longer has text that differs from its name.
+- **The unread divider** (up-flow FL-5) stays a list item with the separator
+  inside it: a list may hold only items, which axe caught the day FL-5
+  merged.
 - **Checks**: `e2e/accessibility.spec.ts` (what the live regions say, the
   keyboard walk, focus in and out of a layer, and axe with the WCAG 2.0 to
   2.2 A and AA rules on a chat, Status and Settings in both themes) and
