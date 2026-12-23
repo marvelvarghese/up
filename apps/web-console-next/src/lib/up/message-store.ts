@@ -90,6 +90,11 @@ export interface StoredMessage extends TextExtras {
   groupEvent?: GroupEvent;
   /** group_event "created": the group's name then. */
   groupEventName?: string;
+  /**
+   * When this member starred the message (up-actions AC-4). ISO 8601. Kept on
+   * this member's devices only: the other side of the chat never learns of it.
+   */
+  starredAt?: string;
 }
 
 export interface LastMessage {

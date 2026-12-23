@@ -13,6 +13,7 @@ import { formatDisappearingDuration } from "@/lib/up/messenger";
 import { personName, visiblePeople, type Person } from "@/lib/up/people";
 import { chatPath, workspacePath } from "@/lib/up/routes";
 import { MAX_GROUP_NAME_LENGTH, MAX_GROUP_PHOTO_BYTES } from "@/lib/up/wire";
+import { StarredInChat } from "./actions/starred";
 import { GroupAvatar, PersonAvatar } from "./avatar";
 import { ChatActionsSection } from "./flow/chat-row-actions";
 import { GroupDescriptionSection } from "./groups/group-description";
@@ -236,6 +237,8 @@ export function GroupInfo({ conversation }: { conversation: ConversationRecord }
           </div>
         )}
       </div>
+
+      <StarredInChat conversationId={conversation.id} />
 
       <div className="border-y bg-up-pane">
         <div className="flex items-center justify-between px-5 pb-2 pt-3">
