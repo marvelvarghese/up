@@ -32,6 +32,8 @@ export interface AttachInput {
   album?: AttachmentAlbum;
   /** A video (MD-3): its length. */
   video?: { durationMs: number };
+  /** A voice note's shape (MD-4), base64. */
+  waveform?: string;
 }
 
 /** The most items one send takes. */

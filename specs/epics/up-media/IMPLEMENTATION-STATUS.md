@@ -6,9 +6,9 @@ the code departed from the README and `design.md`.
 | Task | State | PR |
 |---|---|---|
 | MD-1: See it before you send it: preview, several photos, sensible sizes | Live on stage 2026-12-23 | #75 |
-| MD-2: Paste and drag-and-drop | Merged 2026-12-23 (`ccdbb7b`); stage deploy queued, see below | #78 |
-| MD-3: Video in the chat | Built; not live until merged | this pull request |
-| MD-4: Voice notes with a shape and a speed | Not started | |
+| MD-2: Paste and drag-and-drop | Live on stage 2026-12-23 | #78 |
+| MD-3: Video in the chat | Live on stage 2026-12-23 | #87 |
+| MD-4: Voice notes with a shape and a speed | Built; not live until merged | this pull request |
 | MD-5: Links you can tap, with a preview | Not started | |
 | MD-6: Media, links and files of a chat; storage and downloads | Not started | |
 | MD-7: Photos and files inside a backup | Not started | |
@@ -173,8 +173,15 @@ as them, and sign-in codes are not to be read.
 **MD-2 after the merge.** Merged as `ccdbb7b`. On main, "Unit tests" passed
 for that commit; the run that deploys the console to stage was still queued
 when MD-3's pull request went up (the shared runners were more than half an
-hour behind), so MD-2 was not looked at on stage. The look is recorded with
-MD-4's pull request.
+hour behind), so MD-2 was not looked at on stage then.
+
+**MD-2's live check** (2026-12-23, 11:15 UTC, without signing in). Main's
+runs for `ccdbb7b` all passed (CI with the stage and prod console deploys,
+Messenger shell on five engines, Native app builds, Unit tests). The stage
+console at `/w/…/c/…` serves a bundle built from `3016974` (a later commit
+on main, which contains MD-2) with the drop target's words ("Drop files
+here to send them") and the preview in it. Not signed in, so a paste and a
+drop were not tried on stage.
 
 ## MD-3: video in the chat
 
@@ -228,3 +235,128 @@ MD-4's pull request.
   Chromium has no H.264; its WebKit depends on the platform). On an engine
   that decodes neither, the test checks the other path: no first frame, and
   "This browser can't play this video" with "Save it".
+
+**MD-3 after the merge.** Merged as `a0b5576`. On main, "Unit tests" and
+"Dependency audit" passed for that commit; the run that deploys the console
+was still queued when MD-4's pull request went up, and stage served a build
+of `035456c`, from before it.
+
+**MD-3's live check** (2026-12-23, 12:35 UTC, without signing in). Main's
+runs for `a0b5576` all passed (CI with the stage and prod console deploys,
+Messenger shell on five engines, Native app builds, Unit tests, Dependency
+audit). The stage console serves a bundle built from `a0b5576` with the
+video bubble and the preview's "does not shrink videos" line in it. Not
+signed in, so no video was sent on stage.
+
+## MD-4: voice notes with a shape and a speed
+
+**What shipped**
+
+- **Recording** (`components/up/media/voice-recorder.tsx`). A tap on the
+  microphone records hands-free; pressing and holding records until the
+  button is let go, which sends, unless the finger slides up to the lock
+  shown above the button, which makes it hands-free. Enter or Space on the
+  button starts hands-free (a keyboard has no "hold"). While recording the
+  composer shows a timer, a live level (a Web Audio analyser on the
+  microphone's stream; the same readings become the note's shape), discard,
+  and when hands-free: pause and resume (a pause is not part of the note),
+  and "stop and listen". The finished note can be played, with its shape and
+  the time left, and seeked, before it is sent or discarded. Fifteen minutes
+  stops by itself and waits to be listened to.
+- **The shape.** `attachment.waveform`: base64 of at most 64 bytes, one
+  loudness per bar, inside the encrypted payload, on voice notes only
+  (`lib/up/media/waveform.ts`). A bad one is dropped and the note kept. A
+  note from an older client is drawn as a flat line.
+- **Playing** (`components/up/media/voice.tsx`,
+  `lib/up/media/voice-playback.ts`). Up's own player: play and pause, the
+  shape as a slider (press, drag or arrow keys), the time left, and a speed
+  button: 1×, 1.5×, 2×, the same for every note and remembered on the device.
+  One audio element for the whole app, so two notes never play at once and,
+  when one ends, the next voice note below it in the chat starts by itself.
+- **Fetched on play.** A voice note's file is no longer downloaded when its
+  bubble appears; it is fetched, checked and decrypted when first played.
+- The old `useVoiceRecorder` and the `<audio controls>` branch are gone from
+  `components/up/attachments.tsx`. In `conversation.tsx`: the recorder hook,
+  `VoiceBar` in place of the old recording row, `VoiceButton` in place of the
+  old button, and the emoji and paperclip buttons step aside while a note is
+  being recorded, so the bar has room on a phone.
+
+**Checks**
+
+| Done when | Evidence |
+|---|---|
+| recording shows a live level and a timer, can be cancelled, and can be locked hands-free; the note can be played back before sending | `tests/web-console-next/e2e/media-voice.spec.ts`, with a tone made by Web Audio as the microphone: the timer runs, the meter reads above silence, pause holds the timer, stop leaves a note that plays before anything is uploaded; a held press shows the lock and sends on release; a held press slid up locks and goes on with no finger down; discard sends nothing |
+| a received note shows its waveform and remaining time, plays at 1×, 1.5× and 2×, and continues with the next note in the chat | same test, the recipient: forty bars of different heights drawn across the bubble, nothing fetched until play, the speed button cycling 1×, 1.5×, 2× on both notes and kept in storage, the first note playing with its position moving, then the second starting by itself, then nothing. `src/up/media-voice.test.ts` (15 tests): the waveform's reduction and checks, one note at a time, speed kept across notes, the next note following, seeking, errors, a slow fetch not overriding a newer press |
+
+**Departures and gaps**
+
+- design.md said a note without a waveform would get its bars by decoding
+  the audio after download. Not built: the page's policy forbids reading a
+  `blob:` back, and taking the bytes from the attachment cache is HD-10's
+  ground. Such a note shows a flat line.
+- "Continues with the next note" means the next voice note below in the
+  thread that is on screen, whoever sent it; it does not load older pages
+  and does not cross chats.
+- No "listened" mark, no raise-to-ear, no playing while the chat is closed
+  (leaving the chat stops the note).
+- Recording uses whatever the browser's MediaRecorder writes (Opus in WebM
+  or Ogg; AAC in MP4 on Safari), as before. A browser that cannot play the
+  other's format shows "Couldn't play".
+- **One microphone for voice notes and calls (up-calls).** While a call
+  rings or is connected the composer has no microphone button, so no note
+  can be started. A note that is being recorded when a call begins stops
+  there and waits to be listened to (sent or discarded afterwards); nothing
+  is sent by itself and the microphone is let go. Placing a call while a
+  note waits to be listened to is allowed: by then the recorder has released
+  the microphone. `e2e/media-voice.spec.ts` has the test.
+- **Safari, the iPhone and the phone apps: never run.** Recording, the
+  shape, the speed and listening before sending have never been run on
+  Safari's engine, so not on an iPhone and not in the iOS app's web view,
+  which is where most people will use them. `apps/mobile/docs/runbook.md`
+  ("Check voice notes") lists the real-phone checks, including a note
+  recorded on each platform playing on the other.
+- **Where voice notes cannot work.** A browser with no `MediaRecorder` (or
+  no way to ask for the microphone) gets no microphone button at all:
+  nothing is shown that cannot work, and nothing explains why either. A note
+  whose format this device cannot play (Safari records MP4/AAC, Chrome and
+  Firefox WebM/Opus) keeps its bars, length and play button and says
+  "Couldn't play" under them when pressed; it does not say that the format
+  is the reason, and offers no way to save the file. Making that message
+  plain is taken into MD-5's pull request.
+- **Where the voice tests really run: Chromium only (desktop and phone
+  size).** Three of the five engines skip them, each for a measured reason:
+  - *WebKit, desktop and phone size.* Playwright's WebKit build on the CI
+    machine has no `MediaRecorder`, so Up shows no microphone button there
+    and both voice tests skip. Real Safari has one. So recording, the meter,
+    listening before sending, sending and playback of a voice note are not
+    checked by any test on Safari's engine, and nobody has tried them in a
+    real Safari or on an iPhone.
+  - *Firefox.* On the CI machine Firefox never starts an audio context: the
+    test's stand-in microphone (a Web Audio tone) stays "suspended" after it
+    is resumed (opening Firefox's autoplay preferences made no difference,
+    so they are not kept). The main voice test measures that (the tone's
+    context is not "running" half a second after it starts) and skips with
+    that reason. The second test, which needs no sound, does run there: a tap
+    starts a hands-free recording, the tap's own late click does not send
+    it, the timer runs, the meter reads a level, pause holds the timer,
+    discard sends nothing. The meter, the note's shape, listening before
+    sending, sending by hold and by lock, and playback of a recorded note
+    are not checked on Firefox, and nobody has recorded a voice note in a
+    real Firefox with a real microphone.
+  - A unit test shows a meter that never hears anything gives a flat shape
+    rather than a broken one, whatever the engine.
+- A bug Firefox's run found, fixed here: the click that ends the tap which
+  started a recording could arrive after the recorder had started (Firefox
+  delivers it in a later task than the release), when the button already
+  read "Send", and an empty note was sent at once. The button now ignores
+  the click that belongs to that press. The test makes the click arrive
+  late in any engine; without the fix it fails in Chromium too.
+- AC-3/AC-4 made a photo or file whose upload was deleted say "No longer
+  available". A voice note (and MD-3's video) in that state says "Couldn't
+  play" (or "Couldn't open this video") when played: the reason is not
+  carried through the player yet.
+- The test's microphone is a real audio stream but not a real device, and
+  the test skips itself in an engine with no MediaRecorder (where Up shows
+  no microphone button at all). The phone apps declare no microphone
+  permission until HD-10; nothing here was tried on a phone, and holding and
+  sliding were driven with a mouse, not a finger.
