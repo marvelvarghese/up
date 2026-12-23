@@ -1,5 +1,6 @@
 import type { SqlExecutor, SqlRow } from "../d1/executor.js";
 import { executeBatch } from "../d1/executor.js";
+import { isMissingTable } from "../d1/errors.js";
 
 // bots_bots and bots_commands (migration 300, up-bots BT-2). The rules
 // (names, lengths, who may change what) live in apps/bots-worker; this file
@@ -347,7 +348,24 @@ export function createBotsRepository(executor: SqlExecutor): BotsRepository {
    */
   const STILL_TO_ERASE = `(b.username <> 'deleted' OR EXISTS (SELECT 1 FROM bots_chats c WHERE c.bot_id = b.id))`;
   /** Every table about a bot but bots_bots (its number stays) and bots_chats (the work list for clearing chats). */
-  const RETIRED_WITH_THE_BOT = ["bots_commands", "bots_ai", "bots_mcp", "bots_access", "bots_limits", "bots_blocks", "bots_reports", "bots_workspace_suspensions"];
+  const RETIRED_WITH_THE_BOT = ["bots_commands", "bots_ai", "bots_mcp", "bots_access", "bots_limits", "bots_blocks", "bots_reports"];
+
+  /**
+   * The record of a workspace owner's suspension goes with the bot (up-safety
+   * SF-2), in a step of its own before the batch that retires it: the table
+   * came with the same release as this code, and a Worker can deploy minutes
+   * before its migration is applied. With no table there is no record to
+   * delete, and deleting a bot must not fail for it. If the batch after it
+   * fails, the bot stays as it was but for this record; a suspension without
+   * one is lifted by the operators only, which is the safe side.
+   */
+  async function dropSuspensionRecord(botId: string): Promise<void> {
+    try {
+      await executor.execute(`${ERASE} bots_workspace_suspensions WHERE bot_id = $1`, [botId]);
+    } catch (error) {
+      if (!isMissingTable(error, "bots_workspace_suspensions")) throw error;
+    }
+  }
 
   return {
     async personalFootprint(userId, chatsLimit) {
@@ -363,6 +381,7 @@ export function createBotsRepository(executor: SqlExecutor): BotsRepository {
 
     async retireBot(botId, now) {
       try {
+        await dropSuspensionRecord(botId);
         await executeBatch(executor, [
           ...RETIRED_WITH_THE_BOT.map((table) => ({
             text: `${ERASE} ${table} WHERE bot_id = $1`,
@@ -839,6 +858,7 @@ export function createBotsRepository(executor: SqlExecutor): BotsRepository {
         // limits, blocks and reports go with it, the name is freed and the
         // token can never match again. The row stays so a bot's number is
         // never reused, and its chat list stays until each chat is cleared.
+        await dropSuspensionRecord(id);
         const results = await executeBatch(executor, [
           {
             text: `SELECT ${COLUMNS} FROM bots_bots WHERE id = $1 AND status <> 'deleted'`,

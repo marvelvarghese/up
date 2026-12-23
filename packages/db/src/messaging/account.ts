@@ -15,7 +15,8 @@
 //   messaging_blocks             the people the member blocked, and the blocks
 //                                other members made of them (up-safety SF-1)
 //   messaging_reports            the reports the member made, and the reports
-//                                made of them (up-safety SF-2)
+//                                made of them (up-safety SF-2); in a step of
+//                                its own just before the batch, see `purge`
 //   messaging_device_links       link requests the member started
 //   messaging_status_items       Status the member posted
 //   messaging_conversation_members  the member's place in every conversation;
@@ -31,6 +32,7 @@
 // D1 has no interactive transactions: `purge` is one `batch`, all or nothing,
 // and every statement is idempotent, so a retry after a failure is safe.
 
+import { isMissingTable } from "../d1/errors.js";
 import { executeBatch, type SqlExecutor } from "../d1/executor.js";
 
 export interface MemberDevice {
@@ -66,6 +68,14 @@ export function createMessagingAccountRepository(executor: SqlExecutor): Messagi
     },
 
     async purge(userId) {
+      // Reports first, outside the batch: this table came with the same release as this line, and a Worker can
+      // deploy minutes before its migration is applied. With no table there is nothing to delete, and deleting an
+      // account must not fail for it. Idempotent like the rest: if the batch below fails, a retry finds none left.
+      try {
+        await executor.execute("DELETE FROM messaging_reports WHERE reporter_user_id = $1 OR reported_user_id = $1", [userId]);
+      } catch (error) {
+        if (!isMissingTable(error, "messaging_reports")) throw error;
+      }
       const results = await executeBatch(executor, [
         { text: "DELETE FROM messaging_device_links WHERE user_id = $1 RETURNING 1", params: [userId] },
         { text: "DELETE FROM messaging_status_items WHERE author_user_id = $1 RETURNING 1", params: [userId] },
@@ -107,7 +117,6 @@ RETURNING 1`,
         // Last, so the index the answer reads (results[8]) stays where it is.
         { text: "DELETE FROM messaging_conversation_mutes WHERE user_id = $1 RETURNING 1", params: [userId] },
         { text: "DELETE FROM messaging_blocks WHERE blocker_user_id = $1 OR blocked_user_id = $1 RETURNING 1", params: [userId] },
-        { text: "DELETE FROM messaging_reports WHERE reporter_user_id = $1 OR reported_user_id = $1 RETURNING 1", params: [userId] },
       ]);
       return {
         deviceLinks: results[0]!.rowCount,

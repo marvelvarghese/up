@@ -212,6 +212,30 @@ Also:
 - No audit event is written for making or resolving a report (an owner's
   suspension of a bot is audited, below); nothing of a report is logged.
 
+### Deploying it: what reads the new tables
+
+A Worker can deploy minutes before its migration is applied (SF-1's
+incident, in IMPLEMENTATION-STATUS.md). So, for the minutes when
+`messaging_reports` (391) or `bots_workspace_suspensions` (392) does not
+exist yet:
+
+- **Nothing a person already does reads either table.** The send paths
+  (people's and bots') do not: a suspended bot is refused from
+  `bots_bots.status`, as before, and 392 is only the record of who suspended
+  it. A bot keeps sending and receiving whether or not 392 exists.
+- **Three existing operations gained a DELETE on a new table**: deleting an
+  account (reports made by and of the member), the retention sweep (reports
+  past 90 days), and deleting a bot (its suspension record). Each runs that
+  one DELETE in a step of its own and skips it when the error is exactly "no
+  such table" for that table (`isMissingTable`, packages/db): with no table
+  there is nothing to delete, and the operation carries on. Any other
+  failure fails as before. Tests rename each table away and run all three.
+- **The new routes** (reports, a workspace's bot suspension) answer 500
+  until their table exists, and change nothing.
+
+`isMissingTable` is for deletes only. It is never used to decide what
+someone may do or see.
+
 ### Routes
 
 | Route | Who | Does |

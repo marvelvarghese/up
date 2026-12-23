@@ -258,6 +258,29 @@ describe("reports (SF-2)", () => {
     expect(rows().map((row) => [row.reporter_user_id, row.reported_user_id])).toEqual([[DAVE, ALICE]]);
   });
 
+  it("before the reports table exists (a Worker deployed ahead of its migration), deleting an account and the sweep still work", async () => {
+    await report(BOB, { reportedUserId: DAVE, reason: "spam" });
+    h.database.db.exec("ALTER TABLE messaging_reports RENAME TO messaging_reports_not_yet");
+    const executor = createSqlExecutor(h.env.PLATFORM_DB!);
+    try {
+      // The member's other rows go; the missing table is skipped, not an error.
+      const purged = await createMessagingAccountRepository(executor).purge(BOB);
+      expect(purged).toBeDefined();
+      const swept = await applyRetention(executor, new Date());
+      expect(swept.messaging_reports).toBeUndefined();
+      // Any other failure is still a failure: only "no such table" for that table is skipped.
+      h.database.db.exec("ALTER TABLE messaging_reports_not_yet RENAME TO messaging_reports");
+      h.database.db.exec("ALTER TABLE messaging_reports RENAME COLUMN reporter_user_id TO renamed");
+      await expect(createMessagingAccountRepository(executor).purge(DAVE)).rejects.toThrow();
+    } finally {
+      await executor.dispose();
+    }
+    // The new routes themselves say they cannot answer; nothing else is touched.
+    h.database.db.exec("ALTER TABLE messaging_reports RENAME TO messaging_reports_not_yet");
+    expect((await h.call("GET", reportsPath(), ALICE)).status).toBe(500);
+    expect((await report(DAVE, { reportedUserId: ALICE, reason: "spam" })).status).toBe(500);
+  });
+
   it("a report is for people: an API key cannot make or read one", async () => {
     const made = await h.call("POST", reportsPath(), BOB, { reportedUserId: DAVE, reason: "spam" }, "service_principal");
     expect(made.status).toBe(403);

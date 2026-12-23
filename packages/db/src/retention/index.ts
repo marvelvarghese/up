@@ -12,6 +12,7 @@
 // for long; whatever is left goes at the next run. Times are ISO-8601 text,
 // compared as text, which orders correctly for the format every table uses.
 
+import { isMissingTable } from "../d1/errors.js";
 import type { SqlExecutor } from "../d1/executor.js";
 
 export interface RetentionRule {
@@ -136,13 +137,19 @@ export async function applyRetention(
   for (const rule of RETENTION_RULES) {
     const cutoff = new Date(now.getTime() - rule.days * DAY_MS).toISOString();
     let total = 0;
-    for (let i = 0; i < maxBatches; i++) {
-      const result = await executor.execute(
-        `DELETE FROM ${rule.table} WHERE rowid IN (SELECT rowid FROM ${rule.table} WHERE ${rule.where} LIMIT $2) RETURNING 1`,
-        [cutoff, batchSize],
-      );
-      total += result.rowCount;
-      if (result.rowCount < batchSize) break;
+    try {
+      for (let i = 0; i < maxBatches; i++) {
+        const result = await executor.execute(
+          `DELETE FROM ${rule.table} WHERE rowid IN (SELECT rowid FROM ${rule.table} WHERE ${rule.where} LIMIT $2) RETURNING 1`,
+          [cutoff, batchSize],
+        );
+        total += result.rowCount;
+        if (result.rowCount < batchSize) break;
+      }
+    } catch (error) {
+      // A rule can deploy minutes before its table's migration is applied: there is nothing to sweep yet, and
+      // the other rules must still run. Any other failure stops the sweep, as before.
+      if (!isMissingTable(error, rule.table)) throw error;
     }
     if (total > 0) deleted[rule.table] = total;
   }

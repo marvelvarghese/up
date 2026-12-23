@@ -160,6 +160,20 @@ describe("a workspace's owner suspends a bot (SF-2)", () => {
     expect(db.prepare("SELECT COUNT(*) AS n FROM bots_workspace_suspensions").get()).toEqual({ n: 0 });
   });
 
+  it("before the suspensions table exists (a Worker deployed ahead of its migration), bots are deleted and used as before", async () => {
+    const id = await makeBot(MAKER, "MakersBot");
+    db.exec("ALTER TABLE bots_workspace_suspensions RENAME TO bots_workspace_suspensions_not_yet");
+    // No existing path reads the table: the bot's own routes work.
+    expect((await call("GET", "/v1/bots", MAKER)).json.data.bots).toHaveLength(1);
+    expect((await call("GET", "/v1/bots/by-username/MakersBot", OUTSIDER)).status).toBe(200);
+    // The new route says it cannot answer and changes nothing.
+    expect((await call("POST", `/v1/bots/${id}/suspension`, OWNER, { orgId: ORG_PUBLIC })).status).toBe(500);
+    expect(statusOf(id)).toBe("active");
+    // Deleting the bot skips the record that cannot exist yet.
+    expect((await call("DELETE", `/v1/bots/${id}`, MAKER)).status).toBeLessThan(300);
+    expect(statusOf(id)).toBe("deleted");
+  });
+
   it("validates, and fails closed when the workspace cannot be asked", async () => {
     const id = await makeBot(MAKER, "MakersBot");
     expect((await call("POST", `/v1/bots/${id}/suspension`, OWNER, {})).status).toBe(422);
