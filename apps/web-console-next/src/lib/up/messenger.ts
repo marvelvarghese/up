@@ -1319,6 +1319,29 @@ export class Messenger {
     return this.deps.crypto.fingerprint(utf8(this.deps.userId), utf8(userId), fromBase64(contact.identityKey));
   }
 
+  // -- blocked people (up-safety SF-1; the list itself is the server's: lib/up/safety/blocks.ts) --
+
+  /** Whether the member has blocked this person. The one question calls, Status and the thread ask. */
+  isPersonBlocked(userId: string): boolean {
+    return Boolean(this.deps.store.contact(userId)?.blocked);
+  }
+
+  blockedPeople(): string[] {
+    return this.deps.store.contacts().filter((contact) => contact.blocked).map((contact) => contact.userId);
+  }
+
+  /** Keep on this device that the person is (or is no longer) blocked. Telling the server is the caller's job. */
+  async setPersonBlocked(userId: string, blocked: boolean): Promise<void> {
+    if (userId === this.deps.userId || this.isPersonBlocked(userId) === blocked) return;
+    await this.serial(async () => {
+      const contact = this.deps.store.contact(userId) ?? { userId, identityKey: null, verified: false, change: null };
+      await this.deps.store.commit({ contacts: [{ ...contact, blocked }] });
+    });
+    if (blocked) for (const conversationId of [...this.typingByConversation.keys()]) this.setTypingUser(conversationId, userId, false);
+    this.emit({ type: "contacts" });
+    this.emit({ type: "status" });
+  }
+
   async setVerified(userId: string, verified: boolean): Promise<void> {
     await this.serial(async () => {
       const contact = this.deps.store.contact(userId) ?? { userId, identityKey: null, verified: false, change: null };
@@ -1368,11 +1391,14 @@ export class Messenger {
     if (userId === this.deps.userId) return { contact: null, notice: null };
     const contact = this.deps.store.contact(userId);
     if (!contact || contact.identityKey === null) {
-      return { contact: { userId, identityKey, verified: contact?.verified ?? false, change: null }, notice: null };
+      // `...contact` keeps what else is known of them: a block made before any key was seen (SF-1).
+      return { contact: { ...contact, userId, identityKey, verified: contact?.verified ?? false, change: null }, notice: null };
     }
     if (contact.identityKey === identityKey) return { contact: null, notice: null };
     const at = this.iso();
     const next: ContactRecord = {
+      // A new security code does not lift a block (SF-1).
+      ...(contact.blocked ? { blocked: true } : {}),
       userId,
       identityKey,
       verified: false,
@@ -1690,6 +1716,8 @@ export class Messenger {
   /** Decrypt and apply an ephemeral frame (typing indicator). Never writes to MessageStore. */
   async receiveEphemeral(envelope: EphemeralEnvelope): Promise<void> {
     if (envelope.senderUserId === this.deps.userId) return;
+    // SF-1: nothing shows that a blocked person is typing, in a group either.
+    if (this.isPersonBlocked(envelope.senderUserId)) return;
     try {
       const sender: Address = { name: envelope.senderUserId, deviceId: envelope.senderDeviceNumber };
       const bytes = fromBase64(envelope.ciphertext);
@@ -2298,6 +2326,8 @@ export class Messenger {
     this.emit({ type: "status" });
     for (const userId of new Set(memberIds)) {
       if (userId === this.deps.userId) continue;
+      // SF-1: someone the member blocked is given no key, so they cannot open this Status.
+      if (this.isPersonBlocked(userId)) continue;
       let conversation: ConversationRecord;
       try {
         conversation = await this.openDirect(userId);
@@ -2468,6 +2498,15 @@ export class Messenger {
       }
     } catch {
       return this.storeUndecryptable(envelope, current, changes);
+    }
+
+    // SF-1: a blocked person's direct message goes no further, whichever road
+    // it came by (the server leaves it out; the mesh never asks the server).
+    // The envelope is marked handled so it is acknowledged and not redelivered.
+    // In a group the message is kept and the thread collapses it.
+    if (!fromSelf && current.kind === "direct" && this.isPersonBlocked(envelope.senderUserId)) {
+      await store.commit({ envelopes: [envelope.id], contacts: changes.contacts ?? [] });
+      return;
     }
 
     let shouldSyncGroup = false;

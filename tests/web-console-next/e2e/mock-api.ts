@@ -347,6 +347,8 @@ export class MockApi {
     // Nobody else here has a device, so the list is empty and nothing is delivered.
     // up-flow FL-2: nothing is muted in this mock.
     if (rest === "/conversation-mutes" && method === "GET") return { data: { mutes: [] } };
+    // up-safety SF-1: nobody is blocked.
+    if (rest === "/blocks" && method === "GET") return { data: { blocks: [] } };
     const sendRoute = /^\/conversations\/(cnv_[0-9a-f]{32})\/messages$/.exec(rest);
     if (sendRoute && method === "POST") {
       if (!this.conversations.some((c) => c.id === sendRoute[1])) return notFound;
