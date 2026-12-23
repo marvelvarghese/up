@@ -42,11 +42,11 @@ export function LanguageSettings() {
               )}
             >
               <span className="min-w-0 flex-1">
-                <span lang={option.id ?? undefined} dir="auto" className="block">
+                <span lang={option.id ?? undefined} dir="auto" className="up-line block">
                   {option.name}
                 </span>
                 {option.detail && (
-                  <span dir="auto" className="block text-xs font-normal text-muted-foreground">
+                  <span dir="auto" className="up-line block text-xs font-normal text-muted-foreground">
                     {option.detail}
                   </span>
                 )}

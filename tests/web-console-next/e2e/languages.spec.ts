@@ -115,6 +115,10 @@ for (const [size, viewport] of [["desktop", undefined], ["phone", PHONE]] as con
       expect(await ben.page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
       await shot(ben.page, name);
     }
+    // Every language's name starts where the list does, whichever way it is written.
+    for (const id of ["en", "hi", "ar"]) {
+      await expect(ben.page.getByTestId(`language-${id}`).locator("[lang]")).toHaveCSS("text-align", "right");
+    }
     expect(network.unhandled).toEqual([]);
     expect(ben.problems).toEqual([]);
     await asha.context.close();
