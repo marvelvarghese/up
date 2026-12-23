@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { Overlay } from "./a11y/overlay";
 import Link from "next/link";
 import { ArrowLeft, Camera, ChevronUp, Eye, ImagePlus, LockKeyhole, Pencil, Plus, Send, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -399,10 +400,9 @@ function StatusViewer({
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={`${personName(person)}'s status`}
+    <Overlay
+      label={`${personName(person)}'s status`}
+      onClose={onClose}
       data-testid="status-viewer"
       data-status-id={entry.id}
       data-author={authorId}
@@ -563,7 +563,7 @@ function StatusViewer({
           )}
         </div>
       )}
-    </div>
+    </Overlay>
   );
 }
 
@@ -623,10 +623,9 @@ function StatusComposer({ mode, image, onClose }: { mode: "text" | "image"; imag
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={mode === "text" ? "Text status" : "Photo status"}
+    <Overlay
+      label={mode === "text" ? "Text status" : "Photo status"}
+      onClose={onClose}
       data-testid="status-composer"
       className="fixed inset-0 z-50 flex flex-col text-white"
       style={{ backgroundColor: mode === "text" ? colour : "#000" }}
@@ -704,6 +703,6 @@ function StatusComposer({ mode, image, onClose }: { mode: "text" | "image"; imag
           <Send className="h-5 w-5" />
         </Button>
       </div>
-    </div>
+    </Overlay>
   );
 }

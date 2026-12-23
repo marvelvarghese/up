@@ -19,7 +19,8 @@
     --secondary: 240 5% 96%;
     --secondary-foreground: 240 6% 10%;
     --muted: 240 5% 96%;
-    --muted-foreground: 240 4% 46%;
+    /* RC-4: 42%, not 46%: secondary text is 4.9:1 or better on every tinted surface (the thread, a selected row), not only on white. */
+    --muted-foreground: 240 4% 42%;
     --accent: 240 5% 96%;
     --accent-foreground: 240 6% 10%;
     --destructive: 0 72% 51%;
@@ -40,6 +41,9 @@
     --up-accent-soft: 180 35% 92%;
     --up-bubble-own: 175 41% 89%;
     --up-bubble-own-foreground: 184 70% 14%;
+    /* RC-4: the time and ticks, and "not sent", on an own bubble: 5.2:1 and 5.4:1 on it. */
+    --up-bubble-own-meta: 184 30% 32%;
+    --up-bubble-own-danger: 0 72% 42%;
     --up-bubble-other: 0 0% 100%;
     --up-pane: 0 0% 100%;
     --up-thread: 170 15% 94%;
@@ -80,6 +84,9 @@
     --up-accent-soft: 184 40% 14%;
     --up-bubble-own: 183 60% 19%;
     --up-bubble-own-foreground: 0 0% 98%;
+    /* RC-4: 6.0:1 and 4.6:1 on the dark own bubble. */
+    --up-bubble-own-meta: 183 25% 76%;
+    --up-bubble-own-danger: 0 85% 78%;
     --up-bubble-other: 190 12% 13%;
     --up-pane: 195 14% 8%;
     --up-thread: 195 18% 5%;

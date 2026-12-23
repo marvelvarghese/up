@@ -7,13 +7,16 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { Skeleton } from "@/components/ui/skeleton";
 import { tapFeedback } from "@/lib/up/native-shell";
 import { cn } from "@/lib/cn";
-import { messageSortKey, type ConversationRecord, type StoredMessage } from "@/lib/up/message-store";
+import { messageSortKey, previewOf, type ConversationRecord, type StoredMessage } from "@/lib/up/message-store";
 import { captureProblem } from "@/lib/up/media/capture-errors";
+import { senderNameColors } from "@/lib/up/a11y/contrast";
 import { hueFor, personName, type Person } from "@/lib/up/people";
 import { upPlatform } from "@/lib/up/platform";
 import { chatPanelPath } from "@/lib/up/routes";
 import { bubbleTime, layoutThread } from "@/lib/up/thread-layout";
 import { MAX_REPLY_EXCERPT_LENGTH, MAX_TEXT_LENGTH, type ReplyQuote } from "@/lib/up/wire";
+import { Announcer, useAnnouncement } from "./a11y/announcer";
+import { onThreadKeyDown } from "./a11y/thread-keys";
 import { GroupAvatar, PersonAvatar } from "./avatar";
 import { findMentions, type Mentionable } from "@/lib/up/actions/mentions";
 import { mentionablesOf, useMentionPicker } from "./actions/mention-picker";
@@ -51,6 +54,12 @@ import { Ticks } from "./ticks";
 import { UpMark } from "./up-mark";
 import { BlockedComposerBar, BlockedMessageGate } from "./safety/blocking";
 import { usePeople, useWorkspace } from "./workspace-context";
+
+/** A sender's name in its own colour, dark enough on the light bubble and light enough on the dark one (RC-4). */
+function senderNameStyle(hue: number): React.CSSProperties {
+  const colors = senderNameColors(hue);
+  return { "--sender-light": colors.light, "--sender-dark": colors.dark } as React.CSSProperties;
+}
 
 /**
  * The right pane with nothing open (design §3.1): the lock mark and one line
@@ -219,6 +228,11 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
 
   return (
     <>
+      {/* RC-4: that someone is typing is said once, politely; in a direct chat with the person's name. */}
+      <Announcer
+        text={typingText === null ? "" : isGroup || !person ? typingText : `${personName(person)} is typing…`}
+        testId="typing-announcer"
+      />
       {isGroup && conversation ? (
         <GroupConversationHeader
           conversation={conversation}
@@ -453,10 +467,15 @@ function EncryptionNotice({ href }: { href: string }) {
 /** The scrollable thread. */
 export const Thread = React.forwardRef<HTMLDivElement, { children: React.ReactNode; onScroll?: () => void }>(
   ({ children, onScroll }, ref) => (
+    // RC-4: the thread takes focus, so it scrolls from the keyboard, and the arrow keys walk its messages.
     <div
       ref={ref}
       onScroll={onScroll}
-      className="scrollbar-thin up-pattern min-h-0 flex-1 overflow-y-auto px-3 py-4 wide:px-[6%]"
+      onKeyDown={onThreadKeyDown}
+      tabIndex={0}
+      role="region"
+      aria-label="Messages. Use the up and down arrow keys to move between them."
+      className="scrollbar-thin up-pattern min-h-0 flex-1 overflow-y-auto px-3 py-4 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring wide:px-[6%]"
       data-testid="thread"
     >
       {children}
@@ -531,6 +550,26 @@ function ThreadView({
   const receiptsAsked = React.useRef(new Set<string>());
   const windowMessages = React.useRef(thread.messages);
   windowMessages.current = thread.messages;
+  const [announcement, announce] = useAnnouncement();
+  /** The message last read out. Its words do not stay in the page once it is deleted or changed, or after a few seconds. */
+  const announced = React.useRef<{ id: string; body: string | undefined } | null>(null);
+  React.useEffect(() => {
+    const said = announced.current;
+    if (!said) return;
+    const now = thread.messages.find((message) => message.id === said.id);
+    if (!now || now.body !== said.body) {
+      announced.current = null;
+      announce("");
+    }
+  }, [thread.messages, announce]);
+  React.useEffect(() => {
+    if (!announcement) return;
+    const timer = setTimeout(() => {
+      announced.current = null;
+      announce("");
+    }, 10_000);
+    return () => clearTimeout(timer);
+  }, [announcement, announce]);
   const [highlightedId, setHighlightedId] = React.useState<string | null>(null);
   const highlightTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastId = React.useRef<string | null>(null);
@@ -675,6 +714,11 @@ function ThreadView({
     // A window that was moved back grows at its end as it is read, not because a message arrived.
     if (thread.hasNewer) return;
     if (!last || last.id === previous) return;
+    // RC-4: someone else's new message is read out, wherever the thread is scrolled to.
+    if (previous !== null && !last.mine && (last.kind === "text" || last.kind === "undecryptable")) {
+      announced.current = { id: last.id, body: last.body };
+      announce(`${personName(personFor(last.senderUserId))}: ${previewOf(last, (id) => personName(personFor(id)))}`);
+    }
     if (previous === null || atBottom.current || last.mine) {
       element.scrollTop = element.scrollHeight;
       atBottom.current = true;
@@ -720,6 +764,7 @@ function ThreadView({
             <EncryptionNotice href={safetyHref} />
           </div>
         )}
+        <Announcer text={announcement} testId="message-announcer" />
         <ol
           className="flex flex-col"
           data-testid="messages"
@@ -911,12 +956,21 @@ function Bubble({
     <div className={cn("flex max-w-[min(80%,34rem)] flex-col", message.mine ? "items-end" : "items-start")}>
       <div
         className={cn(
-          "group relative w-full rounded-[18px] px-3 pb-1.5 pt-2 text-[16px] leading-[1.35] transition-shadow wide:text-[14.5px]",
+          "group relative w-full rounded-[18px] px-3 pb-1.5 pt-2 text-[16px] leading-[1.35] outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-ring wide:text-[14.5px]",
           message.mine ? "bg-up-bubble-own text-up-bubble-own-foreground" : "bg-up-bubble-other text-foreground",
           tail && (message.mine ? "rounded-tr-[6px]" : "rounded-tl-[6px]"),
           highlighted && "ring-2 ring-up-accent ring-offset-1",
         )}
         data-testid="bubble"
+        tabIndex={-1}
+        onKeyDown={(event) => {
+          // RC-4: with the message itself focused, Enter (or the menu key) opens what can be done with it.
+          if (event.target !== event.currentTarget) return;
+          if (event.key === "Enter" || event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) {
+            event.preventDefault();
+            setMenuOpen(true);
+          }
+        }}
         data-mine={message.mine ? "true" : "false"}
         data-message-id={message.id}
         data-kind={message.kind}
@@ -931,8 +985,8 @@ function Bubble({
       >
         {senderLabel && (
           <p
-            className="mb-0.5 truncate text-xs font-semibold leading-4"
-            style={{ color: `hsl(${senderLabel.hue} 55% 44%)` }}
+            className="mb-0.5 truncate text-xs font-semibold leading-4 text-[color:var(--sender-light)] dark:text-[color:var(--sender-dark)]"
+            style={senderNameStyle(senderLabel.hue)}
             data-testid="bubble-sender"
           >
             {senderLabel.name}
@@ -983,7 +1037,7 @@ function Bubble({
           </>
         )}
         {actions.overlays}
-        <span className="absolute bottom-1 right-2 flex items-center gap-0.5 text-[11px] leading-none text-muted-foreground">
+        <span className={cn("absolute bottom-1 right-2 flex items-center gap-0.5 text-[11px] leading-none", message.mine ? "text-up-bubble-own-meta" : "text-muted-foreground")}>
           {message.road === "mesh" && (
             <span title="Carried over the offline mesh" aria-label="Over the mesh" data-testid="road-mesh">
               <Radio className="h-3 w-3" aria-hidden />
@@ -997,11 +1051,11 @@ function Bubble({
             message.status &&
             !actions.deleted &&
             (message.status === "failed" ? (
-              <button type="button" onClick={() => onRetry(message.id)} aria-label="Not sent. Try again" data-testid="retry" className="text-destructive">
-                <Ticks status="failed" />
+              <button type="button" onClick={() => onRetry(message.id)} aria-label="Not sent. Try again" data-testid="retry" className="text-up-bubble-own-danger">
+                <Ticks status="failed" onOwnBubble />
               </button>
             ) : (
-              <Ticks status={message.status} />
+              <Ticks status={message.status} onOwnBubble />
             ))}
         </span>
 

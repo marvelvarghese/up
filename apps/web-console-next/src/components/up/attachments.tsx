@@ -1,7 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { FileText, Download, Loader2, AlertTriangle } from "lucide-react";
+import { FileText, Download, Loader2, AlertTriangle, X } from "lucide-react";
+import { Overlay } from "./a11y/overlay";
 import { useSession } from "@/lib/session";
 import { AttachmentCache, formatBytes, isVideo, thumbnailUrl, type AttachmentRef } from "@/lib/up/attachments";
 import { indexedDbPendingUploads, pendingUploadsDatabaseName } from "@/lib/up/media/pending-uploads";
@@ -225,14 +226,18 @@ function FileAttachment({ attachment }: { attachment: AttachmentRef }) {
 
 /** A full-screen view of an opened photo. */
 export function ImageLightbox({ url, onClose }: { url: string; onClose: () => void }) {
-  React.useEffect(() => {
-    const onKey = (event: KeyboardEvent) => event.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
   return (
-    <div role="dialog" aria-label="Photo" className="fixed inset-0 z-50 grid place-items-center bg-black/90 p-4" onClick={onClose} data-testid="image-lightbox">
+    <Overlay label="Photo" onClose={onClose} className="fixed inset-0 z-50 grid place-items-center bg-black/90 p-4 outline-none" onClick={onClose} data-testid="image-lightbox">
       <img src={url} alt="Photo" className="max-h-full max-w-full object-contain" />
-    </div>
+      <button
+        type="button"
+        aria-label="Close"
+        data-testid="lightbox-close"
+        className="absolute right-3 top-[calc(env(safe-area-inset-top)+0.75rem)] grid h-11 w-11 place-items-center rounded-full bg-black/50 text-white outline-none hover:bg-black/70 focus-visible:ring-2 focus-visible:ring-white"
+        onClick={onClose}
+      >
+        <X className="h-5 w-5" />
+      </button>
+    </Overlay>
   );
 }

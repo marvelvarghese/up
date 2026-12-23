@@ -5,8 +5,74 @@ the code departed from the README and `design.md`.
 
 | Task | State | PR |
 |---|---|---|
+| RC-4: Accessible to everyone | Built; in review | (this pull request) |
+| RC-5: Text size and chat background | Not started | |
 | RC-1: A catalogue for every string | Not started | |
 | RC-2: Hindi, Malayalam, Spanish and Arabic | Not started | |
 | RC-3: Right-to-left | Not started | |
-| RC-4: Accessible to everyone | Not started | |
-| RC-5: Text size and chat background | Not started | |
+
+## RC-4: accessible to everyone
+
+**What shipped**
+
+- `specs/epics/up-reach/design.md`, for the whole epic.
+- **Contrast on bubbles** (`lib/up/a11y/contrast.ts`, `styles/globals.css`,
+  `tailwind.config.mjs`): a sender's name in a group is written in a
+  lightness chosen for its hue and for the theme (the first that reaches
+  4.6:1 on that theme's bubble); the time and ticks on an own bubble use a
+  new `--up-bubble-own-meta` (5.2:1 light, 6.0:1 dark) and "not sent" a new
+  `--up-bubble-own-danger` (5.4:1, 4.6:1). The light theme's
+  `--muted-foreground` went from 46% to 42% lightness, which is what keeps
+  secondary text at 4.5:1 on the thread's background and on a selected row.
+- **Live regions** (`components/up/a11y/announcer.tsx`): someone else's new
+  message in the open chat is read out with its sender; "… is typing…" is
+  read out once. Own messages are not. An announcement's words leave the
+  page when its message is deleted or changed, and after ten seconds.
+- **The thread by keyboard** (`components/up/a11y/thread-keys.ts`): the
+  thread is a focusable, labelled region; Up, Down, Home and End move
+  between messages; Enter, the menu key or Shift+F10 on a message open its
+  menu.
+- **Full-screen layers on the Radix Dialog**
+  (`components/up/a11y/overlay.tsx`): the image viewer, the album viewer,
+  the profile-photo viewer, the Status viewer and the Status composer trap
+  focus, close on Escape, return focus to what opened them, and have a
+  Close button (the single-image viewer gained one).
+- **Avatars** draw their initials with CSS instead of page text, so a link
+  around an avatar no longer has text that differs from its name.
+- **The unread divider** (up-flow FL-5) stays a list item with the separator
+  inside it: a list may hold only items, which axe caught the day FL-5
+  merged.
+- **Checks**: `e2e/accessibility.spec.ts` (what the live regions say, the
+  keyboard walk, focus in and out of a layer, and axe with the WCAG 2.0 to
+  2.2 A and AA rules on a chat, Status and Settings in both themes) and
+  `src/up/reach-contrast.test.ts` (all 360 hues, both themes, from the
+  colours in `globals.css`). `@axe-core/playwright` is a new dev dependency
+  of the console's test package.
+
+**Departures**
+
+- **Order.** The README puts RC-1 first and has it write `design.md`. The
+  orchestrator reordered the epic to RC-4, RC-5, RC-1a, then RC-1b, RC-2 and
+  RC-3, to keep the string conversion out of the other lanes' way while
+  they were still adding screens. RC-4 writes `design.md`.
+- **The audit's numbers were reproduced before the fix** and are kept in
+  the unit test: 179 and 206 failing hues, 4.03 and 3.73 for times, 3.97 and
+  2.58 for "not sent".
+- **"Not sent" is held to the text ratio (4.5:1)**, not the 3:1 the
+  contract allows an icon: it is a button a person has to find.
+- **The light theme's secondary text got darker everywhere**, not only on
+  bubbles: axe found it at 4.2 to 4.3:1 on the thread's background and on a
+  selected chat row.
+- **axe's scope** is the chat list with a chat open, Status and Settings.
+  Sign-in, onboarding, the group and contact panes, Bot Studio and the
+  dialogs are not scanned yet.
+
+**Not verified**
+
+- With a real screen reader. The live regions and the dialogs were checked
+  by what is in the accessibility tree and where focus is, in Chromium;
+  nobody listened to VoiceOver, TalkBack or NVDA read them.
+- In the native apps' WebViews.
+- axe does not measure text drawn by CSS (avatar initials: white on the
+  person's colour at 42% saturation and 46% lightness) and those were not
+  measured by hand.
