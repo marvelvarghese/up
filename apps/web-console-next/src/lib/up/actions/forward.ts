@@ -59,7 +59,8 @@ export async function forwardMessages(
       for (const message of items) {
         await messenger.sendText(conversationId, message.body ?? "", {
           ...(message.attachment ? { attachment: standalone(message.attachment) } : {}),
-          extras: { forwarded: true },
+          // A place or a contact card is forwarded as what it is, not only as its text.
+          extras: { ...(message.location ? { location: message.location } : {}), ...(message.contact ? { contact: message.contact } : {}), forwarded: true },
         });
         sent++;
       }

@@ -4,9 +4,10 @@ import * as React from "react";
 import { FileText, Download, Loader2, AlertTriangle, X } from "lucide-react";
 import { Overlay } from "./a11y/overlay";
 import { useSession } from "@/lib/session";
-import { AttachmentCache, formatBytes, formatDuration, isVideo, thumbnailUrl, type AttachmentRef } from "@/lib/up/attachments";
+import { AttachmentCache, formatBytes, isVideo, thumbnailUrl, type AttachmentRef } from "@/lib/up/attachments";
 import { indexedDbPendingUploads, pendingUploadsDatabaseName } from "@/lib/up/media/pending-uploads";
 import { VideoAttachment } from "./media/video";
+import { VoiceAttachment } from "./media/voice";
 import { AttachmentGone, GONE_TEXT, asGone, isGone } from "@/lib/up/actions/gone";
 import { useMessenger } from "./messenger-provider";
 import { useWorkspace } from "./workspace-context";
@@ -188,34 +189,19 @@ export function ImageAttachment({
   );
 }
 
-/** The attachment part of a bubble: an image, a voice note player, or a file row. */
+/** The attachment part of a bubble: an image, a video, a voice note player, or a file row. */
 export function AttachmentView({ attachment, onOpenImage }: { attachment: AttachmentRef; onOpenImage?: (url: string) => void }) {
   if (attachment.kind === "image") return <ImageAttachment attachment={attachment} onOpenImage={onOpenImage} />;
   if (isVideo(attachment)) return <VideoAttachment attachment={attachment} />;
-  return <FileOrVoiceAttachment attachment={attachment} />;
+  if (attachment.kind === "voice") return <VoiceAttachment attachment={attachment} />;
+  return <FileAttachment attachment={attachment} />;
 }
 
-function FileOrVoiceAttachment({ attachment }: { attachment: AttachmentRef }) {
+function FileAttachment({ attachment }: { attachment: AttachmentRef }) {
   const state = useAttachmentUrl(attachment);
   const failed = state !== null && "error" in state;
   const gone = state !== null && "error" in state && state.gone === true;
   const url = state !== null && "url" in state ? state.url : null;
-
-  if (attachment.kind === "voice") {
-    return (
-      <div className="mb-1 flex min-w-[220px] items-center gap-2" data-testid="bubble-voice">
-        {url ? (
-          <audio controls preload="metadata" src={url} className="h-9 w-full max-w-[260px]" />
-        ) : (
-          <span className="flex items-center gap-2 text-sm text-muted-foreground">
-            {failed ? <AlertTriangle className="h-4 w-4" /> : <Loader2 className="h-4 w-4 animate-spin" />}
-            Voice message{attachment.durationMs ? ` · ${formatDuration(attachment.durationMs)}` : ""}
-            {gone && <span data-testid="attachment-gone"> · {GONE_TEXT}</span>}
-          </span>
-        )}
-      </div>
-    );
-  }
 
   const name = attachment.name ?? "File";
   return (
@@ -254,70 +240,4 @@ export function ImageLightbox({ url, onClose }: { url: string; onClose: () => vo
       </button>
     </Overlay>
   );
-}
-
-/**
- * Record a voice note with MediaRecorder. `start` asks for the microphone;
- * `stop` resolves with the recording, `cancel` throws it away.
- */
-export function useVoiceRecorder(): {
-  recording: boolean;
-  elapsedMs: number;
-  supported: boolean;
-  start: () => Promise<void>;
-  stop: () => Promise<{ blob: Blob; durationMs: number } | null>;
-  cancel: () => void;
-} {
-  const [recording, setRecording] = React.useState(false);
-  const [elapsedMs, setElapsed] = React.useState(0);
-  const recorder = React.useRef<MediaRecorder | null>(null);
-  const chunks = React.useRef<Blob[]>([]);
-  const startedAt = React.useRef(0);
-  const timer = React.useRef<ReturnType<typeof setInterval> | null>(null);
-  const supported = typeof window !== "undefined" && typeof window.MediaRecorder !== "undefined" && !!navigator.mediaDevices?.getUserMedia;
-
-  const cleanup = React.useCallback(() => {
-    if (timer.current) clearInterval(timer.current);
-    timer.current = null;
-    recorder.current?.stream.getTracks().forEach((track) => track.stop());
-    recorder.current = null;
-    setRecording(false);
-    setElapsed(0);
-  }, []);
-
-  React.useEffect(() => cleanup, [cleanup]);
-
-  const start = React.useCallback(async () => {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    const mime = ["audio/webm;codecs=opus", "audio/ogg;codecs=opus", "audio/mp4"].find((m) => MediaRecorder.isTypeSupported?.(m));
-    const next = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
-    chunks.current = [];
-    next.ondataavailable = (event) => event.data.size > 0 && chunks.current.push(event.data);
-    next.start(250);
-    recorder.current = next;
-    startedAt.current = Date.now();
-    setRecording(true);
-    timer.current = setInterval(() => setElapsed(Date.now() - startedAt.current), 250);
-  }, []);
-
-  const stop = React.useCallback(async () => {
-    const active = recorder.current;
-    if (!active) return null;
-    const durationMs = Date.now() - startedAt.current;
-    const done = new Promise<void>((resolve) => (active.onstop = () => resolve()));
-    active.stop();
-    await done;
-    const type = (active.mimeType || "audio/webm").split(";")[0]!;
-    const blob = new Blob(chunks.current, { type });
-    cleanup();
-    return blob.size > 0 ? { blob, durationMs } : null;
-  }, [cleanup]);
-
-  const cancel = React.useCallback(() => {
-    const active = recorder.current;
-    if (active && active.state !== "inactive") active.stop();
-    cleanup();
-  }, [cleanup]);
-
-  return { recording, elapsedMs, supported, start, stop, cancel };
 }

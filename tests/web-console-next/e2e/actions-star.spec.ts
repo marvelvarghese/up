@@ -45,8 +45,10 @@ test("a starred message stays on the member's side, is listed in Settings and in
   await expect(ben.page.getByTestId("bubble-starred")).toHaveCount(0);
 
   // More than a page of later messages, so the starred one scrolls out of what a fresh thread loads.
-  for (let i = 1; i <= FILLER; i++) await say(asha.page, `Later message ${i}`);
-  await expect(bubble(ben.page, `Later message ${FILLER}`)).toBeVisible({ timeout: 60_000 });
+  // The text ends in a word, not the number: a bubble's text is followed by its time, and "Later message 6"
+  // at 4:02 reads "Later message 64:02", which a search for message 64 also found (twice a day, for an hour).
+  for (let i = 1; i <= FILLER; i++) await say(asha.page, `Later message ${i} sent`);
+  await expect(bubble(ben.page, `Later message ${FILLER} sent`)).toBeVisible({ timeout: 60_000 });
   await expect(ben.page.getByTestId("bubble-starred")).toHaveCount(0);
 
   // Settings → Starred messages lists it, with who said it and in which chat.
@@ -66,7 +68,7 @@ test("a starred message stays on the member's side, is listed in Settings and in
   await expect(target.getByTestId("bubble-starred")).toBeVisible();
 
   // The chat's info lists it too; from there the same jump works with the thread already open.
-  await bubble(asha.page, `Later message ${FILLER}`).scrollIntoViewIfNeeded();
+  await bubble(asha.page, `Later message ${FILLER} sent`).scrollIntoViewIfNeeded();
   await expect(target).not.toBeInViewport();
   await asha.page.getByTestId("conversation-header").click();
   const inChat = asha.page.getByTestId("starred-in-chat").getByTestId("starred-row");
