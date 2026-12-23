@@ -374,7 +374,8 @@ them too (the record keeps one mark, not a count).
 
 ## 8. Keyboard shortcuts (FL-8)
 
-One registry (`flow/shortcuts.ts`): id, keys, label, and what it does.
+One registry (`lib/up/flow/shortcuts.ts`): id, keys, label. The keys the app
+listens for and the list a person reads are that one list.
 
 | Keys | Does |
 |---|---|
@@ -383,16 +384,37 @@ One registry (`flow/shortcuts.ts`): id, keys, label, and what it does.
 | `Ctrl/⌘ Alt N` | new chat |
 | `Alt ↓` / `Alt ↑` | next / previous chat |
 | `Ctrl/⌘ Shift M` | mute or unmute this chat |
-| `Ctrl/⌘ Shift E` | archive this chat |
-| `↑` in an empty composer | edit the last message (once AC-1 has edit; until then it is not registered) |
+| `Ctrl/⌘ Shift E` | archive or unarchive this chat |
+| `↑` in an empty message box | edit your last message |
 | `?` | show the shortcuts |
 | `Esc` | close what is open |
 
-A shortcut with no modifier (`/`, `?`) never fires while the focus is in a
-field, a text area or anything editable. The list is shown by `?` and under
-Settings → Keyboard shortcuts, from the same registry, with ⌘ on Apple
-keyboards and Ctrl elsewhere. Combinations a browser keeps for itself
-(`Ctrl N`, `Ctrl T`, `Ctrl W`) are not used.
+As built:
+
+- A shortcut with no modifier (`/`, `?`) never fires while the focus is in a
+  field, a text area or anything editable; there the key is a character.
+  `↑` means "edit" only in the message box and only while it is empty.
+- `Alt ↓` / `Alt ↑` are left to the text while the focus is in a field with
+  text in it (some systems move the caret with them); from an empty field or
+  anywhere else they change chat. They follow the chat list's own order, stop
+  at either end, and are the only shortcuts that repeat while held.
+- The modifier is ⌘ on an Apple keyboard and Ctrl elsewhere, and the list
+  shows ⌘ ⌥ ⇧ or Ctrl Alt Shift to match. Letters are matched by the key's
+  place (`event.code`), because Alt changes the character a letter types.
+- Nothing fires while an input method is composing a character.
+- Combinations a browser keeps for itself (`Ctrl N`, `Ctrl T`, `Ctrl W`) are
+  not used.
+- **Who answers:** one listener (`ShortcutsHost`, mounted by the shell) turns
+  a key into a shortcut id; whatever is on screen answers it
+  (`useShortcut`). The chat list answers search and new chat; the open chat
+  answers search-in-chat; the host answers the rest. A key nobody answers is
+  left to the browser (no chat open: mute and archive do nothing).
+- Mute by key asks for how long, as everywhere (FL-2); unmute does not ask.
+  Edit opens the actions lane's own edit dialog (AC-1) on the member's newest
+  message, if it may still be edited.
+- `Esc` is not intercepted: dialogs, menus and the two searches already
+  close on it. It is in the list so that people know.
+- The list is shown by `?` and under Settings → Keyboard shortcuts.
 
 ## What an older client does
 

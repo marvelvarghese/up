@@ -12,7 +12,7 @@ the code departed from the README and `design.md`.
 | FL-5: Where the new messages start | Merged | #101 |
 | FL-6: The web app opens with no network | Merged | #109 |
 | FL-7: Badges and sounds | Built; in review | (this pull request) |
-| FL-8: Keyboard shortcuts | Not started | |
+| FL-8: Keyboard shortcuts | Built; in review | (this pull request) |
 
 ## FL-1: chat actions by long-press and swipe
 
@@ -646,5 +646,57 @@ the code departed from the README and `design.md`.
 - The native badge on a phone: the plugin is compiled into both apps by CI,
   and nobody has looked at an icon.
 - The installed web app's icon badge on a real desktop or Android install.
+- `orun validate` and `orun plan`: the orun CLI is not installed in these
+  sessions.
+
+## FL-8: keyboard shortcuts
+
+**What shipped**
+
+- One registry of shortcuts (`lib/up/flow/shortcuts.ts`) and one listener
+  (`components/up/flow/shortcuts.tsx`, mounted by the shell): search
+  (`Ctrl/⌘ K`, `/`), search in this chat (`Ctrl/⌘ Shift F`), new chat
+  (`Ctrl/⌘ Alt N`), next and previous chat (`Alt ↓`, `Alt ↑`), mute
+  (`Ctrl/⌘ Shift M`), archive (`Ctrl/⌘ Shift E`), edit the last message
+  (`↑` in an empty message box), the list (`?`), and `Esc`.
+- The list, from the same registry, in a dialog on `?` and on a new page,
+  Settings → Keyboard shortcuts, with ⌘ ⌥ ⇧ on Apple keyboards.
+- `chat-list.tsx` answers search and new chat (a ref and two hook calls);
+  `conversation.tsx` answers search-in-chat (one hook call) and marks the
+  message box (one attribute).
+
+**Departures from the contract and the design**
+
+- `Esc` is listed but not handled by the listener: everything that opens
+  already closes on it.
+- `Alt ↓` / `Alt ↑` do not change chat while the focus is in a field with
+  text in it, so that they keep moving the caret there.
+- The Settings page is shown on phones too, where it is a list of keys for a
+  keyboard the phone may not have.
+- `Ctrl/⌘ Shift E` unarchives as well as archives, and the design said only
+  "archive".
+
+**Verified**
+
+- Unit, `tests/web-console-next/src/up/flow-shortcuts.test.ts` (17): every
+  shortcut answers to its keys with Ctrl and with ⌘; a bare key never fires
+  in a field while a modified one does; `↑` only in the empty message box;
+  Alt-arrows left to text; near-miss combinations fire nothing; nothing
+  during composition; nothing the browser keeps; no two shortcuts share
+  keys; what the list shows is what is listened for, for every entry; the
+  key names on both keyboards; who answers, newest first, and passing on.
+- Browser, `tests/web-console-next/e2e/shortcuts.spec.ts` (Chromium locally;
+  skipped in the two phone projects): each shortcut pressed in the real app
+  and its effect seen, `/` and `?` typed into the search and the message box
+  as characters, mute asking and unmute not, `↑` with text in the box doing
+  nothing, an edit made through it, archive and back, and the Settings page.
+
+**Not verified**
+
+- A real Apple keyboard: ⌘ is exercised in the unit tests and in the WebKit
+  project (which reports a Mac), not on a Mac.
+- Keyboards where `/` or `?` need AltGr or a dead key.
+- A screen reader's reading of the list (each key group has a full label;
+  nobody has listened).
 - `orun validate` and `orun plan`: the orun CLI is not installed in these
   sessions.

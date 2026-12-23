@@ -26,6 +26,7 @@ export const SETTINGS_SECTIONS = [
   { id: "workspace", label: "Workspace", hint: "People and invitations" },
   { id: "mesh", label: "Mesh", hint: "Nearby messaging with no internet" },
   { id: "appearance", label: "Appearance", hint: "Light, dark or system" },
+  { id: "shortcuts", label: "Keyboard shortcuts", hint: "Keys for the common actions" },
   { id: "about", label: "About", hint: "Version, source and licence" },
 ] as const;
 

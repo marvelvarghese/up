@@ -15,6 +15,7 @@ import { registerServiceWorker } from "@/lib/up/push";
 import { forgetWorker, offlineLinkHref, pathSegments, tellWorkerWhatLoaded } from "@/lib/up/flow/offline-shell";
 import { onPanicWipe } from "@/lib/up/panic-wipe";
 import { OutsideSignals } from "./flow/outside-signals";
+import { ShortcutsHost } from "./flow/shortcuts";
 import { useRemembered } from "./flow/use-remembered";
 import { ChatListPane } from "./chat-list";
 import { ChatPanel } from "./contact-info";
@@ -129,6 +130,7 @@ export function WorkspaceShell({ orgSlug }: { orgSlug: string }) {
             <CallProvider>
             <StatusProvider>
               <OutsideSignals />
+              <ShortcutsHost orgSlug={org.slug} />
               <Panes orgSlug={org.slug} />
               <GroupJoinGate />
             </StatusProvider>
