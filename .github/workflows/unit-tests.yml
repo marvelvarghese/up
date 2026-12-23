@@ -1,0 +1,53 @@
+name: Unit tests
+
+# Every unit-test suite in the repository (`pnpm test`: jest and vitest in
+# each package, about 3,900 tests), on every pull request and every push to
+# main, whatever files changed. The Orun test lanes verify a test package's
+# structure only when its own directory changes; they do not run its tests.
+# The suites that guard the whole fleet (tests/api-edge fleet-exposure and the
+# hardening suites, tests/config-worker deployment-config) read files across
+# apps/, so they have to run on every change, and here they do.
+#
+# Plain Actions, not an Orun lane: it deploys nothing, needs no workspace and
+# no secret, and reaches no deployed environment.
+#
+# Branch protection can require the check by its name: "Unit tests".
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: unit-tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # A fresh checkout: nothing rendered, nothing built beforehand. Turbo
+      # builds what a suite depends on, then runs every suite; one failing
+      # test fails the job, and the others still report (--continue).
+      - name: Every unit test
+        run: pnpm exec turbo run test --continue --concurrency=4
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+          # A stale cache must never stand in for a run.
+          TURBO_FORCE: "true"
