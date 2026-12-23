@@ -207,8 +207,8 @@ async function until(check: () => boolean, ms = 3000): Promise<void> {
 }
 
 describe("MS-14: the preference", () => {
-  it("defaults to: only with no connection, both radios, relaying, the background relay", () => {
-    expect(DEFAULT_MESH_PREFERENCE).toEqual({ mode: "offline", wifi: true, bluetooth: true, relay: true, backgroundRelay: true });
+  it("defaults to: whenever Up is open (as before MS-14), both radios, relaying, the background relay", () => {
+    expect(DEFAULT_MESH_PREFERENCE).toEqual({ mode: "always", wifi: true, bluetooth: true, relay: true, backgroundRelay: true });
     expect(normalizeMeshPreference(undefined)).toEqual(DEFAULT_MESH_PREFERENCE);
     // Anything malformed takes its default; what is well-formed is kept.
     expect(normalizeMeshPreference({ mode: "sometimes", wifi: "yes", bluetooth: false })).toEqual({ ...DEFAULT_MESH_PREFERENCE, bluetooth: false });
@@ -235,19 +235,19 @@ describe("MS-14: the preference", () => {
     const a = await phone(0, radio);
     await a.runtime.refresh();
     expect(a.runtime.preference()).toEqual(DEFAULT_MESH_PREFERENCE);
-    await a.runtime.setPreference({ mode: "always", bluetooth: false });
+    await a.runtime.setPreference({ mode: "offline", bluetooth: false });
     await a.runtime.refresh({ force: true });
-    expect(a.runtime.preference()).toMatchObject({ mode: "always", bluetooth: false, wifi: true });
+    expect(a.runtime.preference()).toMatchObject({ mode: "offline", bluetooth: false, wifi: true });
 
     // Sealed like everything else: nothing of it is readable in what the backend holds.
     const raw = JSON.stringify(await a.backend.get("mesh", "self"), (_k, v: unknown) => (v instanceof Uint8Array ? Buffer.from(v).toString("latin1") : v instanceof ArrayBuffer ? Buffer.from(v).toString("latin1") : v));
-    expect(raw).not.toContain("always");
+    expect(raw).not.toContain("offline");
     expect(raw).not.toContain("backgroundRelay");
 
     const again = await MessageStore.open(a.backend, "test.mesh.asha");
-    expect(again.meshState()?.preference).toMatchObject({ mode: "always", bluetooth: false });
+    expect(again.meshState()?.preference).toMatchObject({ mode: "offline", bluetooth: false });
     const reopened = await phone(0, new Radio(), { store: again });
-    expect(reopened.runtime.preference().mode).toBe("always");
+    expect(reopened.runtime.preference().mode).toBe("offline");
   });
 
   it("a store from before MS-14 (no preference in its mesh record) opens with the defaults", async () => {
@@ -390,8 +390,21 @@ describe("MS-14: MeshControl runs the mesh as the person asked", () => {
     return { ...a, t, control };
   }
 
-  it("the default: starts once Up has been without a connection for a moment, stops when it is back", async () => {
+  it("the default, as before MS-14: the mesh runs whenever Up is open, with a connection or without", async () => {
+    const { control, runtime, plugin } = await controlled();
+    control.setConnection("connecting");
+    await control.apply();
+    expect(runtime.running).toBe(true); // no waiting: it is wanted either way
+    expect(plugin.starts).toEqual([["lan", "ble"]]);
+    await control.connected();
+    expect(runtime.running).toBe(true); // online: this phone bridges and relays for people nearby
+    expect(plugin.stops).toBe(0);
+    expect(summarizeMesh(control.snapshot())).toMatchObject({ state: "on" });
+  });
+
+  it("only with no connection: starts once Up has been without a connection for a moment, stops when it is back", async () => {
     const { control, runtime, plugin, t } = await controlled();
+    await runtime.setPreference({ mode: "offline" }); // as stored from an earlier visit to the page
     control.setConnection("connecting");
     await control.apply();
     expect(runtime.running).toBe(false); // the socket may be about to open: wait
@@ -417,16 +430,18 @@ describe("MS-14: MeshControl runs the mesh as the person asked", () => {
     expect(plugin.stops).toBeGreaterThan(0);
   });
 
-  it("starts at once when the device itself says it has no network", async () => {
+  it("only with no connection: starts at once when the device itself says it has no network", async () => {
     const { control, runtime, t } = await controlled({ deviceOffline: true });
+    await runtime.setPreference({ mode: "offline" });
     control.setConnection("connecting");
     await control.apply();
     expect(t.count()).toBe(0);
     expect(runtime.running).toBe(true);
   });
 
-  it("always on: runs with a connection too; off: never runs; a change takes effect at once", async () => {
+  it("each choice is honoured, and a change takes effect at once", async () => {
     const { control, runtime, plugin, t } = await controlled();
+    await control.setPreference({ mode: "offline" });
     control.setConnection("open");
     await control.apply();
     expect(runtime.running).toBe(false);
@@ -455,9 +470,9 @@ describe("MS-14: MeshControl runs the mesh as the person asked", () => {
     expect(plugin.starts.at(-1)).toEqual(["ble"]);
   });
 
-  it("the choice is honoured at start-up: a phone set to always on starts with a connection, one set to off does not start without", async () => {
+  it("the choice is honoured at start-up: a phone set to only-with-no-connection does not start with one, one set to off does not start without", async () => {
     const first = await controlled();
-    await first.control.setPreference({ mode: "always" });
+    await first.control.setPreference({ mode: "offline" });
     await first.runtime.stop();
     first.control.dispose();
 
@@ -467,7 +482,8 @@ describe("MS-14: MeshControl runs the mesh as the person asked", () => {
     const control = new MeshControl({ runtime: again.runtime, plugin: again.plugin, platform: "android" });
     control.setConnection("open");
     await control.apply();
-    expect(again.runtime.running).toBe(true);
+    expect(again.runtime.running).toBe(false);
+    expect(again.plugin.starts).toHaveLength(0);
 
     await control.setPreference({ mode: "off" });
     await again.runtime.stop();
@@ -486,7 +502,7 @@ describe("MS-14: MeshControl runs the mesh as the person asked", () => {
     const { control, plugin } = await controlled();
     let told = 0;
     const off = control.subscribe(() => told++);
-    await control.setPreference({ mode: "always" });
+    await control.setPreference({ mode: "off" });
     expect(told).toBeGreaterThan(0);
     off();
 
@@ -512,7 +528,7 @@ describe("MS-14: MeshControl runs the mesh as the person asked", () => {
 });
 
 describe("MS-14: the words on the page", () => {
-  const base = { preference: DEFAULT_MESH_PREFERENCE, online: false };
+  const base = { preference: { ...DEFAULT_MESH_PREFERENCE, mode: "offline" as const }, online: false };
   it("names the mesh's state: on, off, not ready, standing by", () => {
     expect(summarizeMesh({ ...base, status: { state: "on", nearby: 0 } })).toMatchObject({ state: "on", detail: "No one in reach yet." });
     expect(summarizeMesh({ ...base, status: { state: "on", nearby: 2 } }).detail).toBe("2 devices in reach.");

@@ -7,8 +7,10 @@
 /**
  * When the mesh runs.
  * - `off`: never.
- * - `offline`: only while Up has no connection to the server (the default, open question MS-Q2).
- * - `always`: whenever Up is running, so this phone relays for people nearby even while it has signal.
+ * - `offline`: only while Up has no connection to the server. Saves battery, but with signal this
+ *   phone carries nothing for people nearby.
+ * - `always` (the default, as before MS-14): whenever Up is open, so a phone with signal bridges and
+ *   relays for people nearby who have none.
  */
 export type MeshMode = "off" | "offline" | "always";
 
@@ -24,7 +26,7 @@ export interface MeshPreference {
 }
 
 export const DEFAULT_MESH_PREFERENCE: MeshPreference = {
-  mode: "offline",
+  mode: "always",
   wifi: true,
   bluetooth: true,
   relay: true,

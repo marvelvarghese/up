@@ -42,7 +42,8 @@ ratchets normally from the reply on. Online first messages are unchanged.
 default only when the server is unreachable, open question MS-Q2), and a
 measured budget in MS-11.
 *Outcome:* the switch is MS-14's Mesh page, with a switch for each radio and
-for relaying too. The measurement on phones is still to do.
+for relaying too. The default stays on whenever Up is open (MS-Q2's outcome),
+so the battery saving is the person's choice, not the default. The measurement on phones is still to do.
 
 **MS-F. Group membership changes offline.** Sender-key state changes need
 fresh distribution messages to every member; offline they may arrive late or
@@ -85,8 +86,11 @@ room. That is a different product promise and would be its own epic.
 the server is unreachable, and on demand from the mesh pill when it is
 reachable. Alternative: always on, for relaying for others (better
 coverage, worse battery).
-*Outcome (MS-14):* the person chooses, in Settings → Mesh: off, only with no
-connection (the default), or always on.
+*Outcome (MS-14):* as built since MS-6 the mesh is on whenever Up is open,
+with a connection or without: that is what lets a phone with signal bridge
+and relay for neighbours who have none. That stays the default. The person
+can restrict it in Settings → Mesh: only with no connection (saves battery;
+with signal the phone carries nothing for others), or off.
 
 **MS-Q3. May a phone relay for a workspace it is not in?** *Default:* no:
 meshes are per workspace and a stranger's phone does not relay. This shrinks

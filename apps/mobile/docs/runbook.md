@@ -103,12 +103,12 @@ and `pnpm --filter @saas/mesh exec vitest run test/native-relay.test.ts`.
 Settings → Mesh, on an iPhone and on an Android phone signed in to one
 workspace. None of this has been done on a phone yet.
 
-1. Online, on the default ("Only with no connection"): the page says
-   "Standing by". Turn on airplane mode with Wi-Fi and Bluetooth back on:
-   within a few seconds it says "On", and the other phone appears by name
-   under "In reach now". Turn airplane mode off: it stands by again.
-2. "Always on": it says "On" while online. "Off": the chat list never shows
-   "Nearby mesh", with no connection either.
+1. On the default ("Whenever Up is open"): the page says "On" while online,
+   and the other phone appears by name under "In reach now".
+2. "Only with no connection", online: the page says "Standing by". Turn on
+   airplane mode with Wi-Fi and Bluetooth back on: within a few seconds it
+   says "On". Turn airplane mode off: it stands by again. "Off": the chat
+   list never shows "Nearby mesh", with no connection either.
 3. Switch Bluetooth off on the page, with the phones on no common Wi-Fi: the
    other phone leaves "In reach now". Switch it on: it comes back.
 4. Refuse Bluetooth for Up in the system's settings: the page says "Not

@@ -141,10 +141,12 @@ test.describe("in the phone app", () => {
 
     await expect(page.getByTestId("mesh-page")).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId("mesh-page")).toHaveAttribute("data-style", "android");
-    // The default: only with no connection. This phone is online, so the mesh stands by and no radio has started.
-    await expect(page.getByTestId("mesh-mode-offline")).toHaveAttribute("aria-checked", "true");
-    await expect(page.getByTestId("mesh-state")).toHaveAttribute("data-state", "standby");
-    expect(await startsOf(page)).toEqual([]);
+    // The default, as before MS-14: the mesh runs whenever Up is open, on both radios.
+    await expect(page.getByTestId("mesh-mode-always")).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByTestId("mesh-state")).toHaveAttribute("data-state", "on");
+    await expect(page.getByTestId("mesh-state")).toContainText("No one in reach yet");
+    expect(await startsOf(page)).toEqual([["lan", "ble"]]);
+    await shot(page, "mesh-settings-android-default");
 
     // Ready to go offline: a credential with its date, the keys' time, and Refresh now fetches both again.
     await expect(page.getByTestId("mesh-credential")).toContainText(/Valid until .*\(1[34] days left\)/);
@@ -154,12 +156,15 @@ test.describe("in the phone app", () => {
     await expect.poll(() => asked.credential).toBe(before.credential + 1);
     await expect.poll(() => asked.pack).toBe(before.pack + 1);
 
-    // Always on: it starts now, on both radios.
+    // Only with no connection: this phone is online, so the radios stop and the mesh stands by.
+    await page.getByTestId("mesh-mode-offline").click();
+    await expect(page.getByTestId("mesh-mode-offline")).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByTestId("mesh-state")).toHaveAttribute("data-state", "standby");
+    await expect.poll(async () => (await meshCalls(page)).filter((c) => c.method === "stop").length).toBe(1);
+    // Whenever Up is open: it starts again.
     await page.getByTestId("mesh-mode-always").click();
-    await expect(page.getByTestId("mesh-mode-always")).toHaveAttribute("aria-checked", "true");
     await expect(page.getByTestId("mesh-state")).toHaveAttribute("data-state", "on");
-    await expect(page.getByTestId("mesh-state")).toContainText("No one in reach yet");
-    expect(await startsOf(page)).toEqual([["lan", "ble"]]);
+    expect(await startsOf(page)).toEqual([["lan", "ble"], ["lan", "ble"]]);
 
     // Each radio has a switch and says what the system allows; the way to the system's settings is there.
     await expect(page.getByTestId("mesh-permission-bluetooth")).toHaveText("Bluetooth: Allowed");
@@ -167,7 +172,7 @@ test.describe("in the phone app", () => {
     await expect(page.getByTestId("mesh-wifi")).toHaveAttribute("aria-checked", "true");
     await page.getByTestId("mesh-wifi").click();
     await expect(page.getByTestId("mesh-wifi")).toHaveAttribute("aria-checked", "false");
-    await expect.poll(() => startsOf(page)).toEqual([["lan", "ble"], ["ble"]]);
+    await expect.poll(() => startsOf(page)).toEqual([["lan", "ble"], ["lan", "ble"], ["ble"]]);
     await page.getByTestId("mesh-open-system-settings").click();
     await expect.poll(async () => (await meshCalls(page)).some((c) => c.method === "openSettings")).toBe(true);
 
@@ -182,18 +187,16 @@ test.describe("in the phone app", () => {
     // Off: the radios stop.
     await page.getByTestId("mesh-mode-off").click();
     await expect(page.getByTestId("mesh-state")).toHaveAttribute("data-state", "off");
-    await expect.poll(async () => (await meshCalls(page)).some((c) => c.method === "stop")).toBe(true);
+    await expect.poll(async () => (await meshCalls(page)).filter((c) => c.method === "stop").length).toBe(2);
 
-    // The choices are kept on the device and honoured the next time Up starts.
-    await page.getByTestId("mesh-mode-always").click();
-    await expect(page.getByTestId("mesh-state")).toHaveAttribute("data-state", "on");
+    // The choices are kept on the device and honoured the next time Up starts: off stays off.
     await page.reload();
     await expect(page.getByTestId("mesh-page")).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByTestId("mesh-mode-always")).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByTestId("mesh-mode-off")).toHaveAttribute("aria-checked", "true");
     await expect(page.getByTestId("mesh-wifi")).toHaveAttribute("aria-checked", "false");
     await expect(page.getByTestId("mesh-relay-switch")).toHaveAttribute("aria-checked", "false");
-    await expect(page.getByTestId("mesh-state")).toHaveAttribute("data-state", "on");
-    expect(await startsOf(page)).toEqual([["ble"]]);
+    await expect(page.getByTestId("mesh-state")).toHaveAttribute("data-state", "off");
+    expect(await startsOf(page)).toEqual([]);
   });
 
   test("iPhone: the background relay has its switch, and a refused permission is said plainly", async ({ context, page, browserName }) => {
@@ -210,9 +213,8 @@ test.describe("in the phone app", () => {
     await expect(page.getByTestId("mesh-permission-bluetooth")).toContainText("Not allowed");
     await expect(page.getByTestId("mesh-permission-wifi")).toContainText("iOS doesn't tell apps");
 
-    await page.getByTestId("mesh-mode-always").click();
+    // On by default: the relay was given what it links with.
     await expect(page.getByTestId("mesh-state")).toHaveAttribute("data-state", "on");
-    // The relay was given what it links with.
     await expect.poll(async () => (await meshCalls(page)).filter((c) => c.method === "configureRelay").length).toBe(1);
     await expect(page.getByTestId("mesh-background-relay")).toHaveAttribute("aria-checked", "true");
     await shot(page, "mesh-settings-ios");
@@ -240,7 +242,6 @@ test.describe("in the phone app", () => {
     await expect(page.getByTestId("mesh-page")).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId("mesh-credential")).toContainText("None yet");
     await expect(page.getByTestId("mesh-pack")).toContainText("Never");
-    await page.getByTestId("mesh-mode-always").click();
     await expect(page.getByTestId("mesh-state")).toHaveAttribute("data-state", "not-ready");
     await expect(page.getByTestId("mesh-state")).toContainText("Not ready");
     await page.getByTestId("mesh-refresh").click();

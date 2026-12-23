@@ -46,9 +46,13 @@ export function summarizeMesh(s: Pick<MeshSnapshot, "status" | "preference" | "o
 }
 
 export const MESH_MODE_CHOICES: ReadonlyArray<{ id: MeshMode; label: string; detail: string }> = [
+  { id: "always", label: "Whenever Up is open", detail: "With signal too, so this phone carries messages for people nearby who have none." },
+  {
+    id: "offline",
+    label: "Only with no connection",
+    detail: "Saves battery. While this phone has signal it carries nothing for people nearby.",
+  },
   { id: "off", label: "Off", detail: "Never use the mesh." },
-  { id: "offline", label: "Only with no connection", detail: "Starts when Up can't reach the internet and stops when it can." },
-  { id: "always", label: "Always on", detail: "Stays on while you're online too, to relay for people nearby. Uses more battery." },
 ];
 
 export function describePermission(kind: "bluetooth" | "localNetwork", state: MeshPermissionState | null, platform: "ios" | "android"): { text: string; problem: boolean } {

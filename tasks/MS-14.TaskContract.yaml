@@ -16,7 +16,7 @@ spec:
     - "tasks/MS-14.TaskContract.yaml"
   doneWhen:
     - "Settings \u2192 Mesh shows its state (on, off, not ready), who is in reach by name, and on the web says the mesh works in the phone apps"
-    - "a choice of when the mesh runs: off, only when there is no connection (the default, as today), or always on to relay for others; the choice is kept on the device and honoured at start-up"
+    - "a choice of when the mesh runs: off, only when there is no connection, or whenever Up is open (the default, as today); the choice is kept on the device and honoured at start-up"
     - "switches for Wi-Fi and Bluetooth, with each permission's state and a way to the system's settings"
     - "offline readiness: until when this phone's mesh credential is valid, when the offline keys were last refreshed, and a Refresh now button"
     - "relaying: a switch, how many messages and bytes this phone holds for others, and on iPhone the background relay"

@@ -10,7 +10,7 @@ the code departed from `design.md`.
 | MS2: no internet, same room | Built and merged: credentials and packs (MS-4), the protocol (MS-5), the LAN transport and the first mesh chat (MS-6); the hotspot check on real phones is still to do | #32, #34, #35 |
 | MS3: Bluetooth and hops | Built: the Bluetooth LE transport (MS-7), relay with store-and-forward (MS-8), and the iPhone's background relay (MS-13); the phone checks (iPhone ↔ Android over Bluetooth, three phones in a line, a pocketed iPhone relaying) are still to do | #36, #37, #45 |
 | MS4: offline and online are one app | Built: one outbox, two roads and groups (MS-9), the bridge (MS-10) | #38, #39 |
-| MS-14: the Mesh page in Settings | Built: the person chooses when the mesh runs, the radios and relaying; the page was checked in a browser standing in for the native shell, not on a phone | this PR |
+| MS-14: the Mesh page in Settings | Built: the person chooses when the mesh runs (whenever Up is open stays the default), the radios and relaying; the page was checked in a browser standing in for the native shell, not on a phone | this PR |
 | MS5: ready for the stores | Built: hardening (MS-11), native push and the release workflow (MS-12). Waiting on the owner: Apple and Google developer accounts, signing secrets and push keys; then the store uploads and the push to a closed app can be checked | #40, #41 |
 
 ## MS-2: the messenger as a static, offline-first bundle
@@ -278,11 +278,15 @@ the mesh runs as the person set it.
   message store, so it never leaves the device and the server never learns
   it. An older store has no such field and opens with the defaults (tested);
   the stored format's version did not need to change.
-- **When it runs** (`lib/up/mesh/mesh-control.ts`): `offline`, the default,
-  starts the mesh once Up has had no connection for 4 seconds (at once if the
-  phone says it has no network) and stops it when the connection is back,
-  after handing the server everything it still held for others (the bridge,
-  with no 30 s wait). `always` runs whenever Up does. `off` never runs. A
+- **When it runs** (`lib/up/mesh/mesh-control.ts`): `always`, the default,
+  runs whenever Up is open, with a connection or without, exactly as the app
+  did before MS-14; that is what makes a phone with signal a bridge and a
+  relay for neighbours who have none. `offline` ("Only with no connection",
+  the battery-saving choice) starts the mesh once Up has had no connection
+  for 4 seconds (at once if the phone says it has no network) and stops it
+  when the connection is back, after handing the server everything it still
+  held for others (the bridge, with no 30 s wait); the page says that with
+  signal such a phone carries nothing for people nearby. `off` never runs. A
   change on the page takes effect at once, and the choice is read at start-up.
 - **Radios**: the plugin is started with only the radios left on
   (`start({ transports })`, which both native halves already took). A radio
@@ -331,19 +335,19 @@ the mesh runs as the person set it.
   nothing more. Still to check on phones: the permission states each system
   reports, that "Open the system's settings" lands on Up's page, that a
   switched-off radio really goes quiet, the 4-second start when a connection
-  drops, and the names of people in reach (the browser test has no second
+  drops on "Only with no connection", and the names of people in reach (the browser test has no second
   phone; names are covered by the unit tests only). `apps/mobile/docs/runbook.md`
   has the steps.
 
 ## Departures from the design
 
-- **MS-14: the mesh no longer starts whenever the app opens.** Before MS-14
-  the app joined the mesh at every start and stayed on it while online (which
-  is what open question MS-Q2 calls "always on", though its default was "only
-  when the server is unreachable"). The default is now MS-Q2's: only with no
-  connection. A phone left on the default is therefore not a bridge or a relay
-  for others while it is online; "Always on" brings that back, and the page
-  says what it costs.
+- **MS-14: the default is not open question MS-Q2's.** MS-Q2 proposed "on
+  when the server is unreachable" as the default, and the first draft of this
+  task followed it. But the app as built since MS-6 joins the mesh at every
+  start and stays on it while online, and the bridge (MS-10) depends on that:
+  a default of "only with no connection" would have switched bridging off for
+  everyone who never opens the page. The default therefore stays "whenever Up
+  is open"; "only with no connection" and "off" are the person's to choose.
 - **MS-14: on iPhone, "only with no connection" is judged while Up is on
   screen.** The page is suspended off screen, so it cannot notice a
   connection going; the background relay carries on only from a mesh that was

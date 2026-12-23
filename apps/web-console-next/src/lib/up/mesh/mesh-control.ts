@@ -4,11 +4,11 @@
  * whether Up has a connection to the server, and is what the Mesh page in
  * Settings reads and changes.
  *
+ * - `always` (the default, as before MS-14): it runs whenever Up is open.
+ * - `offline`: it starts once Up has been without a connection for a few
+ *   seconds, and stops when the connection is back, after handing the server
+ *   what it still held for others.
  * - `off`: the mesh never runs.
- * - `offline` (the default): it starts once Up has been without a connection
- *   for a few seconds, and stops when the connection is back, after handing
- *   the server what it still held for others.
- * - `always`: it runs whenever Up does.
  *
  * On an iPhone the page is suspended off screen, so "no connection" is
  * judged only while Up is on screen; the background relay carries on from
