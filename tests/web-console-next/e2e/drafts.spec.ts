@@ -3,7 +3,7 @@
 // libsignal, in-process fake server.
 import { expect, test, type Page } from "@playwright/test";
 import { ASHA, BEN, CHIARA, FakeUpNetwork } from "./fake-up-routes";
-import { isCancelledByNavigation, isCancelledPrefetch, isScreenshotNoise } from "./engine-noise";
+import { isCancelledModuleLoad, isCancelledByNavigation, isCancelledPrefetch, isScreenshotNoise } from "./engine-noise";
 
 const DESKTOP = { width: 1280, height: 800 };
 const PHONE = { width: 390, height: 844 };
@@ -15,7 +15,7 @@ function watch(page: Page): string[] {
   });
   page.on("console", (message) => {
     if (message.type() !== "error") return;
-    if (isScreenshotNoise(page, message.text()) || isCancelledPrefetch(message.text())) return;
+    if (isScreenshotNoise(page, message.text()) || isCancelledModuleLoad(message.text()) || isCancelledPrefetch(message.text())) return;
     const url = message.location().url;
     if (/\/v1\/invitations\/mine$/.test(url)) return;
     if (/\/conversations\/cnv_[0-9a-f]{32}\/messages$/.test(url) && message.text().includes("409")) return;

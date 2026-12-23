@@ -231,6 +231,13 @@ export interface MessengerDeps {
   readReceiptsEnabled?: boolean;
   /** Where sealed attachments wait for their upload (up-media MD-1). Default: memory. */
   uploads?: PendingUploads;
+  /**
+   * Whether this device can keep what it receives right now (HD-10): the
+   * code of the failure when an envelope could not be opened or stored
+   * because the key store or the database is unavailable, and null once one
+   * is stored again. Such an envelope is not acknowledged: it comes again.
+   */
+  onStorage?: (failure: string | null) => void;
 }
 
 export type MessengerEvent =
@@ -255,6 +262,24 @@ export const PREKEY_MESSAGE_TYPE = 3;
 export const MESH_CARRIED = "mesh_carried";
 /** Sending stops after this many tries in a row that the server refused with a reason (409, 502). */
 const MAX_PREPARED_TRIES = 4;
+/**
+ * The outbox gives up on an entry (HD-10) once it has waited this long, or
+ * has been put off this many times for a reason that is not the network or
+ * the server being down. A message then shows as failed, with "try again".
+ */
+const OUTBOX_DEADLINE_MS = 7 * 24 * 3_600_000;
+const OUTBOX_MAX_STALLS = 12;
+/** A pass of the outbox stops after this many conversations in a row had to wait: the road is down. */
+const OUTBOX_MAX_WAITING = 3;
+/** Even with nothing known to be due, the expiry sweep looks through the store this often. */
+const EXPIRY_FULL_SWEEP_MS = 5 * 60_000;
+
+/**
+ * Failures of the key store itself, not of one message (HD-10): the envelope
+ * was not opened, so it must not be recorded as read and lost. It stays with
+ * the server and comes again.
+ */
+const STORE_FAILURES: ReadonlySet<string> = new Set(["store_closed", "worker_failed", "storage_unavailable", "corrupt_state"]);
 
 /** The stable code of a thrown error (an API error's or a crypto error's). */
 function codeOf(error: unknown): string {
@@ -469,7 +494,34 @@ export class Messenger {
   }
 
   private emit(event: MessengerEvent): void {
+    // Every message added or changed passes here: remember the soonest expiry for the sweep (HD-10).
+    if (event.type === "messages") {
+      for (const message of event.messages) if (message.expiresAt) this.noteExpiry(message.expiresAt);
+    }
     for (const listener of [...this.listeners]) listener(event);
+  }
+
+  /** When the soonest disappearing message is due (ms); null: none; undefined: not looked yet. */
+  private nextExpiryAt: number | null | undefined = undefined;
+  private lastFullSweepAt = 0;
+
+  private noteExpiry(expiresAt: string): void {
+    const at = Date.parse(expiresAt);
+    if (!Number.isFinite(at) || this.nextExpiryAt === undefined) return;
+    if (this.nextExpiryAt === null || at < this.nextExpiryAt) this.nextExpiryAt = at;
+  }
+
+  /** The last storage failure told to `onStorage`, so it is told once. */
+  private storageFailure: string | null = null;
+
+  private reportStorage(failure: string | null): void {
+    if (failure === this.storageFailure) return;
+    this.storageFailure = failure;
+    try {
+      this.deps.onStorage?.(failure);
+    } catch {
+      /* a listener's problem */
+    }
   }
 
   get store(): MessageStore {
@@ -1220,7 +1272,28 @@ export class Messenger {
    * that fails is tried again on the next sweep, while this page lives.
    */
   async pruneExpired(): Promise<void> {
-    const removed = await this.serial(() => this.deps.store.pruneExpiredMessages(this.iso()));
+    const nowMs = this.deps.now();
+    // Nothing is due (HD-10): do not read the whole store to find that out
+    // again. A full look still happens now and then, for what another window stored.
+    const due = this.nextExpiryAt === undefined || (this.nextExpiryAt !== null && this.nextExpiryAt <= nowMs);
+    if (!due && nowMs - this.lastFullSweepAt < EXPIRY_FULL_SWEEP_MS) {
+      if (this.attachmentsToDelete.size > 0) await this.deleteExpiredAttachments();
+      return;
+    }
+    this.lastFullSweepAt = nowMs;
+    const removed = await this.serial(async () => {
+      // Set before the look, so a message stored while it runs still lowers it.
+      this.nextExpiryAt = null;
+      try {
+        const swept = await this.deps.store.sweepExpiredMessages(new Date(nowMs).toISOString());
+        if (swept.nextExpiresAt) this.noteExpiry(swept.nextExpiresAt);
+        return swept.removed;
+      } catch (error) {
+        // Not looked after all: look again next time.
+        this.nextExpiryAt = undefined;
+        throw error;
+      }
+    });
     for (const item of removed) {
       for (const id of item.ownAttachments) this.attachmentsToDelete.add(id);
     }
@@ -1703,6 +1776,8 @@ export class Messenger {
       const stored = await this.deps.store.message(messageId);
       if (!stored || !stored.mine || stored.kind !== "text" || stored.status !== "failed") return null;
       const next: StoredMessage = { ...stored, status: "pending" };
+      // The timer it was written under goes with it again (HD-10), or the others would keep it for good.
+      const ttl = stored.expiresAt ? Math.round((Date.parse(stored.expiresAt) - Date.parse(stored.sentAt)) / 1000) : 0;
       const payload: TextPayload = {
         v: 1,
         kind: "text",
@@ -1711,6 +1786,7 @@ export class Messenger {
         sentAt: stored.sentAt,
         body: stored.body ?? "",
         ...(stored.replyTo ? { replyTo: stored.replyTo } : {}),
+        ...(ttl > 0 ? { expiresInSeconds: ttl } : {}),
         ...(stored.attachment ? { attachment: stored.attachment } : {}),
         ...pickTextExtras(stored),
       };
@@ -1742,13 +1818,10 @@ export class Messenger {
   async deleteForMe(conversationId: string, messageId: string): Promise<void> {
     await this.serial(async () => {
       const conversation = this.deps.store.conversation(conversationId);
-      const changes: StoreChanges = { deleteMessages: [messageId] };
-      // An attachment still waiting to upload goes with its message (up-media MD-1): nothing is uploaded for it.
-      const waiting = this.deps.store.outbox().find((entry) => entry.id === messageId && entry.upload && !entry.upload.id);
-      if (waiting?.upload) {
-        changes.deleteOutbox = [messageId];
-        void this.uploads.delete(waiting.upload.localId).catch(() => undefined);
-      }
+      // Still waiting to be sent: deleted here means it does not go (HD-10),
+      // and an attachment that was waiting to be uploaded is not kept either.
+      const unsent = this.deps.store.outbox().find((entry) => entry.id === messageId);
+      const changes: StoreChanges = { deleteMessages: [messageId], ...(unsent ? { deleteOutbox: [messageId] } : {}) };
       if (conversation?.last?.id === messageId) {
         const [previous] = await this.deps.store.page(conversationId, null, 2).then((page) =>
           page.filter((message) => message.id !== messageId).slice(-1),
@@ -1761,6 +1834,7 @@ export class Messenger {
         ];
       }
       await this.deps.store.commit(changes);
+      if (unsent?.upload && !unsent.upload.id) await this.uploads.delete(unsent.upload.localId).catch(() => undefined);
     });
     this.emit({ type: "removed", conversationId, ids: [messageId] });
     this.emit({ type: "conversations" });
@@ -1844,37 +1918,69 @@ export class Messenger {
 
   private async drain(lane: Lane): Promise<void> {
     const done = new Set<string>();
+    // Conversations with an entry that has to wait: what is behind it there waits too, in order.
+    const waiting = new Set<string>();
     let owed = false;
+    let inARow = 0;
     for (;;) {
       if (this.stopped) return;
       const entry = this.deps.store
         .outbox()
-        .find((candidate) => !done.has(candidate.id) && laneOf(candidate) === lane);
+        .find((candidate) => !done.has(candidate.id) && laneOf(candidate) === lane && !waiting.has(candidate.conversationId));
       if (!entry) {
         if (owed) this.scheduleRetry();
         return;
       }
       done.add(entry.id);
       const outcome = await this.deliver(entry);
-      if (outcome === "later") {
-        this.scheduleRetry();
-        return;
+      if (outcome === "later" || outcome === "stalled") {
+        // One entry that cannot go now does not hold up the other conversations (HD-10)…
+        if (await this.giveUp(entry, outcome === "stalled")) continue;
+        waiting.add(entry.conversationId);
+        owed = true;
+        // …unless nothing is going anywhere: then stop asking until the pause is over.
+        if (++inARow >= OUTBOX_MAX_WAITING) {
+          this.scheduleRetry();
+          return;
+        }
+        continue;
       }
       if (outcome === "carried") {
         // The mesh has it; the server road still owes it. Do not hold up what is behind it.
         owed = true;
         continue;
       }
-      this.failures = 0;
+      inARow = 0;
+      if (!owed) this.failures = 0;
     }
+  }
+
+  /**
+   * An entry that had to wait: has it waited long enough to stop (HD-10)?
+   * Past the deadline, or put off too often for a reason of its own, it is
+   * taken out of the outbox and a message shows as failed. `stalled`: this
+   * wait was for a reason of its own, and counts.
+   */
+  private async giveUp(tried: OutboxRecord, stalled: boolean): Promise<boolean> {
+    const entry = this.deps.store.outbox().find((candidate) => candidate.id === tried.id);
+    if (!entry) return true;
+    const stalls = (entry.stalls ?? 0) + (stalled ? 1 : 0);
+    const age = this.deps.now() - Date.parse(entry.createdAt);
+    if (stalls < OUTBOX_MAX_STALLS && !(age > OUTBOX_DEADLINE_MS)) {
+      if (stalled) await this.keepQueued({ ...entry, stalls });
+      return false;
+    }
+    await this.finish([entry.id], entry, "failed");
+    return true;
   }
 
   /**
    * Try one outbox entry (receipts of one conversation travel together).
    * "done": sent, failed for good, or waiting on the member. "later": try again after a pause.
+   * "stalled": the same, for a reason that is not the road, so it counts towards giving up.
    * "carried": the mesh carried it and the server road is down: try again later, but go on to the next.
    */
-  private async deliver(first: OutboxRecord): Promise<"done" | "later" | "carried"> {
+  private async deliver(first: OutboxRecord): Promise<"done" | "later" | "stalled" | "carried"> {
     let entry = first;
     let merged: string[] = [entry.id];
     // Receipts not yet tried, for the same conversation, go as one message.
@@ -1932,7 +2038,12 @@ export class Messenger {
             if (entry.payload.kind === "text") await this.setStatus(entry, "blocked");
             return "done";
           }
-          return "later";
+          // The network or the server being down: wait as long as it takes. A refusal with a
+          // reason (the server's, or the key store's) counts against the entry.
+          const status = statusOf(error);
+          const fromApi = typeof (error as { status?: unknown } | null)?.status === "number";
+          const refused = fromApi ? status >= 400 && status < 500 && status !== 429 : codeOf(error) !== "";
+          return refused ? "stalled" : "later";
         }
         // Kept before it is sent: if the answer is lost, the same request goes again.
         entry = { ...entry, attempt, tries: entry.tries + 1 };
@@ -1981,7 +2092,7 @@ export class Messenger {
       return "done";
     }
     // The server kept refusing with reasons; pause and come back.
-    return "later";
+    return "stalled";
   }
 
   private async clearAttempt(entry: OutboxRecord): Promise<OutboxRecord> {
@@ -2358,6 +2469,11 @@ export class Messenger {
       this.incomingRoad = options.road ?? null;
       try {
         await this.receiveOne(envelope);
+        this.reportStorage(null);
+      } catch (error) {
+        // Not stored, so not acknowledged: say why, where the person can see it (HD-10).
+        this.reportStorage(codeOf(error) || "storage_failed");
+        throw error;
       } finally {
         this.incomingRoad = null;
       }
@@ -2394,6 +2510,7 @@ export class Messenger {
       }
     } catch (error) {
       const code = codeOf(error);
+      if (STORE_FAILURES.has(code)) throw error;
       if (code === "duplicate_message") {
         // Decrypted before, and nothing is held for it: it was stored, and only
         // the answer to the server was lost. Nothing new.
@@ -2406,7 +2523,8 @@ export class Messenger {
           try {
             await this.deps.crypto.trustIdentity(sender, identity);
             plaintext = await this.deps.crypto.decrypt(sender, ciphertext, envelope.id);
-          } catch {
+          } catch (again) {
+            if (STORE_FAILURES.has(codeOf(again))) throw again;
             plaintext = null;
           }
         }
@@ -2452,7 +2570,8 @@ export class Messenger {
           if (payload.conversationId !== envelope.conversationId) throw new WireError("conversation mismatch");
         }
       }
-    } catch {
+    } catch (error) {
+      if (STORE_FAILURES.has(codeOf(error))) throw error;
       return this.storeUndecryptable(envelope, current, changes);
     }
 

@@ -37,6 +37,8 @@ export function AttachmentProvider({ orgId, children }: { orgId: string; childre
       }),
     [orgId, user.id],
   );
+  // The object URLs go with the provider (HD-10): sign-out, another workspace, another account.
+  React.useEffect(() => () => cache.dispose(), [cache]);
   return <Ctx.Provider value={cache}>{children}</Ctx.Provider>;
 }
 
@@ -57,11 +59,40 @@ export function useAttachmentUrl(ref: AttachmentRef, enabled = true): State {
       (url) => live && setState({ url }),
       (error: unknown) => live && setState({ error: true, gone: isGone(error) }),
     );
+    // While this view shows it, the cache does not let it go (HD-10).
+    const release = cache.retain(ref.digest);
     return () => {
       live = false;
+      release();
     };
   }, [cache, ref, enabled]);
   return state;
+}
+
+/**
+ * Let go of the files of messages that have left the thread (deleted, or
+ * their timer ran out) while it is on screen (HD-10).
+ */
+export function useForgetRemovedAttachments(
+  conversationId: string,
+  messages: readonly { id: string; attachment?: AttachmentRef }[],
+  loading: boolean,
+): void {
+  const cache = React.useContext(Ctx);
+  const shown = React.useRef({ conversationId, attachments: new Map<string, string>() });
+  React.useEffect(() => {
+    // Another chat, or this one being read from the store again: nothing was removed.
+    if (loading) return;
+    const now = new Map<string, string>();
+    for (const message of messages) if (message.attachment) now.set(message.id, message.attachment.digest);
+    if (shown.current.conversationId === conversationId) {
+      const kept = new Set(now.values());
+      for (const [id, digest] of shown.current.attachments) {
+        if (!now.has(id) && !kept.has(digest)) cache?.forget(digest);
+      }
+    }
+    shown.current = { conversationId, attachments: now };
+  }, [cache, conversationId, messages, loading]);
 }
 
 /**

@@ -22,6 +22,8 @@ interface MessengerCtx {
   connection: ConnectionState;
   /** The message store would not open (storage refused, a broken database). */
   failed: string | null;
+  /** New messages cannot be kept right now (the key store or the database is unavailable): they stay with the server (HD-10). */
+  notSaved: string | null;
   reconnect(): void;
   /** The offline mesh, in the native app only (up-mesh MS-6); null on the web. */
   mesh: MeshStatus | null;
@@ -29,7 +31,7 @@ interface MessengerCtx {
   meshControl: MeshControl | null;
 }
 
-const Ctx = React.createContext<MessengerCtx>({ messenger: null, connection: "stopped", failed: null, reconnect: () => {}, mesh: null, meshControl: null });
+const Ctx = React.createContext<MessengerCtx>({ messenger: null, connection: "stopped", failed: null, notSaved: null, reconnect: () => {}, mesh: null, meshControl: null });
 
 export function readReceiptsPrefKey(userId: string): string {
   return `up:prefs:read-receipts:${userId}`;
@@ -80,6 +82,7 @@ export function MessengerProvider({ children }: { children: React.ReactNode }) {
   const [messenger, setMessenger] = React.useState<Messenger | null>(null);
   const [connection, setConnection] = React.useState<ConnectionState>("stopped");
   const [failed, setFailed] = React.useState<string | null>(null);
+  const [notSaved, setNotSaved] = React.useState<string | null>(null);
   const socketRef = React.useRef<MailboxSocket | null>(null);
   const meshRef = React.useRef<MeshRuntime | null>(null);
   const [mesh, setMesh] = React.useState<MeshStatus | null>(null);
@@ -108,6 +111,9 @@ export function MessengerProvider({ children }: { children: React.ReactNode }) {
         nameOf: (userId) => namesRef.current(userId),
         onPreKeyMessage: () => void session.maintainPreKeys(),
         readReceiptsEnabled: readReadReceiptsPref(user.id),
+        onStorage: (failure) => {
+          if (!cancelled) setNotSaved(failure);
+        },
         uploads: indexedDbPendingUploads(pendingUploadsDatabaseName(orgId, user.id)),
         // In the native app, the offline mesh answers when the server cannot be reached (up-mesh MS-6).
         api: meshAwareApi({
@@ -251,6 +257,7 @@ export function MessengerProvider({ children }: { children: React.ReactNode }) {
       socketRef.current = null;
       setMessenger(null);
       setConnection("stopped");
+      setNotSaved(null);
       meshRef.current = null;
       setMesh(null);
       controlRef.current?.dispose();
@@ -268,8 +275,8 @@ export function MessengerProvider({ children }: { children: React.ReactNode }) {
 
   const reconnect = React.useCallback(() => socketRef.current?.reconnectNow(), []);
   const value = React.useMemo(
-    () => ({ messenger, connection, failed, reconnect, mesh, meshControl }),
-    [messenger, connection, failed, reconnect, mesh, meshControl],
+    () => ({ messenger, connection, failed, notSaved, reconnect, mesh, meshControl }),
+    [messenger, connection, failed, notSaved, reconnect, mesh, meshControl],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

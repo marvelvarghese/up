@@ -14,7 +14,8 @@ the code departed from the epic's README.
 | HD-7 — patched web framework and dependencies | Merged | #82 |
 | HD-8 — removal from a workspace ends messaging | Merged | #89 |
 | HD-9a — retention that matches the published policy | Merged | #92 |
-| HD-9b — caps on stored keys, waiting mail and bot use | In review | — |
+| HD-9b — caps on stored keys, waiting mail and bot use | Merged | #98 |
+| HD-10 — the client keeps what it receives; phone camera and backups | In review | — |
 
 ## HD-1 — strict CSP, integrity and build provenance
 
@@ -40,8 +41,9 @@ the code departed from the epic's README.
 
   Plus `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`,
   `X-Frame-Options: DENY`, `Cross-Origin-Opener-Policy: same-origin`, and a
-  `Permissions-Policy` that allows only the microphone (voice notes), for
-  this origin.
+  `Permissions-Policy` that allows only the microphone (voice notes) and,
+  since HD-10, the camera (the scanner that links a device), for this
+  origin.
 - Build provenance: `scripts/build-hashes.mjs` runs at the end of the
   component's build (`console-artifact.mjs build`, whether it built or
   fetched a prebuilt console). It hashes every file in `.open-next/assets/`,
@@ -769,3 +771,100 @@ first time they run.
   live check is limited to: sends, sockets and the bridge still answer for
   the stage test accounts' existing sessions, and unauthenticated probes
   still get what they got.
+
+
+## HD-10 — the client keeps what it receives and sends only what was meant
+
+**Scope.** The orchestrator narrowed the task while other lanes worked in
+the same files: the outbox no longer re-writes an entry that was removed
+(up-actions AC-2 did that); search and the lock-screen items went to other
+lanes; the confirmations for removing a member and leaving a group went to
+the groups lane (GR-1); of the attachment work, only the in-memory cache is here. What is
+below is what this pull request changes.
+
+**What shipped**
+
+- **A received envelope is not lost to a local failure.** `Messenger.receive`
+  treats four failures as the device's, not the message's (`store_closed`,
+  `worker_failed`, `storage_unavailable`, `corrupt_state`, from the crypto
+  worker): the envelope is not written as "could not be decrypted", the
+  promise rejects, and the socket does not acknowledge it, so the server
+  keeps it. The messenger reports the code through a new `onStorage`
+  callback; the chat list shows "New messages can't be saved on this device
+  right now. They are not lost: they arrive once it can." with a Reload
+  button, and clears it when an envelope is stored again.
+- **Deleted before it went means not sent.** `deleteForMe` removes the
+  message's outbox entry in the same commit, and the ciphertext of an
+  attachment that was still waiting to upload.
+- **The outbox does not stall behind one entry.** A pass goes on to other
+  conversations when an entry has to wait; entries behind it in the same
+  conversation wait with it, so order holds; after three conversations in a
+  row had to wait, the pass stops until the retry timer. An entry is given
+  up (the message shows "failed", with try again) once it is 7 days old, or
+  after 12 waits that were not the network or the server being down (a
+  refusal with a reason from the server or the key store). Being offline
+  does not count.
+- **The expiry sweep reads the store only when something is due.** The
+  5-second timer stays; `pruneExpired` remembers when the soonest
+  disappearing message is due (learned from the last look, and from every
+  message that passes through the messenger) and returns at once before
+  then. It still looks every 5 minutes, for what another window stored.
+- **Opened attachments are bounded.** `AttachmentCache` holds at most 120
+  entries and 192 MiB, least recently used first out, never one a view is
+  showing. Object URLs are revoked on eviction, when the message leaves the
+  thread (deleted, or its timer ran out) and when the provider unmounts.
+- **A message sent again keeps its timer**: `retry` puts the disappearing
+  time back in the payload.
+- **The composer** refuses a message past 16,000 characters with the
+  count, keeps the text, and shows a send that failed (the text goes back in
+  the box). In a bot chat, Enter that confirms an input method's suggestion
+  no longer sends.
+- **The phone app and the camera.** Android declares `CAMERA` (not
+  required to install); Capacitor's WebView client asks for it the first
+  time the page does and grants or denies the page accordingly. iOS has
+  `NSCameraUsageDescription`, `NSPhotoLibraryUsageDescription` and
+  `NSPhotoLibraryAddUsageDescription`. The native microphone entries
+  (`RECORD_AUDIO`, `NSMicrophoneUsageDescription`) are the calls lane's
+  (CL-2), which needs them for calls as well as voice messages; until that
+  merges a voice message cannot be recorded in the phone app, as before.
+  The web page's `Permissions-Policy` is now `camera=(self)`, which the
+  device-linking scanner needs. When the microphone or camera cannot be
+  used, the message says which case it is and where to allow it on that
+  platform (`lib/up/media/capture-errors.ts`).
+- **Android backups.** `allowBackup` is false, with `fullBackupContent`
+  (Android 11 and earlier) and `dataExtractionRules` (12 and later)
+  excluding every domain from cloud backup and device-to-device transfer.
+
+- **One WebKit-only test noise is named and ignored.** When a test
+  navigates away while the crypto module's WebAssembly is still being
+  fetched, WebKit logs the cancelled fetch as a console error; the other
+  engines cancel silently. `e2e/engine-noise.ts` ignores that message for
+  that one file's URL (`isCancelledModuleLoad`), in every spec's console
+  check. It is not an ordering problem in the page: the fetch belongs to a
+  page that is going away.
+
+**Departures**
+
+- The outbox's deadline and count are this change's choice (7 days, 12
+  refusals); the task asked for "bounded tries or a deadline" and named no
+  numbers. A message the mesh carried is not subject to them: it is not
+  waiting, it is owed to the server.
+- An envelope that met a store failure is retried on the next connection,
+  as before, not on a timer of its own: while the socket stays open and the
+  store stays broken, nothing changes except that the person is told.
+- The attachment cache's bound means a long scroll through media downloads
+  and decrypts again what it let go; the downloads are of ciphertext the
+  browser's HTTP cache may still hold.
+- `components/up/attachments.tsx` gains two small pieces (the hook retains
+  what it shows; a hook that forgets what left the thread) and
+  `conversation.tsx` one line to call it. Nothing else there was reshaped.
+
+**Not verified**
+
+- The native builds compile in CI ("Android debug APK", "iOS simulator
+  app"); nobody has run them on a phone in this session. That the system
+  prompt for the microphone and camera appears, that a voice message
+  records in the Android WebView and in WKWebView, and that a restored
+  Android phone comes up with no Up data are for the owner's devices.
+- The storage notice was exercised by making the fake key store fail, not
+  by a browser evicting or locking a real database.

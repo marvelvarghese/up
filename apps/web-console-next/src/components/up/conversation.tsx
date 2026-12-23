@@ -8,16 +8,18 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { tapFeedback } from "@/lib/up/native-shell";
 import { cn } from "@/lib/cn";
 import type { ConversationRecord, StoredMessage } from "@/lib/up/message-store";
+import { captureProblem } from "@/lib/up/media/capture-errors";
 import { hueFor, personName, type Person } from "@/lib/up/people";
+import { upPlatform } from "@/lib/up/platform";
 import { chatPanelPath } from "@/lib/up/routes";
 import { bubbleTime, layoutThread } from "@/lib/up/thread-layout";
-import { MAX_REPLY_EXCERPT_LENGTH, type ReplyQuote } from "@/lib/up/wire";
+import { MAX_REPLY_EXCERPT_LENGTH, MAX_TEXT_LENGTH, type ReplyQuote } from "@/lib/up/wire";
 import { GroupAvatar, PersonAvatar } from "./avatar";
 import { useMessageActions } from "./actions/message-actions";
 import { useOpenAtMessage } from "./actions/open-at";
 import { SelectableRow, SelectionProvider } from "./actions/selection";
 import { useDraft } from "./flow/use-draft";
-import { AttachmentView, ImageLightbox, useAttachmentCache, useVoiceRecorder } from "./attachments";
+import { AttachmentView, ImageLightbox, useAttachmentCache, useForgetRemovedAttachments, useVoiceRecorder } from "./attachments";
 import { attachmentLabel, cleanMime, formatDuration } from "@/lib/up/attachments";
 import { albumCaptions, collapseAlbums, type AlbumThreadItem } from "@/lib/up/media/albums";
 import type { AttachInput } from "@/lib/up/media/prepare";
@@ -254,7 +256,8 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
                   const quote = replyTo;
                   setReplyTo(null);
                   void messenger.sendTyping(conversation.id, "stopped");
-                  void messenger.sendText(conversation.id, text, quote ? { replyTo: quote } : undefined).catch(() => undefined);
+                  // The composer shows what went wrong and gives the text back (HD-10).
+                  return messenger.sendText(conversation.id, text, quote ? { replyTo: quote } : undefined).then(() => undefined);
                 },
                 onAttach: async (file: AttachInput, caption?: string) => {
                   const quote = replyTo;
@@ -454,6 +457,7 @@ function ThreadView({
 }) {
   const { messenger } = useMessenger();
   const thread = useThread(conversation.id);
+  useForgetRemovedAttachments(conversation.id, thread.messages, thread.loading);
   const isGroup = conversation.kind === "group";
   const ref = React.useRef<HTMLDivElement>(null);
   const atBottom = React.useRef(true);
@@ -937,7 +941,7 @@ export function Composer({
   /** up-flow FL-3: the chat's draft, and where every change of the text goes. */
   initialText?: string;
   onTextChange?: (text: string) => void;
-  onSend?: (text: string) => void;
+  onSend?: (text: string) => void | Promise<void>;
   onAttach?: (file: AttachInput, caption?: string) => Promise<void>;
   onTyping?: (action: "started" | "stopped") => void;
   replyTo?: { quote: ReplyQuote; senderName: string } | null;
@@ -1040,7 +1044,21 @@ export function Composer({
   const send = () => {
     const value = text.trim();
     if (!value || !onSend) return;
-    onSend(value);
+    // Too long to send (HD-10): say so and keep the text, instead of dropping it.
+    if (value.length > MAX_TEXT_LENGTH) {
+      setAttachError(
+        `A message can be at most ${MAX_TEXT_LENGTH.toLocaleString("en-US")} characters. This one has ${value.length.toLocaleString("en-US")}.`,
+      );
+      return;
+    }
+    setAttachError(null);
+    void Promise.resolve()
+      .then(() => onSend(value))
+      .catch((error: unknown) => {
+        // Not stored, so not sent: the text goes back in the box unless something new was typed.
+        setAttachError(error instanceof Error && error.message ? error.message : "Couldn't send that message.");
+        setText((current) => (current === "" ? value : current));
+      });
     tapFeedback();
     setText("");
     setPicker(false);
@@ -1215,7 +1233,7 @@ export function Composer({
           disabled={sending}
           onClick={() => {
             if (voice.recording) void finishVoice();
-            else void voice.start().catch(() => setAttachError("Up can't use the microphone. Allow it in the browser's site settings."));
+            else void voice.start().catch((error: unknown) => setAttachError(captureProblem("microphone", error, upPlatform())));
           }}
           className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-up-accent text-up-accent-foreground wide:h-10 wide:w-10 outline-none transition-transform focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 active:scale-95 disabled:opacity-50"
         >

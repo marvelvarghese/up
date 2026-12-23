@@ -288,6 +288,10 @@ export interface TestDevice {
 let seed = 1;
 let clock = Date.parse("2026-12-10T10:00:00.000Z");
 export const tick = () => (clock += 1000);
+/** Move every test device's clock on. */
+export const advance = (ms: number) => (clock += ms);
+/** The test devices' clock, without moving it. */
+export const clockNow = () => clock;
 
 const live: TestDevice[] = [];
 
@@ -302,7 +306,7 @@ export function stopAll(): void {
 export async function addDevice(
   server: FakeUpServer,
   userId: string,
-  options: { connect?: boolean; sameIdentityAs?: TestDevice; uploads?: PendingUploads } = {},
+  options: { connect?: boolean; sameIdentityAs?: TestDevice; uploads?: PendingUploads; onStorage?: (failure: string | null) => void } = {},
 ): Promise<TestDevice> {
   const crypto = new FakeCrypto(userId, 1, seed++);
   if (options.sameIdentityAs) crypto.info.identityKey.set(options.sameIdentityAs.crypto.info.identityKey);
@@ -348,6 +352,7 @@ export async function addDevice(
     },
     retryDelayMs: () => 5,
     ...(options.uploads ? { uploads: options.uploads } : {}),
+    ...(options.onStorage ? { onStorage: options.onStorage } : {}),
   });
   live.push(device);
   if (options.connect !== false) connect(server, device);
