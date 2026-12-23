@@ -74,7 +74,7 @@ export function ChatListPane({ activeChatId, activeBot = null }: { activeChatId:
   const router = useRouter();
   const people = usePeople(org.id);
   const conversations = useConversations();
-  const { messenger, connection, reconnect, failed, mesh } = useMessenger();
+  const { messenger, connection, reconnect, failed, notSaved, mesh } = useMessenger();
   const [query, setQuery] = React.useState("");
   const [filter, setFilter] = React.useState<ChatFilter>("all");
   const [showArchived, setShowArchived] = React.useState(false);
@@ -239,6 +239,14 @@ export function ChatListPane({ activeChatId, activeBot = null }: { activeChatId:
       {failed && (
         <div className="mx-3 mb-2 rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive" data-testid="messages-unavailable" role="alert">
           Your messages could not be opened in this browser: {failed}
+        </div>
+      )}
+      {notSaved && !failed && (
+        <div className="mx-3 mb-2 flex items-center gap-2 rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive" data-testid="messages-not-saved" role="alert">
+          <span className="flex-1">New messages can&apos;t be saved on this device right now. They are not lost: they arrive once it can.</span>
+          <Button size="sm" variant="outline" className="h-7" onClick={() => window.location.reload()}>
+            Reload
+          </Button>
         </div>
       )}
 
