@@ -1,0 +1,28 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: RC-4
+  title: "Accessible to everyone"
+spec:
+  goal: "Up meets WCAG 2.2 AA on its main screens."
+  affects:
+    - "apps/web-console-next/**"
+    - "apps/mobile/**"
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "pnpm-lock.yaml"
+    - "apps/api-edge/**"
+    - "apps/messaging-worker/**"
+    - "packages/db/**"
+    - "apps/bot-studio/**"
+    - "apps/identity-worker/**"
+    - "apps/notifications-worker/**"
+    - "specs/epics/up-reach/**"
+    - "tasks/RC-4.TaskContract.yaml"
+  doneWhen:
+    - "sender names, times and status icons on bubbles meet 4.5:1 (3:1 for icons) in both themes"
+    - "new messages and typing are announced through a polite live region; the message list is navigable by keyboard"
+    - "the image viewer, Status viewer and composer overlays trap and restore focus and have a close button"
+    - "an automated axe check runs on the main screens in CI"
+  gates: []

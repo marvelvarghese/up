@@ -1,0 +1,23 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: GR-2
+  title: "Groups where only admins post"
+spec:
+  goal: "Admins can limit who may send messages and who may change the group's details."
+  affects:
+    - "apps/web-console-next/**"
+    - "apps/mobile/**"
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "pnpm-lock.yaml"
+    - "apps/api-edge/**"
+    - "apps/messaging-worker/**"
+    - "packages/db/**"
+    - "specs/epics/up-groups/**"
+    - "tasks/GR-2.TaskContract.yaml"
+  doneWhen:
+    - "group settings: who can send messages (everyone or admins) and who can edit the name, photo and description (everyone or admins)"
+    - "every client refuses a message or change that breaks the setting, so a modified client cannot post; the composer explains why it is closed"
+  gates: []

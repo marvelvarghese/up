@@ -1,0 +1,28 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: SF-5
+  title: "Know when a device changes"
+spec:
+  goal: "A chat tells you when the other person adds a device or their security code changes, in groups too."
+  affects:
+    - "apps/web-console-next/**"
+    - "apps/mobile/**"
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "pnpm-lock.yaml"
+    - "apps/api-edge/**"
+    - "apps/messaging-worker/**"
+    - "packages/db/**"
+    - "apps/admin-worker/**"
+    - "apps/membership-worker/**"
+    - "apps/bots-worker/**"
+    - "apps/policy-worker/**"
+    - "packages/policy-engine/**"
+    - "specs/epics/up-safety/**"
+    - "tasks/SF-5.TaskContract.yaml"
+  doneWhen:
+    - "a direct chat shows a notice when the other person links a new device"
+    - "a group shows the security-code-changed notice for a member in the group itself, not only in a direct chat with them"
+  gates: []

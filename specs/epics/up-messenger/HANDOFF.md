@@ -15,11 +15,7 @@ Up is an end-to-end encrypted messenger for closed groups: libsignal compiled to
 
 ## Order of work
 
-1. Finish UP7 if its pull requests are still open (UP-10, UP-11).
-2. UP4: UP-13 groups, then UP-14 device linking (they touch the same send path; do not run them in parallel).
-3. UP5: UP-16 push (no owner input needed for the code; the VAPID secret is the owner's), UP-15 attachments (needs an R2-scoped Cloudflare token from the owner, or the documented fallback).
-4. UP6: UP-17, then UP-18.
-5. HD-1 … HD-4, then LN-* as the owner provides what each needs.
+Everything in the list this section used to hold (UP4 to UP7, HD-1 to HD-4, LN-3 and LN-4, and the later epics up-mesh, up-phone, up-bots and up-backup) is merged and deployed. Work from 2026-12-23 on follows [the build-out programme](../PROGRAM.md): which epics exist, the order, and the rules for several sessions working at once. LN-1 and LN-2 still wait for the owner.
 
 ## Landing a task (every rule is checked)
 

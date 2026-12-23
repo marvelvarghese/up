@@ -1,0 +1,25 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: FL-1
+  title: "Chat actions by long-press and swipe"
+spec:
+  goal: "On a phone, a long-press or a swipe on a chat row offers pin, mute, archive, mark as unread and delete."
+  affects:
+    - "apps/web-console-next/**"
+    - "apps/mobile/**"
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "pnpm-lock.yaml"
+    - "apps/api-edge/**"
+    - "apps/messaging-worker/**"
+    - "packages/db/**"
+    - "specs/epics/up-flow/**"
+    - "tasks/FL-1.TaskContract.yaml"
+  doneWhen:
+    - "long-press on a chat row opens its actions on touch devices; the hover button no longer takes taps on phones"
+    - "swiping a row offers archive (and on the other side pin or mute), drawn as each platform draws it"
+    - "\"Mark as unread\" and \"Delete chat\" (this device and its linked devices, with a confirmation) exist beside pin, mute and archive"
+    - "the same actions are in contact info and group info; a browser test covers the touch path at 390 px"
+  gates: []

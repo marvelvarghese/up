@@ -1,0 +1,23 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: CL-4
+  title: "Calls that ring when Up is closed"
+spec:
+  goal: "The phone rings for a call when the app is not open."
+  affects:
+    - "apps/web-console-next/**"
+    - "apps/mobile/**"
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "pnpm-lock.yaml"
+    - "apps/api-edge/**"
+    - "apps/messaging-worker/**"
+    - "packages/db/**"
+    - "specs/epics/up-calls/**"
+    - "tasks/CL-4.TaskContract.yaml"
+  doneWhen:
+    - "the native apps use the platform's call screen (CallKit on iOS, the telecom framework on Android) and a call push; the web shows a notification with accept and decline"
+    - "built to be inert without the owner's push keys, with the steps to finish in the mobile runbook"
+  gates: []

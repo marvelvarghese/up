@@ -1,0 +1,23 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: AC-9
+  title: "Ask for a message again"
+spec:
+  goal: "A message that could not be decrypted can be asked for again instead of staying unreadable."
+  affects:
+    - "apps/web-console-next/**"
+    - "apps/mobile/**"
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "pnpm-lock.yaml"
+    - "apps/api-edge/**"
+    - "apps/messaging-worker/**"
+    - "packages/db/**"
+    - "specs/epics/up-actions/**"
+    - "tasks/AC-9.TaskContract.yaml"
+  doneWhen:
+    - "an undecryptable message offers \"Ask to send again\"; the sender's device, if it still has the message, sends it again in a fresh session, and the placeholder is replaced"
+    - "the request is rate-limited per chat and never reveals content to the server"
+  gates: []

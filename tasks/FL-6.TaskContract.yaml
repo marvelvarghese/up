@@ -1,0 +1,24 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: FL-6
+  title: "The web app opens with no network"
+spec:
+  goal: "The installed web app and a browser tab open offline and show the chats that are on the device."
+  affects:
+    - "apps/web-console-next/**"
+    - "apps/mobile/**"
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "pnpm-lock.yaml"
+    - "apps/api-edge/**"
+    - "apps/messaging-worker/**"
+    - "packages/db/**"
+    - "specs/epics/up-flow/**"
+    - "tasks/FL-6.TaskContract.yaml"
+  doneWhen:
+    - "with no network, the web app opens to the chat list, shows stored chats and queues new messages for sending"
+    - "the service worker caches only the app's own files, is replaced by each new build, and the CSP, nonce and build-hash tests still pass"
+    - "an e2e test loads the app, goes offline, reloads and reads a chat"
+  gates: []

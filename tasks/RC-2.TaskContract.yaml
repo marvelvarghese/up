@@ -1,0 +1,26 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: RC-2
+  title: "Hindi, Malayalam, Spanish and Arabic"
+spec:
+  goal: "Up can be used in five languages, chosen from Settings or the device."
+  affects:
+    - "apps/web-console-next/**"
+    - "apps/mobile/**"
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "pnpm-lock.yaml"
+    - "apps/api-edge/**"
+    - "apps/messaging-worker/**"
+    - "packages/db/**"
+    - "apps/bot-studio/**"
+    - "apps/identity-worker/**"
+    - "apps/notifications-worker/**"
+    - "specs/epics/up-reach/**"
+    - "tasks/RC-2.TaskContract.yaml"
+  doneWhen:
+    - "complete catalogues for hi, ml, es and ar; a test fails when a key is missing in any of them"
+    - "Settings \u2192 Language; the choice is remembered per device and applied without a reload"
+  gates: []

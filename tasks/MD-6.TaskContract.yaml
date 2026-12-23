@@ -1,0 +1,24 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: MD-6
+  title: "Media, links and files of a chat; storage and downloads"
+spec:
+  goal: "Each chat has a media view, and Settings shows what Up stores on the device and controls what downloads on its own."
+  affects:
+    - "apps/web-console-next/**"
+    - "apps/mobile/**"
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "pnpm-lock.yaml"
+    - "apps/api-edge/**"
+    - "apps/messaging-worker/**"
+    - "packages/db/**"
+    - "specs/epics/up-media/**"
+    - "tasks/MD-6.TaskContract.yaml"
+  doneWhen:
+    - "contact info and group info open \"Media, links and files\" for that chat"
+    - "Settings \u2192 Storage shows the space used on this device by chat, and can clear a chat's downloaded media"
+    - "Settings \u2192 Storage has auto-download choices for photos, voice, video and files (always, on Wi-Fi only, never)"
+  gates: []

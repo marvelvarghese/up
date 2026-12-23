@@ -1,0 +1,22 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: BT-9
+  title: "Bots: typing, and answers to button presses"
+spec:
+  goal: "A bot's \"typing\u2026\" and its answer to a button press are shown to the person."
+  affects:
+    - "apps/web-console-next/**"
+    - "apps/bots-worker/**"
+    - "apps/api-edge/**"
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "packages/db/**"
+    - "tests/**"
+    - "specs/epics/up-bots/**"
+    - "pnpm-lock.yaml"
+    - "tasks/BT-9.TaskContract.yaml"
+  doneWhen:
+    - "sendChatAction shows \"typing\u2026\" in the bot chat until the bot's message arrives or 5 seconds pass; an AI bot shows it while it thinks"
+    - "answerCallbackQuery's text appears as a brief notice, or as a dialog when show_alert is set"
+  gates: []

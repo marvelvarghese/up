@@ -1,0 +1,29 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: SF-1
+  title: "Block a person"
+spec:
+  goal: "A member can block another member: no messages, no Status, no calls from them."
+  affects:
+    - "apps/web-console-next/**"
+    - "apps/mobile/**"
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "pnpm-lock.yaml"
+    - "apps/api-edge/**"
+    - "apps/messaging-worker/**"
+    - "packages/db/**"
+    - "apps/admin-worker/**"
+    - "apps/membership-worker/**"
+    - "apps/bots-worker/**"
+    - "apps/policy-worker/**"
+    - "packages/policy-engine/**"
+    - "specs/epics/up-safety/**"
+    - "tasks/SF-1.TaskContract.yaml"
+  doneWhen:
+    - "contact info offers Block and Unblock; Settings \u2192 Privacy lists blocked people"
+    - "a blocked person's direct messages and Status never reach the blocker's devices, and in shared groups their messages are collapsed; the server refuses their direct sends without saying why"
+    - "the route is in the authorization and edge route tables, the retention page and the privacy policy"
+  gates: []

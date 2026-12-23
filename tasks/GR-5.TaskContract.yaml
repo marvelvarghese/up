@@ -1,0 +1,23 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: GR-5
+  title: "Choose who sees your Status"
+spec:
+  goal: "A Status can go to everyone, everyone except some people, or only some people."
+  affects:
+    - "apps/web-console-next/**"
+    - "apps/mobile/**"
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "pnpm-lock.yaml"
+    - "apps/api-edge/**"
+    - "apps/messaging-worker/**"
+    - "packages/db/**"
+    - "specs/epics/up-groups/**"
+    - "tasks/GR-5.TaskContract.yaml"
+  doneWhen:
+    - "Status privacy offers the three audiences and remembers the choice; the Status key is sent only to the chosen people's devices"
+    - "someone outside the audience cannot decrypt the Status even if they obtain its ciphertext (a test shows it)"
+  gates: []
