@@ -21,10 +21,30 @@ export async function giveMicrophone(context: BrowserContext, browserName: strin
     if (typeof Real === "function") {
       const made: RTCPeerConnection[] = [];
       marked.__upTestConnections = made;
+      // WebKit hides a device's address behind a one-time `.local` name unless a real microphone or camera is
+      // open, which the stand-in is not. Whether the other page can then resolve that name depends on the
+      // machine's mDNS (none in a container; slow on a busy runner), so the name is put back to an address as
+      // it arrives: this machine's own, since both pages are on it. A person's Safari, with a real microphone
+      // open, sends its address itself.
+      const named = /[0-9a-f-]{36}\.local/gi;
+      const plain = (text: string) => (webkit ? text.replace(named, "127.0.0.1") : text);
       window.RTCPeerConnection = class extends Real {
         constructor(configuration?: RTCConfiguration) {
           super(configuration);
           made.push(this);
+        }
+        addIceCandidate(candidate?: RTCIceCandidateInit | null): Promise<void> {
+          if (!candidate?.candidate) return super.addIceCandidate(candidate);
+          // Written out: an RTCIceCandidate's fields are not its own properties, so a spread would lose them.
+          return super.addIceCandidate({
+            candidate: plain(candidate.candidate),
+            sdpMid: candidate.sdpMid ?? null,
+            sdpMLineIndex: candidate.sdpMLineIndex ?? null,
+            usernameFragment: candidate.usernameFragment ?? null,
+          });
+        }
+        setRemoteDescription(description: RTCSessionDescriptionInit): Promise<void> {
+          return super.setRemoteDescription(description.sdp ? { type: description.type, sdp: plain(description.sdp) } : description);
         }
       };
     }

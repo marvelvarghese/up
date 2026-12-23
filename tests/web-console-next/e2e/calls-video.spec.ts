@@ -44,7 +44,11 @@ async function mayConnect(page: Page, browserName: string): Promise<void> {
 
 test("the pages allow the camera to Up itself and to nothing else", async ({ request }) => {
   const response = await request.get("/login");
-  expect(response.headers()["permissions-policy"]).toBe("camera=(self), geolocation=(), microphone=(self), payment=(), usb=()");
+  const directives = (response.headers()["permissions-policy"] ?? "").split(",").map((directive) => directive.trim());
+  expect(directives).toContain("camera=(self)");
+  expect(directives).toContain("microphone=(self)");
+  // Whatever else the policy names (other tasks own those lines), nothing is allowed to anyone but Up itself.
+  for (const directive of directives) expect(directive).toMatch(/^[a-z-]+=\((self)?\)$/);
 });
 
 test("a video call: each side sees the other's picture filling the call screen and its own in a corner; the camera turns off and on; the thread keeps a video call", async ({ browser, browserName }) => {

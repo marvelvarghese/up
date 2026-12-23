@@ -374,8 +374,12 @@ describe("CL-3: the camera is allowed to Up itself, and the apps say it is used 
   const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
   const read = (path: string) => readFileSync(resolve(root, path), "utf8");
 
-  it("the web's Permissions-Policy allows the camera and the microphone to this origin only, and nothing else new", () => {
-    expect(SECURITY_HEADERS["Permissions-Policy"]).toBe("camera=(self), geolocation=(), microphone=(self), payment=(), usb=()");
+  it("the web's Permissions-Policy allows the camera and the microphone to this origin only, and nothing to anyone else", () => {
+    const directives = SECURITY_HEADERS["Permissions-Policy"]!.split(",").map((directive) => directive.trim());
+    expect(directives).toContain("camera=(self)");
+    expect(directives).toContain("microphone=(self)");
+    // Whatever else the policy names (other tasks own those lines), nothing is allowed to anyone but Up itself.
+    for (const directive of directives) expect(directive).toMatch(/^[a-z-]+=\((self)?\)$/);
   });
 
   it("of the media code, only the calls' layer opens a live camera (attachments use the system's picker)", () => {

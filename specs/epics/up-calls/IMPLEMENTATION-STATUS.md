@@ -316,14 +316,30 @@ behind sign-in and was not looked at live (no account was created or used).
 
 ### WebKit
 
-In CI WebKit does connect calls (the runners resolve the `.local` names
-WebKit puts in its candidates; a machine with no mDNS responder cannot, and
-the connecting tests skip there with that reason). The first CI run of this
-task found a picture frozen on its first frame in WebKit; reproduced locally
-with a responder installed, in about half the runs. The app now re-attaches
-a live picture that has stopped (design §9.4); with that, 18 of 18 runs of
-the video spec passed on WebKit locally. Whether a real Safari freezes the
-same way is not known; the watch costs nothing where it does not.
+- **Connecting.** WebKit hides a device's address behind a one-time `.local`
+  name unless a real microphone or camera is open; the tests' stand-in is
+  not one. Whether the other page could resolve that name depended on the
+  machine's mDNS: never in a container (the connecting tests skipped there),
+  usually on a CI runner, and once not within the 30 seconds a call has to
+  connect (`calls-voice.spec.ts:45` on another task's pull request ended
+  `failed`). The test harness now puts such a name back to the machine's own
+  address as it arrives (`e2e/calls-helpers.ts`), so WebKit's connecting
+  tests run everywhere and depend on no mDNS. The app is not involved: a
+  person's Safari with a real microphone open sends its address itself.
+  The measured gate (`canCarryMedia`) stays, and no test is skipped by
+  browser name.
+- **A picture that stops.** The first CI run found a picture frozen on its
+  first frame in WebKit: about half the runs, either side, one's own picture
+  or the other's, while the same camera played in the other element. Its
+  pixels were measured as constant, so it is a real freeze. Why WebKit's
+  media pipeline stalls that element is not known. The app now re-attaches a
+  live picture that has shown no new frame for 3 seconds (design §9.4). What
+  a person would see if a real Safari did the same: the first frame held
+  still for up to 3 seconds, a flicker as the picture is attached again,
+  then the live picture; sound is unaffected. Whether a real Safari freezes
+  this way at all is not known.
+- With both: the voice and video specs passed 36 of 36 on Firefox, WebKit
+  and the phone-sized WebKit locally (two repeats), none skipped.
 
 ### Not verified
 
