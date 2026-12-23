@@ -113,3 +113,24 @@ test("SF-3: both native halves of the lock plugin exist, are registered, and ask
   const javaAvailable = java.slice(java.indexOf("public void available("), java.indexOf("public void authenticate("));
   assert.doesNotMatch(javaAvailable, /BiometricPrompt|createConfirmDeviceCredentialIntent/);
 });
+
+test("SF-4: screen security is on by default on both platforms, kept natively, and applied without waiting for the page", () => {
+  const swift = read("ios/App/App/UpLockPlugin.swift");
+  const java = read("android/app/src/main/java/com/sourceplane/up/lock/UpLockPlugin.java");
+  for (const method of ["getScreenSecurity", "setScreenSecurity"]) {
+    assert.match(swift, new RegExp(`CAPPluginMethod\\(name: "${method}"`));
+    assert.match(swift, new RegExp(`@objc func ${method}\\(`));
+    assert.match(java, new RegExp(`@PluginMethod\\s+public void ${method}\\(`));
+  }
+  // Android: FLAG_SECURE, set when the plugin loads (before the page draws) and on every change.
+  assert.match(java, /addFlags\(WindowManager\.LayoutParams\.FLAG_SECURE\)/);
+  assert.match(java, /clearFlags\(WindowManager\.LayoutParams\.FLAG_SECURE\)/);
+  assert.match(java, /public void load\(\) \{\s*applyScreenSecurity\(screenSecurityOn\(\)\);/);
+  // On unless turned off: an absent preference reads as on.
+  assert.match(java, /getBoolean\(SCREEN_SECURITY, true\)/);
+  assert.match(swift, /as\? Bool \?\? true/);
+  // iOS: a cover goes up as Up leaves the front and comes down when it returns.
+  assert.match(swift, /UIApplication\.willResignActiveNotification/);
+  assert.match(swift, /UIApplication\.didBecomeActiveNotification/);
+  assert.match(swift, /host\.addSubview\(view\)/);
+});

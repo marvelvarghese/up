@@ -8,7 +8,7 @@ the code departed from the README and `design.md`.
 | SF-1: Block a person | Merged | #93 |
 | SF-2: Report a person, a message or a bot, and review reports | Merged | #104 |
 | SF-3: App lock | Built, in review | (this pull request) |
-| SF-4: Screen security | Not started | |
+| SF-4: Screen security | Built, in review | (this pull request) |
 | SF-5: Know when a device changes | Not started | |
 
 ## SF-1: Block a person
@@ -264,3 +264,36 @@ If the stage lane therefore wrote the key to the prod Worker, stage has
 none and reports on stage answer 503 until that is fixed; prod is fine
 either way. Not settled: nothing in this session could list the stage
 Worker's secret names. Raised with the orchestrator.
+
+## SF-4: Screen security
+
+**What shipped**
+
+- Android: `FLAG_SECURE` on Up's window. iOS: a cover over Up while it is
+  not the active app, so the app switcher shows no chat.
+- On by default; the choice is kept on the native side and applied when the
+  plugin loads, before the page draws.
+- Settings → Privacy → Screen security, in the phone apps only, with a
+  sentence per platform (the iPhone's says screenshots cannot be stopped).
+- design.md section 4 rewritten as built.
+
+**Departures and sharpenings**
+
+- The plan named a separate `UpLock.setScreenSecurity(on)` call applied "at
+  launch"; it is applied in the plugin's `load()`, and there is a
+  `getScreenSecurity()` so the page shows what the phone holds rather than
+  its own guess.
+- The iOS cover is Up's plain colour, not a copy of the launch screen.
+- Stacked on SF-3 (it extends the plugin SF-3 adds), so its pull request
+  follows SF-3's.
+
+**Not verified**
+
+- **Nobody has real phones here, and this task is almost all native code
+  that has never run.** That a screenshot is refused on Android, that the
+  recents card is blank, and that the iPhone's switcher shows the cover are
+  untested; the checks are the CI builds compiling the two files and a test
+  that reads them. In the browser tests the plugin is a stand-in.
+- Not checked: Android's behaviour with a second display or casting, and
+  whether the iOS cover is up in time on every way of leaving the app.
+- Screenshot: `design/sf4-screen-security/`.

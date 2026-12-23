@@ -206,12 +206,13 @@ async function nativeShell(context: BrowserContext, platform: "ios" | "android",
         isNativePlatform: () => true,
         getPlatform: () => platform,
         PluginHeaders: [
-          { name: "UpLock", methods: ["available", "authenticate"].map(promise) },
+          { name: "UpLock", methods: ["available", "authenticate", "getScreenSecurity", "setScreenSecurity"].map(promise) },
           { name: "UpMesh", methods: [...["start", "stop", "send", "disconnect", "permissions", "openSettings", "removeListener"].map(promise), { name: "addListener", rtype: "callback" }] },
         ],
         nativePromise: async (plugin: string, method: string, options: { reason?: string; transports?: string[] } | undefined) => {
           if (plugin === "UpLock") {
             if (method === "available") return { available, kind: platform === "ios" ? "face" : "fingerprint" };
+            if (method === "getScreenSecurity" || method === "setScreenSecurity") return { on: true };
             state.calls.push(options?.reason ?? "");
             return { ok: state.next };
           }

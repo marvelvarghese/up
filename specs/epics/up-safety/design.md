@@ -387,18 +387,30 @@ wrong tries. Nothing goes to the server and no route or table is added.
 
 ## 4. Screen security (SF-4)
 
+In the phone apps only. A browser gives a page no say over screenshots or
+the task switcher, so the web has no such setting and shows none.
+
 - **Android**: `FLAG_SECURE` on the activity's window: no screenshots, no
-  screen recording, a blank card in the recents screen.
-- **iOS**: a cover (the launch screen's look) is put over the web view on
-  `willResignActive` and removed on `didBecomeActive`, so the app switcher
-  shows no chat. iOS gives apps no way to forbid a screenshot; the setting's
-  text says so.
-- **Setting**: Settings → Privacy → Screen security, a switch, on by default
-  in the native apps and absent on the web. The native side keeps its own
-  copy of the setting (UserDefaults, SharedPreferences) and applies it at
-  launch, before the web view draws, through `UpLock.setScreenSecurity(on)`.
-- Edits to `AndroidManifest.xml` and `Info.plist` are kept to what these two
-  tasks need (the Face ID usage sentence), since HD-10 edits both.
+  screen recording or casting of Up's window, and a blank card for Up in the
+  recent apps screen.
+- **iOS**: a plain cover in Up's colour is put over the page on
+  `UIApplication.willResignActiveNotification` and removed on
+  `didBecomeActiveNotification`, so the app switcher's picture of Up shows no
+  chat. iOS gives an app no way to refuse a screenshot, and the setting's
+  text says so. The cover also shows briefly whenever Up stops being the
+  active app for another reason (a system prompt, Control Centre).
+- **On by default.** The choice lives on the native side (Android
+  `SharedPreferences`, iOS `UserDefaults`); an absent value reads as on. It is
+  applied when the `UpLock` plugin loads, which is before the page has drawn
+  anything, so there is no moment at launch when Up is unprotected while the
+  page reads its settings. It is per device and never leaves it.
+- **Setting**: Settings → Privacy → Screen security: a switch that shows what
+  the native side holds (`getScreenSecurity`) and changes it
+  (`setScreenSecurity`), with one sentence saying what it does on that
+  platform. If the plugin cannot be asked the switch shows on, which is the
+  default.
+- The two methods are on the `UpLock` plugin SF-3 added; `AndroidManifest.xml`
+  and `Info.plist` are not touched by this task.
 
 ## 5. Know when a device changes (SF-5)
 

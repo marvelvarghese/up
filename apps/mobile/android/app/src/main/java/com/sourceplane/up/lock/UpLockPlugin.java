@@ -4,11 +4,13 @@ import android.app.Activity;
 import android.app.KeyguardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.hardware.biometrics.BiometricManager;
 import android.hardware.biometrics.BiometricPrompt;
 import android.os.Build;
 import android.os.CancellationSignal;
+import android.view.WindowManager;
 import androidx.activity.result.ActivityResult;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -27,9 +29,63 @@ import com.getcapacitor.annotation.CapacitorPlugin;
  * system's "confirm your screen lock" screen, which offers the same.
  *
  * JS API: available() -> { available, kind }, authenticate({ reason }) -> { ok }.
+ *
+ * Screen security (up-safety SF-4): FLAG_SECURE on the app's window keeps Up
+ * out of screenshots and screen recordings and blanks its card in the recents
+ * screen. On unless the person turned it off; the choice is kept here, in the
+ * app's own preferences, and applied when the plugin loads, before the page
+ * has drawn anything.
+ *
+ * JS API: getScreenSecurity() -> { on }, setScreenSecurity({ on }) -> { on }.
  */
 @CapacitorPlugin(name = "UpLock")
 public class UpLockPlugin extends Plugin {
+
+    private static final String PREFS = "up_safety";
+    private static final String SCREEN_SECURITY = "screen_security";
+
+    private SharedPreferences prefs() {
+        return getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+
+    /** On by default: absent means on. */
+    private boolean screenSecurityOn() {
+        return prefs().getBoolean(SCREEN_SECURITY, true);
+    }
+
+    private void applyScreenSecurity(final boolean on) {
+        final Activity activity = getActivity();
+        if (activity == null) return;
+        activity.runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                if (on) activity.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+                else activity.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            }
+        });
+    }
+
+    @Override
+    public void load() {
+        applyScreenSecurity(screenSecurityOn());
+    }
+
+    @PluginMethod
+    public void getScreenSecurity(PluginCall call) {
+        JSObject out = new JSObject();
+        out.put("on", screenSecurityOn());
+        call.resolve(out);
+    }
+
+    @PluginMethod
+    public void setScreenSecurity(PluginCall call) {
+        boolean on = Boolean.TRUE.equals(call.getBoolean("on", true));
+        prefs().edit().putBoolean(SCREEN_SECURITY, on).apply();
+        applyScreenSecurity(on);
+        JSObject out = new JSObject();
+        out.put("on", on);
+        call.resolve(out);
+    }
 
     private KeyguardManager keyguard() {
         return (KeyguardManager) getContext().getSystemService(Context.KEYGUARD_SERVICE);
