@@ -158,11 +158,7 @@ is sent (AC-6, defined by FL-2) is named in §8.
 - **AC-5 message info.** See §5c.
 - **AC-6 mentions.** See §7.
 - **AC-7 polls.** See §5d.
-- **AC-8 location, contact.** `text` with `location` or `contact`. The
-  location card opens `geo:`/the platform's maps link; no tiles are fetched.
-  `Permissions-Policy` changes from `geolocation=()` to `geolocation=(self)`;
-  the native apps declare when-in-use location with the sentence the picker
-  shows.
+- **AC-8 location, contact.** See §5e.
 - **AC-9 ask again.** The placeholder offers "Ask to send again", which
   sends `resend-request` to the sender's devices. A device that still has a
   message it sent in that conversation at that server time (`sentAt` of the
@@ -313,6 +309,41 @@ is sent (AC-6, defined by FL-2) is named in §8.
 - **Limits.** Two devices of one voter with clocks far apart can order that
   voter's own votes wrongly. Someone who joins the group later has the poll
   only if it was sent after they joined, and sees only the votes sent since.
+
+## 5e. AC-8: share a location or a contact
+
+- **Both are messages**: a `text` with `location: { latitude, longitude, accuracyMeters?, label? }`
+  or `contact: { userId, name }`. The body says the same in plain text
+  ("📍 label (lat, lon)", "👤 name") for a client that does not know the
+  field and for the chat list.
+- **A location is one point, read once.** The attach menu's "Location" opens
+  a dialog that says what will happen; nothing is read until the member
+  presses "Use my location". The device's own permission prompt follows.
+  The point is shown (to five decimal places, with how sure the device was)
+  before it is sent; the member may name the place. What is sent is rounded
+  to five places (about a metre) and the accuracy to a whole metre. Nothing
+  is read again afterwards: there is no live location.
+- **No map is fetched.** The card shows the name, the coordinates and the
+  accuracy, "Open in Maps" (Apple Maps' own link on Apple devices, the
+  `geo:` scheme everywhere else, which the device hands to its maps app)
+  and "Copy coordinates" for a device with nothing registered for `geo:`.
+  Up does not load tiles or call a geocoder; the point leaves the app only
+  when the member presses the link.
+- **A contact** is a member of the workspace chosen from a list. The card
+  shows their name as it is now (the sent name if they are no longer in the
+  workspace) and "View profile", which opens their contact info.
+- **Who may ask where the device is.** `Permissions-Policy` goes from
+  `geolocation=()` to `geolocation=(self)`: this origin, no frame, no other
+  origin. Android declares `ACCESS_COARSE_LOCATION` and
+  `ACCESS_FINE_LOCATION` (the second was already declared for Android 11
+  and older, where the mesh's Bluetooth scan needs it; it now applies to
+  every version) and no background location. iOS declares
+  `NSLocationWhenInUseUsageDescription`: "Up reads your location only when
+  you choose to send it in a chat. It is sent once, end-to-end encrypted,
+  and Up does not track you." Neither platform declares "always".
+- **With the other actions.** Neither can be edited. Forwarded, each stays
+  what it is (the field is carried). Deleting for everyone removes the
+  point or the card with the rest of the message.
 
 ## 6. The message store
 

@@ -15,6 +15,8 @@
  *   forwarded: true      the message was passed on from another chat      (AC-3)
  *   mentions, mentionSpans   the members "@Name" in the body names         (AC-6)
  *   poll                 a question with 2 to 12 options                 (AC-7)
+ *   location             one point, with an optional label               (AC-8)
+ *   contact              a member of the workspace                       (AC-8)
  *
  * This file imports only types from ../wire.ts, which calls `decodeAction`
  * for the kinds it does not know itself and `decodeTextExtras` for a text.
@@ -41,6 +43,59 @@ export interface TextExtras extends StatusReplyExtra {
   mentionSpans?: [number, number, number][];
   /** The message is a poll (AC-7). The body says the same in plain text, for a client that does not know polls. */
   poll?: Poll;
+  /** The message is a place (AC-8): one point, sent once. */
+  location?: SharedLocation;
+  /** The message is a member's contact card (AC-8). */
+  contact?: SharedContact;
+}
+
+/** A point on the map, as the sender's device gave it (AC-8). */
+export interface SharedLocation {
+  /** Degrees, -90 to 90. */
+  latitude: number;
+  /** Degrees, -180 to 180. */
+  longitude: number;
+  /** How sure the device was, in metres. */
+  accuracyMeters?: number;
+  /** What the sender called the place. */
+  label?: string;
+}
+
+/** A member of the workspace, passed on as a card (AC-8). */
+export interface SharedContact {
+  userId: string;
+  /** The name as the sender saw it, for a client that cannot look the member up. */
+  name: string;
+}
+
+export const LOCATION_MAX_LABEL_LENGTH = 100;
+const CONTACT_MAX_NAME_LENGTH = 120;
+
+/** A location as it may be sent, or null. */
+export function validLocation(raw: unknown): SharedLocation | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  const inRange = (value: unknown, limit: number): value is number => typeof value === "number" && Number.isFinite(value) && Math.abs(value) <= limit;
+  if (!inRange(r.latitude, 90) || !inRange(r.longitude, 180)) return null;
+  const location: SharedLocation = { latitude: r.latitude, longitude: r.longitude };
+  if (r.accuracyMeters !== undefined && r.accuracyMeters !== null) {
+    if (typeof r.accuracyMeters !== "number" || !Number.isFinite(r.accuracyMeters) || r.accuracyMeters < 0 || r.accuracyMeters > 10_000_000) return null;
+    location.accuracyMeters = r.accuracyMeters;
+  }
+  if (r.label !== undefined && r.label !== null) {
+    if (typeof r.label !== "string" || r.label.length > LOCATION_MAX_LABEL_LENGTH) return null;
+    if (r.label.trim() !== "") location.label = r.label;
+  }
+  return location;
+}
+
+/** A contact card as it may be sent, or null. */
+export function validContact(raw: unknown): SharedContact | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.userId !== "string" || r.userId.length === 0 || r.userId.length > 80) return null;
+  if (typeof r.name !== "string" || r.name.trim() === "" || r.name.length > CONTACT_MAX_NAME_LENGTH) return null;
+  return { userId: r.userId, name: r.name };
 }
 
 /** A question put to a chat (AC-7). */
@@ -118,6 +173,16 @@ export function decodeTextExtras(r: Record<string, unknown>, fail: (message: str
     if (!poll) fail("bad poll");
     extras.poll = poll as Poll;
   }
+  if (r.location !== undefined && r.location !== null) {
+    const location = validLocation(r.location);
+    if (!location) fail("bad location");
+    extras.location = location as SharedLocation;
+  }
+  if (r.contact !== undefined && r.contact !== null) {
+    const contact = validContact(r.contact);
+    if (!contact) fail("bad contact");
+    extras.contact = contact as SharedContact;
+  }
   // up-groups GR-4: an answer to a Status (groups/status-reply.ts).
   return { ...extras, ...decodeStatusReply(r, fail) };
 }
@@ -129,6 +194,8 @@ export function pickTextExtras(from: TextExtras): TextExtras {
     ...(from.mentions?.length ? { mentions: [...from.mentions] } : {}),
     ...(from.mentions?.length && from.mentionSpans?.length ? { mentionSpans: from.mentionSpans.map((span) => [...span] as [number, number, number]) } : {}),
     ...(from.poll ? { poll: { question: from.poll.question, options: [...from.poll.options], multiple: from.poll.multiple } } : {}),
+    ...(from.location ? { location: { ...from.location } } : {}),
+    ...(from.contact ? { contact: { ...from.contact } } : {}),
     // up-groups GR-4: an answer to a Status.
     ...pickStatusReply(from),
   };

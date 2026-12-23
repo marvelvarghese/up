@@ -71,6 +71,7 @@ export const SECURITY_HEADERS: Record<string, string> = {
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "no-referrer",
   "X-Frame-Options": "DENY",
-  "Permissions-Policy": "camera=(self), geolocation=(), microphone=(self), payment=(), usb=()",
+  // geolocation=(self): this origin may ask where the device is, to send a location the member chose to share (up-actions AC-8). No frame may.
+  "Permissions-Policy": "camera=(self), geolocation=(self), microphone=(self), payment=(), usb=()",
   "Cross-Origin-Opener-Policy": "same-origin",
 };

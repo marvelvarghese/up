@@ -22,6 +22,7 @@ import { useConversations, useMessenger } from "../messenger-provider";
 import { usePeople, useWorkspace } from "../workspace-context";
 import { EditMessageDialog } from "./edit-message";
 import { PollView } from "./poll";
+import { ContactCard, LocationCard } from "./share";
 import { MessageInfoDialog } from "./message-info";
 import { isSelectable, useSelection } from "./selection";
 
@@ -68,6 +69,10 @@ export function useMessageActions(message: StoredMessage, conversationId: string
   const body =
     message.kind === "text" && !deleted && message.poll ? (
       <PollView message={message} conversationId={conversationId} canVote={Boolean(conversation) && !conversation?.left} />
+    ) : message.kind === "text" && !deleted && message.location ? (
+      <LocationCard location={message.location} />
+    ) : message.kind === "text" && !deleted && message.contact ? (
+      <ContactCard contact={message.contact} />
     ) : message.kind === "text" && !deleted && message.body && message.mentionSpans?.length
       ? bodyParts(message.body, message, (userId) => {
           const person = people.data?.people.find((candidate) => candidate.userId === userId);
