@@ -23,7 +23,8 @@ import type { MessageBackend, SealedRecord, SealedStore } from "./message-backen
 import { attachmentLabel, type AttachmentRef } from "./attachments";
 import type { Receipts } from "./actions/receipts";
 import type { TextExtras } from "./actions/wire";
-import type { GroupPhoto, ReplyQuote, WirePayload } from "./wire";
+import type { GroupEvent, GroupPhoto, ReplyQuote, WirePayload } from "./wire";
+import { groupNoticePreview } from "./groups/notices";
 import type { MeshPreference } from "./mesh/mesh-preference";
 
 export type MessageStatus = "pending" | "sent" | "delivered" | "read" | "failed" | "blocked";
@@ -95,6 +96,14 @@ export interface StoredMessage extends TextExtras {
   /** The message this one replies to was deleted for everyone: its quote has no text (AC-2). */
   quoteDeleted?: boolean;
   /**
+   * group_event: what happened, as data (up-groups GR-1). The sentence is
+   * worded when it is drawn (groups/notices.ts); a notice stored before GR-1
+   * has its sentence in `body` instead.
+   */
+  groupEvent?: GroupEvent;
+  /** group_event "created": the group's name then. */
+  groupEventName?: string;
+  /**
    * When this member starred the message (up-actions AC-4). ISO 8601. Kept on
    * this member's devices only: the other side of the chat never learns of it.
    */
@@ -125,6 +134,10 @@ export interface ConversationRecord {
   groupName?: string | null;
   groupPhoto?: GroupPhoto | null;
   groupStateRevision?: number;
+  /** The group's description, from the encrypted group state (up-groups GR-1). */
+  groupDescription?: string;
+  /** The description is new to this member: it shows under the group's name until the chat is opened (GR-1). */
+  groupDescriptionUnseen?: boolean;
   /** This device's current libsignal sender-key distribution UUID for this group (UP4). */
   senderKeyId?: string | null;
   /** Device ids (`dev_…`) that have received `senderKeyId` (UP4). */
@@ -593,7 +606,7 @@ function sortOutbox(entries: OutboxRecord[]): OutboxRecord[] {
 }
 
 /** The one-line preview of a message in the chat list. */
-export function previewOf(message: StoredMessage, names: (userId: string) => string): string {
+export function previewOf(message: StoredMessage, names: (userId: string) => string, selfId?: string): string {
   switch (message.kind) {
     case "text": {
       if (message.deletedBy) return "";
@@ -610,7 +623,7 @@ export function previewOf(message: StoredMessage, names: (userId: string) => str
     case "identity_changed":
       return `${names(message.subjectUserId ?? message.senderUserId)}'s security code changed`;
     case "group_event":
-      return (message.body ?? "Group updated").slice(0, 120);
+      return groupNoticePreview(message, { selfId, nameOf: names });
     case "disappearing_event":
       return (message.body ?? "Disappearing messages updated").slice(0, 120);
   }

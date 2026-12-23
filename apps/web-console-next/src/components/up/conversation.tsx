@@ -18,6 +18,8 @@ import { mentionablesOf, useMentionPicker } from "./actions/mention-picker";
 import { useMessageActions } from "./actions/message-actions";
 import { useOpenAtMessage } from "./actions/open-at";
 import { SelectableRow, SelectionProvider } from "./actions/selection";
+import { GroupDescriptionBanner } from "./groups/group-description";
+import { GroupNoticeText } from "./groups/group-notice";
 import { useDraft } from "./flow/use-draft";
 import { useThreadWindow } from "./flow/use-thread-window";
 import { ChatSearchBar, ChatSearchButton } from "./flow/chat-search";
@@ -221,6 +223,7 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
           actions={searchButton}
         />
       ) : null}
+      {isGroup && conversation && <GroupDescriptionBanner conversation={conversation} />}
       {searching && conversation && <ChatSearchBar conversationId={conversation.id} onClose={() => setSearching(false)} />}
       {waiting && person && (
         <div className="flex shrink-0 items-center gap-2 border-b bg-destructive/10 px-4 py-2 text-xs" role="alert" data-testid="verified-changed-banner">
@@ -701,7 +704,9 @@ function ThreadRow({
   if (message.kind === "group_event") {
     return (
       <li data-testid="group-notice">
-        <ThreadNotice>{message.body ?? "Group updated"}</ThreadNotice>
+        <ThreadNotice>
+          <GroupNoticeText message={message} nameOf={(userId) => personName(personFor(userId))} />
+        </ThreadNotice>
       </li>
     );
   }

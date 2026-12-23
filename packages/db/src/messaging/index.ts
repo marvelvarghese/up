@@ -80,3 +80,4 @@ export type {
 } from "./mesh.js";
 export * from "./native-push.js";
 export * from "./mutes.js";
+export * from "./roles.js";
