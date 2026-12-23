@@ -129,6 +129,7 @@ export async function handleMeshBridge(
   const mesh = createMeshRepository(executor);
   const conversations = createConversationRepository(executor);
   const contexts = new Map<string, Awaited<ReturnType<typeof conversations.loadSendContext>>>();
+  const recipientMembership = new Map<string, boolean>();
   try {
     for (const raw of packets) {
       const c = check(raw);
@@ -208,6 +209,17 @@ export async function handleMeshBridge(
     return true;
   }
 
+  /** Active membership of the workspace, asked once per person per request; `null` when it could not be asked. */
+  async function isActiveMember(userId: string): Promise<boolean | null> {
+    if (senders.has(userId)) return true;
+    const known = recipientMembership.get(userId);
+    if (known !== undefined) return known;
+    const active = await activeMembersAmong(env, [userId], orgId, requestId);
+    if (!active) return null;
+    recipientMembership.set(userId, active.has(userId));
+    return active.has(userId);
+  }
+
   async function bridgeOne(c: Checked): Promise<MeshBridgeOutcome> {
     const now = Date.now();
     const madeAt = c.packet.created * 1000;
@@ -261,6 +273,11 @@ export async function handleMeshBridge(
       if (recipient) break;
     }
     if (!recipient) return "refused";
+    // The recipient is still a member of the workspace, as a send checks: a
+    // device is not handed mail for a workspace its owner is no longer in.
+    const recipientActive = await isActiveMember(recipient.userId);
+    if (recipientActive === null) return "retry";
+    if (!recipientActive) return "refused";
 
     const outcome = await deliverEnvelope(env, orgId, recipient.id, {
       conversationId: conversationPublicId(c.conversationId),

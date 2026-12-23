@@ -32,6 +32,7 @@ import {
 import { handleCreateAttachment, handleDeleteAttachment, handleGetAttachment } from "./handlers/attachments.js";
 import { handleIssueMeshCredential, handleOfflinePack } from "./handlers/mesh.js";
 import { handleMeshBridge } from "./handlers/mesh-bridge.js";
+import { handleMemberRemoved } from "./handlers/member-removed.js";
 import { handleDeleteNativePush, handlePutNativePush } from "./handlers/native-push.js";
 import { handleListConversationMutes, handlePutConversationMute } from "./handlers/mutes.js";
 import { errorResponse, notFound, methodNotAllowed } from "./http.js";
@@ -100,6 +101,10 @@ const ATTACHMENT_RE = /^\/v1\/organizations\/([^/]+)\/attachments\/([^/]+)$/;
 const TRANSFERS_RE = /^\/v1\/organizations\/([^/]+)\/backup-transfers$/;
 const TRANSFER_RE = /^\/v1\/organizations\/([^/]+)\/backup-transfers\/([^/]+)$/;
 
+// Internal (HD-8): membership-worker says a person's membership has ended.
+// api-edge forwards no path under /v1/internal/.
+const INTERNAL_MEMBER_REMOVED_RE = /^\/v1\/internal\/organizations\/([^/]+)\/members\/([^/]+)\/removed$/;
+
 type Matched =
   | { route: "devices"; orgId: string }
   | { route: "device-links"; orgId: string }
@@ -124,12 +129,20 @@ type Matched =
   | { route: "attachment"; orgId: string; attachmentId: string }
   | { route: "transfers"; orgId: string }
   | { route: "transfer"; orgId: string; transferId: string }
+  | { route: "internal-member-removed"; orgId: string; userId: string }
   | { route: "my-messaging-data" };
 
 /** `undefined`: no messaging route has this shape. `null`: the shape matched
  *  but an id in it is not one, which is a 404 like any unknown resource. */
 function matchRoute(pathname: string): Matched | null | undefined {
   if (MY_MESSAGING_DATA_RE.test(pathname)) return { route: "my-messaging-data" };
+
+  const internal = pathname.match(INTERNAL_MEMBER_REMOVED_RE);
+  if (internal) {
+    const orgId = parseOrgPublicId(internal[1]!);
+    const userId = internal[2]!;
+    return orgId && isSubjectId(userId) ? { route: "internal-member-removed", orgId, userId } : null;
+  }
 
   let t = pathname.match(TRANSFERS_RE);
   if (t) {
@@ -300,6 +313,13 @@ export async function route(request: Request, env: Env, ctx?: ExecutionContext):
     if (matched?.route === "socket") {
       if (request.method !== "GET") return methodNotAllowed(requestId);
       return await handleOpenSocket(request, env, requestId, matched.orgId, matched.deviceId);
+    }
+
+    // The fleet's own route: no session, a named internal caller (checked by
+    // the handler, which answers 404 to anything else).
+    if (matched?.route === "internal-member-removed") {
+      if (request.method !== "POST") return methodNotAllowed(requestId);
+      return await handleMemberRemoved(request, env, requestId, matched.orgId, matched.userId);
     }
 
     const actor = resolveActor(request);

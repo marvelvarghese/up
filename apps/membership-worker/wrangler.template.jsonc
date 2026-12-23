@@ -63,6 +63,10 @@
         {
           "binding": "IDENTITY_WORKER",
           "service": "up-identity-worker-stage"
+        },
+        {
+          "binding": "MESSAGING_WORKER",
+          "service": "up-messaging-worker-stage"
         }
       ]
     },
@@ -97,6 +101,10 @@
         {
           "binding": "IDENTITY_WORKER",
           "service": "up-identity-worker-prod"
+        },
+        {
+          "binding": "MESSAGING_WORKER",
+          "service": "up-messaging-worker-prod"
         }
       ]
     }

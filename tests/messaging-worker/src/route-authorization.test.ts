@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { ALICE, CAROL, ORG_A_PUBLIC, REPO_ROOT, createHarness, type Harness } from "./helpers";
+import { ALICE, CAROL, ORG_A_PUBLIC, REPO_ROOT, createHarness, registerDevice, type Harness } from "./helpers";
 
 // up-hardening HD-3: EVERY route of the messaging worker refuses a request
 // with no actor (401), and refuses an authenticated caller who is not a member
@@ -67,6 +67,8 @@ const ROUTES: Row[] = [
   // so "non-member" does not apply (see account-deletion.test.ts).
   { pattern: "MY_MESSAGING_DATA_RE", method: "DELETE", path: "/v1/me/messaging-data" },
 ];
+/** Routes api-edge never forwards: the fleet's own, with their own test above. */
+const INTERNAL_PATTERNS = ["INTERNAL_MEMBER_REMOVED_RE"];
 const WORKSPACE_ROUTES = ROUTES.filter((r) => r.pattern !== "MY_MESSAGING_DATA_RE");
 
 const label = (r: Row) => `${r.method} ${r.path.replace(ORG, "{org}")}`;
@@ -101,10 +103,24 @@ describe("HD-3: every messaging route is authorized", () => {
     expect((await h.call("GET", p, null, undefined, "user", { upgrade: "websocket", "sec-websocket-protocol": "up.v1, ticket.nope" })).status).toBe(401);
   });
 
+  it("the internal route (HD-8, no session by design) answers 404 to anyone but the fleet's own caller, and changes nothing", async () => {
+    const alice = await registerDevice(h, ALICE, ORG);
+    const p = `/v1/internal/organizations/${ORG}/members/${ALICE}/removed`;
+    // No caller named; a caller that is not one of ours; a signed-in member
+    // or non-member, the way api-edge would forward a browser's request.
+    expect((await h.call("POST", p, null)).status).toBe(404);
+    expect((await h.call("POST", p, null, undefined, "user", { "x-internal-caller": "api-edge" })).status).toBe(404);
+    for (const who of [ALICE, CAROL]) {
+      expect((await h.call("POST", p, who)).status).toBe(404);
+      expect((await h.call("POST", p, who, undefined, "user", { "x-internal-caller": "membership-worker" })).status).toBe(404);
+    }
+    expect(h.database.count("messaging_devices", `id = '${alice.uuid}' AND revoked_at IS NULL`)).toBe(1);
+  });
+
   it("names every route pattern the router has", () => {
     const source = readFileSync(resolve(REPO_ROOT, "apps/messaging-worker/src/router.ts"), "utf8");
     const patterns = [...source.matchAll(/^const ([A-Z_]+_RE) = \/\^\\\/v1/gm)].map((m) => m[1]);
     expect(patterns.length).toBeGreaterThan(10);
-    expect([...new Set(ROUTES.map((r) => r.pattern))].sort()).toEqual([...new Set(patterns)].sort());
+    expect([...new Set([...ROUTES.map((r) => r.pattern), ...INTERNAL_PATTERNS])].sort()).toEqual([...new Set(patterns)].sort());
   });
 });

@@ -10,6 +10,11 @@ export interface Env {
    */
   IDENTITY_WORKER?: Fetcher;
   /**
+   * messaging-worker, for one thing only: saying that a person's membership
+   * of a workspace has ended (up-hardening HD-8); see ./messaging-client.ts.
+   */
+  MESSAGING_WORKER?: Fetcher;
+  /**
    * The web app's origin in this environment (`https://…`, no path), which the
    * join link in an invitation email is built on. Absent or malformed, the
    * email goes out without a link and says to sign in instead.

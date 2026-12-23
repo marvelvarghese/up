@@ -3259,6 +3259,76 @@ describe("member administration", () => {
   });
 
   describe("handleRemoveMember", () => {
+    it("HD-8: after a removal, tells messaging-worker that the person's messaging in the workspace has ended", async () => {
+      const calls: { url: string; method: string; caller: string | null; actor: string | null }[] = [];
+      const messaging = {
+        fetch(input: string, init?: RequestInit) {
+          const headers = new Headers(init?.headers);
+          calls.push({ url: String(input), method: init?.method ?? "GET", caller: headers.get("x-internal-caller"), actor: headers.get("x-actor-subject-id") });
+          return Promise.resolve(Response.json({ data: { removed: {} } }));
+        },
+      } as unknown as Fetcher;
+      const eventsRepo = {
+        appendEventWithAudit: async () => ({ ok: true as const, value: { event: {} as StoredEvent, audit: {} as StoredAuditEntry } }),
+      };
+      const env: Env = { POLICY_WORKER: createPolicyFetcher(true), MESSAGING_WORKER: messaging, PLATFORM_DB: {} as D1Database, ENVIRONMENT: "test" };
+
+      const response = await handleRemoveMember(
+        env, "req_test", actor, orgPublicIdStr, memberPublicIdStr,
+        { repo: createMemberRepo(), eventsRepo, now: () => fixedNowLocal, generateId: () => "gen_id" },
+      );
+
+      expect(response.status).toBe(200);
+      expect(calls).toEqual([
+        {
+          url: `http://messaging-worker/v1/internal/organizations/${orgPublicIdStr}/members/usr_target/removed`,
+          method: "POST",
+          caller: "membership-worker",
+          actor: null,
+        },
+      ]);
+    });
+
+    it("HD-8: a refused removal tells messaging nothing, and a messaging failure does not fail the removal", async () => {
+      let called = 0;
+      const failing = {
+        fetch() {
+          called += 1;
+          return Promise.resolve(new Response("unavailable", { status: 503 }));
+        },
+      } as unknown as Fetcher;
+      const eventsRepo = {
+        appendEventWithAudit: async () => ({ ok: true as const, value: { event: {} as StoredEvent, audit: {} as StoredAuditEntry } }),
+      };
+      const envWith = (allow: boolean): Env => ({ POLICY_WORKER: createPolicyFetcher(allow), MESSAGING_WORKER: failing, PLATFORM_DB: {} as D1Database, ENVIRONMENT: "test" });
+
+      const denied = await handleRemoveMember(envWith(false), "req_test", actor, orgPublicIdStr, memberPublicIdStr, {
+        repo: createMemberRepo(), eventsRepo, now: () => fixedNowLocal,
+      });
+      expect(denied.status).toBe(404);
+      const missing = await handleRemoveMember(envWith(true), "req_test", actor, orgPublicIdStr, memberPublicIdStr, {
+        repo: createMemberRepo({ memberNotFound: true }), eventsRepo, now: () => fixedNowLocal,
+      });
+      expect(missing.status).toBe(404);
+      expect(called).toBe(0);
+
+      // The removal has committed; messaging answering 503 (twice) changes nothing about that.
+      const realWarn = console.warn;
+      const warned: unknown[][] = [];
+      console.warn = (...args: unknown[]) => void warned.push(args);
+      try {
+        const removed = await handleRemoveMember(envWith(true), "req_test", actor, orgPublicIdStr, memberPublicIdStr, {
+          repo: createMemberRepo(), eventsRepo, now: () => fixedNowLocal, generateId: () => "gen_id",
+        });
+        expect(removed.status).toBe(200);
+      } finally {
+        console.warn = realWarn;
+      }
+      expect(called).toBe(2);
+      // The warning names no one.
+      expect(JSON.stringify(warned)).not.toContain("usr_target");
+    });
+
     it("successful removal authorizes through policy and appends membership.removed", async () => {
       const repo = createMemberRepo();
       let appendedInput: AppendEventWithAuditInput | null = null;
