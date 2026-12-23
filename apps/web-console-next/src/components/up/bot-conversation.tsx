@@ -4,13 +4,16 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Ban, Bot as BotIcon, ExternalLink, Flag, Info, SendHorizontal, Trash2 } from "lucide-react";
-import type { BotButton, BotChatMessage, PublicBot } from "@saas/contracts/bots";
+import type { BotButton, BotChatMessage, BotChatMessagesResponse, PublicBot } from "@saas/contracts/bots";
+import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { wrap } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { useSession } from "@/lib/session";
 import { qk, useApiQuery } from "@/lib/query";
 import { useQueryClient } from "@tanstack/react-query";
+import { NOTICE_MS, botSignalEffect, type BotAnswer } from "@/lib/up/bot-signals";
 import { workspacePath } from "@/lib/up/routes";
 import { DetailHeader } from "./conversation";
 import { useWorkspace } from "./workspace-context";
@@ -125,6 +128,11 @@ export function BotConversationPane({ username, backHref }: { username: string; 
   const [reporting, setReporting] = React.useState(false);
   const [reported, setReported] = React.useState(false);
   const rev = React.useRef(0);
+  // BT-9: "typing…" and the bot's answers to button presses come with the poll, as signals.
+  const signalCursor = React.useRef<number | null>(null);
+  const [typingUntil, setTypingUntil] = React.useState<number | null>(null);
+  const [notice, setNotice] = React.useState<BotAnswer | null>(null);
+  const [alerts, setAlerts] = React.useState<BotAnswer[]>([]);
   const endRef = React.useRef<HTMLDivElement>(null);
   const name = user.displayName ?? undefined;
   const qc = useQueryClient();
@@ -142,11 +150,38 @@ export function BotConversationPane({ username, backHref }: { username: string; 
     });
   }, []);
 
+  const takeSignals = React.useCallback((page: BotChatMessagesResponse) => {
+    const effect = botSignalEffect(page, Date.now());
+    if (effect.cursor !== null) signalCursor.current = Math.max(signalCursor.current ?? 0, effect.cursor);
+    if (effect.typingUntil !== undefined) setTypingUntil(effect.typingUntil);
+    const latest = effect.notices.at(-1);
+    if (latest) setNotice(latest);
+    if (effect.alerts.length > 0) setAlerts((current) => [...current, ...effect.alerts]);
+  }, []);
+
+  // "typing…" ends by itself if the bot's message doesn't come.
+  React.useEffect(() => {
+    if (typingUntil === null) return;
+    const timer = setTimeout(() => setTypingUntil(null), Math.max(0, typingUntil - Date.now()));
+    return () => clearTimeout(timer);
+  }, [typingUntil]);
+
+  // A notice is brief.
+  React.useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(null), NOTICE_MS);
+    return () => clearTimeout(timer);
+  }, [notice]);
+
   // The first page, then a poll the server holds until something new arrives.
   React.useEffect(() => {
     if (!bot) return;
     let stopped = false;
     rev.current = 0;
+    signalCursor.current = null;
+    setTypingUntil(null);
+    setNotice(null);
+    setAlerts([]);
     setMessages(null);
     void (async () => {
       const first = await wrap(() => client.bots.messages(bot.id, { limit: 50 }));
@@ -154,15 +189,19 @@ export function BotConversationPane({ username, backHref }: { username: string; 
       setMessages(first.ok ? first.data.messages : []);
       if (first.ok) setBlocked(Boolean(first.data.blocked));
       if (first.ok) rev.current = first.data.rev;
+      if (first.ok) takeSignals(first.data);
       while (!stopped) {
         if (typeof document !== "undefined" && document.visibilityState === "hidden") {
           await new Promise((r) => setTimeout(r, 1500));
           continue;
         }
-        const next = await wrap(() => client.bots.messages(bot.id, { since: rev.current, wait: 20 }));
+        const next = await wrap(() =>
+          client.bots.messages(bot.id, { since: rev.current, wait: 20, ...(signalCursor.current !== null ? { signal: signalCursor.current } : {}) }),
+        );
         if (stopped) return;
         if (next.ok) {
           merge(next.data.messages);
+          takeSignals(next.data);
           rev.current = Math.max(rev.current, next.data.rev);
         }
         else await new Promise((r) => setTimeout(r, 3000));
@@ -171,11 +210,12 @@ export function BotConversationPane({ username, backHref }: { username: string; 
     return () => {
       stopped = true;
     };
-  }, [bot, client, merge]);
+  }, [bot, client, merge, takeSignals]);
 
+  const typing = typingUntil !== null;
   React.useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end" });
-  }, [messages?.length]);
+  }, [messages?.length, typing]);
 
   const send = async (value: string) => {
     if (!bot || sending) return;
@@ -247,7 +287,13 @@ export function BotConversationPane({ username, backHref }: { username: string; 
             {bot.displayName}
             <span className="rounded bg-up-accent-soft px-1 text-[10px] font-semibold uppercase tracking-wide text-up-accent">bot</span>
           </span>
-          <span className="block truncate text-xs text-muted-foreground">@{bot.username}</span>
+          {typing ? (
+            <span className="block truncate text-xs text-up-accent" role="status" data-testid="bot-typing">
+              typing…
+            </span>
+          ) : (
+            <span className="block truncate text-xs text-muted-foreground">@{bot.username}</span>
+          )}
         </span>
         <button
           type="button"
@@ -321,9 +367,31 @@ export function BotConversationPane({ username, backHref }: { username: string; 
               )}
             </div>
           ))}
+          {typing && (
+            <div className="flex items-center gap-1 self-start rounded-[18px] bg-up-bubble-other px-3.5 py-3" aria-hidden data-testid="bot-typing-bubble">
+              {[0, 1, 2].map((dot) => (
+                <span
+                  key={dot}
+                  className="h-1.5 w-1.5 animate-pulse rounded-full bg-muted-foreground motion-reduce:animate-none"
+                  style={{ animationDelay: `${dot * 200}ms` }}
+                />
+              ))}
+            </div>
+          )}
         </div>
         <div ref={endRef} />
       </div>
+      {notice && (
+        <div className="pointer-events-none flex justify-center px-4 pb-2">
+          <p
+            role="status"
+            data-testid="bot-notice"
+            className="max-w-full rounded-full bg-foreground/85 px-3.5 py-1.5 text-center text-[13px] leading-5 text-background shadow-md [overflow-wrap:anywhere]"
+          >
+            {notice.text}
+          </p>
+        </div>
+      )}
       {problem && (
         <p role="alert" className="px-4 pb-1 text-xs text-destructive" data-testid="bot-problem">
           {problem}
@@ -411,6 +479,20 @@ export function BotConversationPane({ username, backHref }: { username: string; 
           </form>
         </div>
       )}
+      {/* answerCallbackQuery with show_alert: the bot's answer waits for the person to dismiss it. */}
+      <Dialog open={alerts.length > 0} onOpenChange={(open) => !open && setAlerts((current) => current.slice(1))}>
+        <DialogContent data-testid="bot-alert">
+          <DialogHeader>
+            <DialogTitle>{bot.displayName}</DialogTitle>
+            <DialogDescription className="whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]">{alerts[0]?.text ?? ""}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button onClick={() => setAlerts((current) => current.slice(1))} data-testid="bot-alert-ok">
+              OK
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <ConfirmDialog
         open={reporting}
         onOpenChange={setReporting}

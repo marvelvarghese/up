@@ -141,6 +141,153 @@ describe("the Bot API (BT-4)", () => {
     expect(list.json.data.chats[0]).toMatchObject({ lastText: "Which city?", lastFrom: "bot" });
   });
 
+  describe("BT-9: typing, and answers to button presses", () => {
+    const poll = async (botId: string, query: string) => (await person("GET", `/v1/bots/chats/${botId}/messages?${query}`, ASHA)).json.data;
+
+    it("sendChatAction shows typing for five seconds, and the bot's message ends it", async () => {
+      const { bot, token, chatId } = await setup();
+      const first = await poll(bot.id, "limit=50");
+      expect(first).toMatchObject({ signal: 0, signals: [] });
+
+      expect((await api(token, "sendChatAction", { chat_id: chatId, action: "typing" })).json).toEqual({ ok: true, result: true });
+      const told = await poll(bot.id, `since=${first.rev}&signal=${first.signal}`);
+      expect(told.messages).toEqual([]);
+      expect(told.signals).toEqual([{ id: 1, kind: "typing", remainingMs: expect.any(Number) }]);
+      expect(told.signals[0].remainingMs).toBeGreaterThan(4000);
+      expect(told.signals[0].remainingMs).toBeLessThanOrEqual(5000);
+      expect(told.signal).toBe(1);
+      // Someone opening the chat now is told too; a poll that has seen it is not told again.
+      expect((await poll(bot.id, "limit=50")).signals).toHaveLength(1);
+      expect((await poll(bot.id, `since=${first.rev}&signal=1`)).signals).toEqual([]);
+
+      await api(token, "sendMessage", { chat_id: chatId, text: "Sunny." });
+      const after = await poll(bot.id, "limit=50");
+      expect(after.messages.at(-1)).toMatchObject({ from: "bot", text: "Sunny." });
+      expect(after.signals).toEqual([]);
+      // The numbering never goes back, so the next poll's cursor still works.
+      expect(after.signal).toBe(1);
+    });
+
+    it("typing is gone after five seconds without a message", async () => {
+      const { bot, token, chatId } = await setup();
+      const realNow = Date.now;
+      try {
+        await api(token, "sendChatAction", { chat_id: chatId, action: "typing" });
+        expect((await poll(bot.id, "limit=50")).signals).toHaveLength(1);
+        Date.now = () => realNow() + 5001;
+        expect((await poll(bot.id, "limit=50")).signals).toEqual([]);
+        expect((await poll(bot.id, "since=0&signal=0")).signals).toEqual([]);
+      } finally {
+        Date.now = realNow;
+      }
+    });
+
+    it("a held poll is woken by typing", async () => {
+      const { bot, token, chatId } = await setup();
+      const first = await poll(bot.id, "limit=50");
+      const held = poll(bot.id, `since=${first.rev}&signal=${first.signal}&wait=20`);
+      await new Promise((r) => setTimeout(r, 20));
+      const started = Date.now();
+      await api(token, "sendChatAction", { chat_id: chatId, action: "typing" });
+      const woken = await held;
+      expect(Date.now() - started).toBeLessThan(2000);
+      expect(woken.signals).toMatchObject([{ kind: "typing" }]);
+    });
+
+    it("sendChatAction refuses an unknown action and a chat that isn't the bot's; other actions show nothing", async () => {
+      const { bot, token, chatId } = await setup();
+      expect((await api(token, "sendChatAction", { chat_id: chatId, action: "dancing" })).status).toBe(400);
+      expect((await api(token, "sendChatAction", { chat_id: chatId })).status).toBe(400);
+      expect((await api(token, "sendChatAction", { chat_id: 999, action: "typing" })).status).toBe(400);
+      expect((await api(token, "sendChatAction", { chat_id: chatId, action: "upload_photo" })).json.result).toBe(true);
+      expect((await poll(bot.id, "limit=50")).signals).toEqual([]);
+    });
+
+    async function pressed(bot: { id: string }, token: string, chatId: number) {
+      await api(token, "sendMessage", { chat_id: chatId, text: "Which city?", reply_markup: { inline_keyboard: [[{ text: "Paris", callback_data: "city:paris" }]] } });
+      const before = await poll(bot.id, "limit=50");
+      await person("POST", `/v1/bots/chats/${bot.id}/callback`, ASHA, { messageId: 2, data: "city:paris" });
+      const [update] = (await api(token, "getUpdates", { offset: 2 })).json.result;
+      return { before, queryId: update.callback_query.id as string };
+    }
+
+    it("answerCallbackQuery's text reaches the person once, as a notice, or as a dialog with show_alert", async () => {
+      const { bot, token, chatId } = await setup();
+      const { before, queryId } = await pressed(bot, token, chatId);
+      expect((await api(token, "answerCallbackQuery", { callback_query_id: queryId, text: "Paris it is" })).json).toEqual({ ok: true, result: true });
+      const told = await poll(bot.id, `since=${before.rev}&signal=${before.signal}`);
+      expect(told.signals).toEqual([{ id: expect.any(Number), kind: "answer", text: "Paris it is", alert: false }]);
+      // Once: a second answer to the same press shows nothing more, and a poll past it is not told again.
+      await api(token, "answerCallbackQuery", { callback_query_id: queryId, text: "Paris again" });
+      expect((await poll(bot.id, `since=${before.rev}&signal=${told.signal}`)).signals).toEqual([]);
+      // Someone opening the chat later is not shown an old answer.
+      expect((await poll(bot.id, "limit=50")).signals).toEqual([]);
+
+      // A new press, answered as an alert, by a form-encoded call.
+      await person("POST", `/v1/bots/chats/${bot.id}/callback`, ASHA, { messageId: 2, data: "city:paris" });
+      const [again] = (await api(token, "getUpdates", { offset: 3 })).json.result;
+      await api(token, "answerCallbackQuery", { callback_query_id: again.callback_query.id, text: "No trains today.", show_alert: "true" }, "form");
+      const alert = await poll(bot.id, `since=${before.rev}&signal=${told.signal}`);
+      expect(alert.signals).toEqual([{ id: expect.any(Number), kind: "answer", text: "No trains today.", alert: true }]);
+    });
+
+    it("an answer with no text shows nothing; an old, malformed or foreign query id is refused; long text is refused", async () => {
+      const { bot, token, chatId } = await setup();
+      const { before, queryId } = await pressed(bot, token, chatId);
+      expect((await api(token, "answerCallbackQuery", { callback_query_id: queryId })).json.result).toBe(true);
+      expect((await poll(bot.id, `since=${before.rev}&signal=${before.signal}`)).signals).toEqual([]);
+      expect((await api(token, "answerCallbackQuery", { callback_query_id: queryId, text: "x".repeat(201) })).status).toBe(400);
+      expect((await api(token, "answerCallbackQuery", { callback_query_id: "nonsense", text: "hi" })).status).toBe(400);
+      expect((await api(token, "answerCallbackQuery", {})).status).toBe(400);
+      // Pressed more than five minutes ago.
+      const old = `${queryId.slice(0, 12)}${Date.now() - 6 * 60_000}`;
+      expect((await api(token, "answerCallbackQuery", { callback_query_id: old, text: "late" })).status).toBe(400);
+
+      // Another bot cannot answer this bot's press: the id names a chat that is not its own.
+      const other = await person("POST", "/v1/bots", OWNER, { username: "OtherBot", displayName: "Other" });
+      expect((await api(other.json.data.token, "answerCallbackQuery", { callback_query_id: queryId, text: "Gotcha" })).status).toBe(400);
+      expect((await poll(bot.id, `since=${before.rev}&signal=${before.signal}`)).signals).toEqual([]);
+    });
+
+    it("a person who blocked the bot is shown neither", async () => {
+      const { bot, token, chatId } = await setup();
+      const { before, queryId } = await pressed(bot, token, chatId);
+      await person("POST", `/v1/bots/chats/${bot.id}/block`, ASHA, {});
+      expect((await api(token, "answerCallbackQuery", { callback_query_id: queryId, text: "Still here?" })).json.result).toBe(true);
+      expect((await api(token, "sendChatAction", { chat_id: chatId, action: "typing" })).status).toBe(403);
+      expect((await poll(bot.id, `since=${before.rev}&signal=${before.signal}`)).signals).toEqual([]);
+    });
+
+    it("an answer's text is not kept once its minute has passed, nor after the chat is cleared", async () => {
+      const { bot, token, chatId } = await setup();
+      const { queryId } = await pressed(bot, token, chatId);
+      await api(token, "answerCallbackQuery", { callback_query_id: queryId, text: "Paris it is" });
+      const rows = () => chats.stored("SELECT text, key FROM signals");
+      expect(rows().some((r) => r.text === "Paris it is")).toBe(true);
+      const realNow = Date.now;
+      try {
+        Date.now = () => realNow() + 61_000;
+        expect((await poll(bot.id, "since=0&signal=0")).signals).toEqual([]);
+        expect(rows().every((r) => r.text === "" && r.key === null)).toBe(true);
+      } finally {
+        Date.now = realNow;
+      }
+      // Cleared at once with the chat.
+      await person("POST", `/v1/bots/chats/${bot.id}/callback`, ASHA, { messageId: 2, data: "city:paris" });
+      const [again] = (await api(token, "getUpdates", { offset: 3 })).json.result;
+      await api(token, "answerCallbackQuery", { callback_query_id: again.callback_query.id, text: "Secret plan" });
+      await person("DELETE", `/v1/bots/chats/${bot.id}`, ASHA);
+      expect(rows().some((r) => r.text === "Secret plan")).toBe(false);
+    });
+
+    it("signals survive the object being evicted", async () => {
+      const { bot, token, chatId } = await setup();
+      await api(token, "sendChatAction", { chat_id: chatId, action: "typing" });
+      chats.evict();
+      expect((await poll(bot.id, "limit=50")).signals).toHaveLength(1);
+    });
+  });
+
   it("accepts form-encoded calls with a JSON reply_markup, as the libraries send them", async () => {
     const { token, chatId } = await setup();
     const sent = await api(token, "sendMessage", { chat_id: String(chatId), text: "Hi", reply_markup: { inline_keyboard: [[{ text: "OK", callback_data: "ok" }]] } }, "form");

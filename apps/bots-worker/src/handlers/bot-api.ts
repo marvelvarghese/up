@@ -191,6 +191,21 @@ async function spend(deps: BotApiDeps, bot: Bot): Promise<void> {
   if (r.status === 429) throw new ApiError(429, "Too Many Requests: retry after 1", { retry_after: 1 });
 }
 
+/** Telegram's chat actions. */
+const CHAT_ACTIONS = [
+  "typing",
+  "upload_photo",
+  "record_video",
+  "upload_video",
+  "record_voice",
+  "upload_voice",
+  "upload_document",
+  "choose_sticker",
+  "find_location",
+  "record_video_note",
+  "upload_video_note",
+];
+
 export async function handleBotApi(request: Request, url: URL, deps: BotApiDeps): Promise<Response> {
   const parsed = parseBotApiPath(url.pathname);
   if (!parsed || !BOT_TOKEN_RE.test(parsed.token)) return fail(new ApiError(404, "Not Found"));
@@ -304,13 +319,39 @@ export async function handleBotApi(request: Request, url: URL, deps: BotApiDeps)
         return ok(true);
       }
 
-      case "answercallbackquery":
-        if (typeof params.callback_query_id !== "string" || !params.callback_query_id) throw badRequest("query is too old and response timeout expired or query ID is invalid");
+      case "answercallbackquery": {
+        // BT-9: the text is shown to the person who pressed, as a brief notice or (show_alert) a dialog.
+        const tooOld = "query is too old and response timeout expired or query ID is invalid";
+        const id = typeof params.callback_query_id === "string" ? params.callback_query_id : typeof params.callback_query_id === "number" ? String(params.callback_query_id) : "";
+        // A press's id is the person's chat number for this bot, then when it was pressed (chats.ts).
+        const parts = /^(\d{12})(\d{13})$/.exec(id);
+        if (!parts) throw badRequest(tooOld);
+        const age = deps.now().getTime() - Number(parts[2]);
+        if (age > BOT_CHAT_LIMITS.answerWindowMs || age < -60_000) throw badRequest(tooOld);
+        const chat = await deps.repo.getChatByNumber(bot.id, Number(parts[1]));
+        // Only this bot's own chats: another bot's press id finds nothing here.
+        if (!chat.ok) throw badRequest(tooOld);
+        const text = typeof params.text === "string" ? params.text.trim() : "";
+        if ([...text].length > BOT_CHAT_LIMITS.answerTextMax) throw badRequest("MESSAGE_TOO_LONG");
+        const blocked = await deps.repo.isBlocked(bot.id, chat.value.userId);
+        if (text && !(blocked.ok && blocked.value)) {
+          await chatStub(deps.chats, bot.id, chat.value.userId).fetch(`${CHAT_ORIGIN}/answer`, {
+            method: "POST",
+            body: JSON.stringify({ callbackId: id, text, alert: params.show_alert === true || params.show_alert === "true" }),
+          });
+        }
         return ok(true);
+      }
 
-      case "sendchataction":
-        await chatFor(deps, bot, params.chat_id);
+      case "sendchataction": {
+        const chat = await chatFor(deps, bot, params.chat_id);
+        if (typeof params.action !== "string" || !CHAT_ACTIONS.includes(params.action)) throw badRequest("wrong parameter action in request");
+        // BT-9: Up's bots send text, so "typing" is the one action a person sees; the rest are accepted, as Telegram's are.
+        if (params.action === "typing") {
+          await chatStub(deps.chats, bot.id, chat.userId).fetch(`${CHAT_ORIGIN}/typing`, { method: "POST" });
+        }
         return ok(true);
+      }
 
       case "setmycommands": {
         const commands = jsonParam(params.commands);

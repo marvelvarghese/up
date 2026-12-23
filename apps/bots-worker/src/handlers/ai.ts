@@ -162,6 +162,8 @@ export async function playground(request: Request, requestId: string, actor: Act
   return successResponse({ reply: outcome.kind === "refused" ? REFUSED : outcome.text }, requestId);
 }
 
+/** "typing…" lasts five seconds; renewed a little sooner while an AI bot thinks. */
+const TYPING_RENEW_MS = 4000;
 const REFUSED = "I can't help with that.";
 const UNAVAILABLE = "The bot is unavailable right now. Try again later.";
 const NOT_SET_UP = "This bot isn't set up yet.";
@@ -206,18 +208,33 @@ export async function answerWithAi(
 
   const page = await chatStub(deps.chats, bot.id, userId).fetch(`${CHAT_ORIGIN}/messages?limit=${Math.max(1, ai.value.memoryTurns)}`);
   const { messages } = (await page.json()) as { messages: BotChatMessage[] };
-  const placeholder = await botSays(deps.chats, bot, userId, "…");
-  if (!placeholder) return;
+  // BT-9: while Claude thinks the chat shows "typing…" (renewed, as it lasts
+  // five seconds); the message appears with the first words and grows by edits.
+  const typing = () => chatStub(deps.chats, bot.id, userId).fetch(`${CHAT_ORIGIN}/typing`, { method: "POST" }).then(() => undefined, () => undefined);
+  await typing();
+  let renew: ReturnType<typeof setInterval> | null = setInterval(() => void typing(), TYPING_RENEW_MS);
+  const stopTyping = () => {
+    if (renew) clearInterval(renew);
+    renew = null;
+  };
+  let posted: BotChatMessage | null = null;
+  const show = async (text: string) => {
+    if (posted) return edit(deps.chats, bot, userId, posted.id, text);
+    stopTyping();
+    posted = await botSays(deps.chats, bot, userId, text);
+  };
 
-  const apiKey = await unwrapApiKey(deps.secret, bot.id, ai.value.key);
-  const mcp = await mcpForReply(deps.repo, deps.secret, bot.id);
-  const outcome = await streamReply(
-    (deps.client ?? anthropicClient)(apiKey),
-    buildRequest(ai.value, bot.displayName, messages, mcp),
-    (partial) => edit(deps.chats, bot, userId, placeholder.id, partial),
-  );
+  let outcome: Awaited<ReturnType<typeof streamReply>>;
+  try {
+    const apiKey = await unwrapApiKey(deps.secret, bot.id, ai.value.key);
+    const mcp = await mcpForReply(deps.repo, deps.secret, bot.id);
+    outcome = await streamReply((deps.client ?? anthropicClient)(apiKey), buildRequest(ai.value, bot.displayName, messages, mcp), show);
+  } finally {
+    stopTyping();
+  }
   const reply = outcome.kind === "answered" ? outcome.text : outcome.kind === "refused" ? REFUSED : UNAVAILABLE;
-  await edit(deps.chats, bot, userId, placeholder.id, reply);
+  await show(reply);
+  if (!posted) return;
   await settled(reply);
   await deps.repo.setAiError(bot.id, outcome.kind === "failed" ? outcome.error : null, deps.now());
 }

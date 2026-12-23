@@ -22,7 +22,7 @@ const SECRET = randomBytes(32).toString("base64");
 let db: DatabaseSync;
 let env: Env;
 let requests: any[];
-let script: { chunks?: string[]; stop?: string; throws?: Error };
+let script: { chunks?: string[]; stop?: string; throws?: Error; thinking?: () => Promise<void> };
 let deferred: Promise<unknown>[];
 let checks: string[];
 
@@ -36,6 +36,7 @@ function fakeClient(apiKey: string) {
           const chunks = script.chunks ?? ["Hello", " there"];
           return {
             async *[Symbol.asyncIterator]() {
+              if (script.thinking) await script.thinking();
               if (script.throws) throw script.throws;
               for (const text of chunks) yield { type: "content_block_delta", delta: { type: "text_delta", text } };
             },
@@ -154,6 +155,39 @@ describe("AI bots (BT-6)", () => {
     // An AI bot answers itself: nothing waits in its inbox.
     const list = await call("GET", "/v1/bots/chats", ASHA);
     expect(list.json.data.chats[0]).toMatchObject({ lastText: "We open 9am to 5pm.", lastFrom: "bot" });
+  });
+
+  it("BT-9: shows typing while Claude thinks, with no placeholder message, and stops when the reply appears", async () => {
+    const id = await aiBot();
+    let whileThinking: any = null;
+    script = {
+      chunks: ["Nine ", "to five."],
+      // What the person's screen is told before the first word.
+      thinking: async () => {
+        whileThinking = (await call("GET", `/v1/bots/chats/${id}/messages?since=0&signal=0`, ASHA)).json.data;
+      },
+    };
+    await call("POST", `/v1/bots/chats/${id}/messages`, ASHA, { text: "Hours?" });
+    expect(whileThinking.messages.map((m: any) => [m.from, m.text])).toEqual([["user", "Hours?"]]);
+    expect(whileThinking.signals).toHaveLength(1);
+    expect(whileThinking.signals[0]).toMatchObject({ kind: "typing" });
+    expect(whileThinking.signals[0].remainingMs).toBeGreaterThan(0);
+    expect(whileThinking.signals[0].remainingMs).toBeLessThanOrEqual(5000);
+
+    // The reply is there: one message, and a first look no longer says typing.
+    const after = (await call("GET", `/v1/bots/chats/${id}/messages`, ASHA)).json.data;
+    expect(after.messages.map((m: any) => [m.from, m.text])).toEqual([
+      ["user", "Hours?"],
+      ["bot", "Nine to five."],
+    ]);
+    expect(after.signals).toEqual([]);
+
+    // A turn that fails still ends typing, with the message that says so.
+    script = { throws: new Error("network") };
+    await call("POST", `/v1/bots/chats/${id}/messages`, ASHA, { text: "Again?" });
+    const failed = (await call("GET", `/v1/bots/chats/${id}/messages`, ASHA)).json.data;
+    expect(failed.messages.at(-1)).toMatchObject({ from: "bot", text: "The bot is unavailable right now. Try again later." });
+    expect(failed.signals).toEqual([]);
   });
 
   it("remembers the chat, up to memoryTurns, as alternating turns", async () => {

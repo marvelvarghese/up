@@ -126,7 +126,7 @@ export class BotsClient {
   /** A page of the chat (`before`), what's newer than `after`, or every change after revision `since`; held up to `wait` seconds. */
   messages(
     botId: string,
-    query: { after?: number; before?: number; limit?: number; wait?: number; since?: number } = {},
+    query: { after?: number; before?: number; limit?: number; wait?: number; since?: number; signal?: number } = {},
     opts: RequestOptions = {},
   ): Promise<BotChatMessagesResponse> {
     const params = new URLSearchParams();
