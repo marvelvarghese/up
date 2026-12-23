@@ -168,12 +168,16 @@ export function previewHost(url: string): string {
 
 const PREF = "up.link-previews";
 
-/** Whether this device makes link previews (Settings, Privacy). On unless turned off. */
+/**
+ * Whether this device makes link previews (Settings, Privacy). Off until
+ * turned on: making one sends the address to Up's server and fetches the
+ * page before the message is sent, which a person should choose.
+ */
 export function readLinkPreviewsPref(userId: string, storage: Pick<Storage, "getItem"> | undefined = safeStorage()): boolean {
   try {
-    return storage?.getItem(`${PREF}.${userId}`) !== "off";
+    return storage?.getItem(`${PREF}.${userId}`) === "on";
   } catch {
-    return true;
+    return false;
   }
 }
 

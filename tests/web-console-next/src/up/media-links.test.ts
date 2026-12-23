@@ -253,15 +253,18 @@ describe("MD-5 a page's picture is measured before it is opened", () => {
 });
 
 describe("MD-5 the switch", () => {
-  it("is on unless turned off, per account, and survives storage that throws", () => {
+  it("is off until turned on, per account, and stays off when storage throws", () => {
     const kept = new Map<string, string>();
     const storage = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) };
-    expect(readLinkPreviewsPref("usr_a", storage)).toBe(true);
-    writeLinkPreviewsPref("usr_a", false, storage);
     expect(readLinkPreviewsPref("usr_a", storage)).toBe(false);
-    expect(readLinkPreviewsPref("usr_b", storage)).toBe(true);
     writeLinkPreviewsPref("usr_a", true, storage);
     expect(readLinkPreviewsPref("usr_a", storage)).toBe(true);
+    expect(readLinkPreviewsPref("usr_b", storage)).toBe(false);
+    writeLinkPreviewsPref("usr_a", false, storage);
+    expect(readLinkPreviewsPref("usr_a", storage)).toBe(false);
+    // Anything but a clear "on" is off.
+    kept.set("up.link-previews.usr_c", "yes");
+    expect(readLinkPreviewsPref("usr_c", storage)).toBe(false);
     const broken = {
       getItem: () => {
         throw new Error("denied");
@@ -270,7 +273,7 @@ describe("MD-5 the switch", () => {
         throw new Error("denied");
       },
     };
-    expect(readLinkPreviewsPref("usr_a", broken)).toBe(true);
+    expect(readLinkPreviewsPref("usr_a", broken)).toBe(false);
     expect(() => writeLinkPreviewsPref("usr_a", false, broken)).not.toThrow();
   });
 });

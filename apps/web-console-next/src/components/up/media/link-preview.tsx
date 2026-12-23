@@ -220,9 +220,9 @@ export function LinkPreviewsPanel() {
             {on ? "On" : "Off"}
           </p>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            When you type a link, this device asks Up&apos;s server for the page&apos;s title and picture and sends them inside your encrypted
+            Off unless you turn it on. When it is on and you type a link, this device asks Up&apos;s server for the page&apos;s title and picture and sends them inside your encrypted
             message. The server keeps no record of the link, and nobody&apos;s device contacts the site. The page is fetched as you type,
-            before you send, so a link that works only once can be used up. If turned off, this device never asks.
+            before you send, so a link that works only once can be used up. While off, this device never asks.
           </p>
         </div>
         <Button

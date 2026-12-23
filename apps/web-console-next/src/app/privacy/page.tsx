@@ -71,16 +71,17 @@ export default function PrivacyPage() {
       <section data-testid="privacy-link-previews">
         <h2>Link previews</h2>
         <p>
-          When you type a web address into a message, your device asks our server for that page&apos;s title,
+          If you turn link previews on, then when you type a web address into a message your device asks our server for that page&apos;s title,
           description and picture, so that your browser never contacts the site itself. Our server fetches the page,
           answers, and keeps nothing: the address is not stored and not written to any log. The preview then travels
           inside your encrypted message, so the people you send it to see it without their devices contacting the
-          site or us. You can turn previews off in Settings, under Privacy; then your device never asks.
+          site or us. Previews are off until you turn them on in Settings, under Privacy; while they are off, your
+          device never asks.
         </p>
         <p>
           The page is fetched while you are still typing, a moment after the address is complete, and before you
           send. A link that works only once (a sign-in link, an unsubscribe or confirmation link) can be used up by
-          that fetch. Turn previews off before pasting such a link, or do not send it this way. To look the address
+          that fetch. Leave previews off, or turn them off before pasting such a link. To look the address
           up, our server also asks Cloudflare&apos;s name service for the site&apos;s name, though not the rest of the address.
         </p>
       </section>

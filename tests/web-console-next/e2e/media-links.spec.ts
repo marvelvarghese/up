@@ -73,7 +73,7 @@ async function member(browser: Browser, network: FakeUpNetwork, person: FakePers
 const STORY = "https://news.example.com/harbour-reopens";
 const PICTURE = "https://cdn.example.com/harbour.png";
 
-test("MD-5: addresses are links; the sender makes the preview and the recipient asks no one; a switch turns it off", async ({ browser }) => {
+test("MD-5: addresses are links; previews are off until turned on; then the sender makes the preview and the recipient asks no one", async ({ browser }) => {
   test.setTimeout(180_000);
   const network = new FakeUpNetwork();
   network.linkPages.set(STORY, {
@@ -92,7 +92,22 @@ test("MD-5: addresses are links; the sender makes the preview and the recipient 
   const composer = page.getByTestId("composer-input");
   await expect(composer).toBeEnabled({ timeout: 15_000 });
 
-  // While the link is in the composer, this device asks the edge (not the site) and shows the card.
+  // Previews are off until a person turns them on: a typed link asks no one and shows no card.
+  await composer.fill(`Look: ${STORY}`);
+  await page.waitForTimeout(1500);
+  expect(network.linkPreviewCalls).toEqual([]);
+  await expect(page.getByTestId("composer-link-preview")).toHaveCount(0);
+  await composer.fill("");
+  await page.goto(`${HOME}/settings/privacy`);
+  const setting = page.getByTestId("link-previews-panel");
+  await expect(setting.getByTestId("link-previews-state")).toHaveText("Off");
+  await setting.getByTestId("link-previews-toggle").click();
+  await expect(setting.getByTestId("link-previews-state")).toHaveText("On");
+  await page.goto(HOME);
+  await page.getByTestId("chat-row").filter({ hasText: "Ben Okafor" }).click();
+  await expect(composer).toBeEnabled({ timeout: 15_000 });
+
+  // Turned on: while the link is in the composer, this device asks the edge (not the site) and shows the card.
   await composer.fill(`Good news: ${STORY}. Write to port@example.com or ring +44 20 7946 0958`);
   const draft = page.getByTestId("composer-link-preview");
   await expect(draft).toBeVisible({ timeout: 15_000 });

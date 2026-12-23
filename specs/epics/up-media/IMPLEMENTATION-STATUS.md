@@ -397,7 +397,7 @@ recorded or played on stage, and none has been on a phone.
   `isPublicAddress` (for an address a name resolved to). bots-worker's
   `webhookProblem` now calls `isPublicHostname` instead of its own copy.
 - **The switch.** Settings → Privacy has "Link previews", under Blocked
-  people: off, this device never asks. Cards other people send still show.
+  people. It is off until turned on; off, this device never asks. Cards other people send still show.
 - `packages/sdk`: `client.links.preview(url)` and `.image(url)`;
   `Transport.requestBinary` can POST a JSON body.
 - The retention page says the route keeps nothing; the privacy policy has a
@@ -463,9 +463,10 @@ recorded or played on stage, and none has been on a phone.
   once (a magic sign-in link, an unsubscribe or confirmation link) is
   consumed by the edge, whether or not the message is ever sent. The
   setting's text and the privacy page say so. Not changed here; whether
-  previews should wait for Send, or be off until turned on, is the owner's
-  call.
-- **Default on.** A new account makes previews until it turns them off.
+  previews should wait for Send is the owner's call.
+- **Off by default.** No device makes previews until its person turns
+  them on in Settings → Privacy; shipped that way because of the point
+  above, until the owner says otherwise.
 - The edge hands on AVIF pictures, but the device reads a picture's size
   from its header before decoding it and knows only PNG, JPEG, GIF and
   WebP: a page whose picture is AVIF gets a card without a picture.
