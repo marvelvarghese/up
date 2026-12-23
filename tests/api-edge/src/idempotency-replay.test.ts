@@ -396,6 +396,7 @@ describe("api-edge idempotency replay store (Task 0095, HD-5)", () => {
       "/v1/organizations/org_abc/devices/links/lnk_1/approve",
       "/v1/organizations/org_abc/devices/dev_1/socket-tickets",
       "/v1/organizations/org_abc/devices/dev_1/mesh-credential",
+      "/v1/organizations/org_abc/calls/relay-credentials",
       "/v1/organizations/org_abc/invitations",
       "/v1/organizations/org_abc/config/secrets/NAME/rotate",
       "/v1/organizations/org_abc/webhooks/endpoints",

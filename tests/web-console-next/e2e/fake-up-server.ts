@@ -136,6 +136,9 @@ export class FakeUpServer {
   readonly pushes: { deviceId: string; userId: string; conversationId: string }[] = [];
   /** Answers already given per idempotency key (the edge's store: final answers only, not 5xx or 429). */
   private readonly idempotency = new Map<string, Result>();
+  /** up-calls CL-1: what the relay-credentials route answers, and who asked. */
+  relay: "ok" | "not_configured" | "unavailable" = "not_configured";
+  readonly relayRequests: string[] = [];
   now: () => Date = () => new Date();
 
   constructor(people: FakePerson[] = []) {
@@ -144,6 +147,20 @@ export class FakeUpServer {
 
   private iso(): string {
     return this.now().toISOString();
+  }
+
+  /** up-calls CL-1: STUN always; a made-up relay credential when the test says there is a relay. */
+  private relayCredentials(caller: string): Result {
+    this.relayRequests.push(caller);
+    const now = this.now();
+    const stun = { urls: ["stun:stun.cloudflare.com:3478"] };
+    const turn = { urls: ["turn:turn.cloudflare.com:3478?transport=udp"], username: `fake-${this.relayRequests.length}`, credential: "fake-credential" };
+    return ok({
+      relay: this.relay,
+      iceServers: this.relay === "ok" ? [stun, turn] : [stun],
+      expiresAt: this.relay === "ok" ? new Date(now.getTime() + 7_200_000).toISOString() : null,
+      serverTime: now.toISOString(),
+    });
   }
 
   private isMember(userId: string): boolean {
@@ -748,6 +765,7 @@ export class FakeUpServer {
     if (rest === "/conversation-mutes" && method === "GET") return this.listMutes(caller);
     if (rest === "/mesh/bridge" && method === "POST") return this.bridge(caller, b);
     if (!this.isMember(caller)) return fail(404, "not_found", "Not found");
+    if (rest === "/calls/relay-credentials" && method === "POST") return this.relayCredentials(caller);
     if (rest === "/status") {
       if (method === "POST") return this.postStatus(caller, b);
       if (method === "GET") {

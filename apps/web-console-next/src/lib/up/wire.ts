@@ -7,6 +7,7 @@
  *   { v: 1, kind: "receipt", id, conversationId, sentAt, receipt: { type: "delivered" | "read", ids } }
  *   { v: 1, kind: "status-key",  id, conversationId, sentAt, statusId, key, expiresAt }   (UP7)
  *   { v: 1, kind: "status-view", id, conversationId, sentAt, statusId }                   (UP7)
+ *   { v: 1, kind: "call",        id, conversationId, sentAt, callId, signal }             (up-calls, calls/wire.ts)
  *
  * `status-key` carries the random AES-256-GCM key of one Status item (raw,
  * base64) to a member device; the author's own other devices get it too.
@@ -31,6 +32,7 @@
 import { AttachmentError, validateAttachmentRef, type AttachmentRef } from "./attachments";
 import { decodeChatSyncChange, type ChatSyncPayload } from "./flow/chat-sync";
 import { decodeAction, decodeTextExtras, type ActionPayload, type TextExtras } from "./actions/wire";
+import { decodeCall, type CallPayload } from "./calls/wire";
 
 export const WIRE_VERSION = 1;
 /** Plaintext is padded to a multiple of this many bytes. */
@@ -189,7 +191,9 @@ export type WirePayload =
   | GroupStatePayload
   /** A note between one member's own devices (up-flow FL-1, `flow/chat-sync.ts`). */
   | ChatSyncPayload
-  | ActionPayload;
+  | ActionPayload
+  /** A call's set-up (up-calls CL-1, `calls/wire.ts`). */
+  | CallPayload;
 export type DecodedPayload = WirePayload | UnknownPayload;
 
 const ID = /^[0-9a-f]{32}$/;
@@ -379,6 +383,13 @@ export function decodePayload(bytes: Uint8Array): DecodedPayload {
     // A change this client does not know (a newer device's) falls through to "unknown".
     const change = decodeChatSyncChange(r.change);
     if (change) return { ...base, kind: "chat-sync", change };
+  }
+  if (r.kind === "call") {
+    // A signal this client does not know (a newer device's) falls through to "unknown".
+    const call = decodeCall(r, base, (message) => {
+      throw new WireError(message);
+    });
+    if (call) return call;
   }
   // The message actions' kinds (up-actions): actions/wire.ts.
   const action = decodeAction(r, base, (message) => {

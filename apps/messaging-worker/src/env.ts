@@ -33,5 +33,15 @@ export interface Env {
   APNS_TOPIC?: string;
   APNS_ENVIRONMENT?: string;
   FCM_SERVICE_ACCOUNT?: string;
+  /**
+   * Optional relay for calls (up-calls CL-1), set by the workspace owner,
+   * never committed: a Cloudflare Realtime TURN key's id and its secret.
+   * Unset: the relay-credentials route answers "not_configured" and calls
+   * connect only where a direct path exists.
+   */
+  TURN_KEY_ID?: string;
+  TURN_KEY_API_TOKEN?: string;
+  /** Test-only hook for intercepting the call to the relay's API. */
+  TURN_FETCH?: typeof fetch;
   ENVIRONMENT: string;
 }

@@ -156,6 +156,46 @@ working online.
   unverifiable until they are online again. To rotate on purpose: delete the
   secret and redeploy; phones pick up the new key with their next offline pack.
 
+## Calls: the relay (up-calls)
+
+A call's media goes directly between two devices where the network allows.
+Where it does not, it needs a relay: Cloudflare Realtime TURN.
+`POST …/calls/relay-credentials` hands a member's device short-lived (two
+hour) credentials for it. **Until the owner sets the TURN key, the route
+answers `relay: "not_configured"`**, calls connect only on a direct path, and
+the app says so when one cannot.
+
+To turn the relay on, once per environment (a separate key per environment
+keeps stage's use out of prod's numbers):
+
+1. Create a TURN key: Cloudflare dashboard → Realtime → TURN → Create, or
+   `npx cf realtime turn keys create --name up-stage`. It shows a key id and,
+   once only, the key's secret.
+2. Set both on the Worker. Neither value goes in a file, a commit or a chat:
+   ```bash
+   cd apps/messaging-worker
+   pnpm exec wrangler secret put TURN_KEY_ID --name up-messaging-worker-stage
+   pnpm exec wrangler secret put TURN_KEY_API_TOKEN --name up-messaging-worker-stage
+   ```
+   (`TURN_KEY_API_TOKEN` is the key's secret; the names are the ones
+   Cloudflare's documentation uses.) No deploy is needed.
+3. Check, signed in as a member: the route now answers `relay: "ok"` with
+   `turn:` and `turns:` entries. Check by name that both are set:
+   `pnpm exec wrangler secret list --name up-messaging-worker-stage`.
+
+- **`relay: "unavailable"`**: a key is set but Cloudflare did not answer with
+  credentials. One of the two secrets is wrong or the key was deleted; set
+  both again from a new key. Calls keep working on direct paths meanwhile.
+- **Rotate**: create a new key, set both secrets, and delete the old key
+  after two hours (credentials minted from it last that long).
+- **Abuse**: total relay use is in the dashboard's TURN analytics. Up sends
+  no per-member identifier with a credential, on purpose, so use cannot be
+  attributed to a member from there; a credential can be revoked by its
+  username if one is known. The route is limited to 60 requests a minute per
+  session at the edge.
+- Nothing about a call is stored or logged by this Worker: there is no call
+  table and no call audit event to look at, by design.
+
 ## Common failures
 
 - **Missing `WIRING_*` secret at deploy**: the infrastructure terraform

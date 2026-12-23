@@ -20,6 +20,7 @@ import { AddNumberGate } from "./add-number";
 import { isPhonePlaceholderEmail } from "@saas/contracts/auth";
 import { DeviceProvider } from "./device-provider";
 import { MessengerProvider } from "./messenger-provider";
+import { CallProvider } from "./calls/call-provider";
 import { NavRail, TabBar } from "./nav";
 import { PhotoProvider } from "./photos";
 import { AttachmentProvider } from "./attachments";
@@ -113,9 +114,11 @@ export function WorkspaceShell({ orgSlug }: { orgSlug: string }) {
       <DeviceProvider key={`${org.id}:${profile.data.id}`} orgId={org.id} userId={profile.data.id}>
         <DeviceGate>
           <MessengerProvider>
+            <CallProvider>
             <StatusProvider>
               <Panes orgSlug={org.slug} />
             </StatusProvider>
+            </CallProvider>
           </MessengerProvider>
         </DeviceGate>
       </DeviceProvider>

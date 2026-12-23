@@ -35,6 +35,7 @@ import { handleMeshBridge } from "./handlers/mesh-bridge.js";
 import { handleMemberRemoved } from "./handlers/member-removed.js";
 import { handleDeleteNativePush, handlePutNativePush } from "./handlers/native-push.js";
 import { handleListConversationMutes, handlePutConversationMute } from "./handlers/mutes.js";
+import { handleCallRelayCredentials } from "./handlers/calls.js";
 import { errorResponse, notFound, methodNotAllowed } from "./http.js";
 import {
   generateRequestId,
@@ -91,6 +92,8 @@ const CONVERSATION_SUB_RE = /^\/v1\/organizations\/([^/]+)\/conversations\/([^/]
 // Muted conversations (up-flow FL-2): a member's own mutes.
 const CONVERSATION_MUTE_RE = /^\/v1\/organizations\/([^/]+)\/conversations\/([^/]+)\/mute$/;
 const CONVERSATION_MUTES_RE = /^\/v1\/organizations\/([^/]+)\/conversation-mutes$/;
+// Calls (up-calls CL-1): short-lived credentials for the media relay.
+const CALL_RELAY_RE = /^\/v1\/organizations\/([^/]+)\/calls\/relay-credentials$/;
 // Status (UP7): updates that disappear after 24 hours.
 const STATUS_RE = /^\/v1\/organizations\/([^/]+)\/status$/;
 const STATUS_ITEM_RE = /^\/v1\/organizations\/([^/]+)\/status\/([^/]+)$/;
@@ -123,6 +126,7 @@ type Matched =
   | { route: "conversation-members" | "conversation-messages"; orgId: string; conversationId: string }
   | { route: "conversation-mute"; orgId: string; conversationId: string }
   | { route: "conversation-mutes"; orgId: string }
+  | { route: "call-relay"; orgId: string }
   | { route: "status"; orgId: string }
   | { route: "status-item"; orgId: string; statusId: string }
   | { route: "attachments"; orgId: string }
@@ -244,6 +248,12 @@ function matchRoute(pathname: string): Matched | null | undefined {
   if (m) {
     const orgId = parseOrgPublicId(m[1]!);
     return orgId ? { route: "conversation-mutes", orgId } : null;
+  }
+
+  m = pathname.match(CALL_RELAY_RE);
+  if (m) {
+    const orgId = parseOrgPublicId(m[1]!);
+    return orgId ? { route: "call-relay", orgId } : null;
   }
 
   m = pathname.match(CONVERSATION_RE);
@@ -415,6 +425,9 @@ export async function route(request: Request, env: Env, ctx?: ExecutionContext):
         if (request.method === "GET") {
           return handleGetPushConfig(env, requestId, actor, matched.orgId);
         }
+        return methodNotAllowed(requestId);
+      case "call-relay":
+        if (request.method === "POST") return handleCallRelayCredentials(env, requestId, actor, matched.orgId);
         return methodNotAllowed(requestId);
       case "conversations":
         if (request.method === "POST") {
