@@ -185,15 +185,19 @@ It is the edge's own route (no worker behind it), with its own tests
 
 ## 7. The media view, storage and downloads (MD-6)
 
-- **Per chat:** Contact info and Group info get "Media, links and docs": three
-  tabs over the chat's stored messages (a local index, no server).
-- **Storage:** Settings → Storage shows what Up keeps on this device (message
-  history, pending uploads, kept media) per chat, with "clear".
+- **Per chat:** Contact info and Group info get "Media, links and files":
+  three tabs over the chat's stored messages (read from the device, no
+  server).
+- **Kept media.** What is downloaded, and what a member sends, is kept on
+  the device as ciphertext (`lib/up/media/kept-media.ts`: the `kept` store
+  of `up-media.<org>.<user>`), at most 512 MiB, least recently used dropped
+  first. The key that opens each one is in its message.
+- **Storage:** Settings → Storage shows what is kept, per chat, with
+  "Clear"; clearing removes copies, never messages.
 - **Auto-download:** photos, voice, video and files each "always", "on
-  Wi-Fi" (where the platform says) or "never"; a file that is not downloaded
-  shows its size and a download press. This sits on HD-10's fetch-on-tap and
-  LRU for the attachment cache; MD-6 adds the settings and the per-kind rule,
-  not a second cache.
+  Wi-Fi only" (where the browser says which network it is on) or "never"; a
+  file that is not downloaded shows its size and a download press. The
+  in-memory cache's bound and URL revocation stay HD-10's.
 
 ## 8. Backups with photos and files (MD-7)
 

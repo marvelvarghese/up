@@ -1777,13 +1777,15 @@ export class Messenger {
       await this.deps.store.commit({ outbox: [next], messages: [updated] });
       return updated;
     });
-    await this.uploads.delete(upload.localId).catch(() => undefined);
     if (changed === "cancelled") {
+      await this.uploads.delete(upload.localId).catch(() => undefined);
       // Nobody will be sent its key: take the ciphertext off the server again.
       this.actions.forgetAttachments([id]);
       return "done";
     }
-    if (changed) this.emitMessages([changed]);
+    this.emitMessages([changed]);
+    // The ciphertext stays as this device's copy where the store keeps media (up-media MD-6).
+    await (this.uploads.promote ? this.uploads.promote(upload.localId, id) : this.uploads.delete(upload.localId)).catch(() => undefined);
     return next;
   }
 

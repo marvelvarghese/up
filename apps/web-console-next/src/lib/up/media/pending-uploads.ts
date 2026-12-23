@@ -13,6 +13,8 @@
  * upload gives the server's.
  */
 
+import { onPanicWipe } from "../panic-wipe";
+
 export interface PendingUpload {
   /** The local attachment id (`att_<32 hex>`), as the message carries it for now. */
   id: string;
@@ -30,6 +32,13 @@ export interface PendingUploads {
   get(id: string): Promise<PendingUpload | undefined>;
   delete(id: string): Promise<void>;
   list(): Promise<Omit<PendingUpload, "ciphertext">[]>;
+  /**
+   * The upload succeeded: stop waiting, and keep the ciphertext as this
+   * device's copy of the attachment under the server's id (up-media MD-6), so
+   * the sender's own photo needs no download later. Optional: without it the
+   * ciphertext is simply deleted.
+   */
+  promote?(localId: string, id: string): Promise<void>;
 }
 
 /** A made-up attachment id: the same shape as the server's, 128 random bits. */
@@ -58,6 +67,8 @@ export function pendingUploadsDatabaseName(orgId: string, userId: string): strin
 }
 
 const STORE = "pending";
+/** Downloaded (and own, uploaded) attachments kept on this device: see kept-media.ts. */
+export const KEPT_STORE = "kept";
 
 function request<T>(req: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -76,13 +87,20 @@ function committed(transaction: IDBTransaction): Promise<void> {
 
 const opened = new Map<string, Promise<IDBDatabase>>();
 
+/** The media database of one member in one workspace, shared by everything that reads or writes it. */
+export function openMediaDatabase(name: string): Promise<IDBDatabase> {
+  return open(name);
+}
+
 function open(name: string): Promise<IDBDatabase> {
   let found = opened.get(name);
   if (!found) {
     found = new Promise<IDBDatabase>((resolve, reject) => {
-      const req = indexedDB.open(name, 1);
+      // Version 1 (MD-1) had `pending` alone; version 2 (MD-6) adds `kept`. Nothing is rewritten.
+      const req = indexedDB.open(name, 2);
       req.onupgradeneeded = () => {
         if (!req.result.objectStoreNames.contains(STORE)) req.result.createObjectStore(STORE, { keyPath: "id" });
+        if (!req.result.objectStoreNames.contains(KEPT_STORE)) req.result.createObjectStore(KEPT_STORE, { keyPath: "id" });
       };
       req.onsuccess = () => {
         // Another tab deleting the database (sign-out, panic wipe) must not wait for this one.
@@ -100,6 +118,34 @@ function open(name: string): Promise<IDBDatabase> {
   }
   return found;
 }
+
+/**
+ * Panic wipe (up-mesh MS-11): close every media database this page opened
+ * and delete it by name. The wipe deletes every database the browser lists;
+ * this covers the browsers that cannot list them, and frees the connection
+ * so neither deletion waits.
+ */
+export async function wipeMediaDatabases(factory: Pick<IDBFactory, "deleteDatabase"> | undefined = globalThis.indexedDB): Promise<string[]> {
+  const names = [...opened.keys()];
+  await Promise.all(names.map((name) => closePendingUploads(name)));
+  if (!factory) return names;
+  await Promise.all(
+    names.map(
+      (name) =>
+        new Promise<void>((resolve) => {
+          try {
+            const req = factory.deleteDatabase(name);
+            req.onsuccess = req.onerror = req.onblocked = () => resolve();
+          } catch {
+            resolve();
+          }
+        }),
+    ),
+  );
+  return names;
+}
+
+onPanicWipe(() => wipeMediaDatabases().then(() => undefined));
 
 /** Close a database this page opened (before deleting it). */
 export async function closePendingUploads(name: string): Promise<void> {
@@ -134,6 +180,18 @@ export function indexedDbPendingUploads(name: string): PendingUploads {
       const database = await open(name);
       const all = (await request(database.transaction(STORE, "readonly").objectStore(STORE).getAll())) as PendingUpload[];
       return all.map(({ ciphertext: _ciphertext, ...rest }) => rest);
+    },
+    promote: async (localId, id) => {
+      const database = await open(name);
+      const transaction = database.transaction([STORE, KEPT_STORE], "readwrite");
+      const pending = transaction.objectStore(STORE);
+      const found = (await request(pending.get(localId))) as PendingUpload | undefined;
+      if (found) {
+        const now = Date.now();
+        transaction.objectStore(KEPT_STORE).put({ id, ciphertext: found.ciphertext, size: found.ciphertext.byteLength, storedAt: now, usedAt: now });
+      }
+      pending.delete(localId);
+      await committed(transaction);
     },
   };
 }

@@ -10,7 +10,7 @@ the code departed from the README and `design.md`.
 | MD-3: Video in the chat | Live on stage 2026-12-23 | #87 |
 | MD-4: Voice notes with a shape and a speed | Live on stage 2026-12-23 | #90 |
 | MD-5: Links you can tap, with a preview | Built; not live until merged | this pull request |
-| MD-6: Media, links and files of a chat; storage and downloads | Not started | |
+| MD-6: Media, links and files of a chat; storage and downloads | Built; not live until merged | this pull request |
 | MD-7: Photos and files inside a backup | Not started | |
 | MD-8: A full emoji picker | Not started | |
 
@@ -490,3 +490,92 @@ recorded or played on stage, and none has been on a phone.
   text, and loses it otherwise; editing does not make a new card.
 - The outbound fetch itself was exercised only against stand-ins. On stage:
   after the merge, with a public page.
+
+## MD-6: media, links and files of a chat; storage and downloads
+
+**What shipped**
+
+- **"Media, links and files"** (`components/up/media/chat-media.tsx`,
+  `lib/up/media/media-index.ts`). Contact info and group info have a row
+  that opens it for that chat (`/w/{workspace}/c/{chat}/media`): three tabs
+  with counts. Media is a grid of the chat's photos and videos (a photo
+  opens in the viewer, stepping through all of them; a video opens to play);
+  Links lists the web addresses in the chat's messages, with the preview's
+  title and picture where the message carried one; Files lists files and
+  voice notes with who sent them and when. It is read from the history on
+  this device, a page at a time; the server is asked nothing to list it.
+- **Kept on the device** (`lib/up/media/kept-media.ts`). What is downloaded
+  is kept, as the ciphertext it arrived as, in the `kept` store of the
+  member's media database (`up-media.<org>.<user>`, now version 2), and what
+  a member sends is moved there when its upload finishes. Opening a chat
+  again downloads nothing. At most 512 MiB; past that the least recently
+  used are dropped.
+- **Settings → Storage** (`components/up/media/storage-settings.tsx`, a new
+  section between Chat backup and Workspace). The total kept, a row for each
+  chat with its size and item count and "Clear", a row for what belongs to
+  messages no longer on the device, how many attachments are waiting to be
+  sent, and what the browser says the whole site uses. Clearing removes the
+  kept copies only: the messages stay and the media downloads again when
+  opened.
+- **Download by itself.** Photos, voice notes, videos and files each have
+  Always, On Wi-Fi only, Never (defaults: always, always, Wi-Fi, Wi-Fi),
+  kept per member on the device. What is held back shows its preview, its
+  size and a download button: one press fetches that item (a file is saved
+  as soon as it arrives). Something already on the device is shown whatever
+  the setting says. Voice notes and videos allowed by the setting are fetched
+  ahead, so play does not wait; they still play only on a press.
+
+**Touched in the shared files**
+
+- `routes.ts`: the `storage` settings section and the `media` chat panel.
+  `settings.tsx`: the section's icon, tile, group and body.
+  `contact-info.tsx`: the panel's third face and the row. `group-info.tsx`:
+  the row. `messenger.ts`: one line (a finished upload is kept, not deleted).
+  `attachments.ts`: `AttachmentCache.has`. `components/up/attachments.tsx`:
+  the download function reads and writes the kept store; photos and files
+  obey the setting.
+
+- **Kept media follows its message** (`lib/up/media/kept-sweep.ts`). What
+  this device keeps of a photo or a file is dropped once no stored message
+  carries it: a disappearing message that expired, a message deleted here,
+  one deleted for everyone (AC-2 leaves a stub without the attachment), a
+  chat removed. One sweep does it, a second after the messenger reports a
+  removal or a delete-for-everyone and once after start; something kept in
+  the last ten seconds is left for the next look. `forgetKeptMedia(kept,
+  ids)` is the direct call for code that already knows the ids. One line in
+  `messenger-provider.tsx` starts it.
+- **Panic wipe.** The media database is closed and deleted by name through
+  the wipe's own hook (`wipeMediaDatabases`), so it goes too in a browser
+  that cannot list its databases, where the wipe otherwise deletes only the
+  names it knows.
+
+**Checks**
+
+| Done when | Evidence |
+|---|---|
+| contact info and group info open "Media, links and files" for that chat | `tests/web-console-next/e2e/media-storage.spec.ts`: from contact info, the panel counts 2 media, 1 link, 1 file, shows both photos, opens one, lists the link (new tab, no referrer) and the file, with no new request; from group info, the same panel for the group. `src/up/media-storage.test.ts`: the index over a 450-message history, three pages, newest first |
+| Settings → Storage shows the space used on this device by chat, and can clear a chat's downloaded media | same e2e test: after a reload nothing is fetched again; Storage shows one chat, "3 items", and a total equal to the bytes the server holds for them; Clear empties it; the chat then shows previews with sizes and fetches again only when asked |
+| Settings → Storage has auto-download choices for photos, voice, video and files (always, on Wi-Fi only, never) | same e2e test: the four defaults; photos and files set to Never and still so after a reload; a held photo shows "Download photo, N kB", one press fetches that photo alone; a held file is fetched and saved by one press. Unit: the rule for each choice on Wi-Fi, mobile data and "does not say" |
+
+**Departures and gaps**
+
+- "On Wi-Fi only" depends on the browser saying which network it is on.
+  Chrome on Android does; desktop browsers and Safari do not. Where it is
+  not said, "On Wi-Fi only" downloads, unless the browser reports data
+  saving. The section says this in words. The phone apps would need the
+  Capacitor Network plugin to know; not added.
+- The per-chat sizes are worked out when Storage is opened, by reading every
+  chat's history on the device; on a very long history that takes a moment
+  (it shows "Adding it up…").
+- The size is of ciphertext (the file padded to 4 KiB, plus 28 bytes), which
+  is what occupies the device.
+- A changed setting applies to bubbles shown afterwards, not to ones already
+  on screen.
+- The in-memory cache of opened attachments (object URLs) is still unbounded
+  and never revoked: that is HD-10's. The 512 MiB bound here is on the
+  kept ciphertext.
+- The media database went from version 1 to 2 (a second object store). A
+  device that had version 1 is upgraded in place; that upgrade was exercised
+  only by Chromium creating version 2 fresh.
+- Links are found by reading message text, so a link in a message that was
+  deleted for me, or that disappeared, is not listed.
