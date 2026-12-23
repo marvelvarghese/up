@@ -194,6 +194,8 @@ export interface ContactRecord {
   verified: boolean;
   /** An identity change the member has not acknowledged yet. */
   change: IdentityChange | null;
+  /** The member blocked this person (up-safety SF-1). Absent in older stores: not blocked. */
+  blocked?: boolean;
 }
 
 export interface PreparedSend {
@@ -391,6 +393,10 @@ export class MessageStore {
 
   contact(userId: string): ContactRecord | null {
     return this.contactCache.get(userId) ?? null;
+  }
+
+  contacts(): ContactRecord[] {
+    return [...this.contactCache.values()];
   }
 
   statuses(): StatusRecord[] {

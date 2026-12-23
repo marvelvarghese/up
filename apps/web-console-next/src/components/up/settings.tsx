@@ -13,6 +13,7 @@ import {
   ChevronRight,
   CircleUser,
   Download,
+  Hand,
   Info,
   Laptop,
   Link2,
@@ -76,12 +77,14 @@ import { MeshSection } from "./mesh-settings";
 import { readReadReceiptsPref, useMessenger, writeReadReceiptsPref } from "./messenger-provider";
 import { CallSettings } from "./calls/call-settings";
 import { UpMark } from "./up-mark";
+import { BlockedPeopleList } from "./safety/blocking";
 import { devicesKey, peopleKey, usePeople, useWorkspace } from "./workspace-context";
 
 const SECTION_ICON: Record<SettingsSection, React.ComponentType<{ className?: string }>> = {
   profile: CircleUser,
   devices: Laptop,
   notifications: Bell,
+  privacy: Hand,
   starred: Star,
   backup: HardDriveDownload,
   workspace: Users,
@@ -92,7 +95,7 @@ const SECTION_ICON: Record<SettingsSection, React.ComponentType<{ className?: st
 
 /** The settings menu in groups: you, your chats, the app. Every section is in exactly one. */
 export const SETTINGS_GROUPS: readonly (readonly SettingsSection[])[] = [
-  ["profile", "devices", "notifications"],
+  ["profile", "devices", "notifications", "privacy"],
   ["starred", "backup", "workspace"],
   ["mesh", "appearance", "about"],
 ];
@@ -108,6 +111,7 @@ const SECTION_TILE: Record<SettingsSection, string> = {
   profile: "bg-sky-600",
   devices: "bg-indigo-600",
   notifications: "bg-red-600",
+  privacy: "bg-teal-600",
   starred: "bg-amber-600",
   backup: "bg-emerald-600",
   workspace: "bg-orange-600",
@@ -238,6 +242,11 @@ export function SettingsDetail({ section, backHref }: { section: SettingsSection
           {section === "profile" && <ProfileSection />}
           {section === "devices" && <DevicesSection />}
           {section === "notifications" && <NotificationsSection />}
+          {section === "privacy" && (
+            <Panel title="Blocked people" testid="blocked-panel">
+              <BlockedPeopleList />
+            </Panel>
+          )}
           {section === "starred" && (
             <div className="overflow-hidden rounded-xl border bg-up-pane">
               <StarredList />

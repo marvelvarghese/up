@@ -39,6 +39,7 @@ import { SendPreview } from "./media/send-preview";
 import { useContact, useConversations, useMessenger, useTyping } from "./messenger-provider";
 import { Ticks } from "./ticks";
 import { UpMark } from "./up-mark";
+import { BlockedComposerBar, BlockedMessageGate } from "./safety/blocking";
 import { usePeople, useWorkspace } from "./workspace-context";
 
 /**
@@ -195,6 +196,8 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
   const searchButton = conversation ? <ChatSearchButton pressed={searching} onClick={() => setSearching((open) => !open)} /> : null;
   const waiting = !isGroup && (contact?.change?.wasVerified ?? false);
   const leftGroup = Boolean(conversation?.left);
+  // up-safety SF-1: with someone the member blocked, a bar stands where the composer was.
+  const blockedPerson = !isGroup && person && contact?.blocked ? person : null;
   const typingText =
     typingIds.length === 0
       ? null
@@ -267,6 +270,7 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
           )}
         </Thread>
       )}
+      {blockedPerson ? <BlockedComposerBar person={blockedPerson} /> : (
       <Composer
         key={draft.key}
         initialText={draft.initialText}
@@ -302,6 +306,7 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
               }
             : { disabledReason: openError ? "This chat could not be opened" : "Opening the chat…" })}
       />
+      )}
     </>
   );
 }
@@ -736,6 +741,7 @@ function ThreadRow({
   const sender = isGroup && !message.mine ? personFor(message.senderUserId) : null;
   const quoteSender = message.replyTo ? personName(personFor(message.replyTo.senderUserId)) : null;
   return (
+    <BlockedMessageGate senderUserId={isGroup && !message.mine ? message.senderUserId : null}>
     <SelectableRow message={message} className={cn("flex items-end gap-1.5", message.mine ? "justify-end pr-2" : "justify-start pl-2", item.firstOfRun ? "mt-2" : "mt-0.5")}>
       {sender && (
         <span className="w-7 shrink-0" data-testid={item.lastOfRun ? "bubble-avatar" : undefined}>
@@ -756,6 +762,7 @@ function ThreadRow({
         onJumpToMessage={onJumpToMessage}
       />
     </SelectableRow>
+    </BlockedMessageGate>
   );
 }
 
