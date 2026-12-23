@@ -57,6 +57,7 @@ function sameRun(a: StoredMessage, b: StoredMessage): boolean {
   if (a.kind === "identity_changed" || b.kind === "identity_changed") return false;
   if (a.kind === "group_event" || b.kind === "group_event") return false;
   if (a.kind === "disappearing_event" || b.kind === "disappearing_event") return false;
+  if (a.kind === "call" || b.kind === "call") return false;
   if (a.mine !== b.mine || a.senderUserId !== b.senderUserId) return false;
   return Math.abs(Date.parse(b.sortAt) - Date.parse(a.sortAt)) <= RUN_GAP_MS;
 }

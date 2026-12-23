@@ -70,6 +70,7 @@ rest.
 | `messaging_conversations` | a conversation's id, kind and creator | while it has a member | account deletion of its last member |
 | `messaging_conversation_members` | who is in which conversation | while the account exists | account deletion |
 | `messaging_conversation_mutes` | which conversations a member has muted, and until when (up-flow) | until the mute ends or the member unmutes | sweep; account deletion |
+| `messaging_blocks` | which members a member has blocked in a workspace, and when (up-safety) | until the member unblocks | the member unblocking; account deletion (of either person) |
 | `messaging_status_items` | Status ciphertext | 24 hours | sweep (and the Status sweep); account deletion |
 | Mailbox envelopes (Durable Object storage) | message ciphertext waiting for a device | until acknowledged, at most 30 days | the Mailbox; revocation and account deletion delete a device's whole Mailbox |
 | Backup transfers (R2, `up-attachments-<env>`, under `transfers/`) | a chat backup sealed under a key only the person's two devices have (up-backup) | until taken, at most 15 minutes | taking it; cancelling; opening another; found expired; account deletion |
@@ -94,6 +95,15 @@ and deletes on its uploader's word (up-messenger UP-20):
 
 The buckets have been bound in stage and prod since 2026-12-15 (up-messenger
 UP-15, #42).
+
+**Calls (up-calls) add no table and keep nothing.** A call's set-up travels
+as envelopes (the Mailbox rows above: the offer, the answer and the hang-up
+wait like a message, at most 30 days, and are deleted on the device's ack);
+the rest is never stored. `POST …/calls/relay-credentials` stores nothing and
+writes no audit event. The note of a call in a thread lives only on the
+member's devices. A relayed call's packets pass through Cloudflare Realtime
+TURN, which is not Up's storage: Cloudflare sees the two IP addresses, the
+times and the byte counts, under its own retention.
 
 ### Bots (up-bots)
 

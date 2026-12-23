@@ -23,8 +23,10 @@ import type { MessageBackend, SealedRecord, SealedStore } from "./message-backen
 import { attachmentLabel, type AttachmentRef } from "./attachments";
 import type { Receipts } from "./actions/receipts";
 import type { TextExtras } from "./actions/wire";
-import type { GroupPhoto, ReplyQuote, WirePayload } from "./wire";
+import type { GroupEvent, GroupPhoto, ReplyQuote, WirePayload } from "./wire";
+import { groupNoticePreview } from "./groups/notices";
 import type { MeshPreference } from "./mesh/mesh-preference";
+import type { CallNotice } from "./calls/notice";
 
 export type MessageStatus = "pending" | "sent" | "delivered" | "read" | "failed" | "blocked";
 
@@ -38,7 +40,9 @@ export type MessageKind =
   /** A group state/membership notice: created, renamed, photo changed, added/removed/left (UP4). */
   | "group_event"
   /** A disappearing-messages timer change notice (UP6). */
-  | "disappearing_event";
+  | "disappearing_event"
+  /** A call that was made, missed or declined (up-calls CL-2): a notice, worded from `call` when drawn. */
+  | "call";
 
 export interface StoredMessage extends TextExtras {
   /** The client message id (text), or the envelope id (`env_…`) / a local id for notices. */
@@ -94,6 +98,16 @@ export interface StoredMessage extends TextExtras {
   deletedAt?: string;
   /** The message this one replies to was deleted for everyone: its quote has no text (AC-2). */
   quoteDeleted?: boolean;
+  /** kind "call" (up-calls CL-2): how the call went, as data (calls/notice.ts). No sentence is stored. */
+  call?: CallNotice;
+  /**
+   * group_event: what happened, as data (up-groups GR-1). The sentence is
+   * worded when it is drawn (groups/notices.ts); a notice stored before GR-1
+   * has its sentence in `body` instead.
+   */
+  groupEvent?: GroupEvent;
+  /** group_event "created": the group's name then. */
+  groupEventName?: string;
   /**
    * When this member starred the message (up-actions AC-4). ISO 8601. Kept on
    * this member's devices only: the other side of the chat never learns of it.
@@ -111,6 +125,8 @@ export interface LastMessage {
   at: string;
   /** The message was deleted for everyone (AC-2): `preview` is empty and the list words it. */
   deleted?: boolean;
+  /** The last thing in the chat is a call (up-calls CL-2): `preview` is empty and the list words it. */
+  call?: CallNotice;
 }
 
 export interface ConversationRecord {
@@ -125,6 +141,10 @@ export interface ConversationRecord {
   groupName?: string | null;
   groupPhoto?: GroupPhoto | null;
   groupStateRevision?: number;
+  /** The group's description, from the encrypted group state (up-groups GR-1). */
+  groupDescription?: string;
+  /** The description is new to this member: it shows under the group's name until the chat is opened (GR-1). */
+  groupDescriptionUnseen?: boolean;
   /** This device's current libsignal sender-key distribution UUID for this group (UP4). */
   senderKeyId?: string | null;
   /** Device ids (`dev_…`) that have received `senderKeyId` (UP4). */
@@ -145,6 +165,8 @@ export interface ConversationRecord {
   markedUnread?: boolean;
   /** When the chat was last deleted here (up-flow FL-1): it stays out of the list until something new arrives. */
   deletedAt?: string | null;
+  /** A message that mentions this member arrived and the chat has not been read since (up-actions AC-6): the row's @ mark. */
+  mentioned?: boolean;
   /** Disappearing-messages timer in seconds (0 or undefined = off, UP6). */
   disappearingSeconds?: number;
   /** The devices to encrypt to, as the server last said (409 or bundles). Null: not known yet. */
@@ -172,6 +194,8 @@ export interface ContactRecord {
   verified: boolean;
   /** An identity change the member has not acknowledged yet. */
   change: IdentityChange | null;
+  /** The member blocked this person (up-safety SF-1). Absent in older stores: not blocked. */
+  blocked?: boolean;
 }
 
 export interface PreparedSend {
@@ -194,6 +218,8 @@ export interface OutboxRecord {
    */
   attempt: PreparedSend | null;
   tries: number;
+  /** Times this entry was put off for a reason of its own, not the network (HD-10). */
+  stalls?: number;
   /**
    * The mesh carried this attempt to the phones nearby (up-mesh MS-9). The
    * entry stays until the server takes it too, for the devices not nearby.
@@ -371,6 +397,10 @@ export class MessageStore {
     return this.contactCache.get(userId) ?? null;
   }
 
+  contacts(): ContactRecord[] {
+    return [...this.contactCache.values()];
+  }
+
   statuses(): StatusRecord[] {
     return [...this.statusCache.values()];
   }
@@ -456,13 +486,35 @@ export class MessageStore {
   async pruneExpiredMessages(
     nowIso: string,
   ): Promise<{ conversationId: string; ids: string[]; ownAttachments: string[] }[]> {
+    return (await this.sweepExpiredMessages(nowIso)).removed;
+  }
+
+  /** `pruneExpiredMessages`, and when the soonest message still to expire is due (HD-10). */
+  async sweepExpiredMessages(
+    nowIso: string,
+  ): Promise<{ removed: { conversationId: string; ids: string[]; ownAttachments: string[] }[]; nextExpiresAt: string | null }> {
+    let nextExpiresAt: string | null = null;
+    const removed = await this.sweepExpired(nowIso, (expiresAt) => {
+      if (nextExpiresAt === null || expiresAt < nextExpiresAt) nextExpiresAt = expiresAt;
+    });
+    return { removed, nextExpiresAt };
+  }
+
+  private async sweepExpired(
+    nowIso: string,
+    later: (expiresAt: string) => void,
+  ): Promise<{ conversationId: string; ids: string[]; ownAttachments: string[] }[]> {
     const records = await this.backend.getAll("messages");
     const expiredByConv = new Map<string, string[]>();
     const ownAttachmentsByConv = new Map<string, string[]>();
     const allExpiredIds: string[] = [];
     for (const record of records) {
       const value = await this.open<StoredMessage>("messages", record);
-      if (!value || !value.expiresAt || value.expiresAt > nowIso) continue;
+      if (!value || !value.expiresAt) continue;
+      if (value.expiresAt > nowIso) {
+        later(value.expiresAt);
+        continue;
+      }
       allExpiredIds.push(value.id);
       // The attachments this device's member uploaded: theirs to delete (UP-20).
       if (value.mine && value.attachment) {
@@ -493,6 +545,7 @@ export class MessageStore {
               ...(latest.status ? { status: latest.status } : {}),
               at: latest.sortAt,
               ...(latest.deletedBy ? { deleted: true } : {}),
+              ...(latest.call ? { call: latest.call } : {}),
             }
           : null,
       });
@@ -591,7 +644,7 @@ function sortOutbox(entries: OutboxRecord[]): OutboxRecord[] {
 }
 
 /** The one-line preview of a message in the chat list. */
-export function previewOf(message: StoredMessage, names: (userId: string) => string): string {
+export function previewOf(message: StoredMessage, names: (userId: string) => string, selfId?: string): string {
   switch (message.kind) {
     case "text": {
       if (message.deletedBy) return "";
@@ -608,9 +661,12 @@ export function previewOf(message: StoredMessage, names: (userId: string) => str
     case "identity_changed":
       return `${names(message.subjectUserId ?? message.senderUserId)}'s security code changed`;
     case "group_event":
-      return (message.body ?? "Group updated").slice(0, 120);
+      return groupNoticePreview(message, { selfId, nameOf: names });
     case "disappearing_event":
       return (message.body ?? "Disappearing messages updated").slice(0, 120);
+    case "call":
+      // Worded where it is drawn, from `call` (calls/strings.ts).
+      return "";
   }
 }
 

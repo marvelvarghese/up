@@ -35,6 +35,8 @@ import { handleMeshBridge } from "./handlers/mesh-bridge.js";
 import { handleMemberRemoved } from "./handlers/member-removed.js";
 import { handleDeleteNativePush, handlePutNativePush } from "./handlers/native-push.js";
 import { handleListConversationMutes, handlePutConversationMute } from "./handlers/mutes.js";
+import { handleDeleteBlock, handleListBlocks, handlePutBlock } from "./handlers/blocks.js";
+import { handleUpdateConversationRoles } from "./handlers/roles.js";
 import { handleCallRelayCredentials } from "./handlers/calls.js";
 import { errorResponse, notFound, methodNotAllowed } from "./http.js";
 import {
@@ -92,6 +94,11 @@ const CONVERSATION_SUB_RE = /^\/v1\/organizations\/([^/]+)\/conversations\/([^/]
 // Muted conversations (up-flow FL-2): a member's own mutes.
 const CONVERSATION_MUTE_RE = /^\/v1\/organizations\/([^/]+)\/conversations\/([^/]+)\/mute$/;
 const CONVERSATION_MUTES_RE = /^\/v1\/organizations\/([^/]+)\/conversation-mutes$/;
+// Blocked people (up-safety SF-1): a member's own block list.
+const BLOCK_RE = /^\/v1\/organizations\/([^/]+)\/blocks\/([^/]+)$/;
+const BLOCKS_RE = /^\/v1\/organizations\/([^/]+)\/blocks$/;
+// Group roles (up-groups GR-1): who a group's admins are.
+const CONVERSATION_ROLES_RE = /^\/v1\/organizations\/([^/]+)\/conversations\/([^/]+)\/roles$/;
 // Calls (up-calls CL-1): short-lived credentials for the media relay.
 const CALL_RELAY_RE = /^\/v1\/organizations\/([^/]+)\/calls\/relay-credentials$/;
 // Status (UP7): updates that disappear after 24 hours.
@@ -126,6 +133,9 @@ type Matched =
   | { route: "conversation-members" | "conversation-messages"; orgId: string; conversationId: string }
   | { route: "conversation-mute"; orgId: string; conversationId: string }
   | { route: "conversation-mutes"; orgId: string }
+  | { route: "block"; orgId: string; userId: string }
+  | { route: "blocks"; orgId: string }
+  | { route: "conversation-roles"; orgId: string; conversationId: string }
   | { route: "call-relay"; orgId: string }
   | { route: "status"; orgId: string }
   | { route: "status-item"; orgId: string; statusId: string }
@@ -244,10 +254,30 @@ function matchRoute(pathname: string): Matched | null | undefined {
     return orgId && conversationId ? { route: "conversation-mute", orgId, conversationId } : null;
   }
 
+  m = pathname.match(CONVERSATION_ROLES_RE);
+  if (m) {
+    const orgId = parseOrgPublicId(m[1]!);
+    const conversationId = parseConversationPublicId(m[2]!);
+    return orgId && conversationId ? { route: "conversation-roles", orgId, conversationId } : null;
+  }
+
   m = pathname.match(CONVERSATION_MUTES_RE);
   if (m) {
     const orgId = parseOrgPublicId(m[1]!);
     return orgId ? { route: "conversation-mutes", orgId } : null;
+  }
+
+  m = pathname.match(BLOCK_RE);
+  if (m) {
+    const orgId = parseOrgPublicId(m[1]!);
+    const userId = m[2]!;
+    return orgId && isSubjectId(userId) ? { route: "block", orgId, userId } : null;
+  }
+
+  m = pathname.match(BLOCKS_RE);
+  if (m) {
+    const orgId = parseOrgPublicId(m[1]!);
+    return orgId ? { route: "blocks", orgId } : null;
   }
 
   m = pathname.match(CALL_RELAY_RE);
@@ -462,8 +492,20 @@ export async function route(request: Request, env: Env, ctx?: ExecutionContext):
           return handlePutConversationMute(request, env, requestId, actor, matched.orgId, matched.conversationId);
         }
         return methodNotAllowed(requestId);
+      case "conversation-roles":
+        if (request.method === "PUT") {
+          return handleUpdateConversationRoles(request, env, requestId, actor, matched.orgId, matched.conversationId);
+        }
+        return methodNotAllowed(requestId);
       case "conversation-mutes":
         if (request.method === "GET") return handleListConversationMutes(env, requestId, actor, matched.orgId);
+        return methodNotAllowed(requestId);
+      case "block":
+        if (request.method === "PUT") return handlePutBlock(env, requestId, actor, matched.orgId, matched.userId);
+        if (request.method === "DELETE") return handleDeleteBlock(env, requestId, actor, matched.orgId, matched.userId);
+        return methodNotAllowed(requestId);
+      case "blocks":
+        if (request.method === "GET") return handleListBlocks(env, requestId, actor, matched.orgId);
         return methodNotAllowed(requestId);
       case "status":
         if (request.method === "POST") return handleCreateStatus(request, env, requestId, actor, matched.orgId);

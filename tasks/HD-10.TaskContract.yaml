@@ -1,0 +1,26 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: HD-10
+  title: "The client neither loses a message nor sends one against the person's wishes; the phone app can use the camera"
+spec:
+  goal: "An envelope this device could not keep stays with the server and arrives later; a message deleted before it went does not go; one stuck send does not hold up the rest or wait for ever; opened attachments are let go; the native app may ask for the camera and keeps nothing in phone backups."
+  affects:
+    - "apps/web-console-next/src/lib/up/**"
+    - "apps/web-console-next/src/components/up/**"
+    - "apps/web-console-next/src/lib/csp.ts"
+    - "apps/mobile/android/app/src/main/**"
+    - "apps/mobile/ios/App/App/Info.plist"
+    - "apps/mobile/test/**"
+    - "tests/web-console-next/**"
+    - "specs/epics/up-hardening/**"
+    - "tasks/HD-10.TaskContract.yaml"
+  doneWhen:
+    - "An envelope that met a key-store or database failure is not recorded as unreadable and not acknowledged; the person is told; it is stored on a later connection"
+    - "Deleting a message for me before it was sent takes it out of the outbox, with any attachment still waiting to upload"
+    - "The outbox goes on to other conversations past an entry that has to wait, keeps order within a conversation, and gives up on an entry after a deadline or a bounded number of refusals"
+    - "The expiry sweep reads the store only when a message is due, or once every few minutes"
+    - "Opened attachments are bounded by count and bytes and their object URLs are revoked on eviction, when the message is gone and when the provider unmounts"
+    - "A message sent again keeps its disappearing timer; the composer refuses a message past 16,000 characters with a reason and shows a send that failed; Enter that confirms an input method's suggestion does not send to a bot"
+    - "Android declares CAMERA and excludes everything from backups; iOS says why it wants the camera and photo library (the native microphone entries are CL-2's); the web page's Permissions-Policy allows its own camera"
+  gates: []

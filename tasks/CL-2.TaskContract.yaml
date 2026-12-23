@@ -17,6 +17,8 @@ spec:
     - "packages/db/**"
     - "specs/epics/up-calls/**"
     - "tasks/CL-2.TaskContract.yaml"
+    - "specs/epics/up-hardening/threat-model.md"
+    - "specs/epics/up-launch/retention.md"
   doneWhen:
     - "a call button in a direct chat rings the other person's open devices; accept, decline, mute, speaker, hang up; a missed call leaves a notice in the chat"
     - "each side verifies the other's media fingerprint against the encrypted session before any audio is played"

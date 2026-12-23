@@ -16,12 +16,13 @@ import type { ActorContext } from "../router.js";
 import { activeMembersAmong, authorizeMember } from "../authz.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { conversationPublicId, devicePublicId } from "../ids.js";
-import { deliverEnvelope } from "../mailbox-client.js";
+import { deliverEnvelope, type Delivery } from "../mailbox-client.js";
 import { isPushConfigured, notifyOfflineDevices } from "../vapid.js";
 import { isApnsConfigured, isFcmConfigured, notifyNativeDevices } from "../native-push.js";
 import { MAX_SEND_BODY_BYTES, readJsonBody, validateSendMessage } from "../validation.js";
 import { bodyError, conversationError, mailboxMissing, unavailable } from "./shared.js";
 import { withoutMuted } from "./mutes.js";
+import { blockersAmong, unreadableEnvelopeId } from "./blocks.js";
 
 /**
  * POST /v1/organizations/{org}/conversations/{cnv}/messages
@@ -46,6 +47,12 @@ import { withoutMuted } from "./mutes.js";
  *      (`ownDevicesOnly`, up-flow FL-1: exactly the caller's own other
  *      devices instead, and no push follows.)
  *   7. only now is any Mailbox called. Nothing above this line writes.
+ *      In a DIRECT conversation, a recipient who has blocked the sender
+ *      (up-safety SF-1) gets nothing: their devices' envelopes are not handed
+ *      to any Mailbox and no push follows. The answer is the one a delivered
+ *      send gets, so the sender is not told; no receipt will ever come back.
+ *      Groups are not filtered here: a blocker's own device collapses a
+ *      blocked member's group messages.
  *
  * LATENCY (UP-11). Steps 2 and 3 to 5 are reads that do not depend on each
  * other, so they run AT THE SAME TIME: the workspace check (membership-worker,
@@ -109,18 +116,24 @@ export async function handleSendMessage(
       await executor.dispose();
     }
     if (!loaded.ok || !loaded.value.members.some((member) => member.userId === me)) {
-      return { loaded, activeOthers: null };
+      return { loaded, activeOthers: null, blockers: null };
     }
     const others = loaded.value.members.map((member) => member.userId).filter((userId) => userId !== me);
-    const activeOthers = await timings.measure("msg_members", () => activeMembersAmong(env, others, orgId, requestId));
-    return { loaded, activeOthers };
+    // SF-1: who among them has blocked the sender. Only a direct conversation is filtered, so only it is asked about.
+    const [activeOthers, blockers] = await Promise.all([
+      timings.measure("msg_members", () => activeMembersAmong(env, others, orgId, requestId)),
+      loaded.value.conversation.kind === "direct"
+        ? timings.measure("msg_blocks", () => blockersAmong(env, orgId, me, others))
+        : Promise.resolve(new Set<string>()),
+    ]);
+    return { loaded, activeOthers, blockers };
   })();
   // Settle both before answering, so a refusal never races a read still in flight.
   const [authorized, read] = await Promise.allSettled([authorizing, reading]);
   if (authorized.status === "rejected") throw authorized.reason;
   if (!authorized.value.ok) return timed(authorized.value.response);
   if (read.status === "rejected") throw read.reason;
-  const { loaded, activeOthers: activeOrNull } = read.value;
+  const { loaded, activeOthers: activeOrNull, blockers: blockersOrNull } = read.value;
   if (!loaded.ok) return timed(conversationError(loaded.error, requestId));
   const context = loaded.value;
 
@@ -145,6 +158,9 @@ export async function handleSendMessage(
   // message is encrypted to. The client retries.
   const activeOthers = activeOrNull;
   if (!activeOthers) return timed(unavailable(requestId));
+  // The same for blocks: if they could not be read, nothing is delivered.
+  const blockers = blockersOrNull;
+  if (!blockers) return timed(unavailable(requestId));
 
   const expected: DeviceListEntry[] = [];
   const expectedIds = new Set<string>();
@@ -183,9 +199,16 @@ export async function handleSendMessage(
   const sentAt = Date.now();
   const key = parseIdempotencyKey(request.headers.get("idempotency-key"));
   const sendKey = key.ok && key.key ? `${input.senderDeviceId}:${key.key}` : undefined;
+  const ownerOf = new Map(context.devices.map((device) => [device.id, device.userId]));
   const outcomes = await timings.measure("msg_deliver", () => Promise.all(
-    input.envelopes.map((envelope) =>
-      deliverEnvelope(env, orgId, envelope.deviceId, {
+    input.envelopes.map((envelope): Promise<Delivery> => {
+      // SF-1: a device of someone who blocked the sender is answered for, and handed nothing.
+      if (blockers.has(ownerOf.get(envelope.deviceId) ?? "")) {
+        return Promise.resolve(
+          input.ephemeral ? { outcome: "offered" } : { outcome: "stored", id: unreadableEnvelopeId(sentAt), deliveredLive: true },
+        );
+      }
+      return deliverEnvelope(env, orgId, envelope.deviceId, {
         conversationId: conversationPublicId(conversationId),
         senderUserId: me,
         senderDeviceId: devicePublicId(input.senderDeviceId),
@@ -195,8 +218,8 @@ export async function handleSendMessage(
         sentAt,
         ephemeral: input.ephemeral,
         ...(sendKey ? { sendKey } : {}),
-      }),
-    ),
+      });
+    }),
   ));
 
   const stored: SentEnvelope[] = [];

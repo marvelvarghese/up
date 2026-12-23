@@ -315,33 +315,133 @@ export function cleanMime(mime: string, kind: AttachmentKind): string {
   return kind === "voice" ? "audio/webm" : "application/octet-stream";
 }
 
+/** How much the page keeps open at once (HD-10): past either, what no view is showing goes first, oldest use first. */
+export const ATTACHMENT_CACHE_LIMITS = { maxEntries: 120, maxBytes: 192 * 1024 * 1024 } as const;
+
+interface CachedAttachment {
+  promise: Promise<string>;
+  /** The object URL, once made. */
+  url: string | null;
+  bytes: number;
+  /** Views showing it now: it is not dropped under them. */
+  users: number;
+}
+
 /**
- * Opened attachments, kept as object URLs for this page's life, so a re-render does not download again.
+ * Opened attachments, kept as object URLs so a re-render does not download again.
  * Kept by the ciphertext's digest, not the id: an attachment still waiting to be uploaded carries a
  * local id that the server's replaces (up-media MD-1), and its digest is the same before and after.
+ *
+ * Bounded (HD-10): an object URL pins the decrypted file in memory until it is revoked, so the
+ * cache holds at most `limits` and revokes what it lets go: on eviction, when the message is
+ * gone (`forget`), and when the provider that owns it goes (`dispose`).
  */
 export class AttachmentCache {
-  private readonly urls = new Map<string, Promise<string>>();
+  /** In order of last use: the first is the first to go. */
+  private readonly entries = new Map<string, CachedAttachment>();
+  private total = 0;
 
   constructor(
     private readonly download: (id: string) => Promise<Uint8Array>,
     private readonly createUrl: (blob: Blob) => string = (blob) => URL.createObjectURL(blob),
+    private readonly revokeUrl: (url: string) => void = (url) => URL.revokeObjectURL(url),
+    private readonly limits: { maxEntries: number; maxBytes: number } = ATTACHMENT_CACHE_LIMITS,
   ) {}
 
   url(ref: AttachmentRef): Promise<string> {
-    let found = this.urls.get(ref.digest);
-    if (!found) {
-      found = this.download(ref.id)
-        .then((ciphertext) => openAttachment(ref, ciphertext))
-        .then((plain) => this.createUrl(new Blob([plain as BlobPart], { type: ref.mime })));
-      found.catch(() => this.urls.delete(ref.digest));
-      this.urls.set(ref.digest, found);
+    const found = this.entries.get(ref.digest);
+    if (found) {
+      // Used again: last in line to go.
+      this.entries.delete(ref.digest);
+      this.entries.set(ref.digest, found);
+      return found.promise;
     }
-    return found;
+    return this.add(
+      ref.digest,
+      this.download(ref.id)
+        .then((ciphertext) => openAttachment(ref, ciphertext))
+        .then((plain) => new Blob([plain as BlobPart], { type: ref.mime })),
+    );
   }
 
   /** Remember the sender's own file by its attachment's digest, so it shows without a download. */
   seed(digest: string, blob: Blob): void {
-    this.urls.set(digest, Promise.resolve(this.createUrl(blob)));
+    this.drop(digest);
+    void this.add(digest, Promise.resolve(blob));
+  }
+
+  private add(digest: string, blob: Promise<Blob>): Promise<string> {
+    const entry: CachedAttachment = { promise: Promise.resolve(""), url: null, bytes: 0, users: 0 };
+    entry.promise = blob.then(
+      (opened) => {
+        const url = this.createUrl(opened);
+        if (this.entries.get(digest) !== entry) {
+          // Let go while it was being opened: whoever asked still gets it shown once, then it is released.
+          setTimeout(() => this.revokeUrl(url), 60_000);
+          return url;
+        }
+        entry.url = url;
+        entry.bytes = opened.size;
+        this.total += opened.size;
+        this.trim();
+        return url;
+      },
+      (error) => {
+        if (this.entries.get(digest) === entry) this.entries.delete(digest);
+        throw error;
+      },
+    );
+    entry.promise.catch(() => undefined);
+    this.entries.set(digest, entry);
+    return entry.promise;
+  }
+
+  /** A view is showing this attachment. Call the result when it stops. */
+  retain(digest: string): () => void {
+    const entry = this.entries.get(digest);
+    if (!entry) return () => undefined;
+    entry.users++;
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      entry.users--;
+      if (this.entries.get(digest) === entry) this.trim();
+    };
+  }
+
+  /** The message is gone (deleted, or its timer ran out): its file is not kept open. */
+  forget(digest: string): void {
+    this.drop(digest);
+  }
+
+  /** Let everything go: the provider that owned this cache is gone. */
+  dispose(): void {
+    for (const digest of [...this.entries.keys()]) this.drop(digest);
+  }
+
+  /** How many attachments are open, and their size: for tests and diagnostics. */
+  get size(): { entries: number; bytes: number } {
+    return { entries: this.entries.size, bytes: this.total };
+  }
+
+  private drop(digest: string): void {
+    const entry = this.entries.get(digest);
+    if (!entry) return;
+    this.entries.delete(digest);
+    if (entry.url !== null) {
+      this.total -= entry.bytes;
+      this.revokeUrl(entry.url);
+    }
+  }
+
+  private trim(): void {
+    if (this.entries.size <= this.limits.maxEntries && this.total <= this.limits.maxBytes) return;
+    for (const [digest, entry] of this.entries) {
+      if (this.entries.size <= this.limits.maxEntries && this.total <= this.limits.maxBytes) return;
+      // Not what a view is showing, and not what is still being opened.
+      if (entry.users > 0 || entry.url === null) continue;
+      this.drop(digest);
+    }
   }
 }

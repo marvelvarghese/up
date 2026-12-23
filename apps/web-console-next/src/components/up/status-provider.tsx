@@ -117,7 +117,11 @@ export function StatusProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const board = React.useMemo(
-    () => (items && messenger ? buildStatusBoard(items, messenger.store.statuses(), { selfId: user.id, now }) : null),
+    // up-safety SF-1: a blocked person's Status is not shown (their keys are not kept either).
+    () =>
+      items && messenger
+        ? buildStatusBoard(items.filter((item) => !messenger.isPersonBlocked(item.authorUserId)), messenger.store.statuses(), { selfId: user.id, now })
+        : null,
     // `version` re-reads the store's keys.
     [items, messenger, user.id, now, version],
   );

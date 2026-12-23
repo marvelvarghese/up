@@ -4,7 +4,7 @@
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { ASHA, BEN, CHIARA, FakeUpNetwork } from "./fake-up-routes";
 import type { FakePerson } from "./fake-up-server";
-import { isCancelledByNavigation, isScreenshotNoise } from "./engine-noise";
+import { isCancelledModuleLoad, isCancelledByNavigation, isScreenshotNoise } from "./engine-noise";
 
 const DESKTOP = { width: 1280, height: 800 };
 
@@ -15,7 +15,7 @@ function watch(page: Page): string[] {
   });
   page.on("console", (message) => {
     if (message.type() !== "error") return;
-    if (isScreenshotNoise(page, message.text())) return;
+    if (isScreenshotNoise(page, message.text()) || isCancelledModuleLoad(message.text())) return;
     const url = message.location().url;
     if (/\/v1\/invitations\/mine$/.test(url)) return;
     if (/\/conversations\/cnv_[0-9a-f]{32}\/messages$/.test(url) && message.text().includes("409")) return;
@@ -116,7 +116,12 @@ test("UP4: three-person group chat with real sender keys, admin rename/remove, G
   await expect(asha.page.getByTestId("group-info-name")).toHaveText("Harbour Core");
   await expect(ben.page.getByTestId("conversation-name")).toHaveText("Harbour Core", { timeout: 20_000 });
 
-  await asha.page.locator(`[data-testid="remove-member"][data-user-id="${CHIARA.userId}"]`).click();
+  // Removing asks first (up-groups GR-1).
+  await asha.page.locator(`[data-testid="member-menu"][data-user-id="${CHIARA.userId}"]`).click();
+  await expect(asha.page.getByRole("menu")).toBeVisible();
+  await asha.page.getByTestId("remove-member").click();
+  const confirm = asha.page.getByRole("dialog").filter({ hasText: "Remove Chiara Bianchi from the group?" });
+  await confirm.getByRole("button", { name: "Remove" }).click();
   await expect(asha.page.getByTestId("group-member-count")).toContainText("2 members", { timeout: 15_000 });
 
   // Asha sends a message after removing Chiara: Ben gets it, Chiara does not.
@@ -124,6 +129,16 @@ test("UP4: three-person group chat with real sender keys, admin rename/remove, G
   await expect(ben.page.getByTestId("bubble").filter({ hasText: "Just us two now" })).toBeVisible({ timeout: 20_000 });
   await chiara.page.waitForTimeout(1000);
   await expect(chiara.page.getByTestId("bubble").filter({ hasText: "Just us two now" })).toHaveCount(0);
+
+  // HD-10: a message past the limit is refused with a reason, stays in the box, and nothing is sent.
+  const tooLong = "x".repeat(16_001);
+  await asha.page.getByTestId("composer-input").fill(tooLong);
+  await asha.page.getByTestId("composer-send").click();
+  await expect(asha.page.getByTestId("attach-error")).toContainText("at most 16,000 characters");
+  await expect(asha.page.getByTestId("composer-input")).toHaveValue(tooLong);
+  await expect(asha.page.getByTestId("bubble").filter({ hasText: "x".repeat(60) })).toHaveCount(0);
+  await expect(ben.page.getByTestId("bubble").filter({ hasText: "x".repeat(60) })).toHaveCount(0);
+  await asha.page.getByTestId("composer-input").fill("");
 
   // Verify the server never saw the group name or any plaintext.
   const allConversationsJson = JSON.stringify([...network.server.conversations.values()]);

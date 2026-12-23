@@ -6,7 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { MockApi, ORG_ID, b64len, keySizes } from "./mock-api";
-import { isCancelledByNavigation, isScreenshotNoise, screenshot } from "./engine-noise";
+import { isCancelledModuleLoad, isCancelledByNavigation, isScreenshotNoise, screenshot } from "./engine-noise";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SHOTS = path.join(here, ".screenshots");
@@ -34,7 +34,7 @@ function watch(page: Page): string[] {
   });
   page.on("console", (message) => {
     if (message.type() !== "error") return;
-    if (isScreenshotNoise(page, message.text())) return;
+    if (isScreenshotNoise(page, message.text()) || isCancelledModuleLoad(message.text())) return;
     const url = message.location().url;
     // A route the server does not have yet answers 404 and the page falls
     // back; the browser still logs the failed fetch. Those two are expected.
@@ -219,6 +219,10 @@ test.describe("at 1280 px", () => {
     await expect
       .poll(async () => (await databases()).some((name) => name?.startsWith("up-messages.")), { timeout: 15_000 })
       .toBe(true);
+    // HD-10: the attachments waiting to be uploaded have a database of their own; it goes too.
+    await expect
+      .poll(async () => (await databases()).some((name) => name?.startsWith("up-media.")), { timeout: 15_000 })
+      .toBe(true);
 
     await page.getByTestId("open-settings").click();
     await page.getByTestId("settings-link-about").click();
@@ -238,7 +242,7 @@ test.describe("at 1280 px", () => {
       stored: localStorage.length,
       caches: typeof caches === "undefined" ? 0 : (await caches.keys()).length,
     }));
-    expect(after.databases.filter((name) => name === "up-crypto" || name?.startsWith("up-messages."))).toEqual([]);
+    expect(after.databases.filter((name) => name === "up-crypto" || name?.startsWith("up-messages.") || name?.startsWith("up-media."))).toEqual([]);
     expect(after.stored).toBe(0);
     expect(after.caches).toBe(0);
   });

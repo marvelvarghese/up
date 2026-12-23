@@ -39,9 +39,13 @@ import {
   type MeshBridgeRequest,
   type PutNativePushRequest,
   type PutNativePushResponse,
+  type DeleteBlockResponse,
+  type ListBlocksResponse,
   type ListConversationMutesResponse,
+  type PutBlockResponse,
   type PutConversationMuteRequest,
   type PutConversationMuteResponse,
+  type UpdateConversationRolesRequest,
   type MeshBridgeResponse,
 } from "@saas/contracts/messaging";
 
@@ -452,6 +456,29 @@ export class MessagingClient {
   putConversationMute(orgId: string, conversationId: string, body: PutConversationMuteRequest, opts: RequestOptions = {}): Promise<PutConversationMuteResponse> {
     return this.transport.request<PutConversationMuteResponse>(
       { method: "PUT", path: `${base(orgId)}/conversations/${encodeURIComponent(conversationId)}/mute`, body },
+      opts,
+    );
+  }
+
+  /** PUT /v1/organizations/:orgId/blocks/:userId (up-safety SF-1): block a member, on all your devices. They are not told. */
+  putBlock(orgId: string, userId: string, opts: RequestOptions = {}): Promise<PutBlockResponse> {
+    return this.transport.request<PutBlockResponse>({ method: "PUT", path: `${base(orgId)}/blocks/${encodeURIComponent(userId)}` }, opts);
+  }
+
+  /** DELETE /v1/organizations/:orgId/blocks/:userId (up-safety SF-1): unblock. */
+  deleteBlock(orgId: string, userId: string, opts: RequestOptions = {}): Promise<DeleteBlockResponse> {
+    return this.transport.request<DeleteBlockResponse>({ method: "DELETE", path: `${base(orgId)}/blocks/${encodeURIComponent(userId)}` }, opts);
+  }
+
+  /** GET /v1/organizations/:orgId/blocks (up-safety SF-1): the people you have blocked. */
+  listBlocks(orgId: string, opts: RequestOptions = {}): Promise<ListBlocksResponse> {
+    return this.transport.request<ListBlocksResponse>({ method: "GET", path: `${base(orgId)}/blocks` }, opts);
+  }
+
+  /** PUT /v1/organizations/:orgId/conversations/:conversationId/roles (up-groups GR-1): an admin makes members admins, or admins members; `409 last_admin` if none would be left. */
+  updateConversationRoles(orgId: string, conversationId: string, body: UpdateConversationRolesRequest, opts: RequestOptions = {}): Promise<ConversationResponse> {
+    return this.transport.request<ConversationResponse>(
+      { method: "PUT", path: `${base(orgId)}/conversations/${encodeURIComponent(conversationId)}/roles`, body },
       opts,
     );
   }

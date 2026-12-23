@@ -46,3 +46,15 @@ export function isCancelledByNavigation(message: string): boolean {
 export function isCancelledPrefetch(text: string): boolean {
   return /^Failed to fetch RSC payload for \S+\. Falling back to browser navigation\. TypeError: Load failed$/.test(text);
 }
+
+// HD-10: the crypto module's WebAssembly is fetched as the page starts. When a
+// test navigates or closes the page before that fetch ends, WebKit logs the
+// cancelled fetch as a console error ("Fetch API cannot load <url> due to
+// access control checks."), the console's form of the page error above;
+// Chromium and Firefox cancel silently. Only that file's fetch is ignored: a
+// page that goes on needing the module and did not get it fails its test at
+// the first thing it tries to do, and a real cross-origin refusal of any
+// other URL still fails here.
+export function isCancelledModuleLoad(text: string): boolean {
+  return /^Fetch API cannot load \S+\/up_crypto_bg\.wasm due to access control checks\.$/.test(text);
+}

@@ -109,6 +109,8 @@ export const MESSAGING_ERROR_CODES = {
   DIRECT_CONVERSATION_IMMUTABLE: "direct_conversation_immutable",
   /** 409: the change would take the conversation past `maxConversationMembers`. */
   CONVERSATION_FULL: "conversation_full",
+  /** 409: the role change would leave the group without an admin (up-groups GR-1). */
+  LAST_ADMIN: "last_admin",
   /** 502: some recipient mailboxes did not take their envelope; see `details`. */
   DELIVERY_INCOMPLETE: "delivery_incomplete",
 } as const;
@@ -355,6 +357,20 @@ export interface ListConversationsResponse {
 export interface UpdateConversationMembersRequest {
   add?: string[];
   remove?: string[];
+}
+
+/**
+ * PUT /v1/organizations/{org}/conversations/{cnv}/roles (up-groups GR-1)
+ *
+ * An admin of a group makes members admins (`promote`) and admins plain
+ * members again (`demote`, which may name the caller: stepping down). Every
+ * id must name a current member of the group. A change that would leave the
+ * group without an admin is refused with `409 last_admin`, so the last admin
+ * names another in the same call. Answers the conversation, as it is now.
+ */
+export interface UpdateConversationRolesRequest {
+  promote?: string[];
+  demote?: string[];
 }
 
 // ---------------------------------------------------------------------------
@@ -1008,6 +1024,46 @@ export interface PutNativePushRequest {
 export interface PutNativePushResponse {
   registered: true;
   updatedAt: string;
+}
+
+// ---------------------------------------------------------------------------
+// Blocked people (up-safety SF-1)
+// ---------------------------------------------------------------------------
+
+export const BLOCK_LIMITS = {
+  /** How many people one member can block in a workspace. */
+  max: 1000,
+} as const;
+
+/** Someone the caller has blocked. */
+export interface BlockedPerson {
+  /** `usr_<32 hex>`. */
+  userId: string;
+  /** ISO 8601. */
+  blockedAt: string;
+}
+
+/**
+ * PUT /v1/organizations/{org}/blocks/{userId}
+ *
+ * The caller blocks a member of the workspace, on all their devices. The
+ * server then leaves that person's direct messages (and with them their
+ * Status keys) out of the caller's Mailboxes, and answers the sender exactly
+ * as for a delivered message. The blocked person is not told.
+ */
+export interface PutBlockResponse {
+  block: BlockedPerson;
+}
+
+/** DELETE /v1/organizations/{org}/blocks/{userId}: unblock. */
+export interface DeleteBlockResponse {
+  /** False if the person was not blocked. */
+  removed: boolean;
+}
+
+/** GET /v1/organizations/{org}/blocks: the caller's own block list, newest first. Nobody else's is readable. */
+export interface ListBlocksResponse {
+  blocks: BlockedPerson[];
 }
 
 // ---------------------------------------------------------------------------

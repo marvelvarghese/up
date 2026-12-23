@@ -63,6 +63,12 @@ flow-controlled (iOS: `canSendWriteWithoutResponse` / `updateValue`; Android:
 one GATT operation at a time). `disconnect({ peer })` drops a link the page
 refused.
 
+Microphone (voice notes, and calls since up-calls CL-2): iOS
+`NSMicrophoneUsageDescription`; Android `RECORD_AUDIO` and
+`MODIFY_AUDIO_SETTINGS`, which the web view needs to capture sound for a
+call. The page asks through `getUserMedia`; the system's prompt appears the
+first time the person records or calls. Not checked on a phone.
+
 Permissions: iOS `NSBluetoothAlwaysUsageDescription` and the
 `bluetooth-central` / `bluetooth-peripheral` background modes; Android 12+
 `BLUETOOTH_SCAN` (never for location), `BLUETOOTH_CONNECT`,

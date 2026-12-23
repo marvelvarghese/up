@@ -470,7 +470,8 @@ export function BotConversationPane({ username, backHref }: { username: string; 
               value={text}
               onChange={(e) => setText(e.currentTarget.value)}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
+                // Enter that confirms an input method's suggestion is not "send" (HD-10).
+                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                   e.preventDefault();
                   void send(text);
                 }

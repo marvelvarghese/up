@@ -8,14 +8,22 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { tapFeedback } from "@/lib/up/native-shell";
 import { cn } from "@/lib/cn";
 import { messageSortKey, type ConversationRecord, type StoredMessage } from "@/lib/up/message-store";
+import { captureProblem } from "@/lib/up/media/capture-errors";
 import { hueFor, personName, type Person } from "@/lib/up/people";
+import { upPlatform } from "@/lib/up/platform";
 import { chatPanelPath } from "@/lib/up/routes";
 import { bubbleTime, layoutThread } from "@/lib/up/thread-layout";
-import { MAX_REPLY_EXCERPT_LENGTH, type ReplyQuote } from "@/lib/up/wire";
+import { MAX_REPLY_EXCERPT_LENGTH, MAX_TEXT_LENGTH, type ReplyQuote } from "@/lib/up/wire";
 import { GroupAvatar, PersonAvatar } from "./avatar";
+import { findMentions, type Mentionable } from "@/lib/up/actions/mentions";
+import { mentionablesOf, useMentionPicker } from "./actions/mention-picker";
 import { useMessageActions } from "./actions/message-actions";
+import { CallButton } from "./calls/call-button";
+import { CallNoticeIcon, callNoticeLabel } from "./calls/call-notice";
 import { useOpenAtMessage } from "./actions/open-at";
 import { SelectableRow, SelectionProvider } from "./actions/selection";
+import { GroupDescriptionBanner } from "./groups/group-description";
+import { GroupNoticeText } from "./groups/group-notice";
 import { useDraft } from "./flow/use-draft";
 import { useThreadWindow } from "./flow/use-thread-window";
 import { ChatSearchBar, ChatSearchButton } from "./flow/chat-search";
@@ -25,7 +33,7 @@ import { AWAY_FROM_END_PX, UNREAD_LOOKBACK, firstUnread, keyBefore, receiptsOwed
 import { onJump, takeJump } from "@/lib/up/flow/jump";
 import { FLOW_STRINGS } from "@/lib/up/flow/strings";
 import { useToast } from "@/components/ui/toast";
-import { AttachmentView, ImageLightbox, useAttachmentCache, useVoiceRecorder } from "./attachments";
+import { AttachmentView, ImageLightbox, useAttachmentCache, useForgetRemovedAttachments, useVoiceRecorder } from "./attachments";
 import { attachmentLabel, cleanMime, formatDuration } from "@/lib/up/attachments";
 import { albumCaptions, collapseAlbums, type AlbumThreadItem } from "@/lib/up/media/albums";
 import type { AttachInput } from "@/lib/up/media/prepare";
@@ -36,6 +44,7 @@ import { SendPreview } from "./media/send-preview";
 import { useContact, useConversations, useMessenger, useTyping } from "./messenger-provider";
 import { Ticks } from "./ticks";
 import { UpMark } from "./up-mark";
+import { BlockedComposerBar, BlockedMessageGate } from "./safety/blocking";
 import { usePeople, useWorkspace } from "./workspace-context";
 
 /**
@@ -185,12 +194,15 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
     );
   }
 
+  const mentionable = mentionablesOf(conversation, messenger?.selfId ?? "", (userId) => personName(personFor(userId)));
   const infoHref = chatPanelPath(org.slug, chatId, "info");
   const safetyHref = isGroup ? infoHref : chatPanelPath(org.slug, chatId, "safety");
   // up-flow FL-4: search inside this chat.
   const searchButton = conversation ? <ChatSearchButton pressed={searching} onClick={() => setSearching((open) => !open)} /> : null;
   const waiting = !isGroup && (contact?.change?.wasVerified ?? false);
   const leftGroup = Boolean(conversation?.left);
+  // up-safety SF-1: with someone the member blocked, a bar stands where the composer was.
+  const blockedPerson = !isGroup && person && contact?.blocked ? person : null;
   const typingText =
     typingIds.length === 0
       ? null
@@ -218,9 +230,15 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
           infoHref={infoHref}
           connection={connection}
           typingText={typingText}
-          actions={searchButton}
+          actions={
+            <>
+              {searchButton}
+              <CallButton conversation={conversation} name={personName(person)} />
+            </>
+          }
         />
       ) : null}
+      {isGroup && conversation && <GroupDescriptionBanner conversation={conversation} />}
       {searching && conversation && <ChatSearchBar conversationId={conversation.id} onClose={() => setSearching(false)} />}
       {waiting && person && (
         <div className="flex shrink-0 items-center gap-2 border-b bg-destructive/10 px-4 py-2 text-xs" role="alert" data-testid="verified-changed-banner">
@@ -257,10 +275,12 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
           )}
         </Thread>
       )}
+      {blockedPerson ? <BlockedComposerBar person={blockedPerson} /> : (
       <Composer
         key={draft.key}
         initialText={draft.initialText}
         onTextChange={draft.onTextChange}
+        mentionable={mentionable}
         replyTo={replyTo ? { quote: replyTo, senderName: personName(personFor(replyTo.senderUserId)) } : null}
         onCancelReply={() => setReplyTo(null)}
         {...(leftGroup
@@ -271,7 +291,9 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
                   const quote = replyTo;
                   setReplyTo(null);
                   void messenger.sendTyping(conversation.id, "stopped");
-                  void messenger.sendText(conversation.id, text, quote ? { replyTo: quote } : undefined).catch(() => undefined);
+                  const extras = findMentions(text, mentionable ?? []);
+                  // The composer shows what went wrong and gives the text back (HD-10).
+                  return messenger.sendText(conversation.id, text, { ...(quote ? { replyTo: quote } : {}), extras }).then(() => undefined);
                 },
                 onAttach: async (file: AttachInput, caption?: string) => {
                   const quote = replyTo;
@@ -290,6 +312,7 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
               }
             : { disabledReason: openError ? "This chat could not be opened" : "Opening the chat…" })}
       />
+      )}
     </>
   );
 }
@@ -358,7 +381,7 @@ export function ConversationHeader({
   infoHref?: string;
   connection?: string;
   typingText?: string | null;
-  /** Buttons at the header's end (up-flow FL-4: search in this chat). */
+  /** Buttons at the header's end (up-flow FL-4: search in this chat; up-calls: the call button). */
   actions?: React.ReactNode;
 }) {
   const status =
@@ -480,6 +503,7 @@ function ThreadView({
   const { messenger } = useMessenger();
   // up-flow FL-4: a window on the history that can be moved to any message.
   const thread = useThreadWindow(conversation.id);
+  useForgetRemovedAttachments(thread.messages);
   const { toast } = useToast();
   /** The message to bring to the middle of the screen once it is rendered. */
   const pendingScroll = React.useRef<string | null>(null);
@@ -764,7 +788,16 @@ function ThreadRow({
   if (message.kind === "group_event") {
     return (
       <li data-testid="group-notice">
-        <ThreadNotice>{message.body ?? "Group updated"}</ThreadNotice>
+        <ThreadNotice>
+          <GroupNoticeText message={message} nameOf={(userId) => personName(personFor(userId))} />
+        </ThreadNotice>
+      </li>
+    );
+  }
+  if (message.kind === "call" && message.call) {
+    return (
+      <li data-testid="call-notice" data-outcome={message.call.outcome} data-direction={message.call.direction}>
+        <ThreadNotice icon={<CallNoticeIcon notice={message.call} className="h-3.5 w-3.5 shrink-0" />}>{callNoticeLabel(message.call)}</ThreadNotice>
       </li>
     );
   }
@@ -780,6 +813,7 @@ function ThreadRow({
   const sender = isGroup && !message.mine ? personFor(message.senderUserId) : null;
   const quoteSender = message.replyTo ? personName(personFor(message.replyTo.senderUserId)) : null;
   return (
+    <BlockedMessageGate senderUserId={isGroup && !message.mine ? message.senderUserId : null}>
     <SelectableRow message={message} className={cn("flex items-end gap-1.5", message.mine ? "justify-end pr-2" : "justify-start pl-2", item.firstOfRun ? "mt-2" : "mt-0.5")}>
       {sender && (
         <span className="w-7 shrink-0" data-testid={item.lastOfRun ? "bubble-avatar" : undefined}>
@@ -800,6 +834,7 @@ function ThreadRow({
         onJumpToMessage={onJumpToMessage}
       />
     </SelectableRow>
+    </BlockedMessageGate>
   );
 }
 
@@ -928,7 +963,7 @@ function Bubble({
             )}
             {(albumText ?? (!message.attachment || (message.body && message.body !== attachmentLabel(message.attachment)))) ? (
               <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]" data-testid="bubble-text">
-                {albumText ?? message.body}
+                {albumText ?? actions.body ?? message.body}
                 <MetaSpacer time={actions.metaText + time} mine={message.mine} />
               </p>
             ) : (
@@ -1078,11 +1113,14 @@ export function Composer({
   disabledReason,
   initialText = "",
   onTextChange,
+  mentionable,
 }: {
   /** up-flow FL-3: the chat's draft, and where every change of the text goes. */
   initialText?: string;
   onTextChange?: (text: string) => void;
-  onSend?: (text: string) => void;
+  /** The group's members, for the "@" picker (up-actions AC-6). */
+  mentionable?: Mentionable[] | undefined;
+  onSend?: (text: string) => void | Promise<void>;
   onAttach?: (file: AttachInput, caption?: string) => Promise<void>;
   onTyping?: (action: "started" | "stopped") => void;
   replyTo?: { quote: ReplyQuote; senderName: string } | null;
@@ -1180,12 +1218,27 @@ export function Composer({
     return () => document.removeEventListener("pointerdown", onDown);
   }, [picker]);
   const ref = React.useRef<HTMLTextAreaElement>(null);
+  const mention = useMentionPicker({ text, setText, field: ref, caret, people: mentionable });
   const hasText = text.trim() !== "";
 
   const send = () => {
     const value = text.trim();
     if (!value || !onSend) return;
-    onSend(value);
+    // Too long to send (HD-10): say so and keep the text, instead of dropping it.
+    if (value.length > MAX_TEXT_LENGTH) {
+      setAttachError(
+        `A message can be at most ${MAX_TEXT_LENGTH.toLocaleString("en-US")} characters. This one has ${value.length.toLocaleString("en-US")}.`,
+      );
+      return;
+    }
+    setAttachError(null);
+    void Promise.resolve()
+      .then(() => onSend(value))
+      .catch((error: unknown) => {
+        // Not stored, so not sent: the text goes back in the box unless something new was typed.
+        setAttachError(error instanceof Error && error.message ? error.message : "Couldn't send that message.");
+        setText((current) => (current === "" ? value : current));
+      });
     tapFeedback();
     setText("");
     setPicker(false);
@@ -1274,6 +1327,7 @@ export function Composer({
           </div>
         </>
       )}
+      {mention.picker}
       <button
         ref={emojiButton}
         type="button"
@@ -1339,6 +1393,7 @@ export function Composer({
           setPicked(files);
         }}
         onKeyDown={(event) => {
+          if (mention.onKeyDown(event)) return;
           // Enter sends on wide screens; a phone's Enter makes a new line.
           if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && window.matchMedia("(min-width: 641px)").matches) {
             event.preventDefault();
@@ -1360,7 +1415,7 @@ export function Composer({
           disabled={sending}
           onClick={() => {
             if (voice.recording) void finishVoice();
-            else void voice.start().catch(() => setAttachError("Up can't use the microphone. Allow it in the browser's site settings."));
+            else void voice.start().catch((error: unknown) => setAttachError(captureProblem("microphone", error, upPlatform())));
           }}
           className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-up-accent text-up-accent-foreground wide:h-10 wide:w-10 outline-none transition-transform focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 active:scale-95 disabled:opacity-50"
         >

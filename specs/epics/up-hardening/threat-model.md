@@ -87,6 +87,9 @@ published).
 | Flood the Bot API | T1 | 1200/min per client address and 1200/min per bot, before the bots worker is called | **HD-5:** `hardening-preauth.test.ts` |
 | Be sent somewhere else after signing in | T1 | In prod an OAuth sign-in returns only to the console's configured origins and the native apps' own (`https://localhost`, `capacitor://localhost`); a developer's localhost is accepted only outside prod | **HD-5:** `login-codes.test.ts` |
 | Guess invitation or attachment ids | T1, T2 | 122+ bit random ids; `invitations` family 30/min; attachments need membership | §4 |
+| A received message is lost on the device | — (a fault, not an actor) | An envelope is acknowledged only once it is stored. One that met a failure of the key store or the database (not of the message) is not recorded as unreadable: it stays with the server, the chat list says new messages cannot be saved right now, and it is stored on a later connection | **HD-10:** `tests/web-console-next/src/up/hardening-messages.test.ts` |
+| A message goes out after the person deleted it, or never stops trying | — | "Delete for me" before a message was sent takes it out of the outbox, with an attachment still waiting to upload. The outbox goes on to other chats past an entry that has to wait, keeps order within a chat, and marks an entry failed after 7 days or 12 refusals that were not the network's | **HD-10:** `hardening-messages.test.ts`, `media-send.test.ts` |
+| Decrypted files stay in memory, or app data leaves the phone in a backup | T7, N3 | Opened attachments are held to 120 and 192 MiB and their object URLs revoked on eviction, when the message is gone and on sign-out. The Android app is excluded from cloud backup and phone-to-phone transfer, all domains; the panic wipe deletes the database of attachments waiting to upload with the rest | **HD-10:** `hardening-messages.test.ts`, `apps/mobile/test/shell.test.mjs`, `e2e/messenger.spec.ts` (panic wipe) |
 
 ## 4. Limits and caps
 
@@ -207,7 +210,7 @@ Two members can call each other (`specs/epics/up-calls/design.md`). A call's
 set-up travels as encrypted envelopes like messages; its media goes directly
 between the two devices where the network allows, and through Cloudflare
 Realtime TURN where it does not. CL-1 ships the signalling and the relay's
-credential route; no media flows until CL-2.
+credential route; CL-2 the media and the screens.
 
 **Assets added.** C1: a call's media (sound, picture), which exists only on
 the two devices. C2: the call's set-up (session descriptions, certificate
@@ -231,6 +234,11 @@ relayed call's packets. The others are T3, T5 and T6 above.
 | Be handed someone else's relay credential by the edge | T1, T7 | The route's answer is `no-store` and never enters the idempotency store | `tests/api-edge/src/idempotency-replay.test.ts` |
 | Put an arbitrary server in a client's connection | T6, T8 | The worker passes on only well-formed `stun:`, `turn:` and `turns:` entries from the relay's answer | `calls.test.ts` ("passes on only well-formed ICE servers") |
 
+| Hear the other side before the check has passed | T6, K1 | Tracks that arrive are kept disabled in a stream attached to nothing; only `admit()`, called after the fingerprint checks, enables them and gives the stream to the page's audio element | `tests/web-console-next/src/up/calls-voice.test.ts` ("keeps the other side silent and unattached…"); `e2e/calls-voice.spec.ts` (nothing attached while ringing) |
+| Link a member's calls to each other by their certificate | T3, K1 | A certificate is generated for each call and never reused | `calls-voice.test.ts` ("makes one connection with a certificate of its own…") |
+| Open the microphone without the person meaning to | T3 | A called device opens nothing until the person answers; a caller's microphone opens on their own press of the call button; the browser's and the system's own permission stands in front of both | `calls-signalling.test.ts` ("rings, is answered, connects only after the fingerprints are checked…"); `e2e/calls-voice.spec.ts` (cancelled and declined calls attach nothing) |
+| Read who called whom from a device's storage | T7 | A call's notice is a stored message like any other: sealed at rest with the message store, gone with a panic wipe or "Delete chat" | `tests/web-console-next/src/up/panic-wipe.test.ts` |
+
 ### Limits (calls)
 
 | What | Limit | Test |
@@ -252,7 +260,8 @@ relayed call's packets. The others are T3, T5 and T6 above.
   Part of R1.
 - **R15 — A relayed call shows the relay both IP addresses**, its times and
   its size; a direct call shows each member the other's public IP address.
-  A setting to always relay comes with CL-2.
+  "Always relay calls" in Settings hides the address from the other member
+  (and shows both to the relay); it is off by default.
 - **R16 — Where a platform cannot show the certificate the other side
   presented**, the check that the media goes to the device in the Signal
   session rests on the browser's own DTLS check against the description. The
