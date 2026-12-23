@@ -49,6 +49,7 @@ import { BotChatRow, BotChatsSection, useBotChatRows } from "./bot-chat-list";
 import { ChatActionMenuItems, SwipeableChatRow, useChatActionHost } from "./flow/chat-row-actions";
 import { chatMuted, type ChatActionId } from "@/lib/up/flow/chat-actions";
 import { isChatUnread } from "@/lib/up/flow/chat-sync";
+import { draftPreview, hasDraft } from "@/lib/up/flow/drafts";
 import { muteDescription } from "@/lib/up/flow/mute";
 import { FLOW_STRINGS } from "@/lib/up/flow/strings";
 import { useNavStyle } from "./nav";
@@ -497,7 +498,9 @@ export function ConversationRow({
   const pointer = React.useRef("mouse");
   const title = isGroup ? (conversation.groupName || "Group") : person ? personName(person) : "Chat";
   const lastText = last ? (actionPreview(last) ?? last.preview) : "";
-  const preview = last ? (senderName ? `${senderName}: ${lastText}` : lastText) : "";
+  // What is typed and not sent shows in place of the last message, except in the chat that is open (FL-3).
+  const draft = !active && hasDraft(conversation) ? draftPreview(conversation) : null;
+  const preview = draft ?? (last ? (senderName ? `${senderName}: ${lastText}` : lastText) : "");
   const row = (
     <div
       className="relative flex min-w-0 flex-1 items-center"
@@ -545,8 +548,13 @@ export function ConversationRow({
           </span>
           <span className="mt-0.5 flex items-center gap-1.5">
             <span className="flex min-w-0 flex-1 items-center gap-1 text-[14px] leading-5 text-muted-foreground wide:text-[13px]">
-              {last?.mine && last.status && <Ticks status={last.status} className="shrink-0" />}
-              <span className={cn("truncate", last?.kind !== "text" && "italic", unread && "font-medium text-foreground")} data-testid="chat-row-preview">
+              {!draft && last?.mine && last.status && <Ticks status={last.status} className="shrink-0" />}
+              {draft && (
+                <span className="shrink-0 font-medium text-up-accent" data-testid="chat-row-draft">
+                  {FLOW_STRINGS.draftLabel}
+                </span>
+              )}
+              <span className={cn("truncate", !draft && last?.kind !== "text" && "italic", unread && "font-medium text-foreground")} data-testid="chat-row-preview">
                 {preview}
               </span>
             </span>

@@ -139,19 +139,25 @@ Mute travels differently (§2), because the server has to act on it.
 
 ## 3. Drafts (FL-3)
 
-- A draft is `{ conversationId, text, replyTo?, updatedAt }`, sealed in the
-  message store like everything else on the device, in a new object store
-  `drafts` (the store's version goes up by one; an upgrade only adds the
-  store, and a test opens an older database).
-- It is written a moment after typing stops (300 ms) and when the composer
-  goes away; an empty composer deletes it. Sending deletes it. The panic wipe
-  destroys the whole store, drafts included; Delete chat deletes the chat's
-  draft.
-- The chat row shows "Draft:" before the text, in place of the last message's
-  preview, and a chat with a draft keeps its place in the list (a draft does
-  not move it to the top).
-- Drafts are not sent anywhere: not to the server and not to linked devices
-  (the README's decision 2).
+- A draft is `{ text, updatedAt }` on the chat's own conversation record
+  (`draft`), sealed in the message store like everything else on the device.
+  No new object store: the records are few, already in memory, and one small
+  write keeps a draft; the store's shape does not change, so an older store
+  opens as it is (a record without `draft` has none).
+- The composer starts from the chat's draft. A change is written a moment
+  after typing rests (300 ms), and at once when the text is emptied, when the
+  chat is left, and when the page is hidden or closed. Empty or blank text is
+  no draft. Sending empties the composer, which removes the draft. Delete
+  chat removes it. The panic wipe deletes the message database, drafts with
+  it; a draft is kept nowhere else.
+- The chat row shows "Draft:" before the text in place of the last message's
+  preview, except for the chat that is open. A chat with a draft is listed
+  even while it is otherwise empty, and keeps its place: a draft does not
+  move it up.
+- Drafts are not sent anywhere: not to the server, not to linked devices
+  (the README's decision 2), and a backup leaves them out.
+- A draft is text only. A reply being composed (the quoted message) is not
+  kept with it.
 
 ## 4. Search and getting to a message (FL-4)
 

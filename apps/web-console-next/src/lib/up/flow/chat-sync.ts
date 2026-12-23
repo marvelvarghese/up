@@ -98,9 +98,11 @@ export function applyChatChange(
   }
 }
 
-/** The record of a chat whose every message was deleted: empty, unpinned, out of the archive, and hidden until it is used again. */
+/** The record of a chat whose every message was deleted: empty, unpinned, out of the archive, without its draft, and hidden until it is used again. */
 export function clearedConversation(conversation: ConversationRecord, at: string): ConversationRecord {
-  return { ...conversation, last: null, unread: 0, markedUnread: false, pinnedAt: null, archived: false, deletedAt: at };
+  const { draft: _draft, ...rest } = conversation;
+  void _draft;
+  return { ...rest, last: null, unread: 0, markedUnread: false, pinnedAt: null, archived: false, deletedAt: at };
 }
 
 /**
