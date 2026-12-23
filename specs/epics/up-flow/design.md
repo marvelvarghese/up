@@ -101,20 +101,36 @@ Mute travels differently (§2), because the server has to act on it.
   for themselves. One row per (member, conversation) in a new table,
   `messaging_conversation_mutes` (migration 370): organization, conversation,
   user, `muted_until` (null for always), `updated_at`. `null` deletes the row.
-  A sweep deletes rows whose time has passed; removal from the workspace and
-  account deletion delete a member's rows. `GET
+  The retention sweep deletes rows whose time has passed, and account
+  deletion deletes a member's rows. `GET
   /v1/organizations/{org}/conversation-mutes` returns the member's own mutes,
   which is how a linked device learns them.
 - **The send path.** After storing envelopes, the server already knows which
   recipient devices have no open socket. Before pushing (Web Push, APNs, FCM)
-  it drops the devices of members who have the conversation muted, unless the
-  send is marked as a mention. The mention mark is a boolean on the send
-  request, set by the sender's client; its name is agreed with the "actions"
-  lane (AC-6), and FL-2 works without it (no send is a mention until AC-6).
+  it drops the devices of members who have the conversation muted, unless
+  that device's envelope is marked as a mention. The read happens after the
+  answer (`waitUntil`), only when there is someone to push, and if it fails
+  everyone is pushed: a buzz from a muted chat is a smaller fault than a
+  message nobody hears of.
+- **The mention mark** is per envelope, not per send:
+  `envelopes[i].mention: true`, set by the sender's client on the envelopes
+  of the mentioned members' devices (all of them for a mention of everyone).
+  One flag for the whole send would wake every muted member of a group
+  whenever anyone at all was mentioned. The "actions" lane (AC-6) sets it;
+  until then no envelope carries it. The server cannot check it: a client
+  that lies can buzz a muted member, and nothing more.
+- **The member's other devices** learn of a mute two ways: at once, through
+  a `chat-sync` change `{ type: "muted", until }` (§1), and, for a device
+  that was linked or restored later, from the list route when it syncs its
+  conversations. Whichever device learns of a mute first makes sure the
+  server has it (`muteSynced: false` on the record until the server has
+  confirmed), so a mute made offline is not lost, and the server's older
+  list never undoes one that is still on its way.
 - **On the device.** No in-app sound or vibration (FL-7) for a muted chat,
   except for a mention. The unread pill of a muted chat is grey, as now.
 - **What the server learns:** which conversation ids a member has muted and
-  until when; and, per send, whether the sender's client called it a mention.
+  until when; and, per send, which recipient devices the sender's client
+  called mentioned (it already knows the recipients).
   Nothing about what is in the chat. The route is in the authorization table,
   the edge's route table, the retention page and the privacy policy's list.
 - **What it does not do.** The push itself stays content-free, so a device

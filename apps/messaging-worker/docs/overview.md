@@ -22,7 +22,9 @@ All under `/v1/organizations/{org}`, answered in the `{ data, meta }` envelope. 
 | `GET` | `/conversations` | The caller's conversations with their current members, newest first, paged (`limit`, `cursor`) |
 | `GET` | `/conversations/{cnv}` | One conversation |
 | `PUT` | `/conversations/{cnv}/members` | `{ add, remove }`: a group's admin adds and removes; any member may remove themselves. A direct conversation never changes (409) |
-| `POST` | `/conversations/{cnv}/messages` | `{ senderDeviceId, envelopes: [{ deviceId, type, ciphertext }], ephemeral?, ownDevicesOnly? }`: one envelope per recipient device, all or nothing against the device list (`409 device_list_mismatch`). `ownDevicesOnly` (up-flow FL-1): the list is the caller's own other devices, nobody else gets anything and no push is sent |
+| `POST` | `/conversations/{cnv}/messages` | `{ senderDeviceId, envelopes: [{ deviceId, type, ciphertext }], ephemeral?, ownDevicesOnly? }`: one envelope per recipient device, all or nothing against the device list (`409 device_list_mismatch`). `ownDevicesOnly` (up-flow FL-1): the list is the caller's own other devices, nobody else gets anything and no push is sent. An envelope may carry `mention: true` (up-flow FL-2): its device is pushed even if its member muted the conversation |
+| `PUT` | `/conversations/{cnv}/mute` | `{ until }` (up-flow FL-2): a member mutes a conversation they are in, for themselves, until an ISO time (at most 366 days on) or `"forever"`; `null` unmutes. The send path then leaves that member's devices out of the push. Not in the conversation: 404 |
+| `GET` | `/conversation-mutes` | The caller's own mutes that have not ended (up-flow FL-2) |
 | `POST` | `/devices/{dev}/socket-tickets` | A single-use ticket, good for 30 seconds, to open the device's socket |
 | `GET` | `/devices/{dev}/socket` | WebSocket upgrade to the device's Mailbox. No session: the ticket, in `Sec-WebSocket-Protocol`, is the credential |
 | `POST` | `/devices/{dev}/acks` | `{ ids }`: delete envelopes the device has processed (also a socket frame) |

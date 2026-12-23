@@ -11,6 +11,7 @@
 //   messaging_push_subscriptions ON DELETE CASCADE from the devices
 //   messaging_mesh_credentials   ON DELETE CASCADE from the devices (up-mesh)
 //   messaging_native_push        ON DELETE CASCADE from the devices (up-mesh MS-12)
+//   messaging_conversation_mutes the conversations the member muted (up-flow FL-2)
 //   messaging_device_links       link requests the member started
 //   messaging_status_items       Status the member posted
 //   messaging_conversation_members  the member's place in every conversation
@@ -76,6 +77,8 @@ export function createMessagingAccountRepository(executor: SqlExecutor): Messagi
         { text: "DELETE FROM messaging_mesh_credentials WHERE user_id = $1 RETURNING 1", params: [userId] },
         { text: "DELETE FROM messaging_native_push WHERE user_id = $1 RETURNING 1", params: [userId] },
         { text: "DELETE FROM messaging_devices WHERE user_id = $1 RETURNING 1", params: [userId] },
+        // Last, so the index the answer reads (results[8]) stays where it is.
+        { text: "DELETE FROM messaging_conversation_mutes WHERE user_id = $1 RETURNING 1", params: [userId] },
       ]);
       return {
         deviceLinks: results[0]!.rowCount,

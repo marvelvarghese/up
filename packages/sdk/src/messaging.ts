@@ -38,6 +38,9 @@ import {
   type MeshBridgeRequest,
   type PutNativePushRequest,
   type PutNativePushResponse,
+  type ListConversationMutesResponse,
+  type PutConversationMuteRequest,
+  type PutConversationMuteResponse,
   type MeshBridgeResponse,
 } from "@saas/contracts/messaging";
 
@@ -442,6 +445,19 @@ export class MessagingClient {
   /** POST /v1/organizations/:orgId/mesh/bridge (up-mesh MS-10): hand over envelopes the mesh carried for others. */
   bridgeMeshPackets(orgId: string, body: MeshBridgeRequest, opts: RequestOptions = {}): Promise<MeshBridgeResponse> {
     return this.transport.request<MeshBridgeResponse>({ method: "POST", path: `${base(orgId)}/mesh/bridge`, body }, opts);
+  }
+
+  /** PUT /v1/organizations/:orgId/conversations/:conversationId/mute (up-flow FL-2): mute for yourself until a time, "forever", or null to unmute. */
+  putConversationMute(orgId: string, conversationId: string, body: PutConversationMuteRequest, opts: RequestOptions = {}): Promise<PutConversationMuteResponse> {
+    return this.transport.request<PutConversationMuteResponse>(
+      { method: "PUT", path: `${base(orgId)}/conversations/${encodeURIComponent(conversationId)}/mute`, body },
+      opts,
+    );
+  }
+
+  /** GET /v1/organizations/:orgId/conversation-mutes (up-flow FL-2): your own mutes that have not ended. */
+  listConversationMutes(orgId: string, opts: RequestOptions = {}): Promise<ListConversationMutesResponse> {
+    return this.transport.request<ListConversationMutesResponse>({ method: "GET", path: `${base(orgId)}/conversation-mutes` }, opts);
   }
 
   /** PUT /v1/organizations/:orgId/devices/:deviceId/native-push (up-mesh MS-12): the app's APNs or FCM token. */

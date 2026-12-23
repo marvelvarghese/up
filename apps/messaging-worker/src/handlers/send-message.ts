@@ -21,6 +21,7 @@ import { isPushConfigured, notifyOfflineDevices } from "../vapid.js";
 import { isApnsConfigured, isFcmConfigured, notifyNativeDevices } from "../native-push.js";
 import { MAX_SEND_BODY_BYTES, readJsonBody, validateSendMessage } from "../validation.js";
 import { bodyError, conversationError, mailboxMissing, unavailable } from "./shared.js";
+import { withoutMuted } from "./mutes.js";
 
 /**
  * POST /v1/organizations/{org}/conversations/{cnv}/messages
@@ -213,19 +214,31 @@ export async function handleSendMessage(
     else if (outcome.outcome === "failed") failed.push(deviceId);
   });
 
-  // Content-free Web Push wake-up (UP5) for recipient devices with no open
-  // socket. Never runs for ephemeral frames, and never leaks online/offline
-  // status in the HTTP answer.
-  if (offlineDeviceIds.length > 0 && isPushConfigured(env)) {
-    const pushWork = notifyOfflineDevices(env, orgId, offlineDeviceIds);
+  // Content-free wake-ups for recipient devices with no open socket: Web Push
+  // (UP5) and, for the native app, APNs or FCM (up-mesh MS-12). Never for
+  // ephemeral frames, and the HTTP answer never says who was offline. A
+  // member who muted the conversation is left out (up-flow FL-2), unless the
+  // sender marked their envelope as a mention. All of it after the answer.
+  const webPush = isPushConfigured(env);
+  const nativePush = isApnsConfigured(env) || isFcmConfigured(env);
+  if (offlineDeviceIds.length > 0 && (webPush || nativePush)) {
+    const owners = new Map(context.devices.map((device) => [device.id, device.userId]));
+    const mentioned = new Set(input.envelopes.filter((envelope) => envelope.mention).map((envelope) => envelope.deviceId));
+    const pushWork = (async () => {
+      const toWake = await withoutMuted(
+        env,
+        orgId,
+        conversationId,
+        offlineDeviceIds.map((deviceId) => ({ deviceId, userId: owners.get(deviceId) ?? "", mention: mentioned.has(deviceId) })),
+      );
+      if (toWake.length === 0) return;
+      await Promise.all([
+        webPush ? notifyOfflineDevices(env, orgId, toWake) : undefined,
+        nativePush ? notifyNativeDevices(env, orgId, toWake) : undefined,
+      ]);
+    })();
     if (ctx) ctx.waitUntil(pushWork);
     else await pushWork;
-  }
-  // The native app's wake-up (up-mesh MS-12): the same content-free nudge, through APNs or FCM.
-  if (offlineDeviceIds.length > 0 && (isApnsConfigured(env) || isFcmConfigured(env))) {
-    const nativeWork = notifyNativeDevices(env, orgId, offlineDeviceIds);
-    if (ctx) ctx.waitUntil(nativeWork);
-    else await nativeWork;
   }
 
   // An ephemeral envelope that could not be offered is simply gone: that is

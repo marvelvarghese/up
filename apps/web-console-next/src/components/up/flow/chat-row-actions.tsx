@@ -3,11 +3,13 @@
 import * as React from "react";
 import { Archive, ArchiveRestore, Bell, BellOff, Mail, MailOpen, Pin, PinOff, Trash2, type LucideIcon } from "lucide-react";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/cn";
 import { chatAction, chatActions, runChatAction, type ChatAction, type ChatActionId } from "@/lib/up/flow/chat-actions";
 import { REVEAL_BUTTON_WIDTH, type SwipeSide } from "@/lib/up/flow/gestures";
+import { MUTE_CHOICES, muteDescription, muteUntil } from "@/lib/up/flow/mute";
 import { FLOW_STRINGS } from "@/lib/up/flow/strings";
 import type { ConversationRecord } from "@/lib/up/message-store";
 import type { NavStyle } from "@/lib/up/platform";
@@ -52,14 +54,21 @@ export function useChatActionHost(options: {
   const { messenger } = useMessenger();
   const [sheetFor, setSheetFor] = React.useState<string | null>(null);
   const [deleteFor, setDeleteFor] = React.useState<string | null>(null);
+  const [muteFor, setMuteFor] = React.useState<string | null>(null);
   const find = (id: string | null) => (id ? (options.conversations.find((conversation) => conversation.id === id) ?? null) : null);
   const sheetConversation = find(sheetFor);
   const deleteConversation = find(deleteFor);
+  const muteConversation = find(muteFor);
 
   const act = (conversation: ConversationRecord, id: ChatActionId) => {
     if (!messenger) return;
     if (id === "delete") {
       setDeleteFor(conversation.id);
+      return;
+    }
+    // Muting asks for how long (FL-2); unmuting does not ask.
+    if (id === "mute" && !chatAction(conversation, "mute").active) {
+      setMuteFor(conversation.id);
       return;
     }
     void runChatAction(messenger, conversation, id);
@@ -101,6 +110,33 @@ export function useChatActionHost(options: {
           </SheetContent>
         )}
       </Sheet>
+      <Dialog open={muteConversation !== null} onOpenChange={(open) => !open && setMuteFor(null)}>
+        {muteConversation && (
+          <DialogContent className="max-w-sm gap-3" data-testid="mute-dialog">
+            <DialogHeader>
+              <DialogTitle>{FLOW_STRINGS.muteTitle}</DialogTitle>
+              <DialogDescription>{FLOW_STRINGS.muteBody}</DialogDescription>
+            </DialogHeader>
+            <ul>
+              {MUTE_CHOICES.map((choice) => (
+                <li key={choice.id}>
+                  <button
+                    type="button"
+                    data-testid={`mute-${choice.id}`}
+                    onClick={() => {
+                      setMuteFor(null);
+                      void messenger?.setMutedUntil(muteConversation.id, muteUntil(choice.id, Date.now()));
+                    }}
+                    className="flex min-h-12 w-full items-center rounded-xl px-3 text-left text-[16px] outline-none hover:bg-up-row focus-visible:bg-up-row wide:text-sm"
+                  >
+                    {choice.label}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </DialogContent>
+        )}
+      </Dialog>
       <ConfirmDialog
         open={deleteConversation !== null}
         onOpenChange={(open) => !open && setDeleteFor(null)}
@@ -179,7 +215,14 @@ export function ChatActionsSection({
             )}
           >
             <Icon className={cn("h-5 w-5 shrink-0", action.destructive ? "text-destructive" : "text-muted-foreground")} aria-hidden />
-            {action.label}
+            <span className="min-w-0 flex-1">
+              <span className="block">{action.label}</span>
+              {action.id === "mute" && action.active && (
+                <span className="block text-xs font-normal text-muted-foreground" data-testid="info-mute-until">
+                  {muteDescription(conversation, new Date())}
+                </span>
+              )}
+            </span>
           </button>
         );
       })}

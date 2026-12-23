@@ -71,6 +71,15 @@ export interface StoredMessage {
    * AC-1). ISO 8601. The bubble says "edited"; an edit not newer than this is ignored.
    */
   editedAt?: string;
+  /**
+   * Deleted for everyone (up-actions AC-2): who deleted it (its sender, or an
+   * admin of the group) and when. The body, attachment, reactions and quote
+   * are gone; the bubble draws "This message was deleted" from these fields.
+   */
+  deletedBy?: string;
+  deletedAt?: string;
+  /** The message this one replies to was deleted for everyone: its quote has no text (AC-2). */
+  quoteDeleted?: boolean;
 }
 
 export interface LastMessage {
@@ -81,6 +90,8 @@ export interface LastMessage {
   senderUserId?: string;
   status?: MessageStatus;
   at: string;
+  /** The message was deleted for everyone (AC-2): `preview` is empty and the list words it. */
+  deleted?: boolean;
 }
 
 export interface ConversationRecord {
@@ -107,6 +118,8 @@ export interface ConversationRecord {
   mutedUntil?: string | null;
   /** True when the chat is moved to Archived (UP6). */
   archived?: boolean;
+  /** False while the server has not been told of `mutedUntil` yet (up-flow FL-2); it is told again until it has. */
+  muteSynced?: boolean;
   /** Marked unread by hand (up-flow FL-1): shows as unread until the chat is opened. */
   markedUnread?: boolean;
   /** When the chat was last deleted here (up-flow FL-1): it stays out of the list until something new arrives. */
@@ -447,6 +460,7 @@ export class MessageStore {
               senderUserId: latest.senderUserId,
               ...(latest.status ? { status: latest.status } : {}),
               at: latest.sortAt,
+              ...(latest.deletedBy ? { deleted: true } : {}),
             }
           : null,
       });
@@ -548,6 +562,7 @@ function sortOutbox(entries: OutboxRecord[]): OutboxRecord[] {
 export function previewOf(message: StoredMessage, names: (userId: string) => string): string {
   switch (message.kind) {
     case "text": {
+      if (message.deletedBy) return "";
       const body = (message.body ?? "").replace(/\s+/g, " ").trim();
       if (message.attachment) {
         const label = attachmentLabel(message.attachment);

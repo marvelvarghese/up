@@ -110,26 +110,46 @@ AC-7 to AC-9. The two exceptions are named in §8.
 
 - **Who and when.** The sender within 48 hours of sending; in a group, any
   admin, any message, any time (roles as `ConversationRecord.memberRoles`
-  holds them, which the server sets).
-- **Send / apply.** `{ kind: "delete", targetId }`. Applied if the envelope's
-  sender is the target's sender and inside the window, or is an admin of the
-  group. The stored message keeps its id, place and sender and loses its
-  body, attachment, reactions and reply quote; it gains
-  `deletedBy: userId` and `deletedAt`. The bubble draws "This message was
-  deleted" (or "You deleted this message", or "Deleted by an admin") from
-  those fields. Replies that quoted it lose their excerpt and are marked so
-  the quote draws "Deleted message". The chat list's `last` carries the same
-  marker instead of a stored sentence.
-- **The attachment** is deleted from the server by its uploader's device, the
-  way an expired one is (`DELETE …/attachments/{id}`, retried on the sweep).
-  When an admin deletes someone else's photo, the uploader's device deletes
-  the blob when the `delete` reaches it.
-- **Not sent yet.** Deleting a message that is still in the outbox removes
-  the outbox entry in the same transaction and sends nothing. (HD-10 owns
-  the same fix for "delete for me"; whichever lands second builds on the
-  first.)
+  holds them, which the server sets). Only messages that say something
+  (`kind: "text"`, with or without an attachment), not notices.
+- **Send / apply.** `{ kind: "delete", targetId }`. A device applies it if the
+  message is there and not already deleted, and the envelope's sender is the
+  message's sender with the delete's `receivedAt` within 48 hours (plus five
+  minutes) of the message's, or is a member the device holds as an admin of
+  the group. A plain member's delete of someone else's message is acked and
+  ignored by every client.
+- **What is left.** The stored message keeps its id, place, sender and time
+  and loses its body, attachment (key included), reactions, its own reply
+  quote and its "edited" mark; it gains `deletedBy` and `deletedAt`. It takes
+  no reaction, edit or second delete afterwards.
+- **Worded when drawn** from `deletedBy`: "You deleted this message", "This
+  message was deleted", or "This message was deleted by an admin". Replies
+  that quoted it lose their excerpt and get `quoteDeleted`; the quote draws
+  "Deleted message". The chat list's `last` gets `deleted: true` with an
+  empty preview and draws "This message was deleted" (the list does not know
+  who deleted it). No sentence is stored.
+- **The attachment** is deleted from the server by a device of the member who
+  uploaded it, the way an expired one is (`DELETE …/attachments/{id}`, a 404
+  counting as done): at once when the uploader deletes, and when the `delete`
+  reaches the uploader's device if an admin did. Like the expiry sweep, the
+  retry list lives in memory: a delete that fails and is not retried before
+  the tab closes leaves the ciphertext until the server's own retention
+  removes it.
+- **Not sent yet.** A message of one's own that the server has not been asked
+  to take (still waiting in the outbox untried, or refused for good) is not
+  announced as deleted: its outbox entry and the message are removed in one
+  transaction and nothing is sent. A send that was tried and whose answer is
+  unknown is cancelled too, and a `delete` follows it, so a copy that did
+  land is taken back. For this the outbox no longer writes back an entry
+  that was removed while it was being prepared or sent
+  (`Messenger.keepQueued`); HD-10's "delete for me cancels the send" builds
+  on the same guard.
+- **Screens.** Bubble menu → "Delete for everyone" (after "Delete for me") →
+  a confirmation. A deleted bubble's menu has only "Delete for me".
 - **Limits.** An old client keeps showing the message. A device offline for
-  more than the mailbox's 30 days never gets the delete.
+  more than the mailbox's 30 days never gets the delete. A device whose copy
+  of the group's roles is stale (someone was just made admin) ignores that
+  admin's delete until it has synced; the delete is not replayed.
 
 ## 5. AC-3 to AC-9, in brief (each task completes its section)
 

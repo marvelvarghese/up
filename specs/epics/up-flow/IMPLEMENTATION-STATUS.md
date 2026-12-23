@@ -5,8 +5,8 @@ the code departed from the README and `design.md`.
 
 | Task | State | PR |
 |---|---|---|
-| FL-1: Chat actions by long-press and swipe | Built; in review | (this pull request) |
-| FL-2: Mute that mutes | Not started | |
+| FL-1: Chat actions by long-press and swipe | Merged | #76 |
+| FL-2: Mute that mutes | Built; in review | (this pull request) |
 | FL-3: Drafts | Not started | |
 | FL-4: Search that lands on the message | Not started | |
 | FL-5: Where the new messages start | Not started | |
@@ -104,5 +104,88 @@ the code departed from the README and `design.md`.
   (`-webkit-touch-callout: none` is set; only a device shows it).
 - Two real linked devices on stage: the stage test accounts have one browser
   each in these sessions.
+- `orun validate` and `orun plan`: the orun CLI is not installed in these
+  sessions.
+
+**After the merge (FL-1)**
+
+- Merged as `6acee66` (#76) with all 19 checks green. The deploy run on
+  `main` for that commit was still running when FL-2's pull request was
+  opened; the live check of stage is recorded with FL-3.
+
+## FL-2: mute that mutes
+
+**What shipped**
+
+- Muting asks for how long: 8 hours, 1 week or Always (`flow/mute.ts`), from
+  the sheet, the menu, Apple's swipe button and the info screens. Unmuting
+  does not ask. The row's bell and the info screen say until when. A mute
+  whose time has passed is not a mute: `chatMuted` compares the time, so
+  nothing has to run when it ends.
+- **The server.** Migration `370_messaging_conversation_mutes` (one row per
+  conversation and member: conversation id, user id, workspace, end time or
+  null for always, when it was set). `PUT
+  /v1/organizations/{org}/conversations/{cnv}/mute` (`{ until }`: an ISO
+  time within 366 days, `"forever"`, or `null` to unmute; a member of the
+  conversation, for themselves; anyone else gets the same 404 as a
+  conversation that does not exist) and `GET
+  /v1/organizations/{org}/conversation-mutes` (the caller's own). Both are in
+  the authorization table, the edge's route table, the retention page and
+  the privacy policy's list. The retention sweep deletes mutes whose time has
+  passed; account deletion deletes a member's.
+- **The push.** After the envelopes are stored, the send path leaves out the
+  Web Push, APNs and FCM wake-up for devices of members who have the
+  conversation muted, unless that device's envelope carries `mention: true`.
+  It reads the mutes after the answer has gone and only when there is a push
+  to send; if the read fails, everyone is pushed.
+- **The member's other devices.** A `chat-sync` change `muted` carries it at
+  once; a device linked or restored later takes the server's list when it
+  syncs its conversations. A mute the server has not confirmed
+  (`muteSynced: false`) is sent again on every sync and is never overwritten
+  by the server's older list.
+
+**Departures from the design and the README**
+
+- The mention mark is on the envelope (`envelopes[i].mention`), not one flag
+  on the send, so that a mention wakes only the people mentioned. The README
+  says "unless the sender marks it as a mention"; this is the narrower
+  reading, put to the orchestrator as `QUESTION FL-2`. Until AC-6 sets it, no
+  envelope carries it and a muted chat is silent for everything.
+- Removal from a workspace does not delete a member's mute rows (the design
+  said it would): nothing is pushed to someone who is not a member, and the
+  rows go with the conversation, the account, or the sweep. The security
+  lane's removal work (HD-8) can add the table to its list.
+- "Each chat can choose its own notifications" (the contract's goal) is met
+  by per-chat mute with its three durations; there is no per-chat sound or
+  preview setting (out of scope in the README).
+- No in-app sound exists yet to silence: FL-7 adds it and reads `chatMuted`.
+
+**Verified**
+
+- Worker, `tests/messaging-worker/src/mutes.test.ts` (7): set, change, clear
+  and list; exactly five columns kept; refusals (past, too far, not a time,
+  not in the conversation); no push to any device of a member who muted, the
+  others still pushed, the envelopes all stored; a mention goes through to
+  the mentioned member only; a mute past its time silences nothing and is
+  swept; account deletion. The route, table and retention lists that tests
+  hold to each other were updated and pass, `no-plaintext` included.
+- Unit, `tests/web-console-next/src/up/flow-mute.test.ts` (13): the
+  durations; ending on its own; the wording; the wire change; and over the
+  real Messenger: a mute on one device reaches the server and the linked
+  device and silences the push for both; a timed mute and an unmute; a mute
+  made while the server is unreachable is told later and not undone; a device
+  added afterwards learns it from the list.
+- Browser, `tests/web-console-next/e2e/mute.spec.ts`, at 390 px: the sheet's
+  Mute asks, with 44 px targets; 8 hours reaches the server as an end time
+  eight hours on; it survives a reload; with the app closed a new message is
+  stored and not pushed; contact info says until when and unmutes; a mute
+  removed on the server is removed here on the next sync; unmuted, the push
+  goes out.
+
+**Not verified**
+
+- A real push: stage and prod need VAPID keys and the APNs and FCM secrets
+  for any push to exist (the owner's list). The skipping is tested against
+  the worker with a stand-in push service.
 - `orun validate` and `orun plan`: the orun CLI is not installed in these
   sessions.

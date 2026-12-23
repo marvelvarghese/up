@@ -4,7 +4,8 @@
  * any other payload (../wire.ts), so the server learns nothing new, and a
  * client that does not know a kind acks and ignores it.
  *
- *   { v: 1, kind: "edit", id, conversationId, sentAt, targetId, body }   (AC-1)
+ *   { v: 1, kind: "edit",   id, conversationId, sentAt, targetId, body }   (AC-1)
+ *   { v: 1, kind: "delete", id, conversationId, sentAt, targetId }         (AC-2)
  *
  * This file imports only types from ../wire.ts, which calls `decodeAction`
  * for the kinds it does not know itself.
@@ -26,9 +27,16 @@ export interface EditPayload extends Base {
   body: string;
 }
 
-export type ActionPayload = EditPayload;
+/** Take a message back from every device: its sender, or an admin of the group (AC-2). */
+export interface DeletePayload extends Base {
+  kind: "delete";
+  /** The client message id of the message being deleted. */
+  targetId: string;
+}
 
-const ACTION_KINDS: ReadonlySet<string> = new Set<ActionPayload["kind"]>(["edit"]);
+export type ActionPayload = EditPayload | DeletePayload;
+
+const ACTION_KINDS: ReadonlySet<string> = new Set<ActionPayload["kind"]>(["edit", "delete"]);
 
 export function isActionKind(kind: string): kind is ActionPayload["kind"] {
   return ACTION_KINDS.has(kind);
@@ -48,6 +56,10 @@ export function decodeAction(r: Record<string, unknown>, base: Base, fail: (mess
     if (typeof r.targetId !== "string" || !ID.test(r.targetId)) fail("bad edit targetId");
     if (typeof r.body !== "string" || r.body.length === 0 || r.body.length > MAX_BODY_LENGTH) fail("bad edit body");
     return { ...base, kind: "edit", targetId: r.targetId as string, body: r.body as string };
+  }
+  if (r.kind === "delete") {
+    if (typeof r.targetId !== "string" || !ID.test(r.targetId)) fail("bad delete targetId");
+    return { ...base, kind: "delete", targetId: r.targetId as string };
   }
   return null;
 }
