@@ -21,6 +21,7 @@
 
 import { fromBase64, toBase64 } from "./base64";
 import { encodeToFit, type Encoder } from "./image";
+import { validateWaveform } from "./media/waveform";
 
 export const ATTACHMENT_FORMAT = "up-attachment:v1";
 /** The largest file a member may send, before sealing (matches the server's limit). */
@@ -73,6 +74,12 @@ export interface AttachmentRef {
    * file it can download. `thumbnail`, `width` and `height` are its first frame.
    */
   video?: { durationMs: number };
+  /**
+   * Voice notes: the note's shape (up-media MD-4), base64 of at most 64
+   * bytes, one loudness per bar. A client that does not know it plays the
+   * note without one.
+   */
+  waveform?: string;
 }
 
 /** Longest video length a reference may claim, in milliseconds. */
@@ -165,6 +172,8 @@ export function validateAttachmentRef(value: unknown): AttachmentRef {
     if (typeof d === "number" && Number.isInteger(d) && d >= 0 && d <= MAX_VIDEO_MS) ref.video = { durationMs: d };
   }
   if ((ref.kind === "image" || ref.video) && typeof r.thumbnail === "string" && isThumbnail(r.thumbnail)) ref.thumbnail = r.thumbnail;
+  const waveform = ref.kind === "voice" ? validateWaveform(r.waveform) : undefined;
+  if (waveform) ref.waveform = waveform;
   const album = ref.kind === "image" ? validateAlbum(r.album) : undefined;
   if (album) ref.album = album;
   return ref;

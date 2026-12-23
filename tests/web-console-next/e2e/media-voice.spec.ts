@@ -1,0 +1,226 @@
+import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
+import { ASHA, BEN, FakeUpNetwork } from "./fake-up-routes";
+import type { FakePerson } from "./fake-up-server";
+import { isCancelledByNavigation, isScreenshotNoise } from "./engine-noise";
+
+// up-media MD-4: recording with a live level and a timer, hands-free and
+// held, paused, listened to before sending; and the received note with its
+// shape, the time left, the speed, and the next note following by itself.
+//
+// The microphone is a tone the page makes with Web Audio and hands out from
+// getUserMedia: a real audio stream into the real MediaRecorder and the real
+// analyser, with no permission prompt and no device.
+
+async function fakeMicrophone(context: BrowserContext): Promise<void> {
+  await context.addInitScript(() => {
+    if (!navigator.mediaDevices) return;
+    navigator.mediaDevices.getUserMedia = async () => {
+      const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const audio = new Ctor();
+      await audio.resume().catch(() => undefined);
+      const tone = audio.createOscillator();
+      tone.frequency.value = 330;
+      const volume = audio.createGain();
+      volume.gain.value = 0.4;
+      const out = audio.createMediaStreamDestination();
+      tone.connect(volume).connect(out);
+      tone.start();
+      return out.stream;
+    };
+  });
+}
+
+function watch(page: Page): string[] {
+  const problems: string[] = [];
+  page.on("pageerror", (error) => {
+    if (!isCancelledByNavigation(error.message)) problems.push(`pageerror: ${error.message}`);
+  });
+  page.on("console", (message) => {
+    if (message.type() !== "error" || isScreenshotNoise(page, message.text())) return;
+    if (/\/v1\/invitations\/mine$/.test(message.location().url)) return;
+    if (/\/conversations\/cnv_[0-9a-f]{32}\/messages$/.test(message.location().url) && message.text().includes("409")) return;
+    problems.push(`console: ${message.text()}`);
+  });
+  return problems;
+}
+
+async function member(browser: Browser, network: FakeUpNetwork, person: FakePerson) {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  await fakeMicrophone(context);
+  await network.install(context, person);
+  const page = await context.newPage();
+  const problems = watch(page);
+  await page.goto("/");
+  await expect(page.getByTestId("first-run-notice")).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId("first-run-continue").click();
+  await expect(page.getByTestId("messenger-shell")).toBeVisible();
+  return { context, page, problems };
+}
+
+const seconds = (text: string | null) => {
+  const [m, s] = (text ?? "").split(":").map(Number);
+  return (m ?? 0) * 60 + (s ?? 0);
+};
+
+test("MD-4: record hands-free and held, listen before sending; the note plays with its shape, at speed, and the next follows", async ({ browser }) => {
+  test.setTimeout(180_000);
+  const network = new FakeUpNetwork();
+  const asha = await member(browser, network, ASHA);
+  const ben = await member(browser, network, BEN);
+  const page = asha.page;
+  await page.getByTestId("new-chat").click();
+  await page.getByTestId("new-chat-dialog").getByTestId("chat-row").filter({ hasText: "Ben Okafor" }).click();
+  await expect(page.getByTestId("composer-input")).toBeEnabled({ timeout: 15_000 });
+  // Up hides the microphone where the browser cannot record at all.
+  test.skip(!(await page.evaluate(() => typeof window.MediaRecorder !== "undefined")), "this engine has no MediaRecorder, so Up offers no voice notes in it");
+
+  const bar = page.getByTestId("voice-recording");
+  const timer = page.getByTestId("voice-timer");
+  const level = page.getByTestId("voice-level");
+
+  // --- A tap records hands-free: a timer, a live level, pause, and listening before sending.
+  await page.getByTestId("voice-record").click();
+  await expect(bar).toHaveAttribute("data-phase", "recording");
+  await expect(bar).toHaveAttribute("data-locked", "true");
+  await expect(page.getByTestId("composer-input")).toHaveCount(0);
+  await expect(timer).toHaveText("0:01", { timeout: 10_000 });
+  // The tone is heard: the meter has readings and they are not silence.
+  await expect.poll(async () => Number(await level.getAttribute("aria-valuenow")), { timeout: 10_000 }).toBeGreaterThan(5);
+  expect(Number(await level.getAttribute("data-samples"))).toBeGreaterThan(5);
+
+  await page.getByTestId("voice-pause").click();
+  await expect(bar).toHaveAttribute("data-phase", "paused");
+  const pausedAt = await timer.textContent();
+  await page.waitForTimeout(1300);
+  expect(await timer.textContent()).toBe(pausedAt); // a pause is not part of the note
+  await page.getByTestId("voice-pause").click();
+  await expect(bar).toHaveAttribute("data-phase", "recording");
+  await page.waitForTimeout(700);
+
+  await page.getByTestId("voice-stop").click();
+  await expect(bar).toHaveAttribute("data-phase", "review");
+  expect(network.attachments.size).toBe(0); // nothing has gone anywhere
+  const reviewLeft = seconds(await page.getByTestId("voice-review-time").textContent());
+  expect(reviewLeft).toBeGreaterThanOrEqual(1);
+  expect(reviewLeft).toBeLessThanOrEqual(4);
+  await page.getByTestId("voice-review-play").click();
+  await expect.poll(async () => Number(await page.getByTestId("voice-review-wave").getAttribute("data-fraction")), { timeout: 10_000 }).toBeGreaterThan(0);
+
+  await page.getByTestId("voice-send").click();
+  await expect(bar).toHaveCount(0);
+  await expect(page.getByTestId("bubble-voice")).toHaveCount(1, { timeout: 15_000 });
+  await expect(page.getByTestId("bubble-voice")).toHaveAttribute("data-shape", "own");
+  await expect.poll(() => network.attachments.size, { timeout: 15_000 }).toBe(1);
+
+  // --- Press and hold: it records while held, shows where to slide to lock, and letting go sends.
+  const mic = page.getByTestId("voice-record");
+  const box = (await mic.boundingBox())!;
+  const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  await expect(bar).toHaveAttribute("data-phase", "recording");
+  await expect(bar).toHaveAttribute("data-locked", "false");
+  await expect(page.getByTestId("voice-hold-hint")).toBeVisible();
+  await expect(page.getByTestId("voice-lock")).toBeVisible();
+  await expect(timer).toHaveText("0:01", { timeout: 10_000 });
+  await page.mouse.up();
+  await expect(bar).toHaveCount(0);
+  await expect(page.getByTestId("bubble-voice")).toHaveCount(2, { timeout: 15_000 });
+  await expect.poll(() => network.attachments.size, { timeout: 15_000 }).toBe(2);
+
+  // --- Held, then slid up to the lock: it goes on hands-free; discarding sends nothing.
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  await expect(bar).toHaveAttribute("data-locked", "false");
+  await page.waitForTimeout(500);
+  await page.mouse.move(at.x, at.y - 30, { steps: 3 });
+  await expect(bar).toHaveAttribute("data-locked", "false");
+  await page.mouse.move(at.x, at.y - 80, { steps: 3 });
+  await expect(bar).toHaveAttribute("data-locked", "true");
+  await page.mouse.up();
+  await expect(bar).toHaveAttribute("data-phase", "recording"); // still recording with no finger on it
+  await page.getByTestId("voice-cancel").click();
+  await expect(bar).toHaveCount(0);
+  await expect(page.getByTestId("composer-input")).toBeVisible();
+  await page.waitForTimeout(500);
+  await expect(page.getByTestId("bubble-voice")).toHaveCount(2);
+  expect(network.attachments.size).toBe(2);
+
+  // --- Ben: both notes with their shape and length, and nothing fetched until he plays.
+  await expect(ben.page.getByTestId("chat-row").filter({ hasText: "Asha Rao" })).toBeVisible({ timeout: 20_000 });
+  await ben.page.getByTestId("chat-row").filter({ hasText: "Asha Rao" }).click();
+  const notes = ben.page.getByTestId("bubble-voice");
+  await expect(notes).toHaveCount(2, { timeout: 20_000 });
+  await expect(notes.nth(0)).toHaveAttribute("data-shape", "own");
+  await expect(notes.nth(1)).toHaveAttribute("data-shape", "own");
+  await expect(notes.nth(0)).toHaveAttribute("data-state", "idle");
+  const whole = seconds(await notes.nth(0).getByTestId("voice-time").textContent());
+  expect(whole).toBeGreaterThanOrEqual(1);
+  const wave = notes.nth(0).getByTestId("voice-wave");
+  await expect(wave).toHaveAttribute("role", "slider");
+  // The shape is there to see: bars of different heights, across the bubble.
+  const drawn = await wave.locator("span").evaluateAll((bars) => bars.map((bar) => Math.round(bar.getBoundingClientRect().height)));
+  expect(drawn).toHaveLength(40);
+  expect(Math.max(...drawn)).toBeGreaterThanOrEqual(24);
+  expect(Math.min(...drawn)).toBeGreaterThanOrEqual(3);
+  expect((await wave.boundingBox())!.width).toBeGreaterThan(120);
+  expect(network.attachmentFetches).toEqual([]);
+
+  // The speed: 1x, 1.5x, 2x, on every note at once, and remembered.
+  const rate = notes.nth(0).getByTestId("voice-rate");
+  await expect(rate).toHaveText("1×");
+  await rate.click();
+  await expect(rate).toHaveText("1.5×");
+  await rate.click();
+  await expect(rate).toHaveText("2×");
+  await expect(notes.nth(1).getByTestId("voice-rate")).toHaveText("2×");
+  expect(await ben.page.evaluate(() => window.localStorage.getItem("up.voice.rate"))).toBe("2");
+  await rate.click();
+  await expect(rate).toHaveText("1×");
+  await rate.click();
+  await rate.click();
+  await expect(rate).toHaveText("2×");
+
+  // What each note does is written down in the page as it happens: at 2x a short note can start and end between two looks.
+  await ben.page.evaluate(() => {
+    const log: string[] = [];
+    (window as unknown as { voiceLog: string[] }).voiceLog = log;
+    document.querySelectorAll('[data-testid="bubble-voice"]').forEach((note, index) => {
+      let last = note.getAttribute("data-state");
+      new MutationObserver(() => {
+        const now = note.getAttribute("data-state");
+        if (now !== last && (now === "playing" || now === "idle")) log.push(`${index} ${now}`);
+        last = now;
+      }).observe(note, { attributes: true, attributeFilter: ["data-state"] });
+    });
+  });
+  const played = () => ben.page.evaluate(() => (window as unknown as { voiceLog: string[] }).voiceLog.join(", "));
+
+  // Play the first: fetched then, it plays, the time left runs down.
+  await notes.nth(0).getByTestId("voice-play").click();
+  await expect(notes.nth(0)).toHaveAttribute("data-state", "playing", { timeout: 15_000 });
+  expect(network.attachmentFetches).toHaveLength(1);
+  await expect(notes.nth(0).getByRole("button", { name: "Pause voice message" })).toBeVisible();
+  await expect.poll(async () => Number(await notes.nth(0).getByTestId("voice-wave").getAttribute("data-fraction")), { timeout: 10_000 }).toBeGreaterThan(0);
+
+  // When it ends, the second starts by itself; when that ends, nothing is playing.
+  await expect.poll(played, { timeout: 30_000 }).toBe("0 playing, 0 idle, 1 playing, 1 idle");
+  expect(network.attachmentFetches).toHaveLength(2);
+  await expect(notes.nth(0)).toHaveAttribute("data-state", "idle");
+  await expect(notes.nth(1)).toHaveAttribute("data-state", "idle");
+  await expect(notes.nth(0).getByRole("button", { name: "Play voice message" })).toBeVisible();
+
+  // Pause and resume by hand.
+  await rate.click(); // back to 1x, so there is time to press
+  await notes.nth(1).getByTestId("voice-play").click();
+  await expect(notes.nth(1)).toHaveAttribute("data-state", "playing", { timeout: 15_000 });
+  await notes.nth(1).getByTestId("voice-play").click();
+  await expect(notes.nth(1)).toHaveAttribute("data-state", "paused");
+  expect(network.attachmentFetches).toHaveLength(2); // each note fetched once
+
+  expect(asha.problems).toEqual([]);
+  expect(ben.problems).toEqual([]);
+  expect(network.unhandled).toEqual([]);
+  await asha.context.close();
+  await ben.context.close();
+});
