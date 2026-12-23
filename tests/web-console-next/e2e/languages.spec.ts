@@ -9,6 +9,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { ASHA, BEN, FakeUpNetwork } from "./fake-up-routes";
 import { HOME, bubble, enter, member, newChat, ownBubble, say } from "./actions-helpers";
 import { violations } from "./axe";
+import { screenshot } from "./engine-noise";
 
 const SHOTS = path.join(path.dirname(fileURLToPath(import.meta.url)), ".screenshots", "rc3-arabic");
 const PHONE = { width: 390, height: 844 };
@@ -61,7 +62,7 @@ test("RC-2: the language is the device's, and Settings changes it at once and ke
 for (const [size, viewport] of [["desktop", undefined], ["phone", PHONE]] as const) {
   test(`RC-3: in Arabic the app mirrors, and a message keeps its own direction (${size})`, async ({ browser }) => {
     mkdirSync(SHOTS, { recursive: true });
-    const shot = (page: Page, name: string) => page.screenshot({ path: path.join(SHOTS, `${size}-${name}.png`) });
+    const shot = (page: Page, name: string) => screenshot(page, { path: path.join(SHOTS, `${size}-${name}.png`), animations: "disabled" });
     const network = new FakeUpNetwork();
     const asha = await member(browser, network, ASHA);
     const ben = await member(browser, network, BEN, viewport);
