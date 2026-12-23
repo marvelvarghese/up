@@ -414,21 +414,60 @@ the task switcher, so the web has no such setting and shows none.
 
 ## 5. Know when a device changes (SF-5)
 
-Today a new device linked with the same identity joins silently, and a
-changed security code shows a notice only in the direct chat.
+Before this, a device linked with the same identity joined silently (the
+security code does not change, so nothing showed), and a changed security
+code was said only in the direct chat. Code: `lib/up/safety/device-changes.ts`
+(the rules) and a few calls in `messenger.ts`.
 
-- **A new device**: each contact record gains `devices`, the device ids this
-  device has seen for that person (from prekey bundles and from the device
-  lists the server returns on a send). When a list shows an id not in the
-  record, and the record already had at least one, the direct chat with that
-  person gets a notice "Ben linked a new device", stored as a message of kind
-  `device_added` with the person's id as data and worded at view time (as
-  up-actions does for its notices). The first list seen for a person writes
-  no notice. The notice links to the safety number screen.
-- **A changed security code, in groups**: when `observeIdentity` records a
-  change, the `identity_changed` notice is written to every group this device
-  shares with that person, as well as to the direct chat; the group's notice
-  names the person.
-- Nothing new goes to the server; both are things each device notices for
-  itself, so two devices of one member may show the notice at different
-  times.
+### "Ben linked a new device"
+
+- Each contact record gains `devices`: the device ids this device has seen
+  for that person, sealed with the rest of the contact. Absent in older
+  stores and until a whole list has been seen.
+- **Learnt from whole lists only.** The first full list of a person's devices
+  this device sees (the device list the server returns on a send, or the set
+  of prekey bundles it fetches) is remembered and announces nothing: there is
+  nothing to compare it with. A single device (one message arriving) never
+  starts the record, or a second device that was always there would read as
+  new.
+- **Announced where the identity is known.** When a session starts with a
+  device, or a message arrives from one, that is not in the record, and the
+  person's security code is the one already known, the direct chat with them
+  gets a notice: a stored message of kind `device_added` with the person's id,
+  worded where it is drawn ("Ben linked a new device") as up-actions does for
+  its notices. The device is then remembered, so it is said once. Everything
+  seen stays remembered (at most 64 ids), so a device that goes and comes
+  back is not announced twice.
+- If the security code changed at the same time, only that is said (the
+  security-code notice already means "this is not the device you knew"); the
+  device is remembered without a second notice.
+- The member's own new devices are not announced to them (Linked devices in
+  Settings shows those). If there is no direct chat with the person yet, the
+  device is remembered and nothing is written.
+- The notice does not count as unread and raises no notification. In a
+  thread it stands alone, like the security-code notice.
+
+### "Ben's security code changed", in groups
+
+When a change of someone's identity key is noticed, the `identity_changed`
+notice is written to the direct chat as before **and to every group this
+device shares with them and has not left**, naming the person (the group
+view already words the notice from `subjectUserId`). The rule that holds a
+message for someone the member had verified is unchanged.
+
+### What the server learns
+
+Nothing new. Both notices are things each device notices for itself from
+what the server already gives it. So two devices of one member may show a
+notice at different times, and a device that was offline while someone
+linked and unlinked a device may never show it.
+
+### Limits
+
+- On a device upgraded to this, the first new device of each contact is
+  announced only after that contact's full list has been seen once (the next
+  send to them, or the next time their bundles are fetched).
+- When the new device is found by sending, the notice is written as the
+  session starts, so it follows the message that found it rather than
+  preceding it. When it is found by a message arriving, it sits just before
+  that message.

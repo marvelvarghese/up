@@ -38,6 +38,8 @@ export type MessageKind =
   | "undecryptable"
   /** "Ben's security code changed": a notice in the thread. */
   | "identity_changed"
+  /** "Ben linked a new device": a notice in the direct chat (up-safety SF-5). */
+  | "device_added"
   /** A group state/membership notice: created, renamed, photo changed, added/removed/left (UP4). */
   | "group_event"
   /** A disappearing-messages timer change notice (UP6). */
@@ -71,7 +73,7 @@ export interface StoredMessage extends StoredExtras {
    * AC-5, `status` follows the old rule (actions/receipts.ts).
    */
   format?: 2;
-  /** identity_changed: whose code changed. */
+  /** identity_changed: whose code changed. device_added: whose new device. */
   subjectUserId?: string;
   /** Reply quote metadata (UP6). */
   replyTo?: ReplyQuote;
@@ -199,6 +201,12 @@ export interface ContactRecord {
   change: IdentityChange | null;
   /** The member blocked this person (up-safety SF-1). Absent in older stores: not blocked. */
   blocked?: boolean;
+  /**
+   * The device ids this device has seen for them (up-safety SF-5), so a new
+   * one can be said in the chat. Absent in older stores and until a list is
+   * first seen: nothing to compare with, so nothing is announced.
+   */
+  devices?: string[];
 }
 
 export interface PreparedSend {
@@ -663,6 +671,8 @@ export function previewOf(message: StoredMessage, names: (userId: string) => str
       return "Couldn't decrypt this message";
     case "identity_changed":
       return `${names(message.subjectUserId ?? message.senderUserId)}'s security code changed`;
+    case "device_added":
+      return `${names(message.subjectUserId ?? message.senderUserId)} linked a new device`;
     case "group_event":
       return groupNoticePreview(message, { selfId, nameOf: names });
     case "disappearing_event":

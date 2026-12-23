@@ -55,6 +55,7 @@ const RUN_GAP_MS = 5 * 60 * 1000;
 
 function sameRun(a: StoredMessage, b: StoredMessage): boolean {
   if (a.kind === "identity_changed" || b.kind === "identity_changed") return false;
+  if (a.kind === "device_added" || b.kind === "device_added") return false;
   if (a.kind === "group_event" || b.kind === "group_event") return false;
   if (a.kind === "disappearing_event" || b.kind === "disappearing_event") return false;
   if (a.kind === "call" || b.kind === "call") return false;

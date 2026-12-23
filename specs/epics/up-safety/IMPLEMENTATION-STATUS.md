@@ -9,7 +9,7 @@ the code departed from the README and `design.md`.
 | SF-2: Report a person, a message or a bot, and review reports | Merged | #104 |
 | SF-3: App lock | Built, in review | (this pull request) |
 | SF-4: Screen security | Built, in review | (this pull request) |
-| SF-5: Know when a device changes | Not started | |
+| SF-5: Know when a device changes | Built, in review | (this pull request) |
 
 ## SF-1: Block a person
 
@@ -256,14 +256,15 @@ deployed on both with its new bindings. Not checked signed in (see "Not
 checked with real accounts on stage" above), so no report has been made or
 reviewed on Cloudflare, and the bots-worker bindings have not been called.
 
-**Open: which environment got `REPORTS_KEY`.** The stage lane's pre-deploy
-printed that it generated the key; the prod lane's, on its first run,
-printed that the key already existed. The pre-deploy command names
-`--env prod` literally (as the mesh signing key's and the bots' key's do).
-If the stage lane therefore wrote the key to the prod Worker, stage has
-none and reports on stage answer 503 until that is fixed; prod is fine
-either way. Not settled: nothing in this session could list the stage
-Worker's secret names. Raised with the orchestrator.
+**Found: the stage lane wrote `REPORTS_KEY` to the prod Worker.** The
+pre-deploy command named `--env prod` literally (as the mesh signing key's
+and the bots' key's did), and the stage lane ran it as written. The deploy
+logs show the same thing each time one of the three keys first appeared:
+stage "generated", then prod "exists". So the stage Workers have none of
+the three, and a report on stage answers 503; prod has always had its keys.
+Fixed in pull request #115: the scripts take the lane's own environment and
+refuse a command that names another. Not seen directly: nothing in this
+session can list a Worker's secret names.
 
 ## SF-4: Screen security
 
@@ -297,3 +298,41 @@ Worker's secret names. Raised with the orchestrator.
 - Not checked: Android's behaviour with a second display or casting, and
   whether the iOS cover is up in time on every way of leaving the app.
 - Screenshot: `design/sf4-screen-security/`.
+
+## SF-5: Know when a device changes
+
+**What shipped**
+
+- A direct chat says "Ben linked a new device" the first time this device
+  meets a device of Ben's it had not seen, when his security code is
+  unchanged.
+- A group says "Ben's security code changed" in the group itself, as well as
+  in the direct chat with him.
+- The contact record remembers which devices were seen (`devices`, optional,
+  so older stores read unchanged). Nothing new is sent to or kept by the
+  server.
+- design.md section 5 rewritten as built.
+
+**Departures and sharpenings**
+
+- The plan had the device record grow from every list the server returns.
+  Built stricter: the record starts from the first whole list, and a new
+  device is announced only where its identity is known to be the one already
+  seen (a session starting, a message arriving). Found by a test: with the
+  looser rule, a contact's second device that had always been there was
+  announced as new, and someone who started over with a new identity got both
+  notices.
+- When the security code changed, only that notice is written.
+- The notice is plain text; it does not link to the safety number screen.
+
+**Not verified**
+
+- Covered by unit tests with the real messenger over the in-process fake
+  server (`safety-device-changes.test.ts`); there is no browser test that
+  links a second device and watches the notice appear, and nothing was tried
+  on real phones or on stage.
+- Not tested: a person with many devices linking several at once, and a
+  group left and rejoined between the change and the notice.
+- A test of the groups lane (`groups-settings.test.ts`, "who can edit the
+  name, photo and description") fails about one run in three on plain main,
+  with or without this change; reported to the orchestrator.
