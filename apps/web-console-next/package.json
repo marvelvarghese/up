@@ -20,6 +20,7 @@
     "@capacitor/push-notifications": "^9.0.2",
     "@capacitor/splash-screen": "^9.0.2",
     "@capacitor/status-bar": "^9.0.2",
+    "@capawesome/capacitor-badge": "^9.0.0",
     "@hookform/resolvers": "^5.2.2",
     "@opennextjs/aws": "4.3.1",
     "@opennextjs/cloudflare": "1.21.2",

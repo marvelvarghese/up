@@ -959,6 +959,8 @@ export class FakeUpServer {
     m = /^\/reports\/(rpt_[0-9a-f]{32})$/.exec(rest);
     if (m && method === "PATCH") return this.resolveReport(caller, m[1]!, b);
     if (rest === "/mesh/bridge" && method === "POST") return this.bridge(caller, b);
+    // Web Push is not set up in the fake deployment: Settings → Notifications asks, and is told so.
+    if (rest === "/push/config" && method === "GET") return ok({ enabled: false, vapidPublicKey: null });
     if (!this.isMember(caller)) return fail(404, "not_found", "Not found");
     if (rest === "/calls/relay-credentials" && method === "POST") return this.relayCredentials(caller);
     if (rest === "/status") {

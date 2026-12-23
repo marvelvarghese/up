@@ -32,7 +32,7 @@ dropped by a new client too; it never costs the message.
 | `attachment.album` | photos | MD-1 | `{ id: 16 hex, index: 0…count-1, count: 2…30 }` | each photo as its own message, in order |
 | `attachment.video` | a `file` whose type is `video/*` | MD-3 | `{ durationMs: integer ≥ 0 }` | a file row with a download link |
 | `attachment.waveform` | voice notes | MD-4 | base64 of at most 64 bytes, one loudness (0–255) per bar | the plain audio player |
-| `preview` (on the `text` payload, not the attachment) | a message with a link | MD-5 | `{ url, title, description?, site?, image? }`; `image` as a thumbnail above | the text, with the address in it |
+| `preview` (on the `text` payload, not the attachment) | a message with a link and no attachment | MD-5 | `{ url, title, description?, site?, image? }`; `image` as a thumbnail above | the text, with the address in it |
 
 Why video is `kind: "file"` plus a marker and not a new `kind: "video"`: an
 older client REFUSES a payload whose attachment kind it does not know (the
@@ -138,8 +138,9 @@ no version step.
   and on send puts it inside the encrypted message as `preview`. The
   recipient's device renders the card from the message and contacts no one.
   The picture is fetched through the same route, reduced on the device to a
-  thumbnail of at most 16 KiB, and carried inline. Settings → Privacy has
-  "Link previews" (on by default): off means this device never asks.
+  thumbnail of at most 16 KiB, and carried inline. Settings has "Link
+  previews" beside read receipts (on by default): off means this device
+  never asks.
 - **Emoji.** The full Unicode set as a data file generated at build time
   from the Unicode data files (no runtime dependency, no network), loaded
   when the picker first opens so it costs the first paint nothing: categories,
@@ -147,32 +148,40 @@ no version step.
   reactions behind a plus after the quick six. Grapheme-aware where it
   counts (`Intl.Segmenter`).
 
-## 6. The one new route: `GET /v1/link-preview?url=…` (MD-5)
+## 6. The one new route: `POST /v1/link-preview` (MD-5)
 
 On the edge, signed-in members only. It exists so the BROWSER never contacts
 the linked site (the CSP forbids it, and it would show the site the member's
 address), not so the server can read messages: it sees one address, from the
 sender only, before the message exists.
 
+Two calls, both with the address in the BODY (`{ "url": … }`), so it is never
+in a path, a query or a request line:
+
+- `POST /v1/link-preview` → `{ preview: { url, title, description?, site?,
+  imageUrl? } | null }`, from the page's Open Graph tags, Twitter's, or its
+  `<title>`; text only, lengths capped.
+- `POST /v1/link-preview/image` → the picture's bytes, for the device to
+  shrink to a thumbnail.
+
 - **What the server learns:** that this account asked about this address at
   this time. It is not logged: no address, host or title in a log line, an
-  analytics event or an error. Nothing is stored; nothing is cached at the
-  edge under the address.
-- **What it refuses** (the checks bots-worker's webhook addresses already
-  use, reused): anything but `https:` (and `http:` upgraded), a host that is
-  an IP literal in any spelling (dotted, decimal, hex, octal, IPv6, mapped),
-  a host that resolves to a private, loopback, link-local, carrier-grade or
-  metadata address, a port other than 443 and 80, credentials in the
-  address. Redirects are followed by hand, at most three, each re-checked.
+  analytics event or an error. Nothing is stored; nothing is cached.
+- **What it refuses** (the host rule is the one bots-worker's webhook
+  addresses use, now shared in `@saas/contracts/public-url`): anything but
+  `http:` and `https:`; a port other than the scheme's own; credentials in
+  the address; a host that is an IP literal in any spelling (dotted,
+  decimal, hex, octal, IPv6, mapped) or a local name; the edge's own host.
+  The name is then looked up, and if any of its addresses is private,
+  loopback, link-local, carrier-grade or a metadata address, nothing is
+  fetched. Redirects are followed by hand, at most three, each re-checked.
 - **Limits:** 5 s in all, 512 KiB of HTML read, 2 MiB for the picture, only
-  `text/html` and `image/*` accepted, a rate limit per account.
-- **What it returns:** `{ url, title, description?, site?, image? }` from
-  the page's Open Graph and `<title>`, text only, lengths capped. The
-  picture comes back as bytes from `GET /v1/link-preview/image?url=…` under
-  the same rules, for the device to shrink.
+  `text/html` and raster `image/*` accepted, a rate limit per session and
+  per account (60 a minute each).
 
-It goes into the edge's route table and its tests, the authorization table,
-the retention page (as "nothing kept") and the privacy policy's list.
+It is the edge's own route (no worker behind it), with its own tests
+(`tests/api-edge/src/link-preview.test.ts`); it is in the retention page as
+"nothing kept" and in the privacy policy as its own section.
 
 ## 7. The media view, storage and downloads (MD-6)
 

@@ -10,9 +10,9 @@ the code departed from the README and `design.md`.
 | FL-3: Drafts | Merged | #84 |
 | FL-4: Search that lands on the message | Merged | #97 |
 | FL-5: Where the new messages start | Merged | #101 |
-| FL-6: The web app opens with no network | Built; in review | (this pull request) |
-| FL-7: Badges and sounds | Not started | |
-| FL-8: Keyboard shortcuts | Not started | |
+| FL-6: The web app opens with no network | Merged | #109 |
+| FL-7: Badges and sounds | Built; in review | (this pull request) |
+| FL-8: Keyboard shortcuts | Built; in review | (this pull request) |
 
 ## FL-1: chat actions by long-press and swipe
 
@@ -582,3 +582,141 @@ the code departed from the README and `design.md`.
   connection and try again." `/join` itself, with no network, is the
   browser's own offline page.
 
+**Fix after the merge: the worker never rejects (landed with FL-7 and FL-8)**
+
+- Seen on another pull request's Firefox job: `A ServiceWorker intercepted
+  the request and encountered an unexpected error` for an icon, at the
+  line that answers a static file. The worker answered with a promise that
+  could reject: when the network request failed or was dropped (the page
+  moved on while the file was still loading), or when the cache could not
+  be opened, read or written. Firefox reports that as an error of the page
+  and, for a navigation, shows "Corrupted Content" where it should say
+  there is no network.
+- Now: a cache that cannot be used is an empty one; a file or page is
+  handed on at once and kept in the background (`waitUntil`), so a slow
+  cache write no longer holds a response back; and when the network fails
+  with nothing kept the answer is a plain `504` with a sentence, never a
+  rejection. Page requests the same.
+- Covered in `flow-offline.test.ts` (cache `open`, `match` and `put` each
+  failing; no network on top; a held cache write not delaying the answer).
+  Not reproduced in Firefox itself: the offline browser test still does
+  not run there.
+
+## FL-7: badges and sounds
+
+**What shipped**
+
+- The number of unread chats that are not muted, on the installed app's icon
+  (Badging API on the web, `@capawesome/capacitor-badge` in the native apps)
+  and in the tab's title: "(3) Up". The service worker puts a dot on the
+  icon when a push arrives with the app not in front.
+- A short sound (two tones made in the page, no file) and a vibration when
+  a message arrives in a chat that is not the open one, with the app in
+  front; never for a muted chat, for one's own message from another device,
+  or for what was already unread at start; at most one in three seconds.
+- Settings → Notifications → "New messages": a Sound switch and a Vibration
+  switch, kept on this device, both on by default.
+- New files: `lib/up/flow/badge.ts`, `lib/up/flow/alerts.ts`,
+  `components/up/flow/outside-signals.tsx`,
+  `components/up/flow/alert-settings.tsx`. `shell.tsx` mounts the first
+  component; `settings.tsx` shows the second; `sw.js` gained the dot.
+- A new dependency in `apps/mobile` and `apps/web-console-next`:
+  `@capawesome/capacitor-badge@^9.0.0`. The Android and iOS projects' plugin
+  lists were regenerated with `cap sync`.
+- The fake server used by the browser tests now answers
+  `GET …/push/config` (push not set up), which the Notifications page asks.
+
+**Departures from the contract and the design**
+
+- Mentions in a muted chat: built once AC-6 had landed. The sound comes
+  once, with the mention that marks the chat; a second mention in the same
+  still-unread muted chat is quiet, because the record keeps one mark.
+- A missed call (CL-2 counts it as unread) makes the sound like a message.
+  The ringing itself is the calls lane's; this is the mark left afterwards.
+- The sound is synthesised rather than a file in the app, so that there is
+  nothing to fetch and no media source to add to the policy.
+- The design named `@capacitor/push-notifications`' badge call first; the
+  plugin has none, so the badge plugin is used on both platforms.
+- With the app not in front there is no sound from the page: the system's
+  notification is the signal there.
+
+**Verified**
+
+- Unit, `tests/web-console-next/src/up/flow-signals.test.ts` (28): the count
+  (chats not messages, marked unread, muted and mute ended, empty chats),
+  the title written and taken out, the icon set and cleared and a browser
+  with no badge; when a change deserves a sound; over the real Messenger: a
+  message elsewhere, in the open chat, from a linked device, in a muted chat
+  beside one that is not, a muted group before and after a mention,
+  reading, a receipt; the two switches; the tones;
+  the real worker file on a push (dot and content-free notification, neither
+  when the app is in front).
+- Browser, `tests/web-console-next/e2e/signals.spec.ts` (Chromium locally),
+  with the browser's badge, audio and vibration replaced by recorders: one
+  unread chat gives "(1)" in the title, 1 on the icon, one sound and one
+  vibration; a second message in the same chat is still "(1)"; opening the
+  chat clears both; a message in the open chat does nothing; with Sound off a
+  message counts and vibrates silently; the switch survives a reload; and a
+  reload with one unread chat shows the count without sounding.
+
+**Not verified**
+
+- The sound as heard, and the vibration as felt: the tests record that they
+  were asked for, in the right cases; nobody has listened on a device.
+- The native badge on a phone: the plugin is compiled into both apps by CI,
+  and nobody has looked at an icon.
+- The installed web app's icon badge on a real desktop or Android install.
+- `orun validate` and `orun plan`: the orun CLI is not installed in these
+  sessions.
+
+## FL-8: keyboard shortcuts
+
+**What shipped**
+
+- One registry of shortcuts (`lib/up/flow/shortcuts.ts`) and one listener
+  (`components/up/flow/shortcuts.tsx`, mounted by the shell): search
+  (`Ctrl/⌘ K`, `/`), search in this chat (`Ctrl/⌘ Shift F`), new chat
+  (`Ctrl/⌘ Alt N`), next and previous chat (`Alt ↓`, `Alt ↑`), mute
+  (`Ctrl/⌘ Shift M`), archive (`Ctrl/⌘ Shift E`), edit the last message
+  (`↑` in an empty message box), the list (`?`), and `Esc`.
+- The list, from the same registry, in a dialog on `?` and on a new page,
+  Settings → Keyboard shortcuts, with ⌘ ⌥ ⇧ on Apple keyboards.
+- `chat-list.tsx` answers search and new chat (a ref and two hook calls);
+  `conversation.tsx` answers search-in-chat (one hook call) and marks the
+  message box (one attribute).
+
+**Departures from the contract and the design**
+
+- `Esc` is listed but not handled by the listener: everything that opens
+  already closes on it.
+- `Alt ↓` / `Alt ↑` do not change chat while the focus is in a field with
+  text in it, so that they keep moving the caret there.
+- The Settings page is shown on phones too, where it is a list of keys for a
+  keyboard the phone may not have.
+- `Ctrl/⌘ Shift E` unarchives as well as archives, and the design said only
+  "archive".
+
+**Verified**
+
+- Unit, `tests/web-console-next/src/up/flow-shortcuts.test.ts` (17): every
+  shortcut answers to its keys with Ctrl and with ⌘; a bare key never fires
+  in a field while a modified one does; `↑` only in the empty message box;
+  Alt-arrows left to text; near-miss combinations fire nothing; nothing
+  during composition; nothing the browser keeps; no two shortcuts share
+  keys; what the list shows is what is listened for, for every entry; the
+  key names on both keyboards; who answers, newest first, and passing on.
+- Browser, `tests/web-console-next/e2e/shortcuts.spec.ts` (Chromium locally;
+  skipped in the two phone projects): each shortcut pressed in the real app
+  and its effect seen, `/` and `?` typed into the search and the message box
+  as characters, mute asking and unmute not, `↑` with text in the box doing
+  nothing, an edit made through it, archive and back, and the Settings page.
+
+**Not verified**
+
+- A real Apple keyboard: ⌘ is exercised in the unit tests and in the WebKit
+  project (which reports a Mac), not on a Mac.
+- Keyboards where `/` or `?` need AltGr or a dead key.
+- A screen reader's reading of the list (each key group has a full label;
+  nobody has listened).
+- `orun validate` and `orun plan`: the orun CLI is not installed in these
+  sessions.

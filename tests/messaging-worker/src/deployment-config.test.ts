@@ -113,19 +113,51 @@ describe("messaging-worker deployment config", () => {
 
   it("generates the mesh signing key at deploy when the environment has none (up-mesh MS-4)", () => {
     const component = read("apps/messaging-worker/component.yaml");
-    expect(component).toContain("tooling/deploy/mesh-signing-key.mjs --config wrangler.jsonc --env prod");
+    expect(component).toContain("tooling/deploy/mesh-signing-key.mjs --config wrangler.jsonc");
     // The key is a secret, never a var in the committed template.
     expect(read("apps/messaging-worker/wrangler.template.jsonc")).not.toContain("MESH_SIGNING_KEY");
   });
 
   it("generates the key that seals reports at deploy when the environment has none (up-safety SF-2)", () => {
     const component = read("apps/messaging-worker/component.yaml");
-    expect(component).toContain("tooling/deploy/reports-key.mjs --config wrangler.jsonc --env prod");
+    expect(component).toContain("tooling/deploy/reports-key.mjs --config wrangler.jsonc");
     expect(read("apps/messaging-worker/wrangler.template.jsonc")).not.toContain("REPORTS_KEY");
     // The script names the secret and never prints a value.
     const script = read("tooling/deploy/reports-key.mjs");
     expect(script).toContain('const NAME = "REPORTS_KEY"');
     expect(script).not.toMatch(/console\.log\([^)]*newSigningKey/);
+  });
+
+  it("a lane sets only its own environment's secrets: no key script is told an environment by the command", () => {
+    // Until 2026-12-23 each command said `--env prod`, the stage lane ran it as
+    // written, and every new key went to the prod Worker; stage never got one.
+    for (const file of ["apps/messaging-worker/component.yaml", "apps/bots-worker/component.yaml"]) {
+      const line = read(file).split("\n").find((l) => l.trimStart().startsWith("preDeployCommand:"))!;
+      expect(line).toMatch(/-key\.mjs/);
+      expect(line).not.toMatch(/-key\.mjs[^&]*--env/);
+    }
+    const run = (script: string, args: string[], lane: string | undefined) => {
+      const env: NodeJS.ProcessEnv = { ...process.env };
+      delete env.ORUN_ENVIRONMENT;
+      if (lane !== undefined) env.ORUN_ENVIRONMENT = lane;
+      return spawnSync("node", [path.join(REPO_ROOT, "tooling/deploy", script), "--dry-run", ...args], { encoding: "utf8", env });
+    };
+    for (const script of ["reports-key.mjs", "mesh-signing-key.mjs", "bot-secrets-key.mjs"]) {
+      // In a lane: that lane's environment.
+      expect(run(script, [], "stage").stdout).toMatch(/would ensure \w+ exists on stage/);
+      expect(run(script, [], "prod").stdout).toMatch(/would ensure \w+ exists on prod/);
+      // The stage lane cannot be pointed at prod, nor prod at stage.
+      const crossed = run(script, ["--env", "prod"], "stage");
+      expect(crossed.status).toBe(1);
+      expect(crossed.stderr).toContain("refused");
+      expect(run(script, ["--env", "stage"], "prod").status).toBe(1);
+      // No lane and no environment, or a lane with no Worker of its own: nothing is touched.
+      expect(run(script, [], undefined).stdout).toContain("left alone");
+      expect(run(script, [], "dev").stdout).toContain("left alone");
+      // By hand, outside a lane, the environment has to be named.
+      expect(run(script, ["--env", "stage"], undefined).stdout).toMatch(/exists on stage/);
+      expect(run(script, ["--env", "production"], undefined).status).toBe(1);
+    }
   });
 
   it.each(["stage", "prod"])("is not publicly routable in %s", (env) => {

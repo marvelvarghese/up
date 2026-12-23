@@ -5,6 +5,28 @@
  * as an argument.
  */
 export const FLOW_STRINGS = {
+  // up-flow FL-8: keyboard shortcuts.
+  shortcutsTitle: "Keyboard shortcuts",
+  shortcutsHint: "Keys for the common actions",
+  shortcutsBody: "On a keyboard, these keys work anywhere in Up.",
+  shortcutsOr: "or",
+  shortcutSearch: "Search",
+  shortcutSearchInChat: "Search in this chat",
+  shortcutNewChat: "New chat",
+  shortcutNextChat: "Next chat",
+  shortcutPreviousChat: "Previous chat",
+  shortcutMute: "Mute or unmute this chat",
+  shortcutArchive: "Archive or unarchive this chat",
+  shortcutEditLast: "Edit your last message (in an empty message box)",
+  shortcutShow: "Show these shortcuts",
+  shortcutClose: "Close what is open",
+  // up-flow FL-7: Settings → Notifications.
+  alertsTitle: "New messages",
+  alertSound: "Sound",
+  alertSoundDetail: "A short sound when a message arrives in a chat you are not looking at.",
+  alertVibration: "Vibration",
+  alertVibrationDetail: "A short vibration with it, on a device that can.",
+  alertsNote: "Not for a muted chat, unless someone mentions you in it. These two are kept on this device.",
   pin: "Pin chat",
   unpin: "Unpin chat",
   mute: "Mute notifications",

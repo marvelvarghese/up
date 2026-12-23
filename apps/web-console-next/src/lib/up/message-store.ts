@@ -23,6 +23,7 @@ import type { MessageBackend, SealedRecord, SealedStore } from "./message-backen
 import { attachmentLabel, type AttachmentRef } from "./attachments";
 import type { Receipts } from "./actions/receipts";
 import type { StoredExtras } from "./actions/wire";
+import type { LinkPreview } from "./media/links";
 import type { GroupEvent, GroupPhoto, ReplyQuote, WirePayload } from "./wire";
 import { groupNoticePreview } from "./groups/notices";
 import type { GroupSettings } from "./groups/wire";
@@ -83,6 +84,8 @@ export interface StoredMessage extends StoredExtras {
   expiresAt?: string;
   /** An encrypted image, file or voice note (UP5). `body` is its caption or label. */
   attachment?: AttachmentRef;
+  /** The preview of a link in `body`, as the sender's device made it (up-media MD-5). */
+  preview?: LinkPreview;
   /** Carried over the offline mesh (up-mesh MS-9): received over it, or sent over it first. */
   road?: "mesh";
   /**
@@ -254,8 +257,13 @@ export interface StatusRecord {
   seen: boolean;
   /** A `status-view` has been queued to the author. */
   viewSent: boolean;
-  /** Own items: who has viewed it, as their `status-view` envelopes said. */
-  viewers: { userId: string; at: string }[];
+  /** Own items: who has viewed it, as their `status-view` envelopes said, and the emoji they answered with, if any (up-groups GR-4). */
+  viewers: { userId: string; at: string; reaction?: string }[];
+  /**
+   * The author left this member out of the item's audience (up-groups GR-5):
+   * there is no key (`key` is empty) and the item is not shown.
+   */
+  skipped?: true;
 }
 
 /**
@@ -282,6 +290,8 @@ export interface MeshStateRecord {
 export interface StoreChanges {
   /** The mesh state (one record), or null to forget it. */
   mesh?: MeshStateRecord | null;
+  /** Things the member chose on this device, by name (up-groups GR-5); null forgets one. */
+  settings?: Record<string, unknown | null>;
   statuses?: StatusRecord[];
   deleteStatuses?: string[];
   messages?: StoredMessage[];
@@ -308,6 +318,7 @@ export class MessageStore {
   private outboxCache: OutboxRecord[] = [];
   private readonly statusCache = new Map<string, StatusRecord>();
   private meshCache: MeshStateRecord | null = null;
+  private settingCache = new Map<string, unknown>();
 
   private constructor(
     private readonly backend: MessageBackend,
@@ -343,6 +354,10 @@ export class MessageStore {
     store.outboxCache = sortOutbox(outbox);
     const mesh = await backend.get("mesh", MESH_KEY);
     if (mesh) store.meshCache = await store.open<MeshStateRecord>("mesh", mesh);
+    for (const record of await backend.getAll("settings")) {
+      const value = await store.open<unknown>("settings", record);
+      if (value !== null && value !== undefined) store.settingCache.set(record.key, value);
+    }
     // A redelivered envelope arrives within the server's 30 days; past that, forget it.
     const now = options.now ?? Date.now();
     await backend.pruneEnvelopes(now - 31 * 24 * 60 * 60 * 1000).catch(() => undefined);
@@ -600,6 +615,10 @@ export class MessageStore {
       put.push({ store: "outbox", record: await this.seal("outbox", entry.id, entry, { sort: entry.createdAt }) });
     }
     if (changes.mesh) put.push({ store: "mesh", record: await this.seal("mesh", MESH_KEY, changes.mesh) });
+    const settings = Object.entries(changes.settings ?? {});
+    for (const [name, value] of settings) {
+      if (value !== null) put.push({ store: "settings", record: await this.seal("settings", name, value) });
+    }
     await this.backend.write({
       put,
       delete: [
@@ -607,6 +626,7 @@ export class MessageStore {
         ...(changes.deleteOutbox ?? []).map((key) => ({ store: "outbox" as const, key })),
         ...(changes.deleteStatuses ?? []).map((key) => ({ store: "status" as const, key })),
         ...(changes.mesh === null ? [{ store: "mesh" as const, key: MESH_KEY }] : []),
+        ...settings.filter(([, value]) => value === null).map(([name]) => ({ store: "settings" as const, key: name })),
       ],
       envelopes: (changes.envelopes ?? []).map((id) => ({ id, at: now })),
     });
@@ -615,12 +635,21 @@ export class MessageStore {
     for (const status of changes.statuses ?? []) this.statusCache.set(status.id, status);
     for (const id of changes.deleteStatuses ?? []) this.statusCache.delete(id);
     if (changes.mesh !== undefined) this.meshCache = changes.mesh;
+    for (const [name, value] of settings) {
+      if (value === null) this.settingCache.delete(name);
+      else this.settingCache.set(name, value);
+    }
     if (changes.outbox?.length || changes.deleteOutbox?.length) {
       const removed = new Set(changes.deleteOutbox ?? []);
       const next = new Map(this.outboxCache.filter((entry) => !removed.has(entry.id)).map((entry) => [entry.id, entry]));
       for (const entry of changes.outbox ?? []) if (!removed.has(entry.id)) next.set(entry.id, entry);
       this.outboxCache = sortOutbox([...next.values()]);
     }
+  }
+
+  /** Something the member chose on this device (up-groups GR-5), as it was stored; undefined if never set. */
+  setting(name: string): unknown {
+    return this.settingCache.get(name);
   }
 
   /** The mesh state, if this device has joined its workspace's mesh. */

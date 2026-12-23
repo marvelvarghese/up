@@ -19,6 +19,7 @@
 import type { StatusItemSummary } from "@saas/contracts/messaging";
 import { fromBase64, toBase64 } from "./base64";
 import type { StatusRecord } from "./message-store";
+import { isSkippedStatus } from "./groups/status-audience";
 
 export const STATUS_FORMAT = "up-status:v1";
 /** The image inside an item, encoded: at most 512 KiB (the server allows 700 KiB of ciphertext). */
@@ -183,6 +184,8 @@ export function buildStatusBoard(
   for (const item of items) {
     if (!isLive(item, options.now)) continue;
     const record = keys.get(item.id) ?? null;
+    // up-groups GR-5: its author left this member out of the audience.
+    if (isSkippedStatus(record, item.authorUserId)) continue;
     const entry: StatusEntry = {
       id: item.id,
       authorUserId: item.authorUserId,
