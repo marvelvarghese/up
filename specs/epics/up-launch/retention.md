@@ -107,6 +107,15 @@ member's devices. A relayed call's packets pass through Cloudflare Realtime
 TURN, which is not Up's storage: Cloudflare sees the two IP addresses, the
 times and the byte counts, under its own retention.
 
+**Link previews keep nothing** (up-media MD-5). `POST /v1/link-preview` and
+`POST /v1/link-preview/image` are answered by the edge itself: it fetches the
+page (or its picture) a signed-in person's device asked about and returns
+the title, description and picture. There is no table, no object and no
+cache entry; the address is in the request's body, never in its path, and is
+not written to a log line. The only thing recorded is the rate limiter's
+counter for the account, which holds a number and expires in ten minutes.
+The preview itself travels inside the encrypted message.
+
 ### Bots (up-bots)
 
 | Table | What it holds | Kept | Removed by |

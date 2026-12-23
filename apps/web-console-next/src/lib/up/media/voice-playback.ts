@@ -10,6 +10,8 @@
  * rules run under Node with a stand-in.
  */
 
+import { isGone } from "../actions/gone";
+
 export const RATES = [1, 1.5, 2] as const;
 export type Rate = (typeof RATES)[number];
 
@@ -35,10 +37,24 @@ export interface VoiceNote {
   load(): Promise<string>;
 }
 
+export type PlaybackProblem = "gone" | "fetch" | "format";
+
+/** What a failed play() or a media element's error says: an unsupported source is the format's fault. */
+function problemOfPlay(error: unknown): PlaybackProblem {
+  return (error as { name?: unknown } | null)?.name === "NotSupportedError" ? "format" : "fetch";
+}
+
 export interface PlaybackState {
   /** The note that is playing, paused part-way, or loading. */
   currentId: string | null;
   status: "idle" | "loading" | "playing" | "paused" | "error";
+  /**
+   * Why the current note is in "error": its file is no longer on the server
+   * ("gone"), it could not be fetched or opened ("fetch": pressing again
+   * tries again), or this device cannot play what the other one recorded
+   * ("format": Safari records MP4/AAC, Chrome and Firefox WebM/Opus).
+   */
+  problem: PlaybackProblem | null;
   positionMs: number;
   /** The loaded note's real length, when the element knows it. */
   durationMs: number | null;
@@ -74,7 +90,7 @@ export class VoicePlayback {
     } catch {
       /* no storage: 1x */
     }
-    this.state = { currentId: null, status: "idle", positionMs: 0, durationMs: null, rate };
+    this.state = { currentId: null, status: "idle", problem: null, positionMs: 0, durationMs: null, rate };
     const audio = options.audio;
     audio.addEventListener("timeupdate", () => this.sync());
     audio.addEventListener("durationchange", () => this.sync());
@@ -82,7 +98,8 @@ export class VoicePlayback {
     audio.addEventListener("pause", () => this.sync());
     audio.addEventListener("ended", () => this.ended());
     audio.addEventListener("error", () => {
-      if (this.state.currentId && this.state.status !== "loading") this.set({ status: "error" });
+      // A file that was fetched, checked and opened, and that the element then refuses: it cannot play this format.
+      if (this.state.currentId && this.state.status !== "loading") this.set({ status: "error", problem: "format" });
     });
   }
 
@@ -110,7 +127,7 @@ export class VoicePlayback {
       return;
     }
     if (this.state.currentId === id && this.state.status === "paused") {
-      await this.options.audio.play().catch(() => this.set({ status: "error" }));
+      await this.options.audio.play().catch((error: unknown) => this.set({ status: "error", problem: problemOfPlay(error) }));
       return;
     }
     await this.start(id, 0);
@@ -145,7 +162,7 @@ export class VoicePlayback {
   stop(): void {
     this.turn++;
     this.options.audio.pause();
-    this.set({ currentId: null, status: "idle", positionMs: 0, durationMs: null });
+    this.set({ currentId: null, status: "idle", problem: null, positionMs: 0, durationMs: null });
   }
 
   private async start(id: string, fraction: number): Promise<void> {
@@ -154,12 +171,12 @@ export class VoicePlayback {
     const turn = ++this.turn;
     const audio = this.options.audio;
     audio.pause();
-    this.set({ currentId: id, status: "loading", positionMs: Math.round(fraction * note.durationMs), durationMs: null });
+    this.set({ currentId: id, status: "loading", problem: null, positionMs: Math.round(fraction * note.durationMs), durationMs: null });
     let url: string;
     try {
       url = await note.load();
-    } catch {
-      if (turn === this.turn) this.set({ status: "error" });
+    } catch (error) {
+      if (turn === this.turn) this.set({ status: "error", problem: isGone(error) ? "gone" : "fetch" });
       return;
     }
     if (turn !== this.turn) return;
@@ -171,8 +188,8 @@ export class VoicePlayback {
       await audio.play();
       // Setting a source resets the speed in some engines.
       audio.playbackRate = this.state.rate;
-    } catch {
-      if (turn === this.turn) this.set({ status: "error" });
+    } catch (error) {
+      if (turn === this.turn) this.set({ status: "error", problem: problemOfPlay(error) });
     }
   }
 
@@ -200,7 +217,7 @@ export class VoicePlayback {
     if (!id) return;
     const next = this.options.nextOf?.(id) ?? null;
     if (next && this.notes.has(next)) void this.start(next, 0);
-    else this.set({ currentId: null, status: "idle", positionMs: 0, durationMs: null });
+    else this.set({ currentId: null, status: "idle", problem: null, positionMs: 0, durationMs: null });
   }
 
   private set(patch: Partial<PlaybackState>): void {
@@ -218,4 +235,11 @@ export function noteProgress(state: PlaybackState, id: string, durationMs: numbe
   const length = state.durationMs ?? durationMs;
   const fraction = length > 0 ? Math.min(1, state.positionMs / length) : 0;
   return { active: true, fraction, remainingMs: Math.max(0, length - state.positionMs), status: state.status };
+}
+
+/** A name for a saved voice note, with the ending its format goes by. */
+export function voiceFileName(mime: string): string {
+  const kind = mime.split(";")[0]!.trim().toLowerCase();
+  const ending = kind === "audio/mp4" || kind === "audio/aac" || kind === "audio/x-m4a" ? "m4a" : kind === "audio/ogg" ? "ogg" : kind === "audio/mpeg" ? "mp3" : "webm";
+  return `voice-note.${ending}`;
 }

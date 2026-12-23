@@ -111,6 +111,7 @@ import {
   type AttachmentRef,
   type AttachmentSource,
 } from "./attachments";
+import { validateLinkPreview, type LinkPreview } from "./media/links";
 import { memoryPendingUploads, newLocalAttachmentId, type PendingUploads } from "./media/pending-uploads";
 import {
   previewOf,
@@ -1606,10 +1607,12 @@ export class Messenger {
   async sendText(
     conversationId: string,
     text: string,
-    options?: { replyTo?: ReplyQuote; attachment?: AttachmentRef; id?: string; upload?: string; extras?: TextExtras },
+    options?: { replyTo?: ReplyQuote; attachment?: AttachmentRef; id?: string; upload?: string; extras?: TextExtras; preview?: LinkPreview },
   ): Promise<StoredMessage> {
     const extras = pickTextExtras(options?.extras ?? {});
     const attachment = options?.attachment;
+    // A link's preview (up-media MD-5), checked as a receiver would check it.
+    const preview = attachment ? undefined : validateLinkPreview(options?.preview);
     const body = text.trim();
     if (!body) throw new Error("A message needs some text.");
     if (body.length > MAX_TEXT_LENGTH) throw new Error("That message is too long.");
@@ -1640,6 +1643,7 @@ export class Messenger {
         ...(ttl ? { expiresInSeconds: ttl } : {}),
         ...(attachment ? { attachment } : {}),
         ...extras,
+        ...(preview ? { preview } : {}),
       };
       const stored: StoredMessage = {
         id,
@@ -1656,6 +1660,7 @@ export class Messenger {
         ...(expiresAt ? { expiresAt } : {}),
         ...(attachment ? { attachment } : {}),
         ...extras,
+        ...(preview ? { preview } : {}),
       };
       await this.deps.store.commit({
         messages: [stored],
@@ -1927,6 +1932,7 @@ export class Messenger {
         ...(ttl > 0 ? { expiresInSeconds: ttl } : {}),
         ...(stored.attachment ? { attachment: stored.attachment } : {}),
         ...pickTextExtras(stored),
+        ...(stored.preview ? { preview: stored.preview } : {}),
       };
       // Its attachment never reached the server: upload it first (up-media MD-1).
       const pending = stored.attachment ? await this.uploads.get(stored.attachment.id).catch(() => undefined) : undefined;
@@ -2859,6 +2865,7 @@ export class Messenger {
           ...(expiresAt ? { expiresAt } : {}),
           ...(payload.attachment ? { attachment: payload.attachment } : {}),
           ...pickTextExtras(payload),
+          ...(payload.preview ? { preview: payload.preview } : {}),
           ...(fromSelf ? { status: "sent" as const } : {}),
           ...(sendReadNow ? { readReceiptSent: true } : {}),
           ...(this.incomingRoad ? { road: this.incomingRoad } : {}),

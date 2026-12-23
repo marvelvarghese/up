@@ -9,6 +9,7 @@
 
 import type { Bot, BotsRepository } from "@saas/db/bots";
 import { BOT_CHAT_LIMITS, type BotButton, type BotChatMessage } from "@saas/contracts/bots";
+import { isPublicHostname } from "@saas/contracts/public-url";
 import { BOT_TOKEN_RE, sha256Hex } from "../ids.js";
 import { CHAT_ORIGIN, INBOX_ORIGIN } from "../objects.js";
 import { chatStub, inboxStub } from "./chats.js";
@@ -168,10 +169,8 @@ export function webhookProblem(raw: string): string | null {
   }
   if (url.protocol !== "https:") return "bad webhook: an HTTPS URL must be provided for webhook";
   if (url.username || url.password) return "bad webhook: credentials in the URL are not allowed";
-  const host = url.hostname.toLowerCase();
-  if (/^[\d.]+$/.test(host) || host.includes(":") || host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal") || !host.includes(".")) {
-    return "bad webhook: the host must be a public name";
-  }
+  // The rule shared with every place Up's servers contact an address a person typed.
+  if (!isPublicHostname(url.hostname)) return "bad webhook: the host must be a public name";
   if (url.port && !["443", "80", "88", "8443"].includes(url.port)) return "bad webhook: webhook can be set up only on ports 80, 88, 443 or 8443";
   return null;
 }
