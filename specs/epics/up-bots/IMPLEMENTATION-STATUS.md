@@ -251,6 +251,23 @@ nothing. Both now reach the person's screen.
   token is used from this session), and an AI bot's typing with a real
   Anthropic key (none is available; the test uses a scripted client).
 
+### Live check of the task before it (MS-14, merged as 98cc9b4)
+
+Recorded here as the programme asks (the mesh-and-bots lane's next pull
+request). On 2026-12-23, after the merge's run on `main` had deployed the
+console (plan and every deploy lane green; the browser jobs were still
+running when this was written):
+
+- `up-build.json` on the stage and the prod console both name commit
+  `98cc9b4`.
+- The workspace layout's script served by each contains the Mesh page: the
+  web text ("The mesh works in the phone apps") and the phone's default
+  choice ("Whenever Up is open"), and `/w/{workspace}/settings/mesh` answers
+  200 on both.
+- **Not done:** looking at the page signed in. That would have linked a new
+  device to a stage test account; the served script was read instead. And
+  nothing on a phone, as before.
+
 ### Departures from `design.md`
 
 - **Signals ride on the held poll**, not a socket (BT-3's departure, carried
