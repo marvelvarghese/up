@@ -6,13 +6,11 @@
  * from `GET …/conversations/{cnv}`, from the conversations list. What travels
  * between members, encrypted, is the `admins_changed` event: a notice for the
  * thread and a prompt to read the server's list again. A device words the
- * notice only as far as the server's list bears it out.
+ * notice only as far as the server's list bears it out (groups/receive.ts).
  */
 import type { ConversationRecord } from "../message-store";
-import type { GroupEvent } from "../wire";
 import type { GroupHost } from "./host";
 import { announceGroupState, queueGroupState } from "./state";
-import { isGroupsEvent, type GroupsEvent } from "./wire";
 
 /** How long leaving waits for "Ben left" to be sent before going anyway. */
 const FAREWELL_WAIT_MS = 5000;
@@ -83,61 +81,4 @@ export async function leaveGroup(host: GroupHost, conversationId: string, option
   await Promise.race([host.idle(), new Promise((done) => (timer = setTimeout(done, FAREWELL_WAIT_MS)))]);
   clearTimeout(timer);
   await host.leave(conversationId);
-}
-
-export interface CheckedEvent {
-  conversation: ConversationRecord;
-  /** The event as far as it is borne out, or null: no notice, nothing changed. */
-  event: GroupEvent | null;
-}
-
-/**
- * An up-groups event that arrived in a group state, held against the
- * server's roles. Runs inside the receive queue; reads the server's copy of
- * the conversation when this device's copy cannot bear the event out (always
- * for `admins_changed`: this is how a device learns the new roles).
- */
-export async function checkGroupsEvent(
-  host: GroupHost,
-  current: ConversationRecord,
-  event: GroupsEvent,
-  senderUserId: string,
-): Promise<CheckedEvent> {
-  let conversation = current;
-  let fresh = false;
-  const refresh = async (): Promise<void> => {
-    try {
-      const { conversation: fromServer } = await host.getConversation(current.id);
-      conversation = host.merge(fromServer, conversation);
-      fresh = true;
-    } catch {
-      // Offline, or no longer in the group: this device's copy is what there is.
-    }
-  };
-
-  if (event.type === "admins_changed") {
-    await refresh();
-    const roles = conversation.memberRoles ?? {};
-    const steppedDown = event.demoted.includes(senderUserId) && roles[senderUserId] !== "admin";
-    if (!isAdmin(conversation, senderUserId) && !steppedDown) return { conversation, event: null };
-    if (!fresh) return { conversation, event };
-    const promoted = event.promoted.filter((id) => roles[id] === "admin");
-    const demoted = event.demoted.filter((id) => roles[id] !== "admin");
-    if (promoted.length + demoted.length === 0) return { conversation, event: null };
-    return { conversation, event: { type: "admins_changed", promoted, demoted } };
-  }
-
-  // The description is an admin's to change.
-  if (!isAdmin(conversation, senderUserId)) await refresh();
-  return { conversation, event: isAdmin(conversation, senderUserId) ? event : null };
-}
-
-/** Hold a received event against the server's roles if it is one of up-groups'; any other event passes as it is. */
-export async function checkGroupEvent(
-  host: GroupHost,
-  current: ConversationRecord,
-  event: GroupEvent,
-  senderUserId: string,
-): Promise<CheckedEvent> {
-  return isGroupsEvent(event) ? checkGroupsEvent(host, current, event, senderUserId) : { conversation: current, event };
 }

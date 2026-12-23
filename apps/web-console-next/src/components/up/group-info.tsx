@@ -10,6 +10,7 @@ import { cn } from "@/lib/cn";
 import { toBase64 } from "@/lib/up/base64";
 import type { ConversationRecord } from "@/lib/up/message-store";
 import { formatDisappearingDuration } from "@/lib/up/messenger";
+import { mayEditGroup } from "@/lib/up/groups/settings";
 import { personName, visiblePeople, type Person } from "@/lib/up/people";
 import { chatPath, workspacePath } from "@/lib/up/routes";
 import { MAX_GROUP_NAME_LENGTH, MAX_GROUP_PHOTO_BYTES } from "@/lib/up/wire";
@@ -17,6 +18,7 @@ import { StarredInChat } from "./actions/starred";
 import { GroupAvatar, PersonAvatar } from "./avatar";
 import { ChatActionsSection } from "./flow/chat-row-actions";
 import { GroupDescriptionSection } from "./groups/group-description";
+import { GroupSettingsSection } from "./groups/group-settings";
 import { useGroupMemberActions } from "./groups/member-actions";
 import { useMessenger } from "./messenger-provider";
 import { PhotoCropDialog, usePicturePicker } from "./photo-crop";
@@ -38,6 +40,8 @@ export function GroupInfo({ conversation }: { conversation: ConversationRecord }
 
   const isAdmin = messenger?.isGroupAdmin(conversation) ?? false;
   const canManage = isAdmin && !conversation.left;
+  // The name, photo and description: admins, or everyone where the group's settings say so (up-groups GR-2).
+  const canEdit = mayEditGroup(conversation, user.id) && !conversation.left;
 
   const [editingName, setEditingName] = React.useState(false);
   const [nameInput, setNameInput] = React.useState(conversation.groupName ?? "");
@@ -112,7 +116,7 @@ export function GroupInfo({ conversation }: { conversation: ConversationRecord }
       <div className="flex flex-col items-center px-6 pb-6 pt-8 text-center">
         <div className="relative">
           <GroupAvatar conversationId={conversation.id} photo={conversation.groupPhoto} size="xl" className="h-36 w-36" />
-          {canManage && (
+          {canEdit && (
             <button
               type="button"
               onClick={picker.pick}
@@ -125,7 +129,7 @@ export function GroupInfo({ conversation }: { conversation: ConversationRecord }
             </button>
           )}
         </div>
-        {canManage && conversation.groupPhoto && (
+        {canEdit && conversation.groupPhoto && (
           <button
             type="button"
             onClick={() => void removePhoto()}
@@ -175,7 +179,7 @@ export function GroupInfo({ conversation }: { conversation: ConversationRecord }
             <h3 className="text-xl font-semibold tracking-tight" data-testid="group-info-name">
               {groupName}
             </h3>
-            {canManage && (
+            {canEdit && (
               <button
                 type="button"
                 aria-label="Edit group name"
@@ -193,7 +197,7 @@ export function GroupInfo({ conversation }: { conversation: ConversationRecord }
         </p>
       </div>
 
-      <GroupDescriptionSection conversation={conversation} canEdit={canManage} />
+      <GroupDescriptionSection conversation={conversation} canEdit={canEdit} />
 
       {error && (
         <p className="mx-4 mb-3 rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive" role="alert" data-testid="group-info-error">
@@ -239,6 +243,7 @@ export function GroupInfo({ conversation }: { conversation: ConversationRecord }
       </div>
 
       <StarredInChat conversationId={conversation.id} />
+      <GroupSettingsSection conversation={conversation} isAdmin={canManage} />
 
       <div className="border-y bg-up-pane">
         <div className="flex items-center justify-between px-5 pb-2 pt-3">

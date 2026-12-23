@@ -25,6 +25,7 @@ import type { Receipts } from "./actions/receipts";
 import type { TextExtras } from "./actions/wire";
 import type { GroupEvent, GroupPhoto, ReplyQuote, WirePayload } from "./wire";
 import { groupNoticePreview } from "./groups/notices";
+import type { GroupSettings } from "./groups/wire";
 import type { MeshPreference } from "./mesh/mesh-preference";
 
 export type MessageStatus = "pending" | "sent" | "delivered" | "read" | "failed" | "blocked";
@@ -138,6 +139,8 @@ export interface ConversationRecord {
   groupDescription?: string;
   /** The description is new to this member: it shows under the group's name until the chat is opened (GR-1). */
   groupDescriptionUnseen?: boolean;
+  /** Who may send and who may edit, from the encrypted group state (up-groups GR-2). Absent: everyone sends, admins edit. */
+  groupSettings?: GroupSettings;
   /** This device's current libsignal sender-key distribution UUID for this group (UP4). */
   senderKeyId?: string | null;
   /** Device ids (`dev_…`) that have received `senderKeyId` (UP4). */

@@ -32,8 +32,8 @@
 import { AttachmentError, validateAttachmentRef, type AttachmentRef } from "./attachments";
 import { decodeChatSyncChange, type ChatSyncPayload } from "./flow/chat-sync";
 import { decodeAction, decodeTextExtras, type ActionPayload, type TextExtras } from "./actions/wire";
-import { decodeGroupDescription, decodeGroupsEvent, type GroupsEvent } from "./groups/wire";
 import { decodeCall, type CallPayload } from "./calls/wire";
+import { decodeGroupDescription, decodeGroupSettings, decodeGroupsEvent, type GroupSettings, type GroupsEvent } from "./groups/wire";
 
 export const WIRE_VERSION = 1;
 /** Plaintext is padded to a multiple of this many bytes. */
@@ -182,6 +182,8 @@ export interface GroupStatePayload extends Base {
   photo: GroupPhoto | null;
   /** The group's description (up-groups GR-1), "" for none. Absent from an older client's state: unchanged. */
   description?: string;
+  /** Who may send and who may edit (up-groups GR-2). Absent from an older client's state: unchanged. */
+  settings?: GroupSettings;
   event?: GroupEvent;
 }
 
@@ -386,6 +388,9 @@ export function decodePayload(bytes: Uint8Array): DecodedPayload {
     const description = decodeGroupDescription(r.description, (message) => {
       throw new WireError(message);
     });
+    const settings = decodeGroupSettings(r.settings, (message) => {
+      throw new WireError(message);
+    });
     return {
       ...base,
       kind: "group-state",
@@ -393,6 +398,7 @@ export function decodePayload(bytes: Uint8Array): DecodedPayload {
       name: r.name,
       photo,
       ...(description !== undefined ? { description } : {}),
+      ...(settings ? { settings } : {}),
       ...(event ? { event } : {}),
     };
   }
