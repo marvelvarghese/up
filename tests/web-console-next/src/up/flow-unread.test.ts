@@ -35,6 +35,25 @@ describe("FL-5 where the unread messages start", () => {
     expect(messages.map(countsAsUnread)).toEqual([true, false, true, false, true, false, true, true]);
   });
 
+  it("a call notice counts exactly when the record counted it: a missed incoming call, and no other call (up-calls CL-2)", () => {
+    const call = (n: number, direction: "incoming" | "outgoing", outcome: "missed" | "completed" | "declined") =>
+      message(n, {
+        kind: "call",
+        mine: direction === "outgoing",
+        senderUserId: direction === "outgoing" ? ASHA : BEN,
+        call: { callId: `call-${n}`, media: "audio", direction, outcome, elsewhere: false, durationSeconds: outcome === "completed" ? 30 : null },
+      });
+    const missed = call(11, "incoming", "missed");
+    expect(countsAsUnread(missed)).toBe(true);
+    expect(countsAsUnread(call(12, "incoming", "completed"))).toBe(false);
+    expect(countsAsUnread(call(13, "incoming", "declined"))).toBe(false);
+    expect(countsAsUnread(call(14, "outgoing", "missed"))).toBe(false);
+    // The divider treats it as any unread message: two unread, the missed call first.
+    const thread = [message(10), call(12, "incoming", "completed"), missed, message(15)];
+    expect(firstUnread(thread, 2)).toEqual({ id: missed.id, complete: true });
+    expect(firstUnread(thread, 3)).toEqual({ id: message(10).id, complete: true });
+  });
+
   it("is the first of the newest N unread messages", () => {
     expect(firstUnread(messages, 0)).toEqual({ id: null, complete: true });
     expect(firstUnread(messages, 1)).toEqual({ id: message(7).id, complete: true });

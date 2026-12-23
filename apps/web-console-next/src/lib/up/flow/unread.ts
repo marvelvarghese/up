@@ -7,11 +7,18 @@
  * (what has not been on screen yet, plus what arrived since) sits on the
  * button that returns to the latest.
  */
+import { callCountsAsUnread } from "../calls/notice";
 import { messageSortKey, type StoredMessage } from "../message-store";
 
-/** What the record counted as unread when it arrived: someone else's message, readable or not. */
-export function countsAsUnread(message: Pick<StoredMessage, "mine" | "kind">): boolean {
-  return !message.mine && (message.kind === "text" || message.kind === "undecryptable");
+/**
+ * What the record counted as unread when it arrived: someone else's message,
+ * readable or not, and a call the member did not take (up-calls CL-2 counts
+ * a missed incoming call, and no other call notice).
+ */
+export function countsAsUnread(message: Pick<StoredMessage, "mine" | "kind" | "call">): boolean {
+  if (message.mine) return false;
+  if (message.kind === "call") return Boolean(message.call && callCountsAsUnread(message.call));
+  return message.kind === "text" || message.kind === "undecryptable";
 }
 
 /**

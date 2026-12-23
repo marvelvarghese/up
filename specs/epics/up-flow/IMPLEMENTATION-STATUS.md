@@ -460,3 +460,12 @@ the code departed from the README and `design.md`.
   backlog's first message, straight after the last one that was read. The
   fake server delivers the whole backlog on connect; the real mailbox's
   paging by acknowledgement is HD-9's own test.
+- Main moved again while the pull request was in review (AC-6, GR-1, SF-1,
+  HD-10, CL-2) and it was merged in once. Two things followed. HD-10 drops
+  an outbox entry that has waited a week, and one receipts test had seeded
+  its waiting receipts with a date in 2000; they now carry a recent one.
+  CL-2 stores a call as a message of kind `call` and counts a missed
+  incoming call as unread: `countsAsUnread` now counts exactly that (and no
+  other call notice), so the divider and the button's count treat a missed
+  call as any other unread message. A unit test covers each kind of call.
+
