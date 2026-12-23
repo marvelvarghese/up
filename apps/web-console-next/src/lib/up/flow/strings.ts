@@ -31,6 +31,17 @@ export const FLOW_STRINGS = {
     `Every message in “${name}” is removed from this device and your linked devices. You stay in the group, and the others keep their copies.`,
   deleteConfirm: "Delete chat",
   cancel: "Cancel",
+  // Search and getting to a message (FL-4).
+  messageNotOnDevice: "That message is not on this device any more.",
+  latestMessages: "Latest messages",
+  searchInChat: "Search in this chat",
+  searchPlaceholder: "Search",
+  searchPosition: (position: number, total: number) => `${position} of ${total}`,
+  searchNoMatches: "No matches",
+  searchSearching: "Searching…",
+  searchOlder: "Older match",
+  searchNewer: "Newer match",
+  searchClose: "Close search",
   // Drafts (FL-3). The label stands before the member's own text in the chat list.
   draftLabel: "Draft:",
   // Mute (FL-2).

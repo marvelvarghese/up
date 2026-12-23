@@ -161,27 +161,40 @@ Mute travels differently (§2), because the server has to act on it.
 
 ## 4. Search and getting to a message (FL-4)
 
-- **Scan.** One scan primitive over the message store: it walks the index in
-  batches (500 records), newest first, opens each record, and yields to the
-  event loop between batches; it takes an `AbortSignal` and a cursor, so a new
-  keystroke cancels the old scan and "more results" continues where it
-  stopped. Global search and in-chat search are the same scan with and
-  without a conversation. If the security lane's HD-10 lands the scan first,
-  FL-4 uses it; otherwise FL-4 builds it and says so. A test stores 20,000
-  messages and checks the scan yields, aborts and finds.
-- **In a chat.** A search field in the conversation's header with the count
-  ("3 of 12"), next and previous. Results are message ids with their sort
-  keys.
-- **Landing on a message** (a global result, an in-chat result, a tapped
-  quote): the thread loads the window around the target, not only the newest
-  page: `store.pageAround(conversationId, sortKey)` reads a page ending just
-  after the target, then older and newer pages load as the member scrolls
-  either way. The target is scrolled to the middle and highlighted for two
-  seconds. The route carries the target as `?m=<message id>`; it is not sent
-  to the server (the console is client-rendered behind the edge, and the
-  query string is dropped from the request by `replaceState` once read).
-- A quote whose original has been deleted says so in a toast instead of
-  doing nothing.
+- **Scan** (`flow/search.ts`). One scan over the message store for the
+  list's search and for the search inside a chat: the same code, given every
+  chat or one. It reads a page of each chat and always takes the newest
+  message any of them still holds, so hits come newest first and the scan
+  stops as soon as it has enough (thirty for the list). Every 200 messages it
+  gives the page a turn, and it stops at once when it is aborted: a new
+  keystroke drops the old scan. It answers a cursor to continue from. It makes
+  no request. A test stores 20,000 messages and checks it finds, pauses,
+  stops early and aborts. The security lane's HD-10 does not need to build
+  the scan.
+- **The window** (`flow/thread-window.ts`). What a chat shows is one unbroken
+  run of its history: usually ending at the newest message ("live"), extended
+  a page (60) at a time in either direction. A change to a message outside
+  the window is ignored, so extending from its ends can never skip what lies
+  between (the paging fault the audit found). The store gains `pageAfter`
+  for reading forwards; its stored format does not change.
+- **Going to a message** (a result from the list, a step of the search
+  inside a chat, a tapped quote). If the message is in the window, the thread
+  scrolls to it. If it is within 600 messages of the window, the window is
+  extended until it is reached, so what lies between is loaded too. Further
+  away, the window moves: a page around the message, read on in either
+  direction as the member scrolls; a "Latest messages" button returns to the
+  end. The message is brought to the middle of the thread and highlighted for
+  two seconds. The thread scrolls itself only (`scrollIntoView` would also
+  move clipped ancestors).
+- **Asking** (`flow/jump.ts`). A result or a search step asks the chat's
+  thread for a message through a small in-memory request, taken once by the
+  thread when it is on screen. The message's id is never put in a URL.
+- **In a chat.** A search button in the chat's header opens a bar: the
+  field, "2 of 7", older, newer, close. It opens on the newest match. Enter
+  steps to the older match, Shift+Enter back, Escape closes. At most 500
+  matches are stepped through.
+- A quote whose original is not on the device (deleted, expired, never
+  received) says so in a toast instead of doing nothing.
 
 ## 5. Where the new messages start (FL-5)
 
