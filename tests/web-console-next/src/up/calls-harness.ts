@@ -11,6 +11,7 @@ import { CallManager, type CallEvent, type CallLogEntry, type CallTimings, type 
 import type { CallHost } from "@web-console-next/lib/up/calls/host";
 import type { CallMediaLayer } from "@web-console-next/lib/up/calls/media";
 import { RelaySource } from "@web-console-next/lib/up/calls/relay";
+import { keepCallNotices } from "@web-console-next/lib/up/calls/runtime";
 import type { CallPayload } from "@web-console-next/lib/up/calls/wire";
 import { decodePayload } from "@web-console-next/lib/up/wire";
 import { fakeCallMedia, type FakeCallMedia, type FakeCallSession } from "../../e2e/fake-call-media";
@@ -18,9 +19,18 @@ import type { FakeUpServer } from "../../e2e/fake-up-server";
 import type { TestDevice } from "./chat-harness";
 
 /** For tests that are not about a timeout: long enough that a busy machine never trips one. */
-export const STEADY: CallTimings = { ringMs: 20_000, ringGraceMs: 500, connectMs: 20_000, reconnectMs: 20_000, settleMs: 150, clockWaitMs: 2_000 };
+export const STEADY: CallTimings = {
+  ringMs: 20_000,
+  ringGraceMs: 500,
+  connectMs: 20_000,
+  reconnectMs: 20_000,
+  settleMs: 150,
+  clockWaitMs: 2_000,
+  relayRenewLeadMs: 600_000,
+  relayRenewFloorMs: 30_000,
+};
 /** For tests that wait a timeout out. */
-export const QUICK: CallTimings = { ringMs: 600, ringGraceMs: 100, connectMs: 600, reconnectMs: 200, settleMs: 80, clockWaitMs: 300 };
+export const QUICK: CallTimings = { ...STEADY, ringMs: 600, ringGraceMs: 100, connectMs: 600, reconnectMs: 200, settleMs: 80, clockWaitMs: 300 };
 
 export interface Phone {
   device: TestDevice;
@@ -49,7 +59,7 @@ export function hostOf(device: TestDevice): CallHost {
   return { ...device.messenger.calls, now: () => Date.now() };
 }
 
-export function phone(server: FakeUpServer, device: TestDevice, timings: Partial<CallTimings> = {}): Phone {
+export function phone(server: FakeUpServer, device: TestDevice, timings: Partial<CallTimings> = {}, options: { relayOnly?: () => boolean } = {}): Phone {
   const media = fakeCallMedia();
   const host = hostOf(device);
   const relay = new RelaySource({
@@ -60,7 +70,9 @@ export function phone(server: FakeUpServer, device: TestDevice, timings: Partial
       return result.data as CallRelayCredentialsResponse;
     },
   });
-  const calls = new CallManager({ host, media: media as unknown as CallMediaLayer, relay, timings: { ...STEADY, ...timings } });
+  const calls = new CallManager({ host, media: media as unknown as CallMediaLayer, relay, timings: { ...STEADY, ...timings }, ...options });
+  // As in the app: every call this device hears the end of leaves a notice in its thread.
+  keepCallNotices(calls, host);
   const made: Phone = {
     device,
     host,

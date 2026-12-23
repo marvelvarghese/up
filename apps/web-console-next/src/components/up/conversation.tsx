@@ -18,6 +18,8 @@ import { GroupAvatar, PersonAvatar } from "./avatar";
 import { findMentions, type Mentionable } from "@/lib/up/actions/mentions";
 import { mentionablesOf, useMentionPicker } from "./actions/mention-picker";
 import { useMessageActions } from "./actions/message-actions";
+import { CallButton } from "./calls/call-button";
+import { CallNoticeIcon, callNoticeLabel } from "./calls/call-notice";
 import { useOpenAtMessage } from "./actions/open-at";
 import { SelectableRow, SelectionProvider } from "./actions/selection";
 import { GroupDescriptionBanner } from "./groups/group-description";
@@ -226,7 +228,12 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
           infoHref={infoHref}
           connection={connection}
           typingText={typingText}
-          actions={searchButton}
+          actions={
+            <>
+              {searchButton}
+              <CallButton conversation={conversation} name={personName(person)} />
+            </>
+          }
         />
       ) : null}
       {isGroup && conversation && <GroupDescriptionBanner conversation={conversation} />}
@@ -372,7 +379,7 @@ export function ConversationHeader({
   infoHref?: string;
   connection?: string;
   typingText?: string | null;
-  /** Buttons at the header's end (up-flow FL-4: search in this chat). */
+  /** Buttons at the header's end (up-flow FL-4: search in this chat; up-calls: the call button). */
   actions?: React.ReactNode;
 }) {
   const status =
@@ -717,6 +724,13 @@ function ThreadRow({
         <ThreadNotice>
           <GroupNoticeText message={message} nameOf={(userId) => personName(personFor(userId))} />
         </ThreadNotice>
+      </li>
+    );
+  }
+  if (message.kind === "call" && message.call) {
+    return (
+      <li data-testid="call-notice" data-outcome={message.call.outcome} data-direction={message.call.direction}>
+        <ThreadNotice icon={<CallNoticeIcon notice={message.call} className="h-3.5 w-3.5 shrink-0" />}>{callNoticeLabel(message.call)}</ThreadNotice>
       </li>
     );
   }

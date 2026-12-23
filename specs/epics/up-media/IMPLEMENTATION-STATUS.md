@@ -326,8 +326,8 @@ signed in, so no video was sent on stage.
     real Safari or on an iPhone.
   - *Firefox.* On the CI machine Firefox never starts an audio context: the
     test's stand-in microphone (a Web Audio tone) stays "suspended" after it
-    is resumed, with the autoplay preferences opened in
-    `playwright.config.ts`. The main voice test measures that (the tone's
+    is resumed (opening Firefox's autoplay preferences made no difference,
+    so they are not kept). The main voice test measures that (the tone's
     context is not "running" half a second after it starts) and skips with
     that reason. The second test, which needs no sound, does run there: a tap
     starts a hands-free recording, the tap's own late click does not send
