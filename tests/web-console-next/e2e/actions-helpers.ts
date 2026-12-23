@@ -59,7 +59,11 @@ export async function newChat(page: Page, name: string): Promise<void> {
 
 export async function say(page: Page, text: string): Promise<void> {
   const input = page.getByTestId("composer-input");
+  // A bubble menu that was just used ("Reply") hands the focus back to its button as it closes; on WebKit that
+  // could land between filling the field and pressing Enter, and the key went to the button. Wait for it to be gone.
+  await expect(page.getByRole("menu")).toHaveCount(0);
   await input.fill(text);
+  await expect(input).toBeFocused();
   // Enter sends on a wide screen; on a phone it is a new line and the round button sends.
   if (page.viewportSize()!.width > 640) await input.press("Enter");
   else await page.getByTestId("composer-send").click();
