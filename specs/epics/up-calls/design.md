@@ -1,0 +1,397 @@
+# up-calls (CL): design
+
+How a call is set up, how each side knows it is talking to the right device,
+where the media goes, what rings, what the server learns, and the limits.
+Written with CL-1; a later task that departs from it says so in
+`IMPLEMENTATION-STATUS.md`. The four decisions the README took (signalling
+through the Mailbox, fingerprints checked inside the encrypted session,
+Cloudflare Realtime TURN, one-to-one only) are not argued again here.
+
+Code lives in `apps/web-console-next/src/lib/up/calls/` (logic, no DOM, no
+WebRTC types outside the media layer) and `src/components/up/calls/`
+(screens). The shared files only call into it: `wire.ts` asks
+`calls/wire.ts#decodeCall` for the `call` kind, `messenger.ts` exposes
+`messenger.calls` (a `CallHost`) and hands every received `call` payload to
+whoever listens. Every sentence a screen shows will be whole, in
+`lib/up/calls/strings.ts` (CL-2), none built from pieces.
+
+## 1. The parts
+
+```
+  person ── screens (CL-2) ──┐
+                             ▼
+                     CallManager            calls/call-manager.ts   one call at a time; the rules of §3
+                      │    │    │
+        signals ◄─────┘    │    └─────► CallMediaLayer   calls/media.ts   a port; WebRTC behind it (CL-2)
+   (calls/send.ts,         ▼
+    Messenger, Mailbox)  RelaySource        calls/relay.ts          ICE servers and the server's clock
+                           │
+                           ▼
+              POST …/calls/relay-credentials                        messaging-worker (§5)
+```
+
+The manager knows nothing of WebRTC and nothing of the network. That is what
+lets every rule in §3 and §4 run in a unit test with a media layer that has no
+media (`tests/web-console-next/e2e/fake-call-media.ts`).
+
+## 2. Signalling
+
+### 2.1 The payload
+
+One new wire kind, inside the ciphertext like every other payload
+(`{ v: 1, kind, id, conversationId, sentAt, … }`, padded to 64 bytes,
+encrypted per device with the pairwise Signal session):
+
+```
+{ v: 1, kind: "call", id, conversationId, sentAt, callId, signal }
+
+callId   32 lowercase hex, made by the caller, the same in every signal of the call
+signal   { type: "offer",  media: "audio" | "video", sdp, fingerprint }
+         { type: "answer", sdp, fingerprint, offerFingerprint }
+         { type: "hangup", reason, device? }
+         { type: "ringing" }
+         { type: "candidates", candidates: [{ candidate, sdpMid?, sdpMLineIndex? }] }   1 to 32
+```
+
+- `sdp`: a session description, at most 20 000 characters.
+- `fingerprint`: `sha-256 AB:CD:…` (32 bytes, upper-case hex): the certificate
+  the sender's media connection will present (§4). `offerFingerprint` repeats
+  the fingerprint of the offer being answered.
+- `reason`: `ended`, `cancelled`, `timeout`, `declined`, `busy`, `failed`,
+  `glare`. A reason this client does not know reads as `ended`.
+- `device`: a libsignal device number. A hang-up that carries one is meant for
+  that one device of the member it was sent to; every other device ignores it.
+
+CL-3 adds `{ type: "media", video: boolean }` (camera on or off). Adding
+video needs no second negotiation: every call negotiates an audio and a video
+line from the start, and a voice call simply sends no picture.
+
+### 2.2 Stored and ephemeral
+
+| Signal | Sent as | Why |
+|---|---|---|
+| `offer` | stored | it must ring a device that connects a few seconds later (a push woke it), and it tells the caller's other devices a call was placed |
+| `answer` | stored | the called member's other devices stop ringing on it, and a device that was away learns the call was answered, not missed |
+| `hangup` | stored | a device that was away must learn the call is over, to record it and not ring |
+| `ringing` | ephemeral | only worth anything this second |
+| `candidates` | ephemeral | useless once the call is connected or over |
+
+"Stored" is the ordinary send: one envelope per device in the conversation,
+the sender's own other devices included, kept in each Mailbox until acked,
+at most 30 days. "Ephemeral" is the send typing indicators use: offered to
+open sockets, never written. Which one a signal uses is decided by its type
+(`calls/wire.ts#isStoredSignal`), never by the caller of the send.
+
+Because an ephemeral signal can overtake a stored one, and is lost if the
+socket is not open:
+
+- the caller holds its own candidates until it has taken an answer, then
+  sends them all (the called device could not have used them before);
+- the called device sends its candidates only after its answer has been
+  posted;
+- each side keeps candidates that arrive before it can use them (up to 200)
+  and applies them once the other side's description is set.
+
+### 2.3 How a signal is sent
+
+Not through the outbox. A call that waits behind a photo upload, or that is
+retried a minute later, is worse than one that fails now. `calls/send.ts`
+encrypts the payload for every other device in the conversation (starting
+sessions as a message would) and posts it at once. A stale device list (409)
+is taken and the signal encrypted again, three tries in all. Anything else is
+a failed send: the call ends as "could not reach".
+
+A conversation whose member has an unacknowledged security-code change for a
+contact they had verified refuses calls exactly as it refuses messages.
+
+### 2.4 What an older client shows
+
+Nothing. A client that does not know `kind: "call"` acks the envelope and
+ignores it (`wire.ts`'s rule for unknown kinds), so the caller sees "Calling…"
+(never "Ringing…") until the ring time passes, then "No answer". The person
+called gets no missed-call notice on that device. A signal `type` a newer
+client added reads as an unknown kind in the same way.
+
+A build with no media layer behaves as an older client. That is CL-1's own
+deployed state: the signalling ships, no call manager is started
+(`calls/runtime.ts`), and a `call` payload is acked and ignored.
+
+## 3. The state machine
+
+One call at a time per device. Phases: `outgoing` (calling, no answer yet),
+`incoming` (ringing), `connecting` (answered, media finding its way),
+`connected` (verified, talking), `ended` (with a reason, as data).
+
+```
+                 start()                         offer (fresh)
+   idle ───────────────────► outgoing      idle ───────────────► incoming
+                               │  ▲ ringing                         │ accept()
+                 answer (ok)   │  │                                 ▼
+                               ▼                                connecting ── answer sent ──┐
+                           connecting ◄── candidates both ways ──►                          │
+                               │  media connected + fingerprint check (§4)                  │
+                               ▼                                                            ▼
+                           connected ◄──────────────────────────────────────────────── connected
+                               │ hangup either side, media lost 15 s
+                               ▼
+                             ended
+```
+
+### 3.1 Who may say what
+
+The server lets only the two members of a direct conversation send in it and
+names the sending device on every envelope. On top of that:
+
+- a `call` payload in a conversation that is not direct, or from someone who
+  is not its other member (or the member's own device), is ignored;
+- the called device holds the call to the device that sent the offer;
+- the calling device holds the call to the device whose answer it took: from
+  then on a candidate or a hang-up from any other device changes nothing;
+- another of a member's own devices can never end the call this device is in.
+
+### 3.2 The rules
+
+| Situation | What happens |
+|---|---|
+| **Ring time** | 60 s from the server's time on the offer. The caller then sends `hangup: timeout` and shows "No answer". A called device rings for what is left of the 60 s plus 5 s, so the caller's own hang-up normally arrives first; if the caller vanished, it stops by itself. Either way: a missed call. |
+| **Old offers** | An offer older than the ring time never rings. Age is measured against the **server's** clock (§5.3), not the device's. The device watches for what follows in the backlog (an answer: it was taken elsewhere; a hang-up: missed) and, hearing nothing for 3 s, records a missed call. |
+| **Decline** | `hangup: declined`, stored, to every device: the caller shows "Declined", the member's other devices stop ringing. Decline is the member's, not the device's. |
+| **Cancel** | The caller hangs up before an answer: `hangup: cancelled`. Called devices record a missed call. An offer that was still being posted when the caller gave up is taken back as soon as it lands. |
+| **Busy** | A device already in a call (ringing counts) answers any other offer `hangup: busy` and records it as missed. Busy is also the member's: their other devices stop ringing for that call. There is no call waiting. |
+| **Glare** | Both members call each other at once. Each device has an outgoing call and receives an offer in the same conversation: the call with the smaller `callId` stands. The device whose call loses sends `hangup: glare` for it and answers the other at once (both wanted to talk). The winner ignores the losing offer. A `glare` hang-up leaves no missed call anywhere. |
+| **Several devices ring, one answers** | The answer goes to every device. The member's other devices stop ringing ("answered on another device") and watch for the hang-up, to record the call and its length. |
+| **Two devices answer at once** | The caller takes the first answer it receives and sends the other device a hang-up addressed to it alone (`device`). That device stops; the call is untouched. |
+| **The caller's other devices** | See the offer (from their own member), never ring, and record the call when it ends. |
+| **Connect time** | 30 s from the answer to connected media, on both sides; then `hangup: failed`. The screen says whether a relay was available (§5), because without one that is the likely reason. |
+| **Media lost** | A connected call that loses its media has 15 s to find its way back, then ends as failed. There is no ICE restart in this version. |
+| **Microphone refused** | The caller's call ends before anything is sent. A called device that cannot open the microphone answers `hangup: failed`. Nothing is opened on a called device before the person answers. |
+| **Hang up** | Either side: `hangup: ended`. |
+
+### 3.3 What is recorded
+
+When a call is over from a device's point of view, the manager reports one
+entry: direction, voice or video, outcome (`completed`, `missed`, `declined`,
+`cancelled`, `no-answer`, `busy`, `failed`), whether it happened on another
+of the member's devices, the offer's time, and the length if it connected.
+CL-2 stores it as a notice in the thread: data on a stored message, worded
+when drawn ("Missed voice call", "Voice call, 4 min"), never a stored
+sentence. Each device derives its own notice from the signals it saw, so a
+device that was offline for the whole call still gets it right from the
+backlog.
+
+## 4. Verifying the other side before any media plays
+
+WebRTC encrypts media with keys agreed in a DTLS handshake between the two
+devices (DTLS-SRTP). What stops someone in the path — the relay, or a server
+that rewrote the set-up — from doing one handshake with each side is the
+certificate fingerprint: each side states which certificate it will present,
+and the handshake is refused if another shows up. That is only as strong as
+the channel the statement travelled on. In Up that channel is the Signal
+session, so the statement is as authentic as a message from that device.
+
+Each call uses a fresh certificate (CL-2: generated per call, never reused,
+so a fingerprint links nothing across calls). The checks, in order:
+
+1. **On every description received** (`calls/fingerprint.ts`): it must contain
+   at least one `a=fingerprint` line, and every such line must be exactly the
+   SHA-256 fingerprint the signal's `fingerprint` field states. No
+   fingerprint, a second different one, or another hash: refused. An offer
+   that fails is never rung (`hangup: failed`); an answer that fails ends the
+   call as "unverified".
+2. **On the answer**: `offerFingerprint` must equal the fingerprint of the
+   offer this device sent, so an answer cannot be moved from one call to
+   another.
+3. **By the platform, in the handshake**: the description that was accepted
+   is the one given to the browser, which refuses a DTLS connection whose
+   certificate does not match it. This is the check every WebRTC connection
+   has; steps 1 and 2 make sure the description it is checked against is the
+   one from the Signal session and names one certificate.
+4. **By Up, once connected**: the manager asks the media layer for the
+   certificate the other side actually presented and compares it with the
+   fingerprint from the Signal session. A mismatch ends the call as
+   "unverified", and nothing is played. Where a platform cannot show the
+   presented certificate, step 3 stands alone and the call records which
+   check it had (`verified: "certificate" | "description"`).
+5. **Only then** does the manager call `admit()`, the one thing that lets the
+   other side's sound or picture reach a speaker or the screen. A media
+   session must play nothing before it.
+
+What this does and does not prove: it binds the call's media to the Signal
+session with that device. Whether that session is with the right person is
+the safety number's job, as for messages; a contact marked verified whose key
+changed cannot be called until the member has looked.
+
+## 5. The relay, and where the media goes
+
+### 5.1 Paths
+
+A call tries, in ICE's usual order: a direct path on the same network, a
+direct path through each side's public address (learned from STUN), and the
+relay (TURN). Media on a direct path never touches a server.
+
+- **STUN**: `stun.cloudflare.com`. It tells a device its own public address
+  and relays nothing. It is the provider Up already runs on, so no further
+  party learns a member is setting up a call.
+- **TURN**: Cloudflare Realtime TURN, with credentials minted per request.
+  A relayed call's packets pass through it as DTLS-SRTP ciphertext.
+
+### 5.2 Credentials
+
+```
+POST /v1/organizations/{org}/calls/relay-credentials        any active member; no body
+
+200 { relay: "ok" | "not_configured" | "unavailable",
+      iceServers: [{ urls: [...], username?, credential? }],
+      expiresAt: <ISO> | null,
+      serverTime: <ISO> }
+```
+
+- With the owner's TURN key set on messaging-worker (`TURN_KEY_ID`,
+  `TURN_KEY_API_TOKEN`), the worker asks Cloudflare
+  (`POST https://rtc.live.cloudflare.com/v1/turn/keys/{id}/credentials/generate-ice-servers`,
+  `{ "ttl": 7200 }`) and passes on the servers, keeping only well-formed
+  `stun:`, `turn:` and `turns:` entries. `relay` is `ok`.
+- Without the key: `not_configured`, and `iceServers` holds STUN only. This
+  is a 200, not an error: "no relay" is a state the app explains.
+- With a key but no answer from Cloudflare: `unavailable`, STUN only.
+- Nothing is stored. No audit event, no log line, no `customIdentifier` to
+  Cloudflare: its analytics cannot group relay use by member or workspace.
+  The answer is `no-store` and never enters the edge's idempotency store.
+  The TURN key never leaves the worker.
+
+A credential lasts two hours. A device reuses one only while at least half
+its life is left, so a call always starts with an hour or more; a longer
+relayed call fetches a new one and hands it to its connection before the old
+one runs out (CL-2: `setConfiguration`). Cloudflare stops relaying shortly
+after a credential expires.
+
+### 5.3 The server's clock
+
+`serverTime` is how a device tells a call ringing now from one that rang
+while it was away: an offer's age is the server's time now minus the server's
+time on the offer, whatever the device's own clock says. A device that has
+not heard the server's clock yet asks for relay credentials before deciding
+(it needs them to answer anyway), waiting at most 3 s.
+
+### 5.4 Without a relay
+
+Until the owner sets the key, a call connects only where a direct path
+exists: the same network, or networks whose address translation lets two
+devices reach each other. Between two phone networks, or from behind a strict
+company firewall, it usually does not. The call then fails after the connect
+time and the screen says so plainly: that the call could not connect and that
+this server has no relay. `CallView.relay` carries the fact; it is never a
+guess.
+
+### 5.5 What the relay can see
+
+The two devices' IP addresses and ports, when and for how long they relayed,
+and how many bytes. Not the audio or video: the SRTP keys come out of a DTLS
+handshake it is not party to, and §4 is what stops it from becoming one.
+
+### 5.6 The other member sees an address
+
+On a direct path each device learns the other's public IP address: that is
+what a direct path is. Within a closed workspace that is accepted by default.
+CL-2 adds a setting, "Always relay calls", that hides it (relay candidates
+only); it needs the relay, and says so while there is none.
+
+### 5.7 Content-Security-Policy and Permissions-Policy
+
+- ICE, STUN, TURN and the media itself are not fetches: `connect-src` does
+  not govern them, and the policy needs no new origin. CSP's own `webrtc`
+  directive is not set (absent means allowed). Nothing is loaded from a third
+  party; `RTCPeerConnection` is the platform's.
+- `Permissions-Policy` already allows `microphone=(self)`. CL-3 needs
+  `camera=(self)`; the security lane's HD-10 is making that change and adding
+  the native apps' microphone and camera entries. Whichever lands second
+  builds on the first.
+
+## 6. Ringing
+
+- **Up is open** (a socket is open): the offer arrives at once and the device
+  rings (CL-2: the incoming-call screen and a ringtone played from the app's
+  own assets).
+- **Up is closed, push is set up**: the offer is a stored send, so the device
+  gets the same content-free push as for a message. Today that shows the
+  generic notification; opening it connects the socket, the offer arrives,
+  and if it is still inside the ring time the device rings.
+- **Calls that ring a closed app** (CL-4): the sender marks the offer's send
+  as a call (`urgent: "call"` on the request, like `mention` today), so the
+  server can send a call push (PushKit on iOS, a high-priority data message
+  on Android, a Web Push notification with accept and decline). That is one
+  more thing the server is told (§7). CL-4 is inert without the owner's push
+  keys.
+- **No push at all** (today, on stage and prod): a call rings only devices
+  that have Up open.
+- **Mute**: a muted chat's calls still ring an open device. Whether they
+  wake a closed one is CL-4's decision.
+
+## 7. What the server learns
+
+Exactly this, and nothing inside it:
+
+1. **That a device sent stored and ephemeral envelopes in a direct
+   conversation, when, and to which devices** — as for any message. A call's
+   envelopes are not marked as a call (until CL-4's `urgent`, on the offer
+   only). The server cannot read which are offers, answers or hang-ups.
+2. **A recognisable shape.** A request for relay credentials, then a stored
+   envelope of a few kilobytes, a burst of small ephemeral ones both ways, a
+   stored reply, and later one more stored envelope. An operator who looks at
+   timing can tell this is a call being set up between those two members,
+   roughly when it was answered, and — from the gap between the reply and the
+   last stored envelope — about how long it lasted. This is metadata the
+   design does not hide; the threat model records it (R14).
+3. **That a member asked for relay credentials, and when.** Not for which
+   conversation or with whom: the request has no body.
+4. **Through the relay, when a call is relayed:** Cloudflare sees both
+   devices' IP addresses, the times and the byte counts (§5.5). On a direct
+   path it sees none of that.
+
+What it never holds: a session description, a certificate fingerprint, a
+network candidate, a call id, the media or its keys. No table is added; no
+call log exists on the server. The notices in a thread are on the devices.
+
+## 8. Limits and abuse
+
+| What | Limit | Where |
+|---|---|---|
+| Calls at once | one per device; a second is answered busy | `call-manager.ts` |
+| Ring time | 60 s; connect 30 s; media lost 15 s | `CALL_TIMINGS` |
+| How often one person can make a device ring | 10 times in 10 minutes; further calls do not ring and are recorded as missed | `RING_LIMIT` |
+| A description | 20 000 characters | `calls/wire.ts` |
+| Candidates | 32 a signal, 1 024 characters each, 200 held while unusable | `calls/wire.ts`, `call-manager.ts` |
+| Signals as sends | the send limits: 300 a minute per session, 600 per account, 6 000 per workspace; 64 KiB an envelope; 10 000 pending a mailbox | the edge and the worker, unchanged |
+| Relay credentials | the `messaging` family: 60 a minute per session, 300 per workspace; a device asks about once an hour | the edge |
+| Relay credential life | 2 hours | `CALL_LIMITS` |
+
+- **Call spam.** A member who calls again and again is held by the ring limit
+  on each receiving device, and by the send limits at the server. Each call
+  leaves at most three stored envelopes per device.
+- **Relay abuse.** Credentials go only to active members, are short-lived,
+  and can be revoked at Cloudflare by username. A member could use theirs to
+  relay other traffic for two hours; the rate limit bounds how many they can
+  hold, and the owner sees total relay use in Cloudflare's analytics.
+- **Blocked people** (when `up-safety` SF-1 lands): an offer from a blocked
+  member never rings and leaves no notice, and nothing is sent back — no
+  busy, no decline — so the caller cannot tell a block from an unanswered
+  call. The check belongs at the top of the manager's offer handling.
+- **Only inside the workspace.** A call is a send in a direct conversation,
+  so every rule about who can message whom holds: members of the workspace,
+  never a removed member or a revoked device.
+
+## 9. Tests
+
+- `tests/web-console-next/src/up/calls-signalling.test.ts`: the real
+  `CallManager`, `Messenger`, `MessageStore` and socket over the in-process
+  fake server, with the media layer that has no media. Every row of §3.2,
+  every check of §4, the relay source, the wire format.
+- `tests/web-console-next/e2e/calls-signalling.spec.ts`: two browser contexts
+  with the real WebAssembly crypto. A call's signalling crosses end to end,
+  and nothing the fake server was sent contains a fingerprint, a description,
+  a candidate or the call id.
+- `tests/messaging-worker/src/calls.test.ts`: the credential route with and
+  without the TURN key, with a relay that refuses, and for callers who may
+  not ask. The key is in no answer and no log line; no row is written.
+- CL-2 adds a Playwright spec that connects real audio between two browsers
+  with fake devices, per engine where the engine can fake one.

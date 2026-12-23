@@ -76,6 +76,7 @@ import type {
 } from "@saas/contracts/messaging";
 import { fromBase64, toBase64 } from "./base64";
 import type { ActionHost } from "./actions/host";
+import type { CallHost, ReceivedCall } from "./calls/host";
 import { receiveAction } from "./actions/receive";
 import { isActionKind, isActionPayload } from "./actions/wire";
 import {
@@ -394,6 +395,8 @@ export class Messenger {
   /** Ephemeral typing state: conversationId -> (userId -> expiry timestamp ms). Never persisted. */
   private readonly typingByConversation = new Map<string, Map<string, number>>();
   private readonly typingTimers = new Map<string, unknown>();
+  /** Where call signals go once received (up-calls, calls/call-manager.ts). */
+  private callListener: ((received: ReceivedCall) => void) | null = null;
   private readonly lastTypingSentAt = new Map<string, number>();
 
   /** The road of the envelope being received (set only inside `receive`'s serial section). */
@@ -488,6 +491,29 @@ export class Messenger {
       forgetAttachments: (ids) => {
         for (const id of ids) this.attachmentsToDelete.add(id);
         void this.deleteExpiredAttachments();
+      },
+    };
+  }
+
+  /** What calls (calls/*.ts, up-calls) drive this messenger through. */
+  get calls(): CallHost {
+    return {
+      userId: this.deps.userId,
+      deviceId: this.deps.deviceId,
+      deviceNumber: this.deps.deviceNumber,
+      now: () => this.deps.now(),
+      newId: () => (this.deps.newId ?? newMessageId)(),
+      conversation: (id) => this.deps.store.conversation(id),
+      blocked: (conversation) => this.blockedBy(conversation) !== null,
+      primeDevices: (id) => this.primeDevices(id),
+      encrypt: async (conversation, payload) => (await this.exclusive(() => this.prepare(conversation, payload))).body,
+      post: (id, body) => this.deps.api.sendMessage(id, body, (this.deps.newIdempotencyKey ?? randomUuid)()),
+      setDevices: (id, devices) => this.setDevices(id, devices),
+      listen: (listener) => {
+        this.callListener = listener;
+        return () => {
+          if (this.callListener === listener) this.callListener = null;
+        };
       },
     };
   }
@@ -1659,6 +1685,10 @@ export class Messenger {
       if (payload.kind === "typing") {
         this.setTypingUser(envelope.conversationId, envelope.senderUserId, payload.action === "started");
       }
+      if (payload.kind === "call") {
+        const { senderUserId, senderDeviceId, senderDeviceNumber } = envelope;
+        this.callListener?.({ payload, senderUserId, senderDeviceId, senderDeviceNumber, fromSelf: false, receivedAt: null });
+      }
     } catch {
       // Ephemeral frames are never stored or retried.
     }
@@ -2632,6 +2662,11 @@ export class Messenger {
 
     changes.conversations!.unshift(current);
     await store.commit(changes);
+    if (payload.kind === "call") {
+      // up-calls: a stored signal (offer, answer, hang-up), handed on once the envelope is recorded. It is not a message.
+      const { senderUserId, senderDeviceId, senderDeviceNumber, receivedAt } = envelope;
+      this.callListener?.({ payload, senderUserId, senderDeviceId, senderDeviceNumber, fromSelf, receivedAt });
+    }
     if (clearedIds.length > 0) this.emit({ type: "removed", conversationId: current.id, ids: clearedIds });
     if (mutesToPush) void this.pushMutes().catch(() => undefined);
     if (changes.contacts!.length) this.emit({ type: "contacts" });
