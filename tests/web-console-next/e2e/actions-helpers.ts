@@ -94,6 +94,16 @@ export async function openMenu(page: Page, target: string | Locator): Promise<vo
   }).toPass({ timeout: 20_000 });
 }
 
+/** Open the composer's attach menu, the same careful way as a bubble's menu. */
+export async function openAttachMenu(page: Page): Promise<void> {
+  const menu = page.getByTestId("attach-menu");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await expect(async () => {
+    if (!(await menu.isVisible())) await page.getByTestId("attach-button").click();
+    await expect(menu).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
+}
+
 /** No message text may be readable in anything the server was sent. */
 export function expectNoPlaintext(network: FakeUpNetwork, texts: string[]): void {
   for (const send of network.server.sends) {

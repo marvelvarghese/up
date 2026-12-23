@@ -21,6 +21,7 @@ import { personName } from "@/lib/up/people";
 import { useConversations, useMessenger } from "../messenger-provider";
 import { usePeople, useWorkspace } from "../workspace-context";
 import { EditMessageDialog } from "./edit-message";
+import { PollView } from "./poll";
 import { MessageInfoDialog } from "./message-info";
 import { isSelectable, useSelection } from "./selection";
 
@@ -65,7 +66,9 @@ export function useMessageActions(message: StoredMessage, conversationId: string
   const { org } = useWorkspace();
   const people = usePeople(org.id);
   const body =
-    message.kind === "text" && !deleted && message.body && message.mentionSpans?.length
+    message.kind === "text" && !deleted && message.poll ? (
+      <PollView message={message} conversationId={conversationId} canVote={Boolean(conversation) && !conversation?.left} />
+    ) : message.kind === "text" && !deleted && message.body && message.mentionSpans?.length
       ? bodyParts(message.body, message, (userId) => {
           const person = people.data?.people.find((candidate) => candidate.userId === userId);
           return person ? personName(person) : null;
