@@ -20,6 +20,11 @@ const SW = path.resolve(process.cwd(), "../../apps/web-console-next/public/sw.js
 const ORIGIN = "https://up.example";
 const API = "https://api.example";
 
+const CHROME = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36";
+const SAFARI = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1";
+const FIREFOX = "Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0";
+const FIREFOX_ANDROID = "Mozilla/5.0 (Android 15; Mobile; rv:146.0) Gecko/146.0 Firefox/146.0";
+
 const sha256 = (bytes: string | Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
 class FakeCache {
@@ -66,7 +71,7 @@ interface Served {
 }
 
 /** A browser as a worker sees it. `site` is what the origin serves; `online` false fails every request. */
-function browser(options: { source?: string; origin?: string; protocol?: string; caches?: FakeCaches } = {}) {
+function browser(options: { source?: string; origin?: string; protocol?: string; caches?: FakeCaches; userAgent?: string } = {}) {
   const origin = options.origin ?? ORIGIN;
   const site = new Map<string, Served>();
   const asked: string[] = [];
@@ -98,6 +103,7 @@ function browser(options: { source?: string; origin?: string; protocol?: string;
 
   const self = {
     location: { origin, protocol: options.protocol ?? "https:" },
+    navigator: { userAgent: options.userAgent ?? CHROME },
     addEventListener: (type: string, listener: (event: unknown) => void) => listeners.set(type, listener),
     skipWaiting: () => undefined,
     clients: { claim: async () => undefined, matchAll: async () => [] },
@@ -495,6 +501,40 @@ describe("what the service worker never touches", () => {
       expect(b.asked).toEqual([]);
       expect(await b.caches.keys()).toEqual([]);
     }
+  });
+
+  it("Firefox, as a precaution: no fetch handler is registered, nothing is kept, and a push still wakes it", async () => {
+    for (const userAgent of [FIREFOX, FIREFOX_ANDROID]) {
+      const b = browser({ userAgent });
+      publish(b.site, { "/_next/static/chunks/app.js": "app" });
+      b.site.set("/w/acme", PAGE);
+      await b.lifecycle("install");
+      await b.lifecycle("activate");
+      expect(b.listeners.has("fetch")).toBe(false);
+      expect(await b.request("/_next/static/chunks/app.js")).toBe("untouched");
+      expect(await b.request("/w/acme", { navigate: true })).toBe("untouched");
+      await b.message({ type: "up-keep-page", path: "/w/acme" });
+      expect(b.asked).toEqual([]);
+      expect(await b.caches.keys()).toEqual([]);
+      expect(b.listeners.has("push")).toBe(true);
+    }
+    // The engines that only say "like Gecko" are not Firefox.
+    for (const userAgent of [CHROME, SAFARI]) {
+      expect(browser({ userAgent }).listeners.has("fetch")).toBe(true);
+    }
+  });
+
+  it("Firefox: what an earlier build of the worker kept there is deleted, by the new build and by a panic wipe", async () => {
+    const caches = new FakeCaches();
+    await (await caches.open("up-static-0123456789abcdef")).put("/_next/static/chunks/app.js", new Response("old"));
+    await (await caches.open("up-pages-0123456789abcdef")).put("/w/acme", new Response("old page"));
+    const b = browser({ userAgent: FIREFOX, caches });
+    await b.lifecycle("install");
+    await b.lifecycle("activate");
+    expect(await caches.keys()).toEqual([]);
+    await (await caches.open("up-static-left")).put("/x", new Response("x"));
+    await b.message({ type: "up-forget" });
+    expect(await caches.keys()).toEqual([]);
   });
 
   it("after a panic wipe's word: what it kept is deleted, and it keeps and answers nothing more", async () => {
