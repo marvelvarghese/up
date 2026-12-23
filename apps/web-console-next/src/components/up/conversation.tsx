@@ -522,6 +522,25 @@ function ThreadView({
   const atBottom = React.useRef(true);
   const [unseen, setUnseen] = React.useState(0);
   const [announcement, announce] = useAnnouncement();
+  /** The message last read out. Its words do not stay in the page once it is deleted or changed, or after a few seconds. */
+  const announced = React.useRef<{ id: string; body: string | undefined } | null>(null);
+  React.useEffect(() => {
+    const said = announced.current;
+    if (!said) return;
+    const now = thread.messages.find((message) => message.id === said.id);
+    if (!now || now.body !== said.body) {
+      announced.current = null;
+      announce("");
+    }
+  }, [thread.messages, announce]);
+  React.useEffect(() => {
+    if (!announcement) return;
+    const timer = setTimeout(() => {
+      announced.current = null;
+      announce("");
+    }, 10_000);
+    return () => clearTimeout(timer);
+  }, [announcement, announce]);
   const [highlightedId, setHighlightedId] = React.useState<string | null>(null);
   const highlightTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastId = React.useRef<string | null>(null);
@@ -606,6 +625,7 @@ function ThreadView({
     if (!last || last.id === previous) return;
     // RC-4: someone else's new message is read out, wherever the thread is scrolled to.
     if (previous !== null && !last.mine && (last.kind === "text" || last.kind === "undecryptable")) {
+      announced.current = { id: last.id, body: last.body };
       announce(`${personName(personFor(last.senderUserId))}: ${previewOf(last, (id) => personName(personFor(id)))}`);
     }
     if (previous === null || atBottom.current || last.mine) {
