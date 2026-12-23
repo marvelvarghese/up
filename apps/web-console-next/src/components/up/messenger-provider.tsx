@@ -11,6 +11,7 @@ import { personName } from "@/lib/up/people";
 import { upPlatform } from "@/lib/up/platform";
 import { onPanicWipe } from "@/lib/up/panic-wipe";
 import { meshAwareApi } from "@/lib/up/mesh/mesh-api";
+import { indexedDbPendingUploads, pendingUploadsDatabaseName } from "@/lib/up/media/pending-uploads";
 import type { MeshRuntime, MeshStatus } from "@/lib/up/mesh/mesh-runtime";
 import { useDevice } from "./device-provider";
 import { usePeople, useWorkspace } from "./workspace-context";
@@ -102,6 +103,7 @@ export function MessengerProvider({ children }: { children: React.ReactNode }) {
         nameOf: (userId) => namesRef.current(userId),
         onPreKeyMessage: () => void session.maintainPreKeys(),
         readReceiptsEnabled: readReadReceiptsPref(user.id),
+        uploads: indexedDbPendingUploads(pendingUploadsDatabaseName(orgId, user.id)),
         // In the native app, the offline mesh answers when the server cannot be reached (up-mesh MS-6).
         api: meshAwareApi({
           createConversation: (body) => messaging().createConversation(orgId, body),

@@ -15,6 +15,7 @@ import { MailboxSocket, type SocketLike } from "@web-console-next/lib/up/mailbox
 import { memoryBackend, type MemoryBackend } from "@web-console-next/lib/up/message-backend";
 import { MessageStore } from "@web-console-next/lib/up/message-store";
 import { Messenger, type Address, type MessengerApi, type MessengerCrypto } from "@web-console-next/lib/up/messenger";
+import type { PendingUploads } from "@web-console-next/lib/up/media/pending-uploads";
 import { FakeUpServer, type Result } from "../../e2e/fake-up-server";
 
 export const ASHA = "usr_000000000000000000000000000000aa";
@@ -297,7 +298,7 @@ export function stopAll(): void {
 export async function addDevice(
   server: FakeUpServer,
   userId: string,
-  options: { connect?: boolean; sameIdentityAs?: TestDevice } = {},
+  options: { connect?: boolean; sameIdentityAs?: TestDevice; uploads?: PendingUploads } = {},
 ): Promise<TestDevice> {
   const crypto = new FakeCrypto(userId, 1, seed++);
   if (options.sameIdentityAs) crypto.info.identityKey.set(options.sameIdentityAs.crypto.info.identityKey);
@@ -342,6 +343,7 @@ export async function addDevice(
       device.prekeyMessages++;
     },
     retryDelayMs: () => 5,
+    ...(options.uploads ? { uploads: options.uploads } : {}),
   });
   live.push(device);
   if (options.connect !== false) connect(server, device);

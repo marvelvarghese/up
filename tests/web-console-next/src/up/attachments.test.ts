@@ -121,7 +121,7 @@ describe("UP5 sending a photo and a voice note", () => {
 
     const conv = await asha.messenger.openDirect(BEN);
     const image = fakePng(9000);
-    const { attachment } = await asha.messenger.sendAttachment(
+    const queued = await asha.messenger.sendAttachment(
       conv.id,
       { bytes: image, kind: "image", mime: "image/png", width: 30, height: 20 },
       { caption: "The view" },
@@ -129,6 +129,10 @@ describe("UP5 sending a photo and a voice note", () => {
     const voice = new Uint8Array(30_000).fill(3);
     await asha.messenger.sendAttachment(conv.id, { bytes: voice, kind: "voice", mime: "audio/webm", durationMs: 30_000 });
     await settle([asha, ben]);
+
+    // The message carries the server's id once the outbox has uploaded the file (up-media MD-1).
+    const attachment = (await thread(asha, conv.id)).find((m) => m.id === queued.message.id)!.attachment!;
+    expect(attachment).toEqual({ ...queued.attachment, id: `att_${"1".padStart(32, "0")}` });
 
     // The server holds bytes that are not the image.
     const stored = bucket.get(attachment.id)!;
@@ -157,21 +161,25 @@ describe("UP5 sending a photo and a voice note", () => {
     expect(new Uint8Array(await blobs[1]!.arrayBuffer())).toEqual(voice);
   });
 
-  it("stores nothing when the upload fails", async () => {
+  it("stores nothing when the file is too large to send", async () => {
     const server = new FakeUpServer([
       { userId: ASHA, displayName: "Asha Rao", email: "asha@example.com", role: "owner" },
       { userId: BEN, displayName: "Ben Okafor", email: "ben@example.com", role: "viewer" },
     ]);
     const asha = await addDevice(server, ASHA);
     await addDevice(server, BEN);
+    let uploads = 0;
     asha.api.uploadAttachment = async () => {
-      throw new Error("attachment_too_large");
+      uploads++;
+      return { id: `att_${"ab".repeat(16)}` };
     };
     const conv = await asha.messenger.openDirect(BEN);
     await expect(
-      asha.messenger.sendAttachment(conv.id, { bytes: fakePng(), kind: "image", mime: "image/png" }),
-    ).rejects.toThrow("attachment_too_large");
+      asha.messenger.sendAttachment(conv.id, { bytes: new Uint8Array(ATTACHMENT_MAX_BYTES + 1), kind: "file", mime: "application/zip" }),
+    ).rejects.toThrow(/25 MB/);
+    await settle([asha]);
     expect(await thread(asha, conv.id)).toEqual([]);
+    expect(uploads).toBe(0);
   });
 });
 
@@ -206,6 +214,9 @@ describe("UP-20 an expired photo is deleted from the server", () => {
     const kept = await asha.messenger.sendAttachment(conv.id, { bytes: fakePng(), kind: "image", mime: "image/png" });
     await settle([asha, ben]);
     expect(bucket.size).toBe(1);
+    // The id the server gave, which the stored message carries now.
+    kept.attachment = (await thread(asha, conv.id)).find((m) => m.id === kept.message.id)!.attachment!;
+    expect(bucket.has(kept.attachment.id)).toBe(true);
 
     // Not yet expired: nothing is deleted.
     await asha.messenger.pruneExpired();

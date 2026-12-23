@@ -86,6 +86,7 @@ import {
   type AttachmentKind,
   type AttachmentRef,
 } from "./attachments";
+import { memoryPendingUploads, newLocalAttachmentId, type PendingUploads } from "./media/pending-uploads";
 import {
   previewOf,
   statusRank,
@@ -209,6 +210,8 @@ export interface MessengerDeps {
   clearTimer?: (handle: unknown) => void;
   /** Whether to send and display read receipts (UP6). Default: true. */
   readReceiptsEnabled?: boolean;
+  /** Where sealed attachments wait for their upload (up-media MD-1). Default: memory. */
+  uploads?: PendingUploads;
 }
 
 export type MessengerEvent =
@@ -353,8 +356,11 @@ class Blocked extends Error {}
 export class Messenger {
   private readonly listeners = new Set<(event: MessengerEvent) => void>();
   private viewing: string | null = null;
-  private pumping: Record<Lane, Promise<void> | null> = { text: null, receipt: null };
-  private pumpAgain: Record<Lane, boolean> = { text: false, receipt: false };
+  private pumping: Record<Lane, Promise<void> | null> = { text: null, receipt: null, upload: null };
+  private pumpAgain: Record<Lane, boolean> = { text: false, receipt: false, upload: false };
+  /** Sealed attachments not yet on the server (up-media MD-1). */
+  private readonly uploads: PendingUploads;
+  private uploadsSwept = false;
   /** Encrypting and starting sessions: one at a time, whichever lane asks. */
   private preparing: Promise<unknown> = Promise.resolve();
   /** Conversations whose device list is being learned ahead of the first send. */
@@ -376,6 +382,7 @@ export class Messenger {
 
   constructor(private readonly deps: MessengerDeps) {
     this._readReceiptsEnabled = deps.readReceiptsEnabled ?? true;
+    this.uploads = deps.uploads ?? memoryPendingUploads();
   }
 
   get readReceiptsEnabled(): boolean {
@@ -1161,7 +1168,7 @@ export class Messenger {
   async sendText(
     conversationId: string,
     text: string,
-    options?: { replyTo?: ReplyQuote; attachment?: AttachmentRef },
+    options?: { replyTo?: ReplyQuote; attachment?: AttachmentRef; id?: string; upload?: string },
   ): Promise<StoredMessage> {
     const attachment = options?.attachment;
     const body = text.trim();
@@ -1179,7 +1186,7 @@ export class Messenger {
       if (!conversation) throw new Error("That conversation is not open in this browser.");
       const nowMs = this.deps.now();
       const now = new Date(nowMs).toISOString();
-      const id = (this.deps.newId ?? newMessageId)();
+      const id = options?.id ?? (this.deps.newId ?? newMessageId)();
       const ttl = conversation.disappearingSeconds && conversation.disappearingSeconds > 0 ? conversation.disappearingSeconds : undefined;
       const expiresAt = ttl ? new Date(nowMs + ttl * 1000).toISOString() : undefined;
       const payload: TextPayload = {
@@ -1210,7 +1217,9 @@ export class Messenger {
       await this.deps.store.commit({
         messages: [stored],
         conversations: [this.withLast(conversation, stored, 0)],
-        outbox: [{ id, conversationId, createdAt: now, payload, attempt: null, tries: 0 }],
+        outbox: [
+          { id, conversationId, createdAt: now, payload, attempt: null, tries: 0, ...(options?.upload ? { upload: { localId: options.upload } } : {}) },
+        ],
       });
       return stored;
     });
@@ -1222,9 +1231,11 @@ export class Messenger {
 
   /**
    * Send an image, file or voice note (UP5). The bytes are sealed here under a
-   * fresh key and uploaded as ciphertext; then an ordinary message carrying the
-   * key goes to every device, like a text. Resolves once that message is stored.
-   * Throws before anything is stored if the file is too large or the upload fails.
+   * fresh key; the ciphertext is kept on this device and the message, carrying
+   * the key, is stored and queued at once (up-media MD-1). The outbox then
+   * uploads the ciphertext and sends the message like a text, now or when the
+   * connection returns. Resolves once the message is stored; throws before
+   * anything is stored if the file is too large.
    */
   async sendAttachment(
     conversationId: string,
@@ -1238,13 +1249,16 @@ export class Messenger {
       durationMs?: number;
       /** Images: the preview, base64 (UP-20). */
       thumbnail?: string;
+      /** Photos sent together (up-media MD-1). */
+      album?: AttachmentRef["album"];
     },
     options?: { caption?: string; replyTo?: ReplyQuote },
   ): Promise<{ message: StoredMessage; attachment: AttachmentRef }> {
     if (!this.deps.api.uploadAttachment) throw new Error("Attachments are not available here.");
     if (file.bytes.byteLength > ATTACHMENT_MAX_BYTES) throw new Error("Files can be at most 25 MB.");
     const sealed = await sealAttachment(file.bytes);
-    const { id } = await this.deps.api.uploadAttachment(sealed.ciphertext);
+    // A made-up id until the upload gives the server's: see `uploadFirst`.
+    const id = newLocalAttachmentId();
     const attachment = validateAttachmentRef({
       kind: file.kind,
       id,
@@ -1256,13 +1270,79 @@ export class Messenger {
       ...(file.width && file.height ? { width: file.width, height: file.height } : {}),
       ...(file.durationMs !== undefined ? { durationMs: file.durationMs } : {}),
       ...(file.thumbnail ? { thumbnail: file.thumbnail } : {}),
+      ...(file.album ? { album: file.album } : {}),
     });
     const caption = options?.caption?.trim().slice(0, MAX_TEXT_LENGTH);
-    const message = await this.sendText(conversationId, caption || attachmentLabel(attachment), {
-      attachment,
-      ...(options?.replyTo ? { replyTo: options.replyTo } : {}),
+    const messageId = (this.deps.newId ?? newMessageId)();
+    await this.uploads.put({ id, messageId, conversationId, ciphertext: sealed.ciphertext, createdAt: this.deps.now() });
+    try {
+      const message = await this.sendText(conversationId, caption || attachmentLabel(attachment), {
+        attachment,
+        id: messageId,
+        upload: id,
+        ...(options?.replyTo ? { replyTo: options.replyTo } : {}),
+      });
+      return { message, attachment };
+    } catch (error) {
+      await this.uploads.delete(id).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  /**
+   * An outbox entry whose attachment is not on the server yet (up-media MD-1):
+   * upload the kept ciphertext, then put the server's id in the stored message
+   * and in the payload still to send. "later": the server could not be
+   * reached, try again; "done": there is nothing (left) to send.
+   */
+  private async uploadFirst(entry: OutboxRecord): Promise<OutboxRecord | "later" | "done"> {
+    const upload = entry.upload;
+    const payload = entry.payload;
+    if (!upload || upload.id || payload.kind !== "text" || !payload.attachment) return entry;
+    const [message, pending] = await Promise.all([
+      this.deps.store.message(entry.id),
+      this.uploads.get(upload.localId).catch(() => undefined),
+    ]);
+    if (!message || !pending || !this.deps.api.uploadAttachment) {
+      // Deleted before it went, or its bytes are gone: there is nothing to send.
+      await this.uploads.delete(upload.localId).catch(() => undefined);
+      await this.finish([entry.id], entry, "failed");
+      return "done";
+    }
+    let id: string;
+    try {
+      ({ id } = await this.deps.api.uploadAttachment(pending.ciphertext));
+    } catch (error) {
+      const status = statusOf(error);
+      if (status === 0 || status >= 500 || status === 429) return "later";
+      // Refused: the bytes are kept, so "Try again" can upload them.
+      await this.finish([entry.id], entry, "failed");
+      return "done";
+    }
+    const next: OutboxRecord = { ...entry, payload: { ...payload, attachment: { ...payload.attachment, id } }, upload: { ...upload, id } };
+    const changed = await this.serial(async () => {
+      const stored = await this.deps.store.message(entry.id);
+      const updated = stored?.attachment ? { ...stored, attachment: { ...stored.attachment, id } } : null;
+      await this.deps.store.commit({ outbox: [next], ...(updated ? { messages: [updated] } : {}) });
+      return updated;
     });
-    return { message, attachment };
+    if (changed) this.emitMessages([changed]);
+    await this.uploads.delete(upload.localId).catch(() => undefined);
+    return next;
+  }
+
+  /** Forget kept ciphertext whose message is gone or already carries the server's id. Never throws. */
+  private async sweepUploads(): Promise<void> {
+    try {
+      const cutoff = this.deps.now() - 60_000;
+      for (const pending of await this.uploads.list()) {
+        if (pending.createdAt > cutoff) continue;
+        const message = await this.deps.store.message(pending.messageId);
+        if (message?.attachment?.id !== pending.id) await this.uploads.delete(pending.id);
+      }
+    } catch {
+      // Best effort: the next start tries again.
+    }
   }
 
   /** Toggle or set an emoji reaction on a message (UP6). Pass `""` or the same emoji to remove. */
@@ -1392,9 +1472,21 @@ export class Messenger {
         ...(stored.replyTo ? { replyTo: stored.replyTo } : {}),
         ...(stored.attachment ? { attachment: stored.attachment } : {}),
       };
+      // Its attachment never reached the server: upload it first (up-media MD-1).
+      const pending = stored.attachment ? await this.uploads.get(stored.attachment.id).catch(() => undefined) : undefined;
       await this.deps.store.commit({
         messages: [next],
-        outbox: [{ id: stored.id, conversationId: stored.conversationId, createdAt: this.iso(), payload, attempt: null, tries: 0 }],
+        outbox: [
+          {
+            id: stored.id,
+            conversationId: stored.conversationId,
+            createdAt: this.iso(),
+            payload,
+            attempt: null,
+            tries: 0,
+            ...(pending ? { upload: { localId: pending.id } } : {}),
+          },
+        ],
       });
       return next;
     });
@@ -1455,6 +1547,10 @@ export class Messenger {
     if (this.retryTimer !== null) {
       (this.deps.clearTimer ?? clearTimeout)(this.retryTimer as ReturnType<typeof setTimeout>);
       this.retryTimer = null;
+    }
+    if (!this.uploadsSwept) {
+      this.uploadsSwept = true;
+      void this.sweepUploads();
     }
     // Each lane pumps on its own (see LANES above): a text is never held until
     // a receipt's round trip ends, nor the other way round.
@@ -1547,6 +1643,12 @@ export class Messenger {
       const ids = [...new Set(group.flatMap((other) => (other.payload as ReceiptPayload).receipt.ids))].slice(0, MAX_RECEIPT_IDS);
       merged = group.map((other) => other.id);
       entry = { ...entry, payload: { ...(entry.payload as ReceiptPayload), receipt: { ...(entry.payload as ReceiptPayload).receipt, ids } } };
+    }
+
+    if (entry.upload && !entry.upload.id) {
+      const uploaded = await this.uploadFirst(entry);
+      if (uploaded === "later" || uploaded === "done") return uploaded;
+      entry = uploaded;
     }
 
     for (let tries = 0; tries < MAX_PREPARED_TRIES; tries++) {
@@ -2357,11 +2459,13 @@ function address(device: DeviceListEntry): Address {
   return { name: device.userId, deviceId: device.deviceNumber };
 }
 
-type Lane = "text" | "receipt";
-const LANES: readonly Lane[] = ["text", "receipt"];
+type Lane = "text" | "receipt" | "upload";
+const LANES: readonly Lane[] = ["text", "receipt", "upload"];
 
 /** Texts, reactions, disappearing timer changes and group-state updates have their own lane; receipts and Status keys and views (UP7), which are not chat, share the other. */
 function laneOf(entry: OutboxRecord): Lane {
+  // A message whose attachment is still to upload (up-media MD-1) does not hold up the texts behind it.
+  if (entry.upload) return "upload";
   return entry.payload.kind === "text" ||
     entry.payload.kind === "group-state" ||
     entry.payload.kind === "reaction" ||
