@@ -10,7 +10,8 @@ the code departed from `design.md`.
 | BT2: Bot Studio | Built (BT-5) | #57 |
 | BT3: AI bots | Built (BT-6); a real reply needs an owner's Anthropic key | #58 |
 | BT4: tools and limits | Built (BT-7); account deletion reaches bots (BT-8) | #61, #63 |
-| After BT4: typing and answers to presses | Built (BT-9) | this PR |
+| After BT4: typing and answers to presses | Built (BT-9) | #81 |
+| After BT4: bot chats in their place in the list | Built (BT-10) | this PR |
 
 ## BT-2: the bots worker and the registry
 
@@ -274,3 +275,65 @@ running when this was written):
   on).
 - **An AI bot no longer posts a "…" message first** (BT-6 did): typing takes
   its place, so the chat list's last line is never "…".
+## BT-10: bot chats in their place in the list
+
+Until now a person's bot chats sat in a block of their own at the top of the
+chat list, with no unread count and nothing to do to them but open them.
+
+- **One list.** Bot chats are rows among the encrypted chats: pinned first,
+  then by the last message, whichever kind (`lib/up/bot-chat-rows.ts`,
+  `mergeChatRows`). They follow the list's chips (all of them under All,
+  those with unread messages under Unread, none under Groups), the search
+  (by name or `@username`) and Archived. The block at the top now holds only
+  bots found by searching that the person has no chat with yet.
+- **Unread.** `bots_chats.unread` counts the bot's messages since the person
+  last read the chat: one more for each message the bot sends (an AI reply
+  counts once), none once the person writes to the bot or opens the chat
+  (the messenger marks it read while the chat is on screen). The list asks
+  again every 20 seconds while it is on screen and when the page comes back.
+- **Pin, mute, archive.** `PATCH /v1/bots/chats/{botId}` with any of
+  `{ pinned, mutedUntil, archived, read }`. Kept on the server with the chat
+  (migration `410_bots_chat_state`: four columns on `bots_chats`), so it is
+  the same on every device the person uses. The bot is told nothing, and can
+  still write to a muted or archived chat. Clearing a chat clears its place
+  in the list, and deleting the account deletes the rows. In the messenger a
+  bot row uses the chat-row actions of up-flow FL-1 themselves
+  (`components/up/flow/chat-row-actions.tsx`: the same menu items, swipe and
+  long press, in the same words): a right-click or the button a mouse shows,
+  a swipe, or a long press. Mark as unread sets the count to at least one
+  (`read: false`); Delete chat clears the chat with the bot, after asking.
+- **Still marked.** A bot chat's row carries the "bot" badge and an open
+  padlock labelled "Not end-to-end encrypted"; the chat keeps its banner.
+- **Mute** asks for how long, with up-flow FL-2's choices (8 hours, a week,
+  always), and shows the bell-off mark and a grey count. Nothing notifies
+  for a bot chat today: the bots worker sends no push of any kind (checked:
+  it has no push binding and calls no push route), so mute changes what the
+  list shows, not what the phone does, and the dialog says so. If bot chats
+  ever notify, a muted one must not.
+- **Older clients and servers.** A messenger from before BT-10 ignores the
+  new fields and shows bot chats as it did. A messenger from BT-10 on against
+  an older server gets no list state and shows each bot chat unpinned,
+  unmuted and read, in its place by time.
+- Tests: `tests/bots-worker/src/bot-api.test.ts` (5: the count, each of pin,
+  mute and archive, mark as unread, the refusals, the bot told nothing,
+  clearing),
+  `tests/web-console-next/src/up/bot-chat-rows.test.ts` (10) and
+  `tests/web-console-next/e2e/bot-chat-list.spec.ts` (a real encrypted chat
+  and two bot chats in one list: order, counts, chips, pin, mute, archive,
+  reading, mark as unread, search, delete; the bots API is mocked there).
+- **Not verified here:** the swipe and the long press on a bot row with a
+  finger (the browser test uses a mouse's right-click and hover button; the
+  gestures themselves are FL-1's and tested there on encrypted rows), a real
+  bot writing to a person on stage, and anything on a phone.
+
+### Departures from `design.md`
+
+- **The list state is on the server**, in `bots_chats`, not in the device's
+  sealed store where an encrypted chat's is. A bot chat already lives on the
+  server (design §3), so this tells it nothing new about the messages, and
+  the state follows the person to every device. The contract's `affects`
+  gained `packages/db/**`, `apps/api-edge/**` and the retention page (the
+  edge needed no change: it already forwards `PATCH` under `/v1/bots/`).
+- **A long press on a bot row opens the menu, not FL-1's bottom sheet.** The
+  sheet belongs to the encrypted chats' action host (it looks a chat up in
+  the message store); the menu holds the same items.

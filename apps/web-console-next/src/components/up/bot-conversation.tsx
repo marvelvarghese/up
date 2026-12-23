@@ -137,6 +137,20 @@ export function BotConversationPane({ username, backHref }: { username: string; 
   const name = user.displayName ?? undefined;
   const qc = useQueryClient();
 
+  // BT-10: with the chat open, what the bot has said is read; the list's count follows.
+  const lastMessage = messages?.at(-1);
+  const lastFromBot = lastMessage?.from === "bot" ? lastMessage.id : null;
+  React.useEffect(() => {
+    if (!bot || lastFromBot === null) return;
+    const markRead = () => {
+      if (document.visibilityState !== "visible") return;
+      void wrap(() => client.bots.updateChat(bot.id, { read: true })).then(() => qc.invalidateQueries({ queryKey: qk.botChats() }));
+    };
+    markRead();
+    document.addEventListener("visibilitychange", markRead);
+    return () => document.removeEventListener("visibilitychange", markRead);
+  }, [bot, client, qc, lastFromBot]);
+
   // New, edited and deleted messages, by id (an AI bot's reply grows by edits).
   const merge = React.useCallback((incoming: BotChatMessage[]) => {
     if (incoming.length === 0) return;

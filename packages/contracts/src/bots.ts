@@ -166,6 +166,27 @@ export interface BotChatSummary {
   lastMessageAt: string;
   lastText: string;
   lastFrom: "user" | "bot";
+  /** BT-10: the bot's messages since the person last read the chat. Absent from a server before BT-10. */
+  unread?: number;
+  /** When the person pinned the chat, or null. */
+  pinnedAt?: string | null;
+  /** `"forever"`, an ISO 8601 time the mute ends, or null: the same shape an encrypted chat's mute has. */
+  mutedUntil?: string | null;
+  archived?: boolean;
+}
+
+/** `PATCH /v1/bots/chats/{botId}` (BT-10): the chat's place in the person's list. Only what is given changes. */
+export interface UpdateBotChatRequest {
+  pinned?: boolean;
+  /** `"forever"`, an ISO 8601 time in the future, or null to unmute. */
+  mutedUntil?: string | null;
+  archived?: boolean;
+  /** `true`: the person has read the chat. `false`: they marked it unread. */
+  read?: boolean;
+}
+
+export interface UpdateBotChatResponse {
+  chat: Omit<BotChatSummary, "bot">;
 }
 
 export interface ListBotChatsResponse {
