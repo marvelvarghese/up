@@ -66,6 +66,11 @@ export interface StoredMessage {
   attachment?: AttachmentRef;
   /** Carried over the offline mesh (up-mesh MS-9): received over it, or sent over it first. */
   road?: "mesh";
+  /**
+   * When the sender last corrected the text, by the sender's clock (up-actions
+   * AC-1). ISO 8601. The bubble says "edited"; an edit not newer than this is ignored.
+   */
+  editedAt?: string;
 }
 
 export interface LastMessage {
