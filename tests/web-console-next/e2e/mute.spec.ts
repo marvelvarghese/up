@@ -122,13 +122,13 @@ test("FL-2: mute for 8 hours from the sheet; the server is told and sends no pus
   await expect.poll(() => server.mailboxes.get(ashaDevice.id)!.length).toBeGreaterThan(0);
   expect(server.pushes.filter((push) => push.userId === ASHA.userId)).toEqual([]);
 
-  // She comes back: the message is there, unread, and the chat is still muted (a grey pill).
+  // She comes back: both of Ben's messages are there, unread (she never opened the chat), and it is still muted.
   page = await asha.context.newPage();
   const problems = watch(page);
   await page.goto("/");
   await expect(page.getByTestId("messenger-shell")).toBeVisible({ timeout: 30_000 });
   row = rowOn(page);
-  await expect(row.getByTestId("chat-row-unread")).toHaveText("1", { timeout: 20_000 });
+  await expect(row.getByTestId("chat-row-unread")).toHaveText("2", { timeout: 20_000 });
   await expect(row).toHaveAttribute("data-muted", "true");
 
   // Contact info says until when, and unmutes without asking.
