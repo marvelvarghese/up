@@ -155,12 +155,7 @@ is sent (AC-6) is named in §8.
 
 - **AC-3 forward, select.** See §5a.
 - **AC-4 star.** See §5b.
-- **AC-5 message info.** `StoredMessage.receipts: { [userId]: { deliveredAt?, readAt? } }`
-  replaces "the first receipt sets the status" in groups: `status` becomes
-  derived (two ticks when every current member has it; coloured when every
-  member whose read receipts arrive has read it). The store gets a record
-  version step: a message stored before has no `receipts`, opens as it is and
-  shows its old status, with per-member rows reading "unknown".
+- **AC-5 message info.** See §5c.
 - **AC-6 mentions.** See §7.
 - **AC-7 polls.** A poll is a `text` with `poll`. A vote is `poll-vote` with
   the voter's whole choice; each device keeps the latest vote per member (by
@@ -250,6 +245,42 @@ is sent (AC-6) is named in §8.
 - **What the server learns:** that a member sent something to their own
   other devices in a chat, which it already learns from FL-1's notes. It
   cannot tell a star from any of those.
+
+## 5c. AC-5: who has it and who has read it
+
+- **A line per recipient.** An own message keeps
+  `receipts: { [userId]: { deliveredAt?, readAt?, readsOff? } }`, started
+  when it is sent with a line for every other member of the chat. A receipt
+  fills in the line of the member it comes from, with the server's time for
+  that receipt's envelope; the first time is the one kept. A recipient is a
+  member, not a device: the first of their devices to report counts.
+- **The ticks are worked out from the lines** (`actions/receipts.ts`), over
+  the recipients who are still in the chat: one tick until every one of them
+  has it, two when they all do, coloured when every one who sends read
+  receipts has read it. Someone who leaves stops being waited for; someone
+  who joins later was never sent the message and has no line. In a direct
+  chat there is one line and the ticks mean what they always did. Ticks
+  still only move forward.
+- **Read receipts off.** A member who has turned them off sends
+  `reads: false` on their delivered receipt, so the colour does not wait for
+  a read that will never be reported; if every recipient has them off the
+  ticks stay grey. This tells the sender (inside the encryption, not the
+  server) that the member has read receipts off, which Message info shows as
+  "Read receipts off". As before, a member whose own read receipts are off
+  ignores the read receipts of others, and Message info then shows no read
+  column at all.
+- **The stored format.** An own message written from AC-5 on carries
+  `format: 2`: its lines are complete and are counted. A message stored
+  before has no `format`: it opens as it is, keeps its status, and follows
+  the old rule (a receipt moves it forward); receipts that arrive from now
+  on are recorded on it per person, but are not taken for the whole list.
+  Nothing is rewritten when the store opens, and the record encryption (its
+  key and additional data) is unchanged.
+- **Message info**: "Info" in the menu of one's own messages. A row per
+  recipient: "Delivered <time>" or "Not delivered yet"; "Read <time>", "Not
+  read yet" or "Read receipts off"; "left the group" where it applies. For
+  an old-format message it says that only what has been reported since is
+  shown. It updates while open.
 
 ## 6. The message store
 
