@@ -10,7 +10,8 @@ the code departed from the epic's README.
 | HD-3 — threat model, review, abuse limits | Merged; tests only, no runtime change | #25 |
 | HD-4 — observability and runbooks | Merged | #26 |
 | HD-5 — sign-in codes and limits before sign-in | Merged | #72 |
-| HD-6 — CI runs the unit tests | In review | — |
+| HD-6 — CI runs the unit tests | Merged | #79 |
+| HD-7 — patched web framework and dependencies | In review | — |
 
 ## HD-1 — strict CSP, integrity and build provenance
 
@@ -403,3 +404,85 @@ in-memory repository.
   changes they cover. Setting it is the owner's (or the orchestrator's).
 - `orun validate` / `orun plan`: the CLI is not installed in the session
   that built this.
+
+## HD-5 and HD-6, live
+
+- **HD-5** (checked 2026-12-23 after the main run for `c55def1`, which
+  applied migration 340 on stage and prod): on both
+  `up-api-edge-stage` and `up-api-edge-prod`, `POST /v1/auth/login/complete`
+  with a made-up challenge id and a different made-up bearer on every request
+  answers 404 ten times and then 429 `rate_limited`; the Bot API path with a
+  made-up token answers 401 through the new gate; `/health` is 200. No
+  account was created and no code was requested. Not checked live: a real
+  code expiring or locking (it needs a sign-in on a test account's mailbox),
+  and the texts budget (no SMS provider is configured).
+- **HD-6**: the `Unit tests` check ran green on GitHub's runners on the pull
+  request (#79) before it merged.
+
+## HD-7 — patched web framework and dependencies
+
+**What shipped**
+
+| Package | Was | Is | Where |
+|---|---|---|---|
+| `next` (and `eslint-config-next`) | 15.0.3 | 15.5.31 | console |
+| `react`, `react-dom` | 19.0.0-rc-66855b96-20241106 | 19.3.1 | console, Bot Studio, console tests |
+| `@types/react`, `@types/react-dom` | `types-react` 19.0.0-rc.1 | 19.3.4, 19.3.0 | the same |
+| `@opennextjs/cloudflare` | 1.0.4 | 1.21.2 | console |
+| `@opennextjs/aws` | 3.6.2 | 4.3.1 (the one 1.21.2 pins) | console |
+| `wrangler` (console) | ^4.14.0 | ^4.177.0 (OpenNext's peer) | console |
+| `zod` | ^3.23.8 / ^3.25.76 | ^4.6.7 | console, bots-worker |
+| `@hookform/resolvers` | ^3.9.1 | ^5.2.2 (the line that takes zod 4) | console |
+| `@polar-sh/sdk` | ^0.48.1 | ^0.49.0 (accepts zod 4) | billing-worker |
+| `vite` | 5.4.21 | 6.4.6 | Bot Studio, the mobile bundle |
+| `vitest` | ^2.1.9 | ^3.2.7 | cli, mesh, sdk, webhook-verifier |
+
+- `overrides` in `pnpm-workspace.yaml`, for packages that reach the tree only
+  through a dependency that pins an older one: `postcss` inside `next`
+  (^8.5.18), `body-parser` under OpenNext's `express` (^2.4.0), and, for
+  tooling only, `cross-spawn`, `brace-expansion` and `js-yaml` under eslint.
+- `.github/workflows/dependency-audit.yml`: the check **`Dependency audit`**
+  runs `pnpm audit --prod --audit-level high` on every pull request, every
+  push to main and once a day (an advisory is published against code that
+  has not changed).
+- One source change: `components/ui/zod-form.tsx` casts the resolver, whose
+  types in zod 4 tell a schema's input and output apart.
+- `next-env.d.ts` is as Next 15.5 writes it.
+
+**Verified**
+
+- `pnpm audit --prod`: 0 critical, 0 high (it was 7 critical and 35 high).
+  Three moderate remain, all under OpenNext's build tooling (`qs`, `terser`,
+  `semver`).
+- `pnpm typecheck`, `pnpm lint`, and every unit suite (`turbo run test`,
+  35 tasks) pass.
+- The console builds as the deploy builds it (`node
+  scripts/console-artifact.mjs build`: Next, then OpenNext) and writes
+  `/up-build.json`; its sources no longer hash to the pinned prebuilt
+  console, so the deploy builds from source. The mobile bundle
+  (`build:mobile`) and Bot Studio build.
+- The Playwright suite on chromium: 60 of 60, with the strict CSP (every
+  console error and CSP violation fails a test).
+
+**Departures**
+
+- `next` stays on 15.x (15.5.31, the newest): 16 is a major release and
+  nothing here needs it.
+- `@polar-sh/sdk` moved one minor (0.49.0), not to the `latest` tag's 1.x,
+  which is a different API; 0.49.0 is the first that accepts zod 4.
+- Development-only advisories that remain, none of them in anything
+  deployed: `tinypool` under `vitest` (two critical; fixed only in vitest 4
+  and later, a larger move for four small packages), `undici` and `ws` under
+  `wrangler`'s `miniflare` (high; they go when every Worker's `wrangler`
+  moves past 4.150, which is each lane's deploy tool and was left alone
+  here), `plist` under `@capacitor/cli` (high).
+
+**Not yet verified**
+
+- Firefox, WebKit and the two phone engines: the messenger workflow runs
+  them on the pull request.
+- The native builds (the mobile workflow) and the deployed console on stage
+  and prod: the pull request and the merge.
+- `orun validate` / `orun plan`: the CLI is not installed in the session
+  that built this.
+
