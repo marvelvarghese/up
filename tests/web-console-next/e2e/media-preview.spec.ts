@@ -81,7 +81,8 @@ async function cameraJpeg(page: Page, width: number, height: number, metadataByt
   for (let left = metadataBytes, first = true; left > 0; first = false) {
     const payload = Math.min(left, 60_000);
     left -= payload;
-    const head = first ? Buffer.from("Exif\0\0II*\0\x08\0\0\0", "latin1") : Buffer.alloc(0);
+    // A well-formed, empty Exif directory (no entries, no next directory), then the bytes.
+    const head = first ? Buffer.from("Exif\0\0II*\0\x08\0\0\0\0\0\0\0\0\0", "latin1") : Buffer.alloc(0);
     const length = Buffer.alloc(2);
     length.writeUInt16BE(2 + head.length + payload);
     segments.push(Buffer.from([0xff, first ? 0xe1 : 0xe2]), length, head, randomBytes(payload));
