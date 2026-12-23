@@ -4,7 +4,7 @@
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { ASHA, BEN, CHIARA, FakeUpNetwork } from "./fake-up-routes";
 import type { FakePerson } from "./fake-up-server";
-import { isCancelledByNavigation, isScreenshotNoise } from "./engine-noise";
+import { isCancelledModuleLoad, isCancelledByNavigation, isScreenshotNoise } from "./engine-noise";
 
 const DESKTOP = { width: 1280, height: 800 };
 
@@ -15,7 +15,7 @@ function watch(page: Page): string[] {
   });
   page.on("console", (message) => {
     if (message.type() !== "error") return;
-    if (isScreenshotNoise(page, message.text())) return;
+    if (isScreenshotNoise(page, message.text()) || isCancelledModuleLoad(message.text())) return;
     const url = message.location().url;
     if (/\/v1\/invitations\/mine$/.test(url)) return;
     if (/\/conversations\/cnv_[0-9a-f]{32}\/messages$/.test(url) && message.text().includes("409")) return;
@@ -129,6 +129,16 @@ test("UP4: three-person group chat with real sender keys, admin rename/remove, G
   await expect(ben.page.getByTestId("bubble").filter({ hasText: "Just us two now" })).toBeVisible({ timeout: 20_000 });
   await chiara.page.waitForTimeout(1000);
   await expect(chiara.page.getByTestId("bubble").filter({ hasText: "Just us two now" })).toHaveCount(0);
+
+  // HD-10: a message past the limit is refused with a reason, stays in the box, and nothing is sent.
+  const tooLong = "x".repeat(16_001);
+  await asha.page.getByTestId("composer-input").fill(tooLong);
+  await asha.page.getByTestId("composer-send").click();
+  await expect(asha.page.getByTestId("attach-error")).toContainText("at most 16,000 characters");
+  await expect(asha.page.getByTestId("composer-input")).toHaveValue(tooLong);
+  await expect(asha.page.getByTestId("bubble").filter({ hasText: "x".repeat(60) })).toHaveCount(0);
+  await expect(ben.page.getByTestId("bubble").filter({ hasText: "x".repeat(60) })).toHaveCount(0);
+  await asha.page.getByTestId("composer-input").fill("");
 
   // Verify the server never saw the group name or any plaintext.
   const allConversationsJson = JSON.stringify([...network.server.conversations.values()]);

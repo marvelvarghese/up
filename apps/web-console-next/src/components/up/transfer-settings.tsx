@@ -7,6 +7,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { BackupError, rawKey, readBackup, readPreamble, writeBackup } from "@/lib/up/backup/format";
 import { formatTransferCode, newTransferKey, parseTransferCode, qrDetector } from "@/lib/up/backup/transfer";
+import { captureProblem } from "@/lib/up/media/capture-errors";
+import { upPlatform } from "@/lib/up/platform";
 import { encodeQr, qrPath } from "@/lib/up/qr";
 import { useSession } from "@/lib/session";
 import { useMessenger } from "./messenger-provider";
@@ -231,9 +233,9 @@ export function SendTransferPanel() {
         }
         await new Promise((r) => setTimeout(r, 250));
       }
-    } catch {
+    } catch (error) {
       stopCamera();
-      setProblem("The camera couldn't be opened. Paste the code instead.");
+      setProblem(`${captureProblem("camera", error, upPlatform())} You can paste the code instead.`);
     }
   };
 

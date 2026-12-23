@@ -388,7 +388,8 @@ export function VoiceButton({
   voice: VoiceNoteRecorder;
   disabled?: boolean;
   onSend: () => void;
-  onError: () => void;
+  /** The microphone could not be used; the error says why (refused, none there, in use). */
+  onError: (error: unknown) => void;
 }) {
   const press = React.useRef<{ at: number; y: number; id: number } | null>(null);
   // The click that ends the press that started a recording is not a press of "send". It can arrive after the

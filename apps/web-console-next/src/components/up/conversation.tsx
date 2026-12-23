@@ -8,10 +8,12 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { tapFeedback } from "@/lib/up/native-shell";
 import { cn } from "@/lib/cn";
 import type { ConversationRecord, StoredMessage } from "@/lib/up/message-store";
+import { captureProblem } from "@/lib/up/media/capture-errors";
 import { hueFor, personName, type Person } from "@/lib/up/people";
+import { upPlatform } from "@/lib/up/platform";
 import { chatPanelPath } from "@/lib/up/routes";
 import { bubbleTime, layoutThread } from "@/lib/up/thread-layout";
-import { MAX_REPLY_EXCERPT_LENGTH, type ReplyQuote } from "@/lib/up/wire";
+import { MAX_REPLY_EXCERPT_LENGTH, MAX_TEXT_LENGTH, type ReplyQuote } from "@/lib/up/wire";
 import { GroupAvatar, PersonAvatar } from "./avatar";
 import { findMentions, type Mentionable } from "@/lib/up/actions/mentions";
 import { mentionablesOf, useMentionPicker } from "./actions/mention-picker";
@@ -26,7 +28,7 @@ import { ChatSearchBar, ChatSearchButton } from "./flow/chat-search";
 import { onJump, takeJump } from "@/lib/up/flow/jump";
 import { FLOW_STRINGS } from "@/lib/up/flow/strings";
 import { useToast } from "@/components/ui/toast";
-import { AttachmentView, ImageLightbox, useAttachmentCache } from "./attachments";
+import { AttachmentView, ImageLightbox, useAttachmentCache, useForgetRemovedAttachments } from "./attachments";
 import { attachmentLabel, cleanMime } from "@/lib/up/attachments";
 import { albumCaptions, collapseAlbums, type AlbumThreadItem } from "@/lib/up/media/albums";
 import type { AttachInput } from "@/lib/up/media/prepare";
@@ -38,6 +40,7 @@ import { VoiceBar, VoiceButton, useVoiceNote } from "./media/voice-recorder";
 import { useContact, useConversations, useMessenger, useTyping } from "./messenger-provider";
 import { Ticks } from "./ticks";
 import { UpMark } from "./up-mark";
+import { BlockedComposerBar, BlockedMessageGate } from "./safety/blocking";
 import { usePeople, useWorkspace } from "./workspace-context";
 
 /**
@@ -194,6 +197,8 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
   const searchButton = conversation ? <ChatSearchButton pressed={searching} onClick={() => setSearching((open) => !open)} /> : null;
   const waiting = !isGroup && (contact?.change?.wasVerified ?? false);
   const leftGroup = Boolean(conversation?.left);
+  // up-safety SF-1: with someone the member blocked, a bar stands where the composer was.
+  const blockedPerson = !isGroup && person && contact?.blocked ? person : null;
   const typingText =
     typingIds.length === 0
       ? null
@@ -261,6 +266,7 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
           )}
         </Thread>
       )}
+      {blockedPerson ? <BlockedComposerBar person={blockedPerson} /> : (
       <Composer
         key={draft.key}
         initialText={draft.initialText}
@@ -277,7 +283,8 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
                   setReplyTo(null);
                   void messenger.sendTyping(conversation.id, "stopped");
                   const extras = findMentions(text, mentionable ?? []);
-                  void messenger.sendText(conversation.id, text, { ...(quote ? { replyTo: quote } : {}), extras }).catch(() => undefined);
+                  // The composer shows what went wrong and gives the text back (HD-10).
+                  return messenger.sendText(conversation.id, text, { ...(quote ? { replyTo: quote } : {}), extras }).then(() => undefined);
                 },
                 onAttach: async (file: AttachInput, caption?: string) => {
                   const quote = replyTo;
@@ -296,6 +303,7 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
               }
             : { disabledReason: openError ? "This chat could not be opened" : "Opening the chat…" })}
       />
+      )}
     </>
   );
 }
@@ -486,6 +494,7 @@ function ThreadView({
   const { messenger } = useMessenger();
   // up-flow FL-4: a window on the history that can be moved to any message.
   const thread = useThreadWindow(conversation.id);
+  useForgetRemovedAttachments(thread.messages);
   const { toast } = useToast();
   /** The message to bring to the middle of the screen once it is rendered. */
   const pendingScroll = React.useRef<string | null>(null);
@@ -723,6 +732,7 @@ function ThreadRow({
   const sender = isGroup && !message.mine ? personFor(message.senderUserId) : null;
   const quoteSender = message.replyTo ? personName(personFor(message.replyTo.senderUserId)) : null;
   return (
+    <BlockedMessageGate senderUserId={isGroup && !message.mine ? message.senderUserId : null}>
     <SelectableRow message={message} className={cn("flex items-end gap-1.5", message.mine ? "justify-end pr-2" : "justify-start pl-2", item.firstOfRun ? "mt-2" : "mt-0.5")}>
       {sender && (
         <span className="w-7 shrink-0" data-testid={item.lastOfRun ? "bubble-avatar" : undefined}>
@@ -743,6 +753,7 @@ function ThreadRow({
         onJumpToMessage={onJumpToMessage}
       />
     </SelectableRow>
+    </BlockedMessageGate>
   );
 }
 
@@ -1028,7 +1039,7 @@ export function Composer({
   onTextChange?: (text: string) => void;
   /** The group's members, for the "@" picker (up-actions AC-6). */
   mentionable?: Mentionable[] | undefined;
-  onSend?: (text: string) => void;
+  onSend?: (text: string) => void | Promise<void>;
   onAttach?: (file: AttachInput, caption?: string) => Promise<void>;
   onTyping?: (action: "started" | "stopped") => void;
   replyTo?: { quote: ReplyQuote; senderName: string } | null;
@@ -1133,7 +1144,21 @@ export function Composer({
   const send = () => {
     const value = text.trim();
     if (!value || !onSend) return;
-    onSend(value);
+    // Too long to send (HD-10): say so and keep the text, instead of dropping it.
+    if (value.length > MAX_TEXT_LENGTH) {
+      setAttachError(
+        `A message can be at most ${MAX_TEXT_LENGTH.toLocaleString("en-US")} characters. This one has ${value.length.toLocaleString("en-US")}.`,
+      );
+      return;
+    }
+    setAttachError(null);
+    void Promise.resolve()
+      .then(() => onSend(value))
+      .catch((error: unknown) => {
+        // Not stored, so not sent: the text goes back in the box unless something new was typed.
+        setAttachError(error instanceof Error && error.message ? error.message : "Couldn't send that message.");
+        setText((current) => (current === "" ? value : current));
+      });
     tapFeedback();
     setText("");
     setPicker(false);
@@ -1304,7 +1329,7 @@ export function Composer({
           voice={voice}
           disabled={sending}
           onSend={() => void finishVoice()}
-          onError={() => setAttachError("Up can't use the microphone. Allow it in the browser's site settings.")}
+          onError={(error) => setAttachError(captureProblem("microphone", error, upPlatform()))}
         />
       )}
       {hasText && !disabled && (

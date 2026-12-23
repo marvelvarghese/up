@@ -35,6 +35,7 @@ import type { NavStyle } from "@/lib/up/platform";
 import { CHAT_FILTERS, personIsNamed, personName, roleLabel, visiblePeople, type ChatFilter, type Person } from "@/lib/up/people";
 import { listTime, unreadLabel, visibleConversations } from "@/lib/up/thread-layout";
 import { chatPath, settingsPath, workspacePath } from "@/lib/up/routes";
+import { BLOCKED_MESSAGE_LABEL } from "@/lib/up/safety/blocks";
 import { MentionMark, actionPreview } from "./actions/message-actions";
 import { GroupAvatar, PersonAvatar } from "./avatar";
 import { InviteDialog } from "./invite-dialog";
@@ -43,6 +44,7 @@ import { NewGroupDialog } from "./new-group-dialog";
 import { Ticks } from "./ticks";
 import { NewChatDialog } from "./new-chat-dialog";
 import { WorkspacesDialog } from "./workspaces-dialog";
+import { useIsBlocked } from "./safety/blocking";
 import { usePeople, useWorkspace } from "./workspace-context";
 import { mergeChatRows } from "@/lib/up/bot-chat-rows";
 import { BotChatRow, BotChatsSection, useBotChatRows } from "./bot-chat-list";
@@ -71,7 +73,7 @@ export function ChatListPane({ activeChatId, activeBot = null }: { activeChatId:
   const router = useRouter();
   const people = usePeople(org.id);
   const conversations = useConversations();
-  const { messenger, connection, reconnect, failed, mesh } = useMessenger();
+  const { messenger, connection, reconnect, failed, notSaved, mesh } = useMessenger();
   const [query, setQuery] = React.useState("");
   const [filter, setFilter] = React.useState<ChatFilter>("all");
   const [showArchived, setShowArchived] = React.useState(false);
@@ -236,6 +238,14 @@ export function ChatListPane({ activeChatId, activeBot = null }: { activeChatId:
       {failed && (
         <div className="mx-3 mb-2 rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive" data-testid="messages-unavailable" role="alert">
           Your messages could not be opened in this browser: {failed}
+        </div>
+      )}
+      {notSaved && !failed && (
+        <div className="mx-3 mb-2 flex items-center gap-2 rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive" data-testid="messages-not-saved" role="alert">
+          <span className="flex-1">New messages can&apos;t be saved on this device right now. They are not lost: they arrive once it can.</span>
+          <Button size="sm" variant="outline" className="h-7" onClick={() => window.location.reload()}>
+            Reload
+          </Button>
         </div>
       )}
 
@@ -510,9 +520,11 @@ export function ConversationRow({
   const pointer = React.useRef("mouse");
   const title = isGroup ? (conversation.groupName || "Group") : person ? personName(person) : "Chat";
   const lastText = last ? (actionPreview(last) ?? last.preview) : "";
+  // up-safety SF-1: a group's last message from someone the member blocked is not previewed.
+  const lastBlocked = useIsBlocked(isGroup && last && !last.mine ? (last.senderUserId ?? null) : null);
   // What is typed and not sent shows in place of the last message, except in the chat that is open (FL-3).
   const draft = !active && hasDraft(conversation) ? draftPreview(conversation) : null;
-  const preview = draft ?? (last ? (senderName ? `${senderName}: ${lastText}` : lastText) : "");
+  const preview = draft ?? (last ? (lastBlocked ? BLOCKED_MESSAGE_LABEL : senderName ? `${senderName}: ${lastText}` : lastText) : "");
   const row = (
     <div
       className="relative flex min-w-0 flex-1 items-center"

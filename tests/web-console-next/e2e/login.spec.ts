@@ -10,7 +10,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test, type BrowserContext, type Page, type Route } from "@playwright/test";
 import { MockApi, ORG_ID, type MockOptions } from "./mock-api";
-import { isCancelledByNavigation, isScreenshotNoise, screenshot } from "./engine-noise";
+import { isCancelledModuleLoad, isCancelledByNavigation, isScreenshotNoise, screenshot } from "./engine-noise";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SHOTS = path.join(here, ".screenshots", "login");
@@ -145,7 +145,7 @@ function watch(page: Page): string[] {
   });
   page.on("console", (message) => {
     if (message.type() !== "error") return;
-    if (isScreenshotNoise(page, message.text())) return;
+    if (isScreenshotNoise(page, message.text()) || isCancelledModuleLoad(message.text())) return;
     const url = message.location().url;
     // Expected failed fetches: a wrong code (401) and routes the mock leaves at 404.
     if (/\/v1\/(auth\/login\/complete|auth\/phone\/verify|invitations\/mine|organizations\/[^/]+\/directory)$/.test(url)) return;
