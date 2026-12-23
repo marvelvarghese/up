@@ -74,6 +74,8 @@ test("direct chat: a text and a photo are deleted for everyone; the reply's quot
   await asha.page.getByTestId("composer-input").fill("Wrong harbour");
   await asha.page.getByTestId("attach-input").setInputFiles({ name: "harbour.png", mimeType: "image/png", buffer: PNG });
   await expect(bubble(ben.page, "Wrong harbour")).toBeVisible({ timeout: 20_000 });
+  // Ben's browser has the whole photo before it is taken back (a download cut short by the delete would log a 404).
+  await expect(ben.page.getByTestId("bubble-image")).toHaveAttribute("data-loaded", "full", { timeout: 20_000 });
   expect(network.attachments.size).toBe(1);
   // It is the last message: the list previews it, then says it was deleted.
   await deleteForEveryone(asha.page, ownBubble(asha.page, "Wrong harbour"));

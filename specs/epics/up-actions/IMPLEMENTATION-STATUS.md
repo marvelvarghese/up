@@ -132,7 +132,19 @@ uploader deleting the blob when an admin deleted).
 photo, reply quote, reactions, preview, the server's attachment store,
 reload; three browsers: a group, admin and member).
 
-**After AC-1's merge.** Recorded below under "Live checks".
+**After AC-1's merge.** See "Live checks" at the end of this file.
 
 **Not verified.** A real phone. Stage with signed-in accounts. An old client
 receiving a `delete`. `orun validate` / `orun plan` (no CLI here).
+
+## Live checks
+
+What was looked at on the deployed environments after each merge, without
+signing in (only the two stage test accounts exist, and these sessions do
+not use them).
+
+| After | Run on `main` | Stage | Prod |
+|---|---|---|---|
+| AC-1 (#73, `57da03f`) | all 13 checks green, no re-run needed (plan; dev, stage and prod lanes; the tests lane; five browser engines; Android and iOS builds) | `/up-build.json` names commit `57da03f`; the app and the API's `/health` answer 200; the workspace bundle it serves contains the edit dialog ("Edit message", `menu-edit`) | `/up-build.json` names commit `57da03f` |
+
+Not checked live: an edit between two signed-in accounts.

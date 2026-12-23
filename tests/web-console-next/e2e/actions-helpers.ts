@@ -71,11 +71,23 @@ export const bubble = (page: Page, text: string): Locator => page.getByTestId("b
 export const ownBubble = (page: Page, text: string): Locator => page.locator('[data-testid="bubble"][data-mine="true"]').filter({ hasText: text });
 export const row = (page: Page, name: string): Locator => page.getByTestId("chat-row").filter({ hasText: name });
 
-/** Open a bubble's menu (the chevron that shows on hover; a long press on a phone opens the same menu). */
+/**
+ * Open a bubble's menu (the chevron that shows on hover; a long press on a
+ * phone opens the same menu). A menu that was just used may still be closing:
+ * wait for it to go, and press the chevron only while no menu is open, so a
+ * press is never the one that closes it again.
+ */
 export async function openMenu(page: Page, target: string | Locator): Promise<void> {
   const which = typeof target === "string" ? bubble(page, target) : target;
-  await which.hover();
-  await which.getByTestId("bubble-menu").click();
+  const menu = page.getByRole("menu");
+  await expect(menu).toHaveCount(0);
+  await expect(async () => {
+    if (!(await menu.isVisible())) {
+      await which.hover();
+      await which.getByTestId("bubble-menu").click();
+    }
+    await expect(menu).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
 }
 
 /** No message text may be readable in anything the server was sent. */
