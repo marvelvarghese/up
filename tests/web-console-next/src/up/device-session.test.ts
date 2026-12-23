@@ -162,6 +162,72 @@ describe("a registered browser", () => {
   });
 });
 
+describe("a registered browser with no network (up-flow FL-6)", () => {
+  async function offline() {
+    const w = world();
+    const first = w.session();
+    await first.start();
+    const before = await settled(first);
+    await first.dispose();
+    w.server.failNext.listDevices = new ApiError(0, "network_error", "Failed to fetch");
+    const session = w.session();
+    await session.start();
+    return { w, session, before, state: await settled(session) };
+  }
+
+  it("opens as the device it already is, registering nothing", async () => {
+    const { w, before, state } = await offline();
+    expect(state.status).toBe("ready");
+    expect(state.status === "ready" && before.status === "ready" && state.device.deviceId === before.device.deviceId).toBe(true);
+    expect(w.server.registrations).toHaveLength(1);
+  });
+
+  it("back online, the server is asked: still a device, nothing changes", async () => {
+    const { session } = await offline();
+    await session.confirm();
+    expect(session.state.status).toBe("ready");
+  });
+
+  it("back online, a device revoked meanwhile is told so", async () => {
+    const { w, session } = await offline();
+    w.server.devices[0]!.revokedAt = w.server.now;
+    await session.confirm();
+    expect(session.state.status).toBe("revoked");
+  });
+
+  it("asked while still unreachable: stays open, and is asked again the next time", async () => {
+    const { w, session } = await offline();
+    w.server.failNext.listDevices = new ApiError(0, "network_error", "Failed to fetch");
+    await session.confirm();
+    expect(session.state.status).toBe("ready");
+    w.server.devices[0]!.revokedAt = w.server.now;
+    await session.confirm();
+    expect(session.state.status).toBe("revoked");
+  });
+
+  it("a session that opened with the server's word asks nothing more", async () => {
+    const w = world();
+    const session = w.session();
+    await session.start();
+    await settled(session);
+    w.server.devices[0]!.revokedAt = w.server.now;
+    await session.confirm();
+    expect(session.state.status).toBe("ready");
+  });
+
+  it("a refusal from the server is still a failure, not an offline start", async () => {
+    const w = world();
+    const first = w.session();
+    await first.start();
+    await settled(first);
+    await first.dispose();
+    w.server.failNext.listDevices = new ApiError(503, "internal_error", "Service unavailable");
+    const session = w.session();
+    await session.start();
+    expect((await settled(session)).status).toBe("error");
+  });
+});
+
 describe("a member who already has a device elsewhere", () => {
   it("is told before any key is generated, and nothing is registered", async () => {
     const w = world();

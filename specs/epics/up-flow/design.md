@@ -234,42 +234,95 @@ Mute travels differently (§2), because the server has to act on it.
 
 The page's HTML is rendered per request with a CSP nonce and `no-store`
 (HD-1), and "Check this build" hashes what the page loaded against
-`/up-build.json`. The offline shell keeps both true:
+`/up-build.json`. Opening offline keeps both true. As built:
 
-- **Static files** (`/_next/static/**`, the icons, the manifest, the crypto
-  module's `.wasm`): cache-first, from a cache named after the build's digest.
-  The worker fills it from the list in `/up-build.json` and checks each file's
-  SHA-256 against the list before keeping it, so the cache holds exactly the
-  build CI hashed, and "Check this build" gives the same answer offline as
-  online. A new build has a new digest: a new cache is filled and the old one
-  deleted on `activate`.
-- **Pages**: network-first, always. A page that came from the network is
-  never changed by the worker. When the network fails, the worker answers a
-  navigation with the copy it kept of the last successful response for the
-  app shell, headers included: the stored CSP names the nonce the stored
-  inline scripts carry, so the policy holds as it was served and nothing is
-  loosened (no `'unsafe-inline'`, no worker-written HTML). Only the app's own
-  shell routes are kept (`/`, `/w/**`), never `/login` with a code in it and
-  never anything with a query string.
-- **Never cached:** anything from the API edge (another origin; the worker
-  ignores cross-origin requests entirely), `/up-build.json` itself (always
-  fetched, so a stale list cannot vouch for a stale build), and any response
-  that is not `200`.
-- **The app, offline:** the device session, the message store and the crypto
-  state are already on the device; the messenger starts with no socket, shows
-  "Offline (messages wait)", and the outbox keeps what is typed until the
-  socket returns.
-- `sw.js` stays one hand-written file with no build step, served with
-  `no-cache`, and still shows the content-free push notification.
-- Tests: `csp.spec.ts` and the build-check tests unchanged and passing; a
-  new e2e test loads the app, goes offline, reloads and reads a chat
-  (Chromium and Firefox; the WebKit projects run with service workers
-  blocked, for the reason in `playwright.config.ts`). The native apps do not
-  register the worker for pages (their bundle is on the device) and are
-  checked not to regress.
+**The service worker (`public/sw.js`)** keeps two things and nothing else.
 
-FL-6 reads how the mobile bundle is served before building, and records any
-change to this section.
+- **The build's static files** (`/_next/static/**`, which includes the crypto
+  worker and its `.wasm`; `/icons/**`; the manifest): cache-first, in a cache
+  named after the build. On install the worker reads `/up-build.json`,
+  checks the list against its own digest, fetches each static file and keeps
+  it only if its SHA-256 is the one the list publishes. The cache therefore
+  holds exactly the build CI hashed, and "Check this build" reads the same
+  bytes offline as online. A static file the list did not name is kept the
+  first time the page asks for it.
+- **One copy of the app's page per workspace**: the page at
+  `/w/{workspace}`, as the server sent it, headers included. Navigations are
+  network-first, always, and a page from the network is never changed. Only
+  when the network fails does the worker answer, with that copy, for any
+  address under the workspace; the entry address `/` is redirected to the
+  workspace last kept. The stored `Content-Security-Policy` header names the
+  nonce the stored inline scripts carry, so the policy holds exactly as it
+  was served: no `'unsafe-inline'`, no HTML written by the worker. A chat's
+  address is never a cache key and never in a kept body, so no member id is
+  written outside the sealed stores. An address with a query, a redirect's
+  landing, an error and `/login` are never kept.
+- **A new build is a new worker.** `scripts/build-hashes.mjs` stamps the
+  worker's `BUILD` constant with a hash of every other served file's hash
+  (and then publishes the stamped worker's own hash in the list). The browser
+  sees a changed `sw.js` (served `no-cache`), installs it, it fills a new
+  cache, and on `activate` deletes the caches of every other build.
+- **Never touched:** anything from another origin (the API edge is another
+  origin; the worker does not even look at those requests), anything that is
+  not a GET, `/up-build.json` (always the network, so a stale list cannot
+  vouch for a stale build), the pages' data requests (`?_rsc=`), `/sw.js`.
+- **The native apps** carry the same file in their bundle. It does nothing
+  there: at `capacitor://localhost` and `https://localhost` the worker
+  installs no cache and answers no request. Their router, links and offline
+  behaviour (up-mesh) are unchanged.
+- **The panic wipe** (MS-11) empties Cache Storage, and must leave it empty:
+  before it runs, the page tells the worker to drop its caches and keep
+  nothing more (`up-forget`), and unregisters it. The sign-in page that
+  follows loads with no worker.
+- One hand-written file, no build step, no imports; the content-free push
+  notification is as it was.
+
+**The page**, so that the copy of one address can show any address.
+
+- The shell takes its two panes from the address (`usePathname` →
+  `pathSegments`) instead of the router's rendered tree.
+- With no network (`navigator.onLine` false) a plain click on a link inside
+  the workspace changes the address in place (`history.pushState`, which
+  Next's router follows); the router would otherwise ask the server for the
+  next page's data. Online, links are untouched.
+- The visit that installs the worker loaded before the worker was in charge,
+  so the page tells it where it is (`up-keep-page`: the worker reads only the
+  workspace from it and fetches that page itself). In a build with no
+  published list (a local one) it also names the static files it loaded.
+
+**Starting with nothing but the device.**
+
+- Three answers the app needs before anything is on screen are kept in the
+  browser's local storage each time the server gives them, and used when the
+  server cannot be reached: the member's profile, their workspaces, and each
+  workspace's people (`lib/up/flow/remembered.ts`). They sit beside the
+  session token, which can fetch all three; they are removed with it on
+  sign-out, and the panic wipe clears local storage. A refusal from the
+  server (signed out, no longer a member) is never overruled by them.
+- A browser that already is a device opens as that device when the server
+  cannot be reached (it has its record and keys), and asks the server whether
+  it still is one when the network returns; if not, it says it was revoked,
+  as it would have at start.
+- Messages, drafts and keys were already on the device (the sealed stores);
+  the outbox keeps what is written until the socket returns.
+
+**Departure from the README's decision 3** ("caches only the app's own
+static files; it never caches API answers"): the worker's caches hold only
+the app's files and page, as decided. The three remembered answers above are
+API answers kept on the device, outside the worker; without them the app
+cannot show whose chats these are. They are limited to what the session
+token beside them already gives.
+
+**Tests.** `flow-offline.test.ts` runs the real `sw.js` against a made-up
+browser (install, hash checks, cache-first, page copy and its headers, what
+is never touched, the native origins, build replacement), the build stamp,
+the address rules and the remembered answers; `device-session.test.ts` covers
+opening as a device offline. `offline.spec.ts` loads the app, cuts the
+network, reloads at a chat's address, reads the chat, goes to the entry
+address, opens the chat from the list, writes a message and sees it sent when
+the network returns (Chromium, Firefox, Android Chrome; the WebKit projects
+run with service workers blocked, for the reason in `playwright.config.ts`).
+`csp.spec.ts` and the build-check tests are unchanged.
 
 ## 7. Badges and sounds (FL-7)
 
