@@ -155,6 +155,12 @@ export interface OutboxRecord {
    * entry stays until the server takes it too, for the devices not nearby.
    */
   meshCarried?: boolean;
+  /**
+   * The payload's attachment is not on the server yet (up-media MD-1): its
+   * ciphertext waits under `localId` in the pending uploads, and the payload
+   * carries that id until the upload gives the server's (`id`).
+   */
+  upload?: { localId: string; id?: string };
 }
 
 /**

@@ -37,6 +37,10 @@ export class FakeUpNetwork {
   readonly attachmentFetches: string[] = [];
   /** While set, attachment downloads wait for it: a test can look at the preview first. */
   attachmentGate: Promise<void> | null = null;
+  /** While true, uploads fail as they do with no connection (up-media MD-1). */
+  uploadsDown = false;
+  /** Upload tries refused while `uploadsDown`. */
+  uploadsRefused = 0;
 
   constructor(people: FakePerson[] = [ASHA, BEN, CHIARA]) {
     this.server = new FakeUpServer(people);
@@ -193,6 +197,10 @@ export class FakeUpNetwork {
 
     // Attachments (UP5, UP-20): ciphertext in, ciphertext out, uploader-only delete.
     if (rest === "/attachments" && request.method() === "POST") {
+      if (this.uploadsDown) {
+        this.uploadsRefused++;
+        return route.abort("internetdisconnected");
+      }
       const bytes = request.postDataBuffer() ?? Buffer.alloc(0);
       const id = `att_${(this.attachments.size + 1).toString(16).padStart(32, "0")}`;
       this.attachments.set(id, { bytes: new Uint8Array(bytes), uploader: person.userId });
