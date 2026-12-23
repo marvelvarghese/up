@@ -23,7 +23,7 @@ h2 { font-size: 17px; margin: 28px 0 6px; }
 .bar { display: flex; gap: 12px; align-items: center; padding: 10px 16px; background: var(--card); border-bottom: 1px solid var(--line); }
 .brand { font-weight: 650; color: var(--text); text-decoration: none; }
 .env { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; background: var(--accent-soft); color: var(--accent); padding: 1px 6px; border-radius: 4px; }
-.bar .link { margin-left: auto; }
+.bar .link { margin-inline-start: auto; }
 .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
 .grow { flex: 1; min-width: 0; }
 .muted { color: var(--muted); }
@@ -66,3 +66,6 @@ select { font: inherit; color: inherit; background: var(--card); border: 1px sol
 .bubble.mine { background: var(--accent-soft); align-self: flex-end; }
 .toollist { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 4px; font-size: 14px; }
 .warn { font-size: 11px; color: #92400e; background: #fef3c7; padding: 1px 5px; border-radius: 4px; }
+/* Right to left (up-reach RC-3): an address, a token and a code keep their own order. */
+[dir="rtl"] code { direction: ltr; unicode-bidi: isolate; }
+[dir="rtl"] :is(input[type="tel"], input[type="url"]) { direction: ltr; text-align: right; }

@@ -1,5 +1,6 @@
 "use client";
 
+import { useLanguage } from "@/lib/i18n/react";
 import { t } from "@/lib/i18n";
 import * as React from "react";
 import { useRouter } from "next/navigation";
@@ -16,6 +17,7 @@ import { Landing } from "@/components/legal/landing";
  * extra entry).
  */
 export default function HomePage() {
+  useLanguage();
   const router = useRouter();
   const [visitor, setVisitor] = React.useState(false);
   React.useEffect(() => {

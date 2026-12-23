@@ -38,7 +38,7 @@ export function Landing() {
           <span className="text-[15px] font-semibold tracking-wide">{t("landing.up")}</span>
           <Link
             href="/login"
-            className="ml-auto rounded-full bg-white/15 px-4 py-1.5 text-sm font-medium hover:bg-white/25"
+            className="ms-auto rounded-full bg-white/15 px-4 py-1.5 text-sm font-medium hover:bg-white/25"
             data-testid="landing-sign-in"
           >
             {t("landing.signIn")}

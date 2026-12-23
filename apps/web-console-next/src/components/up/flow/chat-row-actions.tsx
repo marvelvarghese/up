@@ -1,5 +1,6 @@
 "use client";
 
+import { rightToLeft } from "@/lib/i18n";
 import * as React from "react";
 import { Archive, ArchiveRestore, Bell, BellOff, Mail, MailOpen, Pin, PinOff, Trash2, type LucideIcon } from "lucide-react";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -79,7 +80,7 @@ export function useChatActionHost(options: {
       <Sheet open={sheetConversation !== null} onOpenChange={(open) => !open && setSheetFor(null)}>
         {sheetConversation && (
           <SheetContent side="bottom" className="gap-1 rounded-t-2xl px-2 pb-[calc(env(safe-area-inset-bottom)+0.5rem)] pt-3" data-testid="chat-actions-sheet">
-            <SheetTitle className="truncate px-3 pr-12 text-base" data-testid="chat-actions-title">
+            <SheetTitle className="truncate px-3 pe-12 text-base" data-testid="chat-actions-title">
               {options.nameOf(sheetConversation)}
             </SheetTitle>
             <SheetDescription className="sr-only">{FLOW_STRINGS.chatOptionsFor(options.nameOf(sheetConversation))}</SheetDescription>
@@ -96,7 +97,7 @@ export function useChatActionHost(options: {
                         act(sheetConversation, action.id);
                       }}
                       className={cn(
-                        "flex min-h-12 w-full items-center gap-4 rounded-xl px-3 text-left text-[16px] outline-none hover:bg-up-row focus-visible:bg-up-row",
+                        "flex min-h-12 w-full items-center gap-4 rounded-xl px-3 text-start text-[16px] outline-none hover:bg-up-row focus-visible:bg-up-row",
                         action.destructive && "text-destructive",
                       )}
                     >
@@ -127,7 +128,7 @@ export function useChatActionHost(options: {
                       setMuteFor(null);
                       void messenger?.setMutedUntil(muteConversation.id, muteUntil(choice.id, Date.now()));
                     }}
-                    className="flex min-h-12 w-full items-center rounded-xl px-3 text-left text-[16px] outline-none hover:bg-up-row focus-visible:bg-up-row wide:text-sm"
+                    className="flex min-h-12 w-full items-center rounded-xl px-3 text-start text-[16px] outline-none hover:bg-up-row focus-visible:bg-up-row wide:text-sm"
                   >
                     {choice.label}
                   </button>
@@ -209,7 +210,7 @@ export function ChatActionsSection({
             data-active={action.active ? "true" : "false"}
             onClick={() => actions.act(conversation, action.id)}
             className={cn(
-              "flex min-h-12 w-full items-center gap-4 px-5 py-3 text-left text-sm font-medium outline-none hover:bg-up-row focus-visible:bg-up-row",
+              "flex min-h-12 w-full items-center gap-4 px-5 py-3 text-start text-sm font-medium outline-none hover:bg-up-row focus-visible:bg-up-row",
               index > 0 && "border-t",
               action.destructive && "text-destructive",
             )}
@@ -283,7 +284,7 @@ export function SwipeableChatRow({
     <div className="group relative overflow-hidden rounded-xl" data-testid="chat-row-swipe" data-swipe-style={style} data-revealed={revealed ?? "none"}>
       {shown && (
         <div
-          className={cn("absolute inset-y-0 flex", shown === "leading" ? "left-0 justify-start" : "right-0 justify-end", style === "android" && "w-full")}
+          className={cn("absolute inset-y-0 flex", shown === "leading" ? "start-0 justify-start" : "end-0 justify-end", style === "android" && "w-full")}
           data-testid={`chat-swipe-${shown}`}
         >
           {sides[shown].map((id) => {
@@ -327,7 +328,7 @@ export function SwipeableChatRow({
           "relative flex touch-pan-y select-none items-center bg-up-pane [-webkit-touch-callout:none]",
           !dragging && "transition-transform duration-200 ease-out",
         )}
-        style={offset !== 0 ? { transform: `translateX(${offset}px)` } : undefined}
+        style={offset !== 0 ? { transform: `translateX(${rightToLeft() ? -offset : offset}px)` } : undefined}
         data-testid="chat-row-surface"
         {...gestures.handlers}
       >

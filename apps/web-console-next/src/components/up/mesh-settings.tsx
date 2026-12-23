@@ -180,7 +180,7 @@ function MeshOnThisPhone({ control }: { control: MeshControl }) {
               {names.map((name) => (
                 <li key={name} className="flex items-center gap-2 text-sm">
                   <span className="h-2 w-2 shrink-0 rounded-full bg-up-mesh" aria-hidden />
-                  <span className="min-w-0 truncate">{name}</span>
+                  <span dir="auto" className="up-line min-w-0 truncate">{name}</span>
                 </li>
               ))}
               {unnamed > 0 && (
@@ -208,7 +208,7 @@ function MeshOnThisPhone({ control }: { control: MeshControl }) {
                 data-testid={`mesh-mode-${choice.id}`}
                 onClick={() => void change({ mode: choice.id })}
                 className={cn(
-                  "flex min-h-14 w-full items-center gap-3 px-4 py-2.5 text-left outline-none transition-colors focus-visible:bg-up-accent-soft",
+                  "flex min-h-14 w-full items-center gap-3 px-4 py-2.5 text-start outline-none transition-colors focus-visible:bg-up-accent-soft",
                   index > 0 && "border-t border-foreground/[0.08]",
                   !selected && "hover:bg-up-row",
                 )}
@@ -258,7 +258,7 @@ function MeshOnThisPhone({ control }: { control: MeshControl }) {
         />
         <div className="border-t border-foreground/[0.08] px-4 py-3">
           <Button variant="outline" size="sm" onClick={() => void openSystemSettings()} data-testid="mesh-open-system-settings">
-            <ExternalLink className="mr-1.5 h-3.5 w-3.5" />
+            <ExternalLink className="me-1.5 h-3.5 w-3.5" />
             {t("mesh.openTheSystemsSettingsForUp")}
           </Button>
         </div>
@@ -274,7 +274,7 @@ function MeshOnThisPhone({ control }: { control: MeshControl }) {
             {t("mesh.upRefreshesBothByItselfWhile")}
           </p>
           <Button size="sm" variant="outline" onClick={() => void refresh()} disabled={refreshing} data-testid="mesh-refresh">
-            {refreshing ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="mr-1.5 h-3.5 w-3.5" />}
+            {refreshing ? <Loader2 className="me-1.5 h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="me-1.5 h-3.5 w-3.5" />}
             {refreshing ? t("mesh.refreshing") : t("mesh.refreshNow")}
           </Button>
         </div>
@@ -399,7 +399,7 @@ function SwitchRow({
           onCheckedChange={onChange}
           disabled={disabled === true}
           aria-labelledby={`${id}-label`}
-          className={cn("h-6 w-11 [&>span]:h-5 [&>span]:w-5", checked && "bg-up-mesh [&>span]:translate-x-5")}
+          className={cn("h-6 w-11 [&>span]:h-5 [&>span]:w-5", checked && "bg-up-mesh [&>span]:translate-x-5 rtl:[&>span]:-translate-x-5")}
           data-testid={id}
         />
       </span>

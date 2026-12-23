@@ -95,7 +95,7 @@ function InfoRow({ row, person, readsOn }: { row: RecipientRow; person: Person; 
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-medium">
           {personName(person)}
-          {row.left && <span className="ml-1.5 text-xs font-normal text-muted-foreground">{t("messageInfo.leftTheGroup")}</span>}
+          {row.left && <span className="ms-1.5 text-xs font-normal text-muted-foreground">{t("messageInfo.leftTheGroup")}</span>}
         </p>
         <p className="flex items-center gap-1 text-xs text-muted-foreground" data-testid="message-info-delivered" data-state={delivered ? "yes" : "no"}>
           {delivered ? <CheckCheck className="h-3.5 w-3.5" aria-hidden /> : <Check className="h-3.5 w-3.5" aria-hidden />}

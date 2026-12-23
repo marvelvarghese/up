@@ -73,12 +73,12 @@ export function LinkPreviewCard({ preview, body, className }: { preview: LinkPre
       {...OUT}
       data-testid="link-preview"
       className={cn(
-        "mb-1.5 flex w-[min(300px,68vw)] max-w-full flex-col overflow-hidden rounded-lg bg-black/5 text-left outline-none hover:bg-black/10 focus-visible:ring-2 focus-visible:ring-ring dark:bg-white/10 dark:hover:bg-white/15",
+        "mb-1.5 flex w-[min(300px,68vw)] max-w-full flex-col overflow-hidden rounded-lg bg-black/5 text-start outline-none hover:bg-black/10 focus-visible:ring-2 focus-visible:ring-ring dark:bg-white/10 dark:hover:bg-white/15",
         className,
       )}
     >
       {image && <img src={image} alt="" className="max-h-40 w-full object-cover" data-testid="link-preview-image" />}
-      <span className="flex flex-col gap-0.5 border-l-2 border-up-accent px-2.5 py-2">
+      <span className="flex flex-col gap-0.5 border-s-2 border-up-accent px-2.5 py-2">
         <span className="line-clamp-2 text-sm font-semibold leading-snug" data-testid="link-preview-title">
           {preview.title}
         </span>

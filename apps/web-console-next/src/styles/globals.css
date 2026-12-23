@@ -164,3 +164,33 @@
 body[data-up-locked="true"] > :not([data-up-lock-screen]) {
   visibility: hidden !important;
 }
+
+/*
+ * Right to left (up-reach RC-3). Layout uses the logical utilities (ms-, pe-,
+ * start-, text-start), so it mirrors by itself. An icon that points along the
+ * line of reading turns round; one that does not (a clock, a tick, play, which
+ * runs the same way everywhere) stays.
+ */
+[dir="rtl"]
+  :is(
+    .lucide-arrow-left,
+    .lucide-arrow-right,
+    .lucide-chevron-left,
+    .lucide-chevron-right,
+    .lucide-forward,
+    .lucide-log-out,
+    .lucide-reply,
+    .lucide-send,
+    .lucide-send-horizontal
+  ) {
+  scale: -1 1;
+}
+
+/* A line of someone's own words (a name, a preview) with dir="auto": it reads
+   in its own direction, and still sits where the layout starts. */
+[dir="ltr"] .up-line {
+  text-align: left;
+}
+[dir="rtl"] .up-line {
+  text-align: right;
+}

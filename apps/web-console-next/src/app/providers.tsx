@@ -1,5 +1,6 @@
 "use client";
 
+import { LanguageProvider } from "@/lib/i18n/react";
 import * as React from "react";
 import { ThemeProvider as NextThemesProvider } from "next-themes";
 import { setNonce } from "get-nonce";
@@ -72,7 +73,9 @@ export function Providers({ config, nonce, children }: { config: AppConfig; nonc
               {/* The baseline console's command palette is not mounted: it
                   navigated to projects, API keys and the rest, which the
                   messenger no longer offers (up-messenger UP2). */}
-              <TooltipProvider delayDuration={200}>{children}</TooltipProvider>
+              <LanguageProvider>
+                <TooltipProvider delayDuration={200}>{children}</TooltipProvider>
+              </LanguageProvider>
             </ToastProvider>
           </SessionProvider>
         </QueryClientCtx.Provider>

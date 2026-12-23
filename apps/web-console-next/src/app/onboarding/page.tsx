@@ -1,5 +1,6 @@
 "use client";
 
+import { useLanguage } from "@/lib/i18n/react";
 import { t } from "@/lib/i18n";
 import * as React from "react";
 import { useRouter } from "next/navigation";
@@ -30,6 +31,7 @@ import { defaultOrgDestination, readLastOrgSlug, writeLastOrgSlug } from "@/lib/
  * to it.)
  */
 export default function OnboardingPage() {
+  useLanguage();
   const ready = useRequireAuth();
   const router = useRouter();
   const qc = useQueryClient();
@@ -92,7 +94,7 @@ export default function OnboardingPage() {
               setToken(null);
               router.replace("/login");
             }}
-            className="-mr-2 inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-up-accent"
+            className="-me-2 inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-up-accent"
           >
             <LogOut className="h-4 w-4" aria-hidden />
             {t("common.signOut")}

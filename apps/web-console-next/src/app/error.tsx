@@ -1,5 +1,6 @@
 "use client";
 
+import { useLanguage } from "@/lib/i18n/react";
 import { t } from "@/lib/i18n";
 import * as React from "react";
 import { useRouter } from "next/navigation";
@@ -17,6 +18,7 @@ export default function RootError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  useLanguage();
   const router = useRouter();
   React.useEffect(() => {
     console.error("Root error boundary:", error);

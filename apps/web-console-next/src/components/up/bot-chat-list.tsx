@@ -166,7 +166,8 @@ export function BotChatRow({ chat, active, now, swipeStyle }: { chat: BotChatSum
             </span>
             <span className="mt-0.5 flex items-center gap-1.5">
               <span
-                className={cn("min-w-0 flex-1 truncate text-[14px] leading-5 text-muted-foreground wide:text-[13px]", unread > 0 && "font-medium text-foreground")}
+                dir="auto"
+                className={cn("up-line min-w-0 flex-1 truncate text-[14px] leading-5 text-muted-foreground wide:text-[13px]", unread > 0 && "font-medium text-foreground")}
                 data-testid="bot-chat-row-preview"
               >
                 {chat.lastText || `@${bot.username}`}
@@ -195,7 +196,7 @@ export function BotChatRow({ chat, active, now, swipeStyle }: { chat: BotChatSum
               type="button"
               aria-label={FLOW_STRINGS.chatOptionsFor(bot.displayName)}
               data-testid="bot-chat-row-menu"
-              className="pointer-events-none absolute right-1.5 top-1/2 grid h-7 w-7 -translate-y-1/2 place-items-center rounded-full bg-up-pane/90 text-muted-foreground opacity-0 shadow-sm outline-none transition-opacity hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)_and_(pointer:fine)]:pointer-events-auto [@media(hover:hover)_and_(pointer:fine)]:group-hover:opacity-100 [@media(hover:hover)_and_(pointer:fine)]:data-[state=open]:opacity-100"
+              className="pointer-events-none absolute end-1.5 top-1/2 grid h-7 w-7 -translate-y-1/2 place-items-center rounded-full bg-up-pane/90 text-muted-foreground opacity-0 shadow-sm outline-none transition-opacity hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)_and_(pointer:fine)]:pointer-events-auto [@media(hover:hover)_and_(pointer:fine)]:group-hover:opacity-100 [@media(hover:hover)_and_(pointer:fine)]:data-[state=open]:opacity-100"
             >
               <ChevronDown className="h-4 w-4" />
             </button>
@@ -220,7 +221,7 @@ export function BotChatRow({ chat, active, now, swipeStyle }: { chat: BotChatSum
                       setChoosingMute(false);
                       send({ mutedUntil: muteUntil(choice.id, Date.now()) });
                     }}
-                    className="flex min-h-12 w-full items-center rounded-xl px-3 text-left text-[16px] outline-none hover:bg-up-row focus-visible:bg-up-row wide:text-sm"
+                    className="flex min-h-12 w-full items-center rounded-xl px-3 text-start text-[16px] outline-none hover:bg-up-row focus-visible:bg-up-row wide:text-sm"
                   >
                     {choice.label}
                   </button>
@@ -251,7 +252,7 @@ function BotSearchRow({ bot }: { bot: PublicBot }) {
         href={botChatPath(org.slug, bot.username)}
         data-testid="bot-search-row"
         data-bot={bot.username}
-        className="flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left outline-none hover:bg-up-row focus-visible:ring-2 focus-visible:ring-ring"
+        className="flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-start outline-none hover:bg-up-row focus-visible:ring-2 focus-visible:ring-ring"
       >
         <BotAvatar bot={bot} />
         <span className="min-w-0 flex-1">
@@ -259,7 +260,7 @@ function BotSearchRow({ bot }: { bot: PublicBot }) {
             {bot.displayName}
             <BotBadge />
           </span>
-          <span className="block truncate text-[13px] text-muted-foreground">{bot.about || `@${bot.username}`}</span>
+          <span dir="auto" className="up-line block truncate text-[13px] text-muted-foreground">{bot.about || `@${bot.username}`}</span>
         </span>
       </Link>
     </li>

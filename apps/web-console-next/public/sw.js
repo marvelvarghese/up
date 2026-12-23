@@ -22,6 +22,9 @@
 //      Its Content-Security-Policy header names the nonce its inline scripts
 //      carry, so the policy holds exactly as it was served.
 //
+//   3. In "up-words", written by the page and only read here: the words of the
+//      one notification below, when the app is not in English (up-reach RC-2).
+//
 // Never kept: anything from another origin (the API edge is another origin;
 // this worker does not touch those requests at all), anything that is not a
 // GET, /up-build.json itself, the pages' data requests, and any answer that
@@ -317,6 +320,18 @@ self.addEventListener("message", (event) => {
   }
 });
 
+/** The notification's words, as the page left them in the app's language (src/lib/i18n/worker-words.ts), or English. */
+async function wakeUpWords() {
+  const english = "You may have new messages";
+  try {
+    const kept = await caches.match("/up-words.json", { cacheName: "up-words" });
+    const words = kept ? await kept.json() : null;
+    return words && typeof words.wakeUp === "string" && words.wakeUp ? words.wakeUp : english;
+  } catch {
+    return english;
+  }
+}
+
 self.addEventListener("push", (event) => {
   event.waitUntil(
     (async () => {
@@ -331,7 +346,7 @@ self.addEventListener("push", (event) => {
       }
 
       await self.registration.showNotification("Up", {
-        body: "You may have new messages",
+        body: await wakeUpWords(),
         tag: "up-wakeup",
         renotify: true,
         icon: "/icons/icon-192.png",

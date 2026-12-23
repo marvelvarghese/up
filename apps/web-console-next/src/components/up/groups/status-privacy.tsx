@@ -80,7 +80,7 @@ export function StatusPrivacy({
       data-testid={`status-audience-${value}`}
       onClick={() => setMode(value)}
       className={cn(
-        "flex w-full items-start gap-3 rounded-lg px-3 py-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "flex w-full items-start gap-3 rounded-lg px-3 py-2.5 text-start outline-none focus-visible:ring-2 focus-visible:ring-ring",
         mode === value ? "bg-up-accent-soft" : "hover:bg-up-row",
       )}
     >
@@ -105,7 +105,7 @@ export function StatusPrivacy({
         type="button"
         data-testid="status-privacy"
         onClick={() => setOpen(true)}
-        className="flex w-full items-center gap-3 px-4 py-2 text-left outline-none hover:bg-up-row focus-visible:bg-up-row"
+        className="flex w-full items-center gap-3 px-4 py-2 text-start outline-none hover:bg-up-row focus-visible:bg-up-row"
       >
         <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-up-row text-muted-foreground">
           <Lock className="h-4 w-4" aria-hidden />
@@ -133,13 +133,13 @@ export function StatusPrivacy({
             <>
               <label className="relative block">
                 <span className="sr-only">{S.search}</span>
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+                <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
                 <input
                   type="search"
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
                   placeholder={S.search}
-                  className="h-9 w-full rounded-full border border-transparent bg-up-row pl-9 pr-3 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-up-accent"
+                  className="h-9 w-full rounded-full border border-transparent bg-up-row ps-9 pe-3 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-up-accent"
                 />
               </label>
               <div className="scrollbar-thin -mx-1 max-h-[32dvh] overflow-y-auto" data-testid="status-audience-people">
@@ -154,12 +154,12 @@ export function StatusPrivacy({
                       data-user-id={person.userId}
                       onClick={() => toggle(person.userId)}
                       className={cn(
-                        "flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                        "flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-start outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
                         selected ? "bg-up-accent-soft" : "hover:bg-up-row",
                       )}
                     >
                       <PersonAvatar person={person} size="sm" />
-                      <span className="min-w-0 flex-1 truncate text-sm font-medium">{personName(person)}</span>
+                      <span dir="auto" className="up-line min-w-0 flex-1 truncate text-sm font-medium">{personName(person)}</span>
                       <span
                         className={cn(
                           "grid h-5 w-5 shrink-0 place-items-center rounded-full border",

@@ -1,13 +1,17 @@
+"use client";
+
+import { useLanguage } from "@/lib/i18n/react";
 import { t } from "@/lib/i18n";
 import Link from "next/link";
 import { Compass } from "lucide-react";
 
 /**
  * Designed 404 — every unmatched URL lands here instead of the unbranded
- * Next.js default. Server component (no session hooks): the route may be hit
- * logged-out, and `/` re-routes through the auth guard anyway.
+ * Next.js default. No session hooks: the route may be hit logged-out, and
+ * `/` re-routes through the auth guard anyway.
  */
 export default function NotFound() {
+  useLanguage();
   return (
     <div className="grid min-h-screen place-items-center px-4">
       <div className="w-full max-w-md space-y-5 text-center">

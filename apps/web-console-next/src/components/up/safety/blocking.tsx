@@ -122,7 +122,7 @@ export function BlockPersonSection({ person, children }: { person: Person; child
           setBusy(true);
           void actions.unblock(person).finally(() => setBusy(false));
         }}
-        className={`flex min-h-12 w-full items-center gap-4 px-5 py-3 text-left text-sm font-medium outline-none hover:bg-up-row focus-visible:bg-up-row disabled:opacity-60 ${blocked ? "" : "text-destructive"}`}
+        className={`flex min-h-12 w-full items-center gap-4 px-5 py-3 text-start text-sm font-medium outline-none hover:bg-up-row focus-visible:bg-up-row disabled:opacity-60 ${blocked ? "" : "text-destructive"}`}
       >
         {blocked ? (
           <CircleSlash className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden />
@@ -202,7 +202,7 @@ export function BlockedPeopleList() {
         return (
           <li key={userId} className="flex items-center gap-3 py-2.5" data-testid="blocked-row">
             <PersonAvatar person={person} size="sm" />
-            <span className="min-w-0 flex-1 truncate text-sm font-medium">{name}</span>
+            <span dir="auto" className="up-line min-w-0 flex-1 truncate text-sm font-medium">{name}</span>
             <Button
               size="sm"
               variant="outline"
@@ -233,7 +233,7 @@ export function BlockedMessageGate({ senderUserId, children }: { senderUserId: s
   const [shown, setShown] = React.useState(false);
   if (!blocked || shown) return <>{children}</>;
   return (
-    <li className="mt-2 flex justify-start pl-10" data-testid="blocked-message">
+    <li className="mt-2 flex justify-start ps-10" data-testid="blocked-message">
       <span className="flex items-center gap-2 rounded-lg bg-up-pane px-3 py-1.5 text-xs text-muted-foreground shadow-sm">
         <Ban className="h-3.5 w-3.5 shrink-0" aria-hidden />
         {blockedMessageLabel()}

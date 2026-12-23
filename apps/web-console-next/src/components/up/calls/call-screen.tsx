@@ -273,7 +273,7 @@ export function CallScreen({
             label={S.yourVideo}
             testid="call-local-video"
             mirrored={myVideo.facing === "user"}
-            className="absolute bottom-48 right-4 z-10 h-36 w-24 rounded-xl bg-black object-cover shadow-lg ring-1 ring-white/20 wide:bottom-32 wide:right-6 wide:h-32 wide:w-44"
+            className="absolute bottom-48 end-4 z-10 h-36 w-24 rounded-xl bg-black object-cover shadow-lg ring-1 ring-white/20 wide:bottom-32 wide:end-6 wide:h-32 wide:w-44"
           />
         )}
         <div className={cn("relative z-10 flex flex-col items-center gap-4 text-center", theirVideo && "rounded-xl bg-black/35 px-4 py-2 backdrop-blur-sm")}>

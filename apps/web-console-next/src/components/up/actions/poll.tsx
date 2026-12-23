@@ -60,11 +60,11 @@ export function PollView({ message, conversationId, canVote }: { message: Stored
             data-chosen={chosen ? "true" : "false"}
             onClick={() => choose(index)}
             className={cn(
-              "relative mt-1 block min-h-11 w-full overflow-hidden rounded-lg border px-2.5 py-2 text-left text-[15px] leading-5 outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default wide:min-h-9 wide:text-sm",
+              "relative mt-1 block min-h-11 w-full overflow-hidden rounded-lg border px-2.5 py-2 text-start text-[15px] leading-5 outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default wide:min-h-9 wide:text-sm",
               chosen ? "border-up-accent" : "border-foreground/15",
             )}
           >
-            <span aria-hidden className="absolute inset-y-0 left-0 bg-up-accent/15 transition-[width]" style={{ width: `${Math.round((count / most) * 100)}%`, opacity: count === 0 ? 0 : 1 }} />
+            <span aria-hidden className="absolute inset-y-0 start-0 bg-up-accent/15 transition-[width]" style={{ width: `${Math.round((count / most) * 100)}%`, opacity: count === 0 ? 0 : 1 }} />
             <span className="relative flex items-center gap-2">
               <span
                 aria-hidden
@@ -76,7 +76,7 @@ export function PollView({ message, conversationId, canVote }: { message: Stored
               >
                 {chosen && <Check className="h-3 w-3" />}
               </span>
-              <span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">{option}</span>
+              <span dir="auto" className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">{option}</span>
               <span className="shrink-0 tabular-nums text-muted-foreground" data-testid="poll-count">
                 {count}
               </span>

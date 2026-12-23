@@ -92,7 +92,7 @@ export function PendingInvitations({ heading, onJoined }: { heading?: string; on
               {invitation.organization.name.charAt(0).toUpperCase()}
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-medium">{invitation.organization.name}</span>
+              <span dir="auto" className="up-line block truncate text-sm font-medium">{invitation.organization.name}</span>
               <span className="block truncate text-xs text-muted-foreground">
                 {invitation.invitedBy.displayName
                   ? t("invitations.invitedYouAs", { name: invitation.invitedBy.displayName, role: roleLabel(invitation.role).toLowerCase() })

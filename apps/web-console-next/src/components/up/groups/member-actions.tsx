@@ -180,12 +180,12 @@ export function useGroupMemberActions(options: {
                   data-user-id={memberId}
                   onClick={() => setSuccessor(memberId)}
                   className={cn(
-                    "flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                    "flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-start outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
                     selected ? "bg-up-accent-soft" : "hover:bg-up-row",
                   )}
                 >
                   <PersonAvatar person={person} size="sm" />
-                  <span className="min-w-0 flex-1 truncate text-sm font-medium">{personName(person)}</span>
+                  <span dir="auto" className="up-line min-w-0 flex-1 truncate text-sm font-medium">{personName(person)}</span>
                   <span
                     className={cn(
                       "grid h-5 w-5 shrink-0 place-items-center rounded-full border",

@@ -84,6 +84,8 @@ export function WaveBars({
   return (
     <div
       ref={ref}
+      // Sound runs left to right in every language, as in the phone's own player.
+      dir="ltr"
       role="slider"
       tabIndex={onSeek ? 0 : -1}
       aria-label={label}
@@ -175,7 +177,7 @@ export function VoiceAttachment({ attachment }: { attachment: AttachmentRef }) {
   const time = formatDuration(progress.active ? progress.remainingMs : durationMs);
   return (
     <div
-      className="mb-1 flex w-[min(250px,60vw)] items-center gap-2.5 pr-4"
+      className="mb-1 flex w-[min(250px,60vw)] items-center gap-2.5 pe-4"
       data-testid="bubble-voice"
       data-voice-id={id}
       data-state={progress.status}
@@ -236,7 +238,7 @@ export function VoiceAttachment({ attachment }: { attachment: AttachmentRef }) {
             onClick={() => voicePlayback().cycleRate()}
             aria-label={t("voice.playbackSpeedChange", { rate: state.rate })}
             data-testid="voice-rate"
-            className="relative ml-auto h-6 min-w-[2.5rem] rounded-full bg-black/10 px-2 text-[11px] font-semibold tabular-nums text-foreground outline-none after:absolute after:-inset-2 after:content-[''] hover:bg-black/15 focus-visible:ring-2 focus-visible:ring-ring dark:bg-white/15 dark:hover:bg-white/20"
+            className="relative ms-auto h-6 min-w-[2.5rem] rounded-full bg-black/10 px-2 text-[11px] font-semibold tabular-nums text-foreground outline-none after:absolute after:-inset-2 after:content-[''] hover:bg-black/15 focus-visible:ring-2 focus-visible:ring-ring dark:bg-white/15 dark:hover:bg-white/20"
           >
             {state.rate}×
           </button>

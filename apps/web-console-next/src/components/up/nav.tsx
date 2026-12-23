@@ -105,14 +105,14 @@ function TabLink({
         <span
           className={cn(
             "absolute grid h-[18px] min-w-[18px] place-items-center rounded-full bg-destructive px-1 text-[11px] font-semibold leading-none text-destructive-foreground",
-            style === "ios" ? "-top-1.5 left-4" : "-top-1 left-9",
+            style === "ios" ? "-top-1.5 start-4" : "-top-1 start-9",
           )}
           data-testid={`${testid}-badge`}
         >
           {badge}
         </span>
       )}
-      {dot && <span className={cn("absolute h-2.5 w-2.5 rounded-full border-2 bg-up-accent", style === "ios" ? "-right-1 -top-0.5 border-up-pane" : "right-4 top-0.5 border-up-row")} data-testid={`${testid}-dot`} />}
+      {dot && <span className={cn("absolute h-2.5 w-2.5 rounded-full border-2 bg-up-accent", style === "ios" ? "-end-1 -top-0.5 border-up-pane" : "end-4 top-0.5 border-up-row")} data-testid={`${testid}-dot`} />}
     </>
   );
   if (style === "ios") {
@@ -168,7 +168,7 @@ export function NavRail({ active }: { active: Tab }) {
   const unseen = useUnseenStatus();
   const self = { userId: user.id, displayName: user.displayName, email: user.email, photo: user.photo ?? null };
   return (
-    <nav aria-label="Up" data-testid="nav-rail" className="hidden w-16 shrink-0 flex-col items-center gap-1 border-r bg-up-row/60 py-3 wide:flex">
+    <nav aria-label="Up" data-testid="nav-rail" className="hidden w-16 shrink-0 flex-col items-center gap-1 border-e bg-up-row/60 py-3 wide:flex">
       <RailLink href={workspacePath(org.slug)} label={t("nav.chats")} active={active === "chats"} testid="rail-chats" badge={unread > 0 ? String(unread) : null}>
         <MessageCircle />
       </RailLink>
@@ -223,11 +223,11 @@ function RailLink({
     >
       {children}
       {badge && (
-        <span className="absolute -right-1 -top-1 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-up-accent px-1 text-[10px] font-semibold leading-none text-up-accent-foreground">
+        <span className="absolute -end-1 -top-1 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-up-accent px-1 text-[10px] font-semibold leading-none text-up-accent-foreground">
           {badge}
         </span>
       )}
-      {dot && <span className="absolute right-1 top-1 h-2.5 w-2.5 rounded-full border-2 border-up-row bg-up-accent" data-testid={`${testid}-dot`} />}
+      {dot && <span className="absolute end-1 top-1 h-2.5 w-2.5 rounded-full border-2 border-up-row bg-up-accent" data-testid={`${testid}-dot`} />}
     </Link>
   );
 }

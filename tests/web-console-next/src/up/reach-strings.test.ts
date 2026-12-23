@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { formatMessage, messageNames, parseMessage, splitMarkup } from "@saas/contracts/i18n";
+import { formatMessage, isRightToLeft, messageNames, parseMessage, pickLanguage, splitMarkup } from "@saas/contracts/i18n";
+import { textDirection } from "@web-console-next/lib/i18n/direction";
 import { attachmentLabel } from "@web-console-next/lib/up/attachments";
 import { attachmentText, disappearingNotice, lastWords, quoteText, wordedLast } from "@web-console-next/lib/up/last-words";
 import { previewOf, type LastMessage, type StoredMessage } from "@web-console-next/lib/up/message-store";
@@ -167,5 +168,82 @@ describe("notices and previews are worded when they are drawn", () => {
     expect(attachmentText(voice)).toBe("🎤 Voice message (0:30)");
     expect(quoteText("🎤 Voice message (0:30)")).toBe("🎤 Voice message (0:30)");
     expect(quoteText("📷 Photo of the quay")).toBe("📷 Photo of the quay");
+  });
+});
+
+/** up-reach RC-2: the other languages say all that English says. */
+const LANGUAGES_BESIDE_ENGLISH = ["ar", "es", "hi", "ml"];
+
+describe.each(["web-console-next/src/lib/i18n/catalogues", "bot-studio/src/catalogues"])("the languages in %s", (folder) => {
+  const read = (language: string) => JSON.parse(readFileSync(path.join(APPS, folder, `${language}.json`), "utf8")) as Record<string, string>;
+  const en = read("en");
+  const pieces = (sentence: string) => splitMarkup(sentence);
+  const names = (sentence: string) => [...new Set(pieces(sentence).flatMap((piece) => messageNames(piece.text)))].sort();
+  const tags = (sentence: string) => pieces(sentence).flatMap((piece) => piece.tag ?? []).sort();
+
+  it.each(LANGUAGES_BESIDE_ENGLISH)("%s has every sentence and no other", (language) => {
+    expect(Object.keys(read(language)).sort()).toEqual(Object.keys(en).sort());
+  });
+
+  it.each(LANGUAGES_BESIDE_ENGLISH)("%s takes the same values and marks as many words", (language) => {
+    const wrong = Object.entries(read(language)).filter(
+      ([key, sentence]) =>
+        sentence.trim() !== sentence ||
+        sentence === "" ||
+        JSON.stringify([names(sentence), tags(sentence)]) !== JSON.stringify([names(en[key] ?? ""), tags(en[key] ?? "")]),
+    );
+    expect(wrong).toEqual([]);
+  });
+
+  it.each(LANGUAGES_BESIDE_ENGLISH)("%s words every number its grammar tells apart", (language) => {
+    // Spanish has a form for whole millions, which nothing here counts to; `other` serves.
+    const forms = new Intl.PluralRules(language).resolvedOptions().pluralCategories.filter((form) => !(language === "es" && form === "many"));
+    type Parts = ReturnType<typeof parseMessage>;
+    const lacking = (parts: Parts): string[] =>
+      parts.flatMap((part) =>
+        part.type === "branch"
+          ? [...(part.by === "plural" ? forms.filter((form) => !part.options.has(form)) : []), ...[...part.options.values()].flatMap(lacking)]
+          : [],
+      );
+    const short = Object.entries(read(language)).filter(([, sentence]) => pieces(sentence).some((piece) => lacking(parseMessage(piece.text)).length > 0));
+    expect(short.map(([key]) => key)).toEqual([]);
+  });
+});
+
+describe("the language and its direction (RC-2, RC-3)", () => {
+  it("takes the first of the device's languages that Up has", () => {
+    const have = ["en", "hi", "ml", "es", "ar"] as const;
+    expect(pickLanguage(have, ["es-MX", "en"], "en")).toBe("es");
+    expect(pickLanguage(have, ["fr-FR", "ar-EG", "en"], "en")).toBe("ar");
+    expect(pickLanguage(have, ["fr"], "en")).toBe("en");
+  });
+
+  it("knows which way a language and a text run", () => {
+    expect(["ar", "ar-EG", "en", "hi"].map(isRightToLeft)).toEqual([true, true, false, false]);
+    expect(textDirection("12: مرحبا Asha")).toBe("rtl");
+    expect(textDirection("Asha مرحبا")).toBe("ltr");
+    expect(textDirection("👍 12")).toBeNull();
+  });
+
+  it("keeps a value in its own order inside a right-to-left sentence, and only there", () => {
+    expect(formatMessage("ar", "حظر {name}؟", { name: "Asha (2)" })).toBe("حظر \u2068Asha (2)\u2069؟");
+    expect(formatMessage("es", "¿Bloquear a {name}?", { name: "Asha (2)" })).toBe("¿Bloquear a Asha (2)?");
+  });
+
+  it("lays out by start and end, not left and right", () => {
+    // What is centred, or is a place on a picture, has the same sides in every language.
+    const physical = /(?<![\w-])(?:-?(?:ml|mr|pl|pr|left|right)-(?=[\d[]|auto\b|px\b|full\b)|(?:rounded-(?:l|r|tl|tr|bl|br)|border-[lr]|text-(?:left|right))(?=[-"'`\s]))/;
+    const allowed = /translate-x-|left-1\/2|cursor-n|pl-safe|pr-safe|textDir === "rtl"/;
+    const found = CONVERTED.filter((place) => place.startsWith("web-console-next/src") && !place.includes("/lib/"))
+      .flatMap((place) => sourcesUnder(path.join(APPS, place)))
+      .flatMap((file) =>
+        readFileSync(file, "utf8")
+          .split("\n")
+          .flatMap((line, i) => {
+            const classes = /(?:className|cn\(|["'`][^"'`]*\b(?:flex|absolute|rounded|px|py|w|h)-[^"'`]*["'`])/.test(line);
+            return classes && physical.test(line) && !allowed.test(line) && !/^\s*(\/\/|\*|\{\/\*)/.test(line) ? [`${path.relative(APPS, file)}:${i + 1} ${line.trim()}`] : [];
+          }),
+      );
+    expect(found).toEqual([]);
   });
 });

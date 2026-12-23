@@ -127,6 +127,30 @@ export function formatNumber(locale: string, value: number): string {
   return format.format(value);
 }
 
+/** Whether a language is written from right to left. */
+export function isRightToLeft(language: string): boolean {
+  return /^(ar|dv|fa|he|ku|ps|sd|ug|ur|yi)(-|$)/.test(language);
+}
+
+/** The first of the reader's languages that there is a catalogue for: `es-MX` takes `es`. */
+export function pickLanguage<L extends string>(supported: readonly L[], preferred: readonly string[], otherwise: L): L {
+  for (const tag of preferred) {
+    const base = tag.toLowerCase().split("-")[0];
+    const match = supported.find((language) => language === base);
+    if (match) return match;
+  }
+  return otherwise;
+}
+
+/**
+ * A value inside a right-to-left sentence, kept apart from it: "Asha (2)" or
+ * a number with a plus keeps its own order and does not pull the words around
+ * it out of theirs. The two marks (FSI and PDI) are not drawn.
+ */
+function isolate(locale: string, value: string): string {
+  return isRightToLeft(locale) ? `\u2068${value}\u2069` : value;
+}
+
 /** Word a sentence. A value that was not given shows as its name in braces, so a mistake is seen and not silent. */
 export function formatMessage(locale: string, message: string, values: MessageValues = {}): string {
   const render = (parts: Part[], count: number | null): string =>
@@ -137,7 +161,7 @@ export function formatMessage(locale: string, message: string, values: MessageVa
         const value = values[part.name];
         if (part.type === "value") {
           if (value === undefined) return `{${part.name}}`;
-          return typeof value === "number" ? formatNumber(locale, value) : value;
+          return typeof value === "number" ? formatNumber(locale, value) : isolate(locale, value);
         }
         if (part.by === "select") return render(part.options.get(String(value)) ?? part.options.get("other")!, count);
         const n = Number(value);

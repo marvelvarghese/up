@@ -27,6 +27,7 @@ export const SETTINGS_SECTIONS = [
   { id: "workspace", get label() { return t("routes.workspace"); }, get hint() { return t("routes.peopleAndInvitations"); } },
   { id: "mesh", get label() { return t("routes.mesh"); }, get hint() { return t("routes.nearbyMessagingWithNoInternet"); } },
   { id: "appearance", get label() { return t("routes.appearance"); }, get hint() { return t("routes.lightDarkOrSystem"); } },
+  { id: "language", get label() { return t("routes.language"); }, get hint() { return t("routes.languageHint"); } },
   { id: "shortcuts", get label() { return t("routes.keyboardShortcuts"); }, get hint() { return t("routes.keysForTheCommonActions"); } },
   { id: "about", get label() { return t("routes.about"); }, get hint() { return t("routes.versionSourceAndLicence"); } },
 ] as const;

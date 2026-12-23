@@ -113,7 +113,7 @@ export function StarredList({ conversationId, emptyHint }: { conversationId?: st
                     {when(message.sentAt)}
                   </time>
                 </span>
-                <span className="mt-0.5 line-clamp-2 block whitespace-pre-wrap break-words text-sm [overflow-wrap:anywhere]" data-testid="starred-text">
+                <span dir="auto" className="mt-0.5 line-clamp-2 block whitespace-pre-wrap break-words text-sm [overflow-wrap:anywhere]" data-testid="starred-text">
                   {text}
                 </span>
               </span>

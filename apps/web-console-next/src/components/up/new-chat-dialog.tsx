@@ -39,13 +39,13 @@ export function NewChatDialog({
         </DialogHeader>
         <label className="relative block">
           <span className="sr-only">{t("common.searchPeople")}</span>
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+          <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
           <input
             type="search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder={t("common.searchPeople")}
-            className="h-9 w-full rounded-full border border-transparent bg-up-row pl-9 pr-3 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-up-accent"
+            className="h-9 w-full rounded-full border border-transparent bg-up-row ps-9 pe-3 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-up-accent"
           />
         </label>
         <div className="scrollbar-thin -mx-1 max-h-[50dvh] overflow-y-auto">
@@ -54,7 +54,7 @@ export function NewChatDialog({
               type="button"
               data-testid="new-group-action"
               onClick={onNewGroup}
-              className="flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left text-sm font-medium outline-none hover:bg-up-row focus-visible:ring-2 focus-visible:ring-ring"
+              className="flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-start text-sm font-medium outline-none hover:bg-up-row focus-visible:ring-2 focus-visible:ring-ring"
             >
               <span className="grid h-10 w-10 place-items-center rounded-full bg-up-accent-soft text-up-accent">
                 <Users className="h-5 w-5" aria-hidden />
@@ -65,7 +65,7 @@ export function NewChatDialog({
           <button
             type="button"
             onClick={onInvite}
-            className="flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left text-sm font-medium outline-none hover:bg-up-row focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-start text-sm font-medium outline-none hover:bg-up-row focus-visible:ring-2 focus-visible:ring-ring"
           >
             <span className="grid h-10 w-10 place-items-center rounded-full bg-up-accent-soft text-up-accent">
               <UserPlus className="h-5 w-5" aria-hidden />

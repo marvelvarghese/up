@@ -209,7 +209,7 @@ function FileAttachment({ attachment }: { attachment: AttachmentRef }) {
     <div className="mb-1 flex min-w-[220px] items-center gap-2 rounded-md bg-black/5 p-2 dark:bg-white/10" data-testid="bubble-file">
       <FileText className="h-8 w-8 shrink-0 text-up-accent" aria-hidden />
       <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-medium">{name}</p>
+        <p dir="auto" className="up-line truncate text-sm font-medium">{name}</p>
         <p className="text-xs text-muted-foreground">{gone ? <span data-testid="attachment-gone">{goneText()}</span> : formatBytes(attachment.size)}</p>
       </div>
       {url ? (
@@ -234,7 +234,7 @@ export function ImageLightbox({ url, onClose }: { url: string; onClose: () => vo
         type="button"
         aria-label={t("common.close")}
         data-testid="lightbox-close"
-        className="absolute right-3 top-[calc(env(safe-area-inset-top)+0.75rem)] grid h-11 w-11 place-items-center rounded-full bg-black/50 text-white outline-none hover:bg-black/70 focus-visible:ring-2 focus-visible:ring-white"
+        className="absolute end-3 top-[calc(env(safe-area-inset-top)+0.75rem)] grid h-11 w-11 place-items-center rounded-full bg-black/50 text-white outline-none hover:bg-black/70 focus-visible:ring-2 focus-visible:ring-white"
         onClick={onClose}
       >
         <X className="h-5 w-5" />

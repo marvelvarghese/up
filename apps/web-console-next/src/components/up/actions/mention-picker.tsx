@@ -95,7 +95,7 @@ export function useMentionPicker({
         role="listbox"
         aria-label={t("mentionPicker.mentionAMember")}
         data-testid="mention-picker"
-        className="absolute bottom-full left-2 z-20 mb-2 max-h-64 w-[min(18rem,calc(100%-1rem))] overflow-y-auto rounded-xl border bg-popover p-1 shadow-xl"
+        className="absolute bottom-full start-2 z-20 mb-2 max-h-64 w-[min(18rem,calc(100%-1rem))] overflow-y-auto rounded-xl border bg-popover p-1 shadow-xl"
       >
         {matches.map((person, index) => (
           <li key={person.userId} role="option" aria-selected={index === active}>
@@ -109,11 +109,11 @@ export function useMentionPicker({
               }}
               onMouseEnter={() => setActive(index)}
               className={cn(
-                "flex min-h-11 w-full items-center rounded-lg px-3 text-left text-sm outline-none wide:min-h-9",
+                "flex min-h-11 w-full items-center rounded-lg px-3 text-start text-sm outline-none wide:min-h-9",
                 index === active ? "bg-up-row" : "hover:bg-up-row",
               )}
             >
-              <span className="truncate">{person.name}</span>
+              <span dir="auto" className="up-line truncate">{person.name}</span>
             </button>
           </li>
         ))}

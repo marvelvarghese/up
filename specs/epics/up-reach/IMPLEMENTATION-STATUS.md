@@ -7,9 +7,9 @@ the code departed from the README and `design.md`.
 |---|---|---|
 | RC-4: Accessible to everyone | Built; in review | (this pull request) |
 | RC-5: Text size and chat background | Not started | |
-| RC-1: A catalogue for every string | Built; in review | (this pull request) |
-| RC-2: Hindi, Malayalam, Spanish and Arabic | Not started | |
-| RC-3: Right-to-left | Not started | |
+| RC-1: A catalogue for every string | Built; in review | #119 |
+| RC-2: Hindi, Malayalam, Spanish and Arabic | Built; in review | (this pull request) |
+| RC-3: Right-to-left | Built; in review | (this pull request) |
 
 ## RC-4: accessible to everyone
 
@@ -122,5 +122,70 @@ the code departed from the README and `design.md`.
   they use), the legal pages (out of scope), and the `/demo` page.
 - Sentences the API writes in an error (`error.message`) are shown as they
   come, in English. The common ones are already worded in the app by code.
-- The service worker's one notification ("You may have new messages") and its
-  no-network answer: RC-2.
+- The service worker's no-network answer, which only the browser's tools show.
+
+## RC-2: Hindi, Malayalam, Spanish and Arabic
+
+> **The translations are machine-drafted.** No native speaker has reviewed any
+> of the four. They were checked by machine for what a machine can check
+> (every sentence there, the same values, every plural form of the language)
+> and nothing more. Until one is reviewed, its row here says so.
+
+| Language | State |
+|---|---|
+| Hindi (`hi`) | machine-drafted, not reviewed |
+| Malayalam (`ml`) | machine-drafted, not reviewed |
+| Spanish (`es`) | machine-drafted, not reviewed |
+| Arabic (`ar`) | machine-drafted, not reviewed |
+
+**What shipped**
+
+- Complete catalogues for the messenger and for Bot Studio. All are in the
+  app's bundle; nothing is fetched.
+- **Settings → Language**: the device's language, or one of the five, each
+  named in itself. The change is at once, with no reload: the messenger, its
+  connection and a call go on, and what is drawn is drawn again. The choice
+  is kept on the device (`up.language`) and never sent.
+- `<html lang>` and `dir` follow. A choice made in another tab, or a change of
+  the device's own languages, is followed too.
+- The service worker's notification is in the app's language: the page leaves
+  it the words in a cache of its own. In English it needs none.
+- Tests: every key in every language, the same values and marked words, every
+  plural form; and `e2e/languages.spec.ts` in CI's five browser jobs.
+
+**Departures**
+
+- **Bot Studio follows the device only.** It has no settings page.
+- **A page the server draws first** (sign-in, the landing page) is sent in
+  English and changes as soon as the app runs. The server is not told the
+  choice, and this epic keeps it so. The phone apps start in the language.
+
+## RC-3: right-to-left
+
+**What shipped**
+
+- Layout uses the logical utilities (`ms-`, `pe-`, `start-`, `text-start`) in
+  the messenger, sign-in, the landing page and the shared parts; a test fails
+  on a physical one.
+- Icons that point turn round, by one rule in `globals.css`. Menus, tabs and
+  selects take the direction from Radix's DirectionProvider
+  (`@radix-ui/react-direction`: already installed by the other Radix parts,
+  now named in `package.json`).
+- A chat row's swipe, the album's arrow keys and the Status viewer's taps and
+  keys follow the direction of reading.
+- **A message runs in its own direction**, by its first letter, whatever the
+  app's; its time sits where its last line ends. Names, previews, captions and
+  what is being typed do the same. A value inside an Arabic sentence is
+  isolated, so an English name does not pull the words around it out of order.
+- Kept left to right in every language: a sign-in code, a phone number, an
+  email address, a voice note's bars, and cropping.
+- Pictures of the main screens in Arabic: `specs/epics/up-reach/arabic/`,
+  taken by `e2e/languages.spec.ts` in CI.
+
+**Not verified (RC-2 and RC-3)**
+
+- By anyone who reads Hindi, Malayalam or Arabic.
+- On a real phone, or with a screen reader in any of the four languages.
+- The operating system's own prompts in the phone apps (why Up asks for the
+  camera, the microphone or Bluetooth) are still in English.
+- The baseline's admin console is neither translated nor mirrored.

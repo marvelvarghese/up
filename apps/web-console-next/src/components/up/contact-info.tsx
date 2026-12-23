@@ -303,7 +303,7 @@ function SafetyNumber({ person }: { person: Person }) {
           </div>
         ))}
       </div>
-      <label className={cn("mt-6 flex w-full max-w-xs items-center justify-between gap-3 rounded-xl border px-4 py-3 text-left text-sm")}>
+      <label className={cn("mt-6 flex w-full max-w-xs items-center justify-between gap-3 rounded-xl border px-4 py-3 text-start text-sm")}>
         <span>
           <span className="block font-medium">{t("contactInfo.markAsVerified")}</span>
           <span className="block text-xs text-muted-foreground">{t("contactInfo.keptInThisBrowserOnly")}</span>

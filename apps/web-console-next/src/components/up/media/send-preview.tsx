@@ -398,6 +398,7 @@ export function SendPreview({
                   ref={captionField}
                   rows={1}
                   value={state.caption}
+                  dir={state.caption ? "auto" : undefined}
                   disabled={!item || busy}
                   onChange={(event) => patch({ caption: event.target.value })}
                   onKeyDown={(event) => {
@@ -423,7 +424,7 @@ export function SendPreview({
                   {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : <SendHorizontal className="h-5 w-5" />}
                   {items.length > 1 && !busy && (
                     <span
-                      className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-white px-1 text-[11px] font-semibold leading-none text-neutral-900"
+                      className="absolute -end-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-white px-1 text-[11px] font-semibold leading-none text-neutral-900"
                       data-testid="preview-count"
                       aria-hidden
                     >
@@ -555,7 +556,7 @@ function StripThumb({
         <FileText className="h-6 w-6 text-white/70" aria-hidden />
       )}
       {item.type === "video" && url && (
-        <span className="absolute bottom-0.5 left-0.5 rounded bg-black/60 p-0.5 text-white" aria-hidden>
+        <span className="absolute bottom-0.5 start-0.5 rounded bg-black/60 p-0.5 text-white" aria-hidden>
           <Film className="h-3 w-3" />
         </span>
       )}
@@ -682,7 +683,7 @@ function CropEditor({
           type="button"
           onClick={() => onDone(isFullCrop(rect) ? null : rect)}
           data-testid="crop-apply"
-          className="ml-auto h-11 rounded-full bg-up-accent px-5 text-sm font-medium text-up-accent-foreground outline-none focus-visible:ring-2 focus-visible:ring-white"
+          className="ms-auto h-11 rounded-full bg-up-accent px-5 text-sm font-medium text-up-accent-foreground outline-none focus-visible:ring-2 focus-visible:ring-white"
         >
           {t("common.done")}
         </button>

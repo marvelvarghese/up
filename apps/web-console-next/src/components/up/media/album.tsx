@@ -1,6 +1,6 @@
 "use client";
 
-import { t } from "@/lib/i18n";
+import { rightToLeft, t } from "@/lib/i18n";
 import * as React from "react";
 import { Overlay } from "../a11y/overlay";
 import { AlertTriangle, ChevronLeft, ChevronRight, Clock, Loader2, X } from "lucide-react";
@@ -51,13 +51,13 @@ export function AlbumView({ album, onRetry }: { album: readonly StoredMessage[];
                     onClick={() => onRetry?.(message.id)}
                     aria-label={t("album.notSentTryAgain")}
                     data-testid="album-retry"
-                    className="absolute bottom-1 left-1 grid h-7 w-7 place-items-center rounded-full bg-destructive text-destructive-foreground"
+                    className="absolute bottom-1 start-1 grid h-7 w-7 place-items-center rounded-full bg-destructive text-destructive-foreground"
                   >
                     <AlertTriangle className="h-4 w-4" />
                   </button>
                 )}
                 {message.mine && message.status === "pending" && (
-                  <span className="pointer-events-none absolute bottom-1 left-1 grid h-5 w-5 place-items-center rounded-full bg-black/50 text-white" data-testid="album-pending" aria-label={t("album.sending")}>
+                  <span className="pointer-events-none absolute bottom-1 start-1 grid h-5 w-5 place-items-center rounded-full bg-black/50 text-white" data-testid="album-pending" aria-label={t("album.sending")}>
                     <Clock className="h-3 w-3" />
                   </span>
                 )}
@@ -79,8 +79,8 @@ export function PhotoViewer({ photos, start, onClose }: { photos: readonly Attac
   React.useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
-      else if (event.key === "ArrowRight") go(1);
-      else if (event.key === "ArrowLeft") go(-1);
+      else if (event.key === "ArrowRight") go(rightToLeft() ? -1 : 1);
+      else if (event.key === "ArrowLeft") go(rightToLeft() ? 1 : -1);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -103,7 +103,7 @@ export function PhotoViewer({ photos, start, onClose }: { photos: readonly Attac
         type="button"
         aria-label={t("common.close")}
         data-testid="viewer-close"
-        className={cn(button, "absolute right-3 top-[calc(env(safe-area-inset-top)+0.75rem)]")}
+        className={cn(button, "absolute end-3 top-[calc(env(safe-area-inset-top)+0.75rem)]")}
         onClick={onClose}
       >
         <X className="h-5 w-5" />
@@ -114,7 +114,7 @@ export function PhotoViewer({ photos, start, onClose }: { photos: readonly Attac
             type="button"
             aria-label={t("album.previousPhoto")}
             data-testid="viewer-previous"
-            className={cn(button, "absolute left-3 top-1/2 -translate-y-1/2")}
+            className={cn(button, "absolute start-3 top-1/2 -translate-y-1/2")}
             onClick={(event) => {
               event.stopPropagation();
               go(-1);
@@ -126,7 +126,7 @@ export function PhotoViewer({ photos, start, onClose }: { photos: readonly Attac
             type="button"
             aria-label={t("album.nextPhoto")}
             data-testid="viewer-next"
-            className={cn(button, "absolute right-3 top-1/2 -translate-y-1/2")}
+            className={cn(button, "absolute end-3 top-1/2 -translate-y-1/2")}
             onClick={(event) => {
               event.stopPropagation();
               go(1);

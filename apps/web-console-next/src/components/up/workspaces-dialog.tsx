@@ -45,14 +45,14 @@ export function WorkspacesDialog({ open, onOpenChange }: { open: boolean; onOpen
                     if (!current) router.push(workspacePath(item.slug));
                   }}
                   className={cn(
-                    "flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left outline-none hover:bg-up-row focus-visible:ring-2 focus-visible:ring-ring",
+                    "flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-start outline-none hover:bg-up-row focus-visible:ring-2 focus-visible:ring-ring",
                     current && "bg-up-accent-soft",
                   )}
                 >
                   <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-up-accent text-sm font-semibold text-up-accent-foreground">
                     {item.name.charAt(0).toUpperCase()}
                   </span>
-                  <span className="min-w-0 flex-1 truncate text-sm font-medium">{item.name}</span>
+                  <span dir="auto" className="up-line min-w-0 flex-1 truncate text-sm font-medium">{item.name}</span>
                   {current && <Check className="h-4 w-4 text-up-accent" aria-label={t("workspacesDialog.currentWorkspace")} />}
                 </button>
               </li>

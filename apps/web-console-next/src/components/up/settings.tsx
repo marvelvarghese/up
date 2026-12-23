@@ -1,5 +1,6 @@
 "use client";
 
+import { LanguageSettings } from "./language-settings";
 import type { MessageKey } from "@/lib/i18n";
 import { rich } from "@/lib/i18n/rich";
 import { locale, t } from "@/lib/i18n";
@@ -19,6 +20,7 @@ import {
   Hand,
   Info,
   Keyboard,
+  Languages,
   Laptop,
   Link2,
   LogOut,
@@ -101,6 +103,7 @@ const SECTION_ICON: Record<SettingsSection, React.ComponentType<{ className?: st
   workspace: Users,
   mesh: Waypoints,
   appearance: Palette,
+  language: Languages,
   shortcuts: Keyboard,
   about: Info,
 };
@@ -109,7 +112,7 @@ const SECTION_ICON: Record<SettingsSection, React.ComponentType<{ className?: st
 export const SETTINGS_GROUPS: readonly (readonly SettingsSection[])[] = [
   ["profile", "devices", "notifications", "privacy"],
   ["starred", "backup", "workspace"],
-  ["mesh", "appearance", "shortcuts", "about"],
+  ["mesh", "appearance", "language", "shortcuts", "about"],
 ];
 
 /** Each group's heading, in the same order (UP-24). */
@@ -129,6 +132,7 @@ const SECTION_TILE: Record<SettingsSection, string> = {
   workspace: "bg-orange-600",
   mesh: "bg-amber-600",
   appearance: "bg-fuchsia-600",
+  language: "bg-sky-600",
   shortcuts: "bg-teal-600",
   about: "bg-slate-500",
 };
@@ -173,7 +177,7 @@ export function SettingsMenuPane({ active }: { active: SettingsSection | null })
         >
           <PersonAvatar person={self} size="lg" />
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-[18px] font-semibold leading-6">{personName(self)}</span>
+            <span dir="auto" className="up-line block truncate text-[18px] font-semibold leading-6">{personName(self)}</span>
             <span className="block truncate text-[14px] leading-5 text-muted-foreground" data-testid="settings-menu-about">{user.about?.trim() || user.email}</span>
           </span>
           {ios && <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground/60 wide:hidden" aria-hidden />}
@@ -205,7 +209,7 @@ export function SettingsMenuPane({ active }: { active: SettingsSection | null })
                         aria-current={current ? "page" : undefined}
                         className={cn(
                           "flex items-center outline-none transition-colors focus-visible:bg-up-accent-soft",
-                          ios ? "gap-3.5 pl-4" : "gap-4 px-4",
+                          ios ? "gap-3.5 ps-4" : "gap-4 px-4",
                           current ? "wide:bg-up-accent-soft" : "hover:bg-up-row",
                         )}
                       >
@@ -217,7 +221,7 @@ export function SettingsMenuPane({ active }: { active: SettingsSection | null })
                           <Icon className="h-6 w-6 shrink-0 text-muted-foreground" />
                         )}
                         {ios ? (
-                          <span className={cn("flex min-h-12 min-w-0 flex-1 items-center gap-2 pr-4", index > 0 && "border-t border-foreground/[0.08]")}>
+                          <span className={cn("flex min-h-12 min-w-0 flex-1 items-center gap-2 pe-4", index > 0 && "border-t border-foreground/[0.08]")}>
                             <span className="min-w-0 flex-1 truncate text-[16px] leading-[22px] wide:text-[15px]">{section.label}</span>
                             <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground/60 wide:hidden" aria-hidden />
                           </span>
@@ -276,6 +280,7 @@ export function SettingsDetail({ section, backHref }: { section: SettingsSection
               <StarredList />
             </div>
           )}
+          {section === "language" && <LanguageSettings />}
           {section === "shortcuts" && (
             <Panel title={FLOW_STRINGS.shortcutsTitle} testid="shortcuts-panel">
               <p className="mb-1 text-sm text-muted-foreground">{FLOW_STRINGS.shortcutsBody}</p>
@@ -437,7 +442,7 @@ function ProfileSection() {
               aria-label={user.photo ? t("settings.changeYourPhoto") : t("settings.addAProfilePhoto")}
               data-testid="profile-photo-edit"
               onClick={picker.pick}
-              className="absolute bottom-1 right-1 grid h-10 w-10 place-items-center rounded-full border-2 border-card bg-up-accent text-up-accent-foreground shadow outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="absolute bottom-1 end-1 grid h-10 w-10 place-items-center rounded-full border-2 border-card bg-up-accent text-up-accent-foreground shadow outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <Camera className="h-[18px] w-[18px]" />
             </button>
@@ -836,7 +841,7 @@ function DevicesSection() {
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center gap-2">
-                      <span className="truncate text-sm font-medium">{device.name}</span>
+                      <span dir="auto" className="up-line truncate text-sm font-medium">{device.name}</span>
                       {current && (
                         <span className="shrink-0 rounded-full bg-up-accent-soft px-2 py-0.5 text-[10px] font-semibold text-up-accent">
                           {t("settings.thisDevice")}
@@ -1018,7 +1023,7 @@ function WorkspaceSection() {
                     {personName(person)}
                     {person.userId === user.id && <span className="font-normal text-muted-foreground"> {t("settings.you")}</span>}
                   </span>
-                  {person.email && <span className="block truncate text-xs text-muted-foreground">{person.email}</span>}
+                  {person.email && <span dir="auto" className="up-line block truncate text-xs text-muted-foreground">{person.email}</span>}
                 </span>
                 <span className="shrink-0 text-xs text-muted-foreground">{roleLabel(person.role)}</span>
               </li>
@@ -1520,7 +1525,7 @@ function NotificationsSection() {
                 disabled={busy}
                 data-testid="push-enable-button"
               >
-                <Bell className="mr-1.5 h-3.5 w-3.5" />
+                <Bell className="me-1.5 h-3.5 w-3.5" />
                 {busy ? t("settings.enabling") : t("settings.enableNotifications")}
               </Button>
             )
@@ -1564,7 +1569,7 @@ function NotificationsSection() {
               {t("settings.installOnYourHomeScreenOr", { brand: brandName() })}
             </p>
             <Button size="sm" variant="outline" onClick={onInstall} data-testid="install-app-button">
-              <Download className="mr-1.5 h-3.5 w-3.5" />
+              <Download className="me-1.5 h-3.5 w-3.5" />
               {t("settings.install", { brand: brandName() })}
             </Button>
           </div>
