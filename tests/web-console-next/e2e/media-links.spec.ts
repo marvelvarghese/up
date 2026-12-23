@@ -104,8 +104,12 @@ test("MD-5: addresses are links; previews are off until turned on; then the send
   await setting.getByTestId("link-previews-toggle").click();
   await expect(setting.getByTestId("link-previews-state")).toHaveText("On");
   await page.goto(HOME);
-  await page.getByTestId("chat-row").filter({ hasText: "Ben Okafor" }).click();
+  // Nothing has been sent yet, so the chat is not in the list: open it the way it was opened.
+  await page.getByTestId("new-chat").click();
+  await page.getByTestId("new-chat-dialog").getByTestId("chat-row").filter({ hasText: "Ben Okafor" }).click();
   await expect(composer).toBeEnabled({ timeout: 15_000 });
+  // The draft of the first try is not what is being tested.
+  await composer.fill("");
 
   // Turned on: while the link is in the composer, this device asks the edge (not the site) and shows the card.
   await composer.fill(`Good news: ${STORY}. Write to port@example.com or ring +44 20 7946 0958`);
