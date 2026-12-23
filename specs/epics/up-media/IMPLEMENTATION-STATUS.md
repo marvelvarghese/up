@@ -302,6 +302,20 @@ signed in, so no video was sent on stage.
 - Recording uses whatever the browser's MediaRecorder writes (Opus in WebM
   or Ogg; AAC in MP4 on Safari), as before. A browser that cannot play the
   other's format shows "Couldn't play".
+- **Safari, the iPhone and the phone apps: never run.** Recording, the
+  shape, the speed and listening before sending have never been run on
+  Safari's engine, so not on an iPhone and not in the iOS app's web view,
+  which is where most people will use them. `apps/mobile/docs/runbook.md`
+  ("Check voice notes") lists the real-phone checks, including a note
+  recorded on each platform playing on the other.
+- **Where voice notes cannot work.** A browser with no `MediaRecorder` (or
+  no way to ask for the microphone) gets no microphone button at all:
+  nothing is shown that cannot work, and nothing explains why either. A note
+  whose format this device cannot play (Safari records MP4/AAC, Chrome and
+  Firefox WebM/Opus) keeps its bars, length and play button and says
+  "Couldn't play" under them when pressed; it does not say that the format
+  is the reason, and offers no way to save the file. Making that message
+  plain is taken into MD-5's pull request.
 - **Where the voice tests really run: Chromium only (desktop and phone
   size).** Three of the five engines skip them, each for a measured reason:
   - *WebKit, desktop and phone size.* Playwright's WebKit build on the CI

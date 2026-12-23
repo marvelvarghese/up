@@ -126,6 +126,35 @@ workspace. None of this has been done on a phone yet.
 In a browser, without phones: `tests/web-console-next/e2e/mesh-settings.spec.ts`
 draws the phone's page with the test standing in for the native plugin.
 
+## Check voice notes (up-media MD-4)
+
+On an iPhone (in Safari and in the app) and on an Android phone, signed in
+to one workspace, with a desktop Chrome signed in as a third device if there
+is one. None of this has been done on a phone yet, and no automated test
+records a voice note on Safari's engine: the test browser's WebKit has no
+recorder, so the tests skip there.
+
+1. Tap the microphone. The permission prompt appears once; after "Allow" it
+   does not come back on the next note. After "Don't allow", Up says how to
+   turn the microphone on, and nothing is sent.
+2. While recording: the timer runs, the level moves when you speak and rests
+   when you are quiet, pause holds the timer. "Stop and listen" plays the
+   note back before anything is sent. Discard sends nothing.
+3. Hold the button, speak, let go: the note is sent. Hold, slide up to the
+   lock, let go: it goes on recording until Send.
+4. On the other phone the note shows a shape that is not a flat line, and
+   its length. Play it: the time runs down, the speed button goes 1×, 1.5×,
+   2× and the voice stays intelligible. A second note below it starts by
+   itself when the first ends.
+5. Both directions across the platforms, since each records its own format:
+   a note recorded on the iPhone (MP4/AAC) plays on the Android phone and in
+   desktop Chrome; a note recorded on Android or in Chrome (WebM/Opus) plays
+   on the iPhone, in Safari and in the app. A note that cannot be played
+   says "Couldn't play" under its bars; write down which pair it was.
+6. Lock the phone or switch apps while recording, then come back: the note
+   is either still recording or stopped and waiting to be listened to, not
+   lost without a word.
+
 ## Panic wipe
 
 Settings → About: tap the Up mark three times (no question asked), or "Wipe
