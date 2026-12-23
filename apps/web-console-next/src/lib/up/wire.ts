@@ -29,6 +29,7 @@
  */
 
 import { AttachmentError, validateAttachmentRef, type AttachmentRef } from "./attachments";
+import { decodeChatSyncChange, type ChatSyncPayload } from "./flow/chat-sync";
 
 export const WIRE_VERSION = 1;
 /** Plaintext is padded to a multiple of this many bytes. */
@@ -184,7 +185,9 @@ export type WirePayload =
   | StatusKeyPayload
   | StatusViewPayload
   | SenderKeyPayload
-  | GroupStatePayload;
+  | GroupStatePayload
+  /** A note between one member's own devices (up-flow FL-1, `flow/chat-sync.ts`). */
+  | ChatSyncPayload;
 export type DecodedPayload = WirePayload | UnknownPayload;
 
 const ID = /^[0-9a-f]{32}$/;
@@ -366,6 +369,11 @@ export function decodePayload(bytes: Uint8Array): DecodedPayload {
     }
     const event = decodeGroupEvent(r.event);
     return { ...base, kind: "group-state", revision: r.revision, name: r.name, photo, ...(event ? { event } : {}) };
+  }
+  if (r.kind === "chat-sync") {
+    // A change this client does not know (a newer device's) falls through to "unknown".
+    const change = decodeChatSyncChange(r.change);
+    if (change) return { ...base, kind: "chat-sync", change };
   }
   if (typeof r.kind === "string" && /^[a-z][a-z0-9_-]{0,31}$/.test(r.kind)) {
     return { ...base, kind: "unknown", sentKind: r.kind };

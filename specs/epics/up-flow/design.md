@@ -1,0 +1,270 @@
+# up-flow (FL): design
+
+How the eight tasks are built: the gestures on each platform, what travels
+between devices, what the server learns, and where things are kept. Written
+with FL-1; a later task that departs from it says so in
+`IMPLEMENTATION-STATUS.md`. The decisions the README already took are not
+argued again here.
+
+Code lives in `apps/web-console-next/src/lib/up/flow/` (logic, no DOM) and
+`src/components/up/flow/` (screens). The shared files (`messenger.ts`,
+`wire.ts`, `message-store.ts`, `conversation.tsx`, `settings.tsx`) only call
+into it. Every sentence a screen shows is in `lib/up/flow/strings.ts`, whole:
+none is assembled from pieces, so the "reach" lane can translate each one.
+
+## 1. A chat's actions (FL-1)
+
+Five actions, always in this order: pin, mute, archive, mark as unread,
+delete chat. Each is worded for the chat's state ("Unpin chat", "Mark as
+read"). They are offered in four places, from one list
+(`flow/chat-actions.ts`):
+
+| Where | How it opens | Drawn as |
+|---|---|---|
+| A chat row, touch | long-press (500 ms, less than 10 px of movement) | a sheet from the bottom, rows of 48 px |
+| A chat row, touch | swipe | per platform, below |
+| A chat row, mouse | the hover button, or right-click | a dropdown menu |
+| Contact info, group info | always there | a list of rows under the chat's settings |
+
+**The hover button.** It is rendered only where there is a mouse and room for
+two panes: `(hover: hover) and (pointer: fine)` and 641 px or wider. On a
+phone it is `display: none`, so it cannot take a tap meant for the row.
+
+**Swipes**, as each platform draws its own lists (`navStyle`, the same
+switch the tab bar uses):
+
+| | Swipe left | Swipe right | On release |
+|---|---|---|---|
+| Apple | Archive | Pin, Mute | past half the buttons' width they stay open as real buttons (76 px each); a tap on the row or a scroll closes them |
+| Android (Material) | Archive | Pin | past 96 px or 35% of the row the action is taken and the row returns; short of that nothing happens. The action and its icon show behind the row while it is dragged |
+
+A drag is a swipe only when it is clearly sideways (more than 1.5 times as
+far across as down); otherwise the list scrolls (`touch-action: pan-y`). The
+tap that would follow a long-press or a swipe does not open the chat. On the
+row, the browser's own long-press menu for a link and iOS's link preview are
+turned off. Native apps give a light haptic tap when the sheet opens and when
+a swipe acts.
+
+**Mark as unread** sets `markedUnread` on the conversation record. The row
+shows the unread pill with no number, the Unread chip and the Chats badge
+count it, and opening the chat clears it.
+
+**Delete chat** asks first, then deletes every message of the chat on this
+device, and on the member's linked devices. The conversation is not removed
+from the server (the other people still have it) and, for a group, the member
+stays in the group: the record is kept, empty, with `deletedAt`, and stays out
+of the list until something new arrives. Messages not yet sent are dropped
+with it. The other people's copies are untouched.
+
+### Telling the member's other devices
+
+A new wire kind, `chat-sync` (`flow/chat-sync.ts`), end-to-end encrypted like
+a message:
+
+```
+{ v: 1, kind: "chat-sync", id, conversationId, sentAt, change }
+change: { type: "pinned" | "archived" | "unread", value: boolean }
+      | { type: "deleted", through: <ISO time> }
+```
+
+- It is encrypted for the member's own other devices and for nobody else.
+  The send carries `ownDevicesOnly: true`, and the server holds it to that:
+  the envelopes must name exactly the caller's other active devices
+  (otherwise `409 device_list_mismatch`, answering that list), nothing is
+  delivered to anyone else, and no push is sent for it.
+- A device applies a `chat-sync` only when the envelope's sender is its own
+  member. From anyone else it is acked and ignored, so nobody can delete, pin
+  or archive another person's chat.
+- `deleted.through` is the sort time of the newest message the deleting
+  device held (or its clock, if later). A linked device deletes what sorts at
+  or before it, so a message that reached it later survives, and the chat
+  with it.
+- A member with one device sends nothing.
+- A client older than FL-1, or one that meets a `change.type` it does not
+  know, decodes it as an unknown kind: acked, ignored, nothing shown.
+- A note that the server keeps refusing is dropped after six tries: it is a
+  convenience and must not hold receipts up behind it.
+
+**What the server learns:** that one of a member's devices sent a note to the
+member's other devices in a conversation, and when. Not which action, and not
+the conversation's contents. It learns nothing when the member has one device.
+
+Mute travels differently (§2), because the server has to act on it.
+
+## 2. Mute that mutes (FL-2)
+
+- The menu offers 8 hours, 1 week and Always. `mutedUntil` on the record is
+  an ISO time or `"forever"`; a mute whose time has passed is not a mute
+  (`chatMuted`), with no timer needed to end it.
+- **The route.** `PUT /v1/organizations/{org}/conversations/{cnv}/mute` with
+  `{ until: <ISO time> | "forever" | null }`, by a member of the conversation,
+  for themselves. One row per (member, conversation) in a new table,
+  `messaging_conversation_mutes` (migration 370): organization, conversation,
+  user, `muted_until` (null for always), `updated_at`. `null` deletes the row.
+  A sweep deletes rows whose time has passed; removal from the workspace and
+  account deletion delete a member's rows. `GET
+  /v1/organizations/{org}/conversation-mutes` returns the member's own mutes,
+  which is how a linked device learns them.
+- **The send path.** After storing envelopes, the server already knows which
+  recipient devices have no open socket. Before pushing (Web Push, APNs, FCM)
+  it drops the devices of members who have the conversation muted, unless the
+  send is marked as a mention. The mention mark is a boolean on the send
+  request, set by the sender's client; its name is agreed with the "actions"
+  lane (AC-6), and FL-2 works without it (no send is a mention until AC-6).
+- **On the device.** No in-app sound or vibration (FL-7) for a muted chat,
+  except for a mention. The unread pill of a muted chat is grey, as now.
+- **What the server learns:** which conversation ids a member has muted and
+  until when; and, per send, whether the sender's client called it a mention.
+  Nothing about what is in the chat. The route is in the authorization table,
+  the edge's route table, the retention page and the privacy policy's list.
+- **What it does not do.** The push itself stays content-free, so a device
+  that is woken cannot be told which chat woke it; that is why the skipping
+  happens on the server.
+
+## 3. Drafts (FL-3)
+
+- A draft is `{ conversationId, text, replyTo?, updatedAt }`, sealed in the
+  message store like everything else on the device, in a new object store
+  `drafts` (the store's version goes up by one; an upgrade only adds the
+  store, and a test opens an older database).
+- It is written a moment after typing stops (300 ms) and when the composer
+  goes away; an empty composer deletes it. Sending deletes it. The panic wipe
+  destroys the whole store, drafts included; Delete chat deletes the chat's
+  draft.
+- The chat row shows "Draft:" before the text, in place of the last message's
+  preview, and a chat with a draft keeps its place in the list (a draft does
+  not move it to the top).
+- Drafts are not sent anywhere: not to the server and not to linked devices
+  (the README's decision 2).
+
+## 4. Search and getting to a message (FL-4)
+
+- **Scan.** One scan primitive over the message store: it walks the index in
+  batches (500 records), newest first, opens each record, and yields to the
+  event loop between batches; it takes an `AbortSignal` and a cursor, so a new
+  keystroke cancels the old scan and "more results" continues where it
+  stopped. Global search and in-chat search are the same scan with and
+  without a conversation. If the security lane's HD-10 lands the scan first,
+  FL-4 uses it; otherwise FL-4 builds it and says so. A test stores 20,000
+  messages and checks the scan yields, aborts and finds.
+- **In a chat.** A search field in the conversation's header with the count
+  ("3 of 12"), next and previous. Results are message ids with their sort
+  keys.
+- **Landing on a message** (a global result, an in-chat result, a tapped
+  quote): the thread loads the window around the target, not only the newest
+  page: `store.pageAround(conversationId, sortKey)` reads a page ending just
+  after the target, then older and newer pages load as the member scrolls
+  either way. The target is scrolled to the middle and highlighted for two
+  seconds. The route carries the target as `?m=<message id>`; it is not sent
+  to the server (the console is client-rendered behind the edge, and the
+  query string is dropped from the request by `replaceState` once read).
+- A quote whose original has been deleted says so in a toast instead of
+  doing nothing.
+
+## 5. Where the new messages start (FL-5)
+
+- Opening a chat with unread messages records, before marking it read, the
+  sort key of the first unread message (the conversation's `unread` count
+  back from the newest received message, or the `readThrough` key kept on
+  the record from then on). The thread opens with an "Unread messages"
+  divider above that message, scrolled so the divider is near the top. The
+  divider stays until the chat is left.
+- **Jump to latest.** Whenever the thread is scrolled up more than a screen,
+  a round button sits above the composer with the count of messages that
+  arrived below. It replaces today's "new messages" pill.
+- **Read receipts.** A read receipt is queued for a message when it has been
+  on screen (an `IntersectionObserver` on the bubbles, batched), not for "the
+  newest 60 on open". Receipts already batch per conversation in the outbox.
+  Marking the chat read (the unread count) still happens on open.
+
+## 6. The web app with no network (FL-6)
+
+The page's HTML is rendered per request with a CSP nonce and `no-store`
+(HD-1), and "Check this build" hashes what the page loaded against
+`/up-build.json`. The offline shell keeps both true:
+
+- **Static files** (`/_next/static/**`, the icons, the manifest, the crypto
+  module's `.wasm`): cache-first, from a cache named after the build's digest.
+  The worker fills it from the list in `/up-build.json` and checks each file's
+  SHA-256 against the list before keeping it, so the cache holds exactly the
+  build CI hashed, and "Check this build" gives the same answer offline as
+  online. A new build has a new digest: a new cache is filled and the old one
+  deleted on `activate`.
+- **Pages**: network-first, always. A page that came from the network is
+  never changed by the worker. When the network fails, the worker answers a
+  navigation with the copy it kept of the last successful response for the
+  app shell, headers included: the stored CSP names the nonce the stored
+  inline scripts carry, so the policy holds as it was served and nothing is
+  loosened (no `'unsafe-inline'`, no worker-written HTML). Only the app's own
+  shell routes are kept (`/`, `/w/**`), never `/login` with a code in it and
+  never anything with a query string.
+- **Never cached:** anything from the API edge (another origin; the worker
+  ignores cross-origin requests entirely), `/up-build.json` itself (always
+  fetched, so a stale list cannot vouch for a stale build), and any response
+  that is not `200`.
+- **The app, offline:** the device session, the message store and the crypto
+  state are already on the device; the messenger starts with no socket, shows
+  "Offline (messages wait)", and the outbox keeps what is typed until the
+  socket returns.
+- `sw.js` stays one hand-written file with no build step, served with
+  `no-cache`, and still shows the content-free push notification.
+- Tests: `csp.spec.ts` and the build-check tests unchanged and passing; a
+  new e2e test loads the app, goes offline, reloads and reads a chat
+  (Chromium and Firefox; the WebKit projects run with service workers
+  blocked, for the reason in `playwright.config.ts`). The native apps do not
+  register the worker for pages (their bundle is on the device) and are
+  checked not to regress.
+
+FL-6 reads how the mobile bundle is served before building, and records any
+change to this section.
+
+## 7. Badges and sounds (FL-7)
+
+- **The count** is the number of unread chats (as the Chats tab shows),
+  muted chats left out.
+- Installed web app: `navigator.setAppBadge(count)` / `clearAppBadge()` from
+  the page whenever the count changes, and from the service worker on a push
+  (a push cannot say how many, so the worker sets a dot, and the page
+  corrects it when it opens). The browser tab's title becomes "(3) Up".
+- Native apps: the badge through `@capacitor/push-notifications`' local
+  badge call where the plugin offers it, otherwise `@capawesome/capacitor-badge`
+  (decided in FL-7 after checking what is installed); cleared when the count
+  is zero.
+- **Sound and vibration** for a message that arrives in a chat that is not
+  the open one, while the app is in the foreground: one short sound from the
+  app's own files (no network), and haptics on native. Not for muted chats
+  (mentions excepted), not for one's own messages from a linked device. Two
+  switches in Settings → Notifications, kept on the device, both on by
+  default.
+
+## 8. Keyboard shortcuts (FL-8)
+
+One registry (`flow/shortcuts.ts`): id, keys, label, and what it does.
+
+| Keys | Does |
+|---|---|
+| `Ctrl/⌘ K` or `/` | search |
+| `Ctrl/⌘ Shift F` | search in this chat |
+| `Ctrl/⌘ Alt N` | new chat |
+| `Alt ↓` / `Alt ↑` | next / previous chat |
+| `Ctrl/⌘ Shift M` | mute or unmute this chat |
+| `Ctrl/⌘ Shift E` | archive this chat |
+| `↑` in an empty composer | edit the last message (once AC-1 has edit; until then it is not registered) |
+| `?` | show the shortcuts |
+| `Esc` | close what is open |
+
+A shortcut with no modifier (`/`, `?`) never fires while the focus is in a
+field, a text area or anything editable. The list is shown by `?` and under
+Settings → Keyboard shortcuts, from the same registry, with ⌘ on Apple
+keyboards and Ctrl elsewhere. Combinations a browser keeps for itself
+(`Ctrl N`, `Ctrl T`, `Ctrl W`) are not used.
+
+## What an older client does
+
+| New thing | A client from before it |
+|---|---|
+| `chat-sync` (FL-1) | acks and ignores it; the chat keeps its state on that device |
+| `ownDevicesOnly` on a send (FL-1) | never sends it; nothing changes for it |
+| the mute route (FL-2) | keeps muting only on the device, as before |
+| drafts, search, divider, shortcuts | on the device only: nothing to be compatible with |
+| the offline shell (FL-6) | the new worker replaces the old on the next visit |
