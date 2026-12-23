@@ -9,6 +9,7 @@ import { tapFeedback } from "@/lib/up/native-shell";
 import { cn } from "@/lib/cn";
 import type { ConversationRecord, StoredMessage } from "@/lib/up/message-store";
 import { captureProblem } from "@/lib/up/media/capture-errors";
+import { senderNameColors } from "@/lib/up/a11y/contrast";
 import { hueFor, personName, type Person } from "@/lib/up/people";
 import { upPlatform } from "@/lib/up/platform";
 import { chatPanelPath } from "@/lib/up/routes";
@@ -41,6 +42,12 @@ import { Ticks } from "./ticks";
 import { UpMark } from "./up-mark";
 import { BlockedComposerBar, BlockedMessageGate } from "./safety/blocking";
 import { usePeople, useWorkspace } from "./workspace-context";
+
+/** A sender's name in its own colour, dark enough on the light bubble and light enough on the dark one (RC-4). */
+function senderNameStyle(hue: number): React.CSSProperties {
+  const colors = senderNameColors(hue);
+  return { "--sender-light": colors.light, "--sender-dark": colors.dark } as React.CSSProperties;
+}
 
 /**
  * The right pane with nothing open (design §3.1): the lock mark and one line
@@ -841,8 +848,8 @@ function Bubble({
       >
         {senderLabel && (
           <p
-            className="mb-0.5 truncate text-xs font-semibold leading-4"
-            style={{ color: `hsl(${senderLabel.hue} 55% 44%)` }}
+            className="mb-0.5 truncate text-xs font-semibold leading-4 text-[color:var(--sender-light)] dark:text-[color:var(--sender-dark)]"
+            style={senderNameStyle(senderLabel.hue)}
             data-testid="bubble-sender"
           >
             {senderLabel.name}
@@ -893,7 +900,7 @@ function Bubble({
           </>
         )}
         {actions.overlays}
-        <span className="absolute bottom-1 right-2 flex items-center gap-0.5 text-[11px] leading-none text-muted-foreground">
+        <span className={cn("absolute bottom-1 right-2 flex items-center gap-0.5 text-[11px] leading-none", message.mine ? "text-up-bubble-own-meta" : "text-muted-foreground")}>
           {message.road === "mesh" && (
             <span title="Carried over the offline mesh" aria-label="Over the mesh" data-testid="road-mesh">
               <Radio className="h-3 w-3" aria-hidden />
@@ -907,11 +914,11 @@ function Bubble({
             message.status &&
             !actions.deleted &&
             (message.status === "failed" ? (
-              <button type="button" onClick={() => onRetry(message.id)} aria-label="Not sent. Try again" data-testid="retry" className="text-destructive">
-                <Ticks status="failed" />
+              <button type="button" onClick={() => onRetry(message.id)} aria-label="Not sent. Try again" data-testid="retry" className="text-up-bubble-own-danger">
+                <Ticks status="failed" onOwnBubble />
               </button>
             ) : (
-              <Ticks status={message.status} />
+              <Ticks status={message.status} onOwnBubble />
             ))}
         </span>
 

@@ -17,9 +17,14 @@ const LABEL: Record<MessageStatus, string> = {
  * when the server took it, two when a recipient's device has it, two in the
  * accent colour once read (UP6).
  */
-export function Ticks({ status, className }: { status: MessageStatus; className?: string }) {
+export function Ticks({ status, className, onOwnBubble = false }: { status: MessageStatus; className?: string; /** Drawn on an own bubble, whose colour needs a stronger red (RC-4). */ onOwnBubble?: boolean }) {
   const props = {
-    className: cn("h-4 w-4", status === "read" && "text-up-accent", (status === "failed" || status === "blocked") && "text-destructive", className),
+    className: cn(
+      "h-4 w-4",
+      status === "read" && "text-up-accent",
+      (status === "failed" || status === "blocked") && (onOwnBubble ? "text-up-bubble-own-danger" : "text-destructive"),
+      className,
+    ),
     "aria-label": LABEL[status],
     "data-testid": "ticks",
     "data-status": status,

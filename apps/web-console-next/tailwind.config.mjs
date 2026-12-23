@@ -23,6 +23,8 @@ export default {
           "accent-soft": "hsl(var(--up-accent-soft))",
           "bubble-own": "hsl(var(--up-bubble-own))",
           "bubble-own-foreground": "hsl(var(--up-bubble-own-foreground))",
+          "bubble-own-meta": "hsl(var(--up-bubble-own-meta))",
+          "bubble-own-danger": "hsl(var(--up-bubble-own-danger))",
           "bubble-other": "hsl(var(--up-bubble-other))",
           pane: "hsl(var(--up-pane))",
           thread: "hsl(var(--up-thread))",
