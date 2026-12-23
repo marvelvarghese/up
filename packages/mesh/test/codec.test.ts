@@ -130,11 +130,42 @@ describe("dedupe", () => {
     expect(d.firstSighting(id, 6000)).toBe(false);
   });
 
-  it("does not take fresh ids for repeats", () => {
+  it("takes a fresh id for a repeat no more often than its filters are built to", () => {
+    // Behind the exact set are two Bloom filters of 2^18 bits and five hashes,
+    // each holding up to 4 000 ids. A full one answers "seen" for a fresh id
+    // with probability (1 - e^(-5 * 4000 / 2^18))^5, about 2.1 in a million,
+    // so two full ones about 4.3 in a million: by design, not zero. Over
+    // 20 000 fresh ids that is 0.09 expected at most. Random ids made this
+    // test fail about one run in fourteen; these come from a fixed seed, so
+    // the count is the same every run, and the bound is the design's.
+    let state = 0x5eed1234;
+    const next = (): number => {
+      state = (state + 0x6d2b79f5) | 0;
+      let t = Math.imul(state ^ (state >>> 15), 1 | state);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return (t ^ (t >>> 14)) >>> 0;
+    };
+    const id = (): Uint8Array => {
+      const out = new Uint8Array(16);
+      for (let i = 0; i < 16; i += 4) new DataView(out.buffer).setUint32(i, next());
+      return out;
+    };
+    const perFull = (1 - Math.exp((-5 * 4000) / 2 ** 18)) ** 5;
+    const expectedAtMost = 20_000 * 2 * perFull;
+    expect(expectedAtMost).toBeLessThan(0.1);
+
     const d = new Dedupe();
+    const seenIds = new Set<string>();
     let wrong = 0;
-    for (let i = 0; i < 20_000; i++) if (!d.firstSighting(randomBytes(16), i)) wrong++;
-    expect(wrong).toBe(0);
+    for (let i = 0; i < 20_000; i++) {
+      const fresh = id();
+      const key = fresh.join(",");
+      expect(seenIds.has(key)).toBe(false); // the generator itself never repeats here
+      seenIds.add(key);
+      if (!d.firstSighting(fresh, i)) wrong++;
+    }
+    // Ten times the expectation, rounded up: one, at most.
+    expect(wrong).toBeLessThanOrEqual(Math.ceil(expectedAtMost * 10));
   });
 });
 

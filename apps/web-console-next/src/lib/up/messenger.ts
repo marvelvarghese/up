@@ -155,6 +155,7 @@ import {
   type TypingPayload,
   type WirePayload,
 } from "./wire";
+import { deviceAddedNotice, groupIdentityNotices, observeDevices, withDevices } from "./safety/device-changes";
 
 // ---------------------------------------------------------------------------
 // Ports
@@ -1541,18 +1542,22 @@ export class Messenger {
    * Note the identity key seen for someone. Returns the contact to write and,
    * when the key changed, the notice for their direct conversation.
    */
-  private observeIdentity(userId: string, identityKey: string): { contact: ContactRecord | null; notice: StoredMessage | null } {
-    if (userId === this.deps.userId) return { contact: null, notice: null };
+  private observeIdentity(
+    userId: string,
+    identityKey: string,
+  ): { contact: ContactRecord | null; notice: StoredMessage | null; groupNotices: StoredMessage[] } {
+    if (userId === this.deps.userId) return { contact: null, notice: null, groupNotices: [] };
     const contact = this.deps.store.contact(userId);
     if (!contact || contact.identityKey === null) {
       // `...contact` keeps what else is known of them: a block made before any key was seen (SF-1).
-      return { contact: { ...contact, userId, identityKey, verified: contact?.verified ?? false, change: null }, notice: null };
+      return { contact: { ...contact, userId, identityKey, verified: contact?.verified ?? false, change: null }, notice: null, groupNotices: [] };
     }
-    if (contact.identityKey === identityKey) return { contact: null, notice: null };
+    if (contact.identityKey === identityKey) return { contact: null, notice: null, groupNotices: [] };
     const at = this.iso();
     const next: ContactRecord = {
-      // A new security code does not lift a block (SF-1).
+      // A new security code does not lift a block (SF-1), nor forget which devices were seen (SF-5).
       ...(contact.blocked ? { blocked: true } : {}),
+      ...(contact.devices ? { devices: contact.devices } : {}),
       userId,
       identityKey,
       verified: false,
@@ -1575,7 +1580,22 @@ export class Messenger {
           sentAt: at,
         }
       : null;
-    return { contact: next, notice };
+    // SF-5: the groups shared with them are told too, not only the direct chat.
+    const groupNotices = groupIdentityNotices(this.deps.store.conversations(), userId, at, this.deps.newId ?? newMessageId);
+    return { contact: next, notice, groupNotices };
+  }
+
+  /** The store changes that put `notices` in their threads (each conversation's last message with them). */
+  private noticeChanges(notices: StoredMessage[]): { messages: StoredMessage[]; conversations: ConversationRecord[] } {
+    const conversations: ConversationRecord[] = [];
+    const messages: StoredMessage[] = [];
+    for (const notice of notices) {
+      const conversation = this.deps.store.conversation(notice.conversationId);
+      if (!conversation) continue;
+      messages.push(notice);
+      conversations.push(this.withLast(conversation, notice, 0));
+    }
+    return { messages, conversations };
   }
 
   private blockedBy(conversation: ConversationRecord): string | null {
@@ -2263,6 +2283,58 @@ export class Messenger {
       if (!conversation || sameDevices(conversation.devices, devices)) return;
       await this.deps.store.commit({ conversations: [{ ...conversation, devices }] });
     });
+    await this.noteDevices(devices);
+  }
+
+  /**
+   * SF-5: the first device list seen for a person is remembered, so that a
+   * later device can be told from these. Nothing is announced from a list:
+   * a new device is announced where its identity is known to be the same
+   * (deviceSeen), since a list alone does not say whose key it carries.
+   */
+  private async noteDevices(devices: DeviceListEntry[]): Promise<void> {
+    const byUser = new Map<string, string[]>();
+    for (const device of devices) {
+      if (device.userId === this.deps.userId) continue;
+      byUser.set(device.userId, [...(byUser.get(device.userId) ?? []), device.deviceId]);
+    }
+    if (byUser.size === 0) return;
+    await this.serial(async () => {
+      const contacts: ContactRecord[] = [];
+      for (const [userId, ids] of byUser) {
+        const contact = this.deps.store.contact(userId);
+        if (contact?.devices !== undefined) continue;
+        contacts.push(withDevices(contact, userId, observeDevices(undefined, ids).devices));
+      }
+      if (contacts.length > 0) await this.deps.store.commit({ contacts });
+    });
+  }
+
+  /**
+   * SF-5: a device of `userId` is in use (a session is starting with it, or a
+   * message came from it). If this device knew their devices and this one is
+   * not among them, and their security code is the one already known, that
+   * is "linked a new device": the contact to write and the notice for the
+   * direct chat. With a changed code the security-code notice says it, and
+   * the device is only remembered. Reads the store; the caller commits.
+   */
+  private deviceSeen(
+    userId: string,
+    deviceId: string,
+    base: ContactRecord | null,
+    identityChanged: boolean,
+    at: string,
+  ): { contact: ContactRecord | null; notice: StoredMessage | null } {
+    if (userId === this.deps.userId) return { contact: null, notice: null };
+    // One device says nothing about how many they have: until a whole list has been seen (noteDevices), nothing is
+    // remembered or announced, or a second device that was always there would read as new.
+    if (base?.devices === undefined) return { contact: null, notice: null };
+    const seen = observeDevices(base.devices, [deviceId]);
+    if (!seen.changed) return { contact: null, notice: null };
+    const contact = withDevices(base, userId, seen.devices);
+    if (seen.added.length === 0 || identityChanged || base.identityKey == null) return { contact, notice: null };
+    const direct = this.deps.store.directConversationWith(userId);
+    return { contact, notice: direct ? deviceAddedNotice(direct.id, userId, at, (this.deps.newId ?? newMessageId)()) : null };
   }
 
   private async setStatus(entry: OutboxRecord, status: MessageStatus): Promise<void> {
@@ -2467,6 +2539,8 @@ export class Messenger {
         throw error;
       }
       const wanted = new Set(devices.map((device) => device.deviceId));
+      // SF-5: the bundles are every device they have; the first such list is what later devices are told from.
+      await this.noteDevices(response.bundles.map((bundle) => ({ userId, deviceId: bundle.deviceId, deviceNumber: bundle.deviceNumber })));
       for (const bundle of response.bundles) {
         if (!wanted.has(bundle.deviceId)) continue;
         await this.startSession(userId, bundle);
@@ -2476,21 +2550,29 @@ export class Messenger {
 
   private async startSession(userId: string, bundle: PreKeyBundle): Promise<void> {
     const observed = await this.serial(async () => {
-      const { contact, notice } = this.observeIdentity(userId, bundle.identityKey);
-      if (contact || notice) {
+      const before = this.deps.store.contact(userId);
+      const { contact: identity, notice, groupNotices } = this.observeIdentity(userId, bundle.identityKey);
+      // SF-5: is this a device of theirs this device had not seen, under the same security code?
+      const device = this.deviceSeen(userId, bundle.deviceId, identity ?? before, Boolean(identity?.change), this.iso());
+      const contact = device.contact ?? identity;
+      const notices = [...(notice ? [notice] : []), ...groupNotices, ...(device.notice ? [device.notice] : [])];
+      if (contact || notices.length > 0) {
+        const placed = this.noticeChanges(notices);
         await this.deps.store.commit({
           ...(contact ? { contacts: [contact] } : {}),
-          ...(notice ? { messages: [notice], conversations: [this.withLast(this.deps.store.conversation(notice.conversationId)!, notice, 0)] } : {}),
+          ...(placed.messages.length > 0 ? { messages: placed.messages, conversations: placed.conversations } : {}),
         });
+        return { contact, identity, notices: placed.messages };
       }
-      return { contact, notice };
+      return { contact, identity, notices: [] as StoredMessage[] };
     });
     if (observed.contact) this.emit({ type: "contacts" });
-    if (observed.notice) {
-      this.emitMessages([observed.notice]);
+    if (observed.notices.length > 0) {
+      this.emitMessages(observed.notices);
       this.emit({ type: "conversations" });
     }
-    if (observed.contact?.change?.wasVerified) throw new Blocked();
+    // Only a change seen just now holds the send; one already pending is `blockedBy`'s to hold.
+    if (observed.identity?.change?.wasVerified) throw new Blocked();
 
     const address = { name: userId, deviceId: bundle.deviceNumber };
     const identityKey = fromBase64(bundle.identityKey);
@@ -2696,16 +2778,26 @@ export class Messenger {
     let current = conversation;
     const remoteKey = await this.deps.crypto.remoteIdentity(sender).catch(() => null);
     if (remoteKey && !fromSelf) {
+      const known = store.contact(envelope.senderUserId);
       const observed = this.observeIdentity(envelope.senderUserId, toBase64(remoteKey));
-      const contact = observed.contact;
+      // SF-5: a message from a device of theirs this device had not seen, under the same security code.
+      const device = this.deviceSeen(envelope.senderUserId, envelope.senderDeviceId, observed.contact ?? known, Boolean(observed.contact?.change), envelope.receivedAt);
+      const contact = device.contact ?? observed.contact;
       // The notice goes just before the message that revealed the new key.
       const before = new Date(Date.parse(envelope.receivedAt) - 1).toISOString();
-      const notice = observed.notice ? { ...observed.notice, sortAt: before, sentAt: before } : null;
+      // SF-5: the same notice in every group shared with them (this one included, if it is a group).
+      const notices = [...(observed.notice ? [observed.notice] : []), ...observed.groupNotices, ...(device.notice ? [device.notice] : [])].map((n) => ({
+        ...n,
+        sortAt: before,
+        sentAt: before,
+      }));
       if (contact) changes.contacts!.push(contact);
-      if (notice && notice.conversationId === current.id) {
-        changes.messages!.push(notice);
-        current = this.withLast(current, notice, 0);
-      } else if (notice) {
+      for (const notice of notices) {
+        if (notice.conversationId === current.id) {
+          changes.messages!.push(notice);
+          current = this.withLast(current, notice, 0);
+          continue;
+        }
         const other = store.conversation(notice.conversationId);
         if (other) {
           changes.messages!.push(notice);

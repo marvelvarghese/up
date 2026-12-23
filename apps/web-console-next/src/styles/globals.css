@@ -154,3 +154,13 @@
     background-color: hsl(var(--up-thread));
   }
 }
+
+/*
+ * App lock (up-safety SF-3). While Up is locked, <body> carries this mark and
+ * nothing in the page but the lock screen is visible or reachable: the app's
+ * own tree, and every pop-up, sheet and toast drawn beside it. Hidden things
+ * take no focus and are not read out.
+ */
+body[data-up-locked="true"] > :not([data-up-lock-screen]) {
+  visibility: hidden !important;
+}
