@@ -75,7 +75,7 @@ each one.
 | event `joined_by_link` | GR-3 | no fields | no notice; the new member appears at its next sync |
 | `group-state` with no event | GR-3 | the state as it stands, at the revision it has (an admin's answer to a join) | the same name and photo again: no change, no notice |
 | `text.statusReply` | GR-4 | `{ statusId, kind: "text" \| "image", excerpt, reaction?: true }` | the body: the reply's text, or the emoji |
-| `status-skip` | GR-5 | `statusId`, `filler` (32 random bytes, so it is as long as a `status-key`) | nothing (acked and ignored); the item shows "Waiting for this update" until it expires |
+| `status-skip` | GR-5 | `statusId`, `pad` (random characters that make it exactly as long as a `status-key`), `expiresAt` | nothing (acked and ignored); the item shows "Waiting for this update" until it expires |
 | `own-sync` | GR-5, GR-6 | `{ type: "status-audience", … }` or `{ type: "broadcast-list", … }`, sent with `ownDevicesOnly` | nothing |
 
 ## 3. GR-1: description and more than one admin
@@ -309,23 +309,42 @@ Nothing of the description, which is ciphertext like the name.
 ## 7. GR-5: choose who sees a Status
 
 - **The setting**: everyone, everyone except some people, or only some
-  people. Kept in the device's sealed store and sent to the member's other
-  devices with an `own-sync` note (`ownDevicesOnly`).
+  people. It is for what the member posts from then on; an item already
+  posted keeps the audience it went to. It is kept on the device, sealed, in
+  a new `settings` object store of the message database (IndexedDB version
+  4; the upgrade only adds the store, so an older database opens with its
+  records as they were).
 - **One function decides the audience**, for this lane and for the safety
   lane's block list (SF-1):
   `lib/up/groups/status-audience.ts#statusAudience({ members, selfId, setting, blocked })`
   returns the member ids that get the key. A blocked person is never in it,
-  whatever the setting says.
+  whatever the setting says. The Status provider is its one caller
+  (`components/up/status-provider.tsx`), and passes
+  `messenger.blockedPeople()`. A blocked person is sent nothing at all, not
+  even a skip: the server holds the block itself (SF-1), so there is nothing
+  about it to hide there.
 - **Sending.** The members in the audience get the `status-key`; every other
-  member gets a `status-skip` for the same item, the same length, through
-  the same direct conversations. So the server, which sees an envelope go to
-  every member either way, cannot tell who was chosen. A device that gets a
-  `status-skip` hides that item; it holds no key for it and cannot open the
-  ciphertext (a test shows it).
+  member gets a `status-skip` for the same item, through the same direct
+  conversations: `{ statusId, pad, expiresAt }`, where `pad` is random
+  characters that make the payload exactly as long as the key's
+  (`statusSkipFor`). So the server, which sees one envelope of one length go
+  to every member either way, cannot tell who was chosen.
+- **Receiving a skip.** The device keeps a record for the item with no key
+  and `skipped`, and leaves the item off the Status tab: no row, no ring, no
+  dot, no "waiting". It forgets the record when the item expires. A skip
+  counts only from the item's author: one from anyone else hides nothing,
+  and does not stand in the way of the author's key.
+- **What a left-out member cannot do:** open the item. They can fetch its
+  ciphertext (the server's list is the same for every member), but no key
+  for it ever reached their device (a test shows both).
 - **What the server learns:** nothing new. What a left-out member can learn,
-  with a modified client: that an item exists that they were not given (the
-  list of items is the same for every member; hiding it is their own
-  client's courtesy).
+  with a modified client: that an item exists that they were not given;
+  hiding it is their own client's courtesy.
+- **Limits.** The choice is per device: a linked device has its own until
+  GR-6's sync carries it. If nobody is in the audience, the poster's other
+  devices get no key either (a key reaches them with a send to someone
+  else). A member whose client is older than GR-5 ignores the skip and sees
+  "Waiting for this update" for an item they were left out of.
 
 ## 8. GR-6: broadcast lists
 

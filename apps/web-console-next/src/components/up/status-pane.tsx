@@ -30,6 +30,7 @@ import { PersonAvatar, StatusRing } from "./avatar";
 import { IconButton } from "./chat-list";
 import { useStatus, type OpenedStatus } from "./status-provider";
 import { StatusAnswerBar } from "./groups/status-answer";
+import { StatusPrivacy } from "./groups/status-privacy";
 import { GROUP_STRINGS } from "@/lib/up/groups/strings";
 import { usePeople, useWorkspace } from "./workspace-context";
 
@@ -65,6 +66,7 @@ export function StatusListPane() {
   const { org, user } = useWorkspace();
   const status = useStatus();
   const personFor = usePersonFor();
+  const people = usePeople(org.id);
   const now = useNow(30_000);
   const [viewing, setViewing] = React.useState<Viewing>(null);
   const [composing, setComposing] = React.useState<Composing>(null);
@@ -143,6 +145,8 @@ export function StatusListPane() {
             </span>
           </span>
         </button>
+
+        <StatusPrivacy setting={status.audience} people={people.data?.people ?? []} selfId={user.id} onSave={status.setAudience} />
 
         {!board && !status.error && <p className="px-4 py-6 text-xs text-muted-foreground">Loading…</p>}
         {status.error && !board && (

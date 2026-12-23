@@ -14,6 +14,14 @@ import {
   type StatusBoard,
   type StatusContent,
 } from "@/lib/up/status";
+import {
+  DEFAULT_STATUS_AUDIENCE,
+  readStatusAudience,
+  saveStatusAudience,
+  statusAudience,
+  statusSkipped,
+  type StatusAudienceSetting,
+} from "@/lib/up/groups/status-audience";
 import { useDevice } from "./device-provider";
 import { useMessenger } from "./messenger-provider";
 import { usePeople, useWorkspace } from "./workspace-context";
@@ -35,6 +43,9 @@ interface StatusCtx {
   open(statusId: string): Promise<OpenedStatus>;
   markSeen(statusId: string): void;
   record(statusId: string): StatusRecord | null;
+  /** Who sees what this member posts from now on (up-groups GR-5). */
+  audience: StatusAudienceSetting;
+  setAudience(setting: StatusAudienceSetting): Promise<void>;
 }
 
 const Ctx = React.createContext<StatusCtx | null>(null);
@@ -144,7 +155,11 @@ export function StatusProvider({ children }: { children: React.ReactNode }) {
       };
       // What was just posted opens without fetching it back.
       opened.current.set(status.id, Promise.resolve(toOpened(content)));
-      await messenger.shareStatus(record, peopleRef.current);
+      // up-groups GR-5: the key goes to the audience; everyone else gets a skip. The people this member blocked (SF-1) are never in it.
+      const members = peopleRef.current;
+      const blocked = messenger.blockedPeople();
+      const audience = statusAudience({ members, selfId: user.id, setting: readStatusAudience(messenger.store), blocked });
+      await messenger.shareStatus(record, audience, statusSkipped(members, user.id, audience, blocked));
       await refresh();
     },
     [messenger, deviceId, org.id, user.id, refresh],
@@ -177,13 +192,27 @@ export function StatusProvider({ children }: { children: React.ReactNode }) {
     [messenger, org.id],
   );
 
+  const audience = React.useMemo(
+    () => (messenger ? readStatusAudience(messenger.store) : DEFAULT_STATUS_AUDIENCE),
+    // `version` re-reads the store after a save.
+    [messenger, version],
+  );
+  const setAudience = React.useCallback(
+    async (setting: StatusAudienceSetting) => {
+      if (!messenger) throw new Error("This device is not ready yet.");
+      await saveStatusAudience(messenger.store, setting);
+      setVersion((v) => v + 1);
+    },
+    [messenger],
+  );
+
   const markSeen = React.useCallback((statusId: string) => void messenger?.markStatusSeen(statusId), [messenger]);
   const record = React.useCallback((statusId: string) => messenger?.store.status(statusId) ?? null, [messenger]);
 
   const value = React.useMemo<StatusCtx>(
-    () => ({ board, unseen, error, refresh, post, remove, open, markSeen, record }),
+    () => ({ board, unseen, error, refresh, post, remove, open, markSeen, record, audience, setAudience }),
     // `version`: viewers and seen state live in the store.
-    [board, unseen, error, refresh, post, remove, open, markSeen, record, version],
+    [board, unseen, error, refresh, post, remove, open, markSeen, record, audience, setAudience, version],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

@@ -9,7 +9,7 @@ the code departed from the README and `design.md`.
 | GR-2: Groups where only admins post | Merged 2026-12-23 (`3e3de68`) | #103 |
 | GR-3: Join a group by link or QR code | Merged 2026-12-23 (`346e7fe`) | #106 |
 | GR-4: Answer a Status | Built; in review | this one |
-| GR-5: Choose who sees your Status | Not started | |
+| GR-5: Choose who sees your Status | Built; in review | this one |
 | GR-6: Broadcast lists | Not started | |
 
 ## GR-1: group description and more than one admin
@@ -371,5 +371,66 @@ the code departed from the README and `design.md`.
 
 - On the pushed head (`main` at `52b3fd2`) only typecheck was run locally,
   by the programme's rule since 18:31 UTC; CI runs the rest.
+- Firefox and WebKit locally; `orun validate` / `orun plan`.
+
+## GR-5: choose who sees your Status
+
+**What shipped**
+
+- **`statusAudience`** (`lib/up/groups/status-audience.ts`): the one
+  function that decides who gets a Status key, from the workspace's members,
+  the member's choice and a `blocked` list. The Status provider passes the
+  safety lane's `messenger.blockedPeople()` (SF-1), so there is one place a
+  blocked person is left out. A blocked person is sent nothing at all, not
+  even a skip, as SF-1's own test requires.
+- **Status privacy** under "My status": everyone, everyone except…, only
+  share with…, with a people picker and a count. "Only" with nobody cannot
+  be saved.
+- **Remembered** in a new sealed `settings` object store of the device's
+  message database. IndexedDB version 3 → 4; the upgrade only adds the
+  store. **Another lane that adds a store must raise the version again**
+  (the comment at `VERSION` in `message-backend.ts` says so): a database
+  already at 4 is never upgraded to 4.
+- **Keys only to the audience.** `Messenger.shareStatus(record, audience,
+  skipped)` sends the key to the audience and a `status-skip` of exactly the
+  same length to everyone else. A device that gets a skip keeps a keyless
+  record and leaves the item off its Status tab.
+- **The server learns nothing new**: no route, table or field; one envelope
+  of one length to every member, as before.
+
+**Departures**
+
+- The choice is not sent to the member's other devices yet (`design.md` §7
+  first said it would be, with an `own-sync` note). It is per device until
+  GR-6 builds that note.
+
+**Known limits**
+
+- As `design.md` §7 lists. Also, not new with GR-5: a member can send
+  another member a `status-key` with a made-up key for someone else's item
+  before the real one arrives, and that device then cannot open the item.
+  GR-5 made sure a forged *skip* cannot do the same; the key case needs the
+  device to know an item's author before it takes a key, which is a change
+  to UP7's receive path left for the security lane to weigh.
+
+**Verified**
+
+- `tests/web-console-next/src/up/groups-status-audience.test.ts` (12
+  tests): the audience for each choice, with blocked, departed and repeated
+  ids; the choice sealed at rest and read back on reopening; a store without
+  settings; the skip the same length as the key and carrying nothing of it;
+  a post to "only Ben" with real Status encryption: Ben and the poster's
+  other device open it, Chiara's device has no key, fetches the ciphertext
+  and cannot open it, nothing sent to her device contains the key, and the
+  server saw envelopes of the same length to both; a blocked person left
+  out; a forged skip hiding nothing and not blocking the key.
+- `tests/web-console-next/e2e/status-audience.spec.ts`: three browser
+  contexts; Asha's browser starts with a version 3 database, which the app
+  opens and upgrades; the three choices, the choice surviving a reload, an
+  update to Ben only (Ben opens it; Chiara sees no row, ring or dot), then
+  everyone again.
+
+**Not verified**
+
 - Firefox and WebKit locally; `orun validate` / `orun plan`.
 
