@@ -53,6 +53,8 @@ export function tombstone(message: StoredMessage, deletedBy: string, deletedAt: 
   delete rest.mentionSpans;
   delete rest.poll;
   delete rest.pollVotes;
+  delete rest.location;
+  delete rest.contact;
   return { ...rest, deletedBy, deletedAt };
 }
 

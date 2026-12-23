@@ -11,8 +11,8 @@ the code departed from the README and `design.md`.
 | AC-4: Starred messages | Merged | #88 |
 | AC-5: Message info: who has it and who has read it | Merged | #96 |
 | AC-6: Mentions in groups | Merged | #99 |
-| AC-7: Polls | Built; in review | this pull request |
-| AC-8: Share a location or a contact | Not started | |
+| AC-7: Polls | Merged | #102 |
+| AC-8: Share a location or a contact | Built; in review | this pull request |
 | AC-9: Ask for a message again | Not started | |
 
 ## AC-1: edit a sent message
@@ -429,6 +429,78 @@ withdrawn one, a reload).
 client showing the plain-text body (covered by the body being ordinary
 text). Stage with signed-in accounts. `orun validate` / `orun plan`.
 
+## AC-8: share a location or a contact
+
+**What shipped.** The attach menu offers "Location" and "Contact". A
+location is one point the device gives when the member asks, shown before
+it is sent, optionally named, and drawn as a card with the coordinates and
+a link into the device's own maps app; no map is fetched. A contact is a
+member of the workspace, drawn as a card that opens their profile. Both are
+`text` messages with one more field and a plain-text body.
+`Permissions-Policy` now allows geolocation for this origin only; Android
+and iOS declare the when-in-use location permission. No server code, route,
+table or migration changed.
+
+**Where the code is.** `lib/up/actions/share.ts` (sending, the plain-text
+bodies, the maps link, the words for a refusal), `actions/wire.ts`
+(`TextExtras.location`, `.contact` and their checks),
+`components/up/actions/share.tsx` (both cards and both dialogs), two more
+items in `attach-menu.tsx`, two more cases in `message-actions.tsx`'s body.
+`apps/web-console-next/src/lib/csp.ts` (the header),
+`apps/mobile/android/app/src/main/AndroidManifest.xml`,
+`apps/mobile/ios/App/App/Info.plist`. No shared messenger file changed.
+
+**Departures from the README and the design.**
+
+- "Opened in the device's own maps app": Apple devices get Apple Maps'
+  link, everything else the `geo:` scheme. A desktop with nothing
+  registered for `geo:` does nothing on the link, so the card also has
+  "Copy coordinates".
+- Android's `ACCESS_FINE_LOCATION` lost its `maxSdkVersion="30"`: it was
+  there only for the mesh on old Android, and is now also what "Location"
+  asks for on every version. `BLUETOOTH_SCAN` keeps `neverForLocation`.
+- The coordinates are rounded to five decimal places before they leave the
+  device.
+- The contact picker lists every member, the sender included.
+
+**Tests.** `tests/web-console-next/src/up/actions-share.test.ts` (9 tests:
+both fields on the wire and their checks; a place sent, rounded, not
+editable, and gone when deleted for everyone; a contact; both forwarded as
+what they are; the maps link per platform; the words for a refusal; the
+header; the two native declarations and their wording).
+`tests/web-console-next/e2e/actions-share.spec.ts` (two browsers, with the
+browser's location permission granted to one: the header, the dialog, the
+point shown then sent, the card and its link, no image and no outside
+request; a contact card opening the profile).
+
+**Not verified.**
+
+- On a real Android or iOS device: that the system prompt appears with
+  this wording and that the WebView then answers `getCurrentPosition`. The
+  declarations are what Capacitor's WebView needs; nothing here could run
+  it.
+- A refusal of the permission in a browser (the words are unit-tested; the
+  engines differ in how a test can refuse).
+- That the store listings' data-safety forms name location: an owner task
+  when the store accounts exist.
+- Stage with signed-in accounts. `orun validate` / `orun plan`.
+
+**Fixes to earlier tasks carried in AC-8's pull request.**
+
+- *AC-6, product:* the @ list came back after Escape whenever the chat
+  redrew (a message or a tick arriving), because its effect ran each time
+  the chat rebuilt the members array. Escape is now remembered for that
+  "@" until it is deleted or another is typed, and the effect follows the
+  text only. `actions-mentions.spec.ts` has a message arrive after Escape
+  and checks the list stays closed (it fails without the fix).
+- *AC-4, test only:* `actions-star.spec.ts` failed for an hour twice a day.
+  Its filler messages ended in a number and a bubble's text is followed by
+  its time, so at 4:02 "Later message 6" read "Later message 64:02" and
+  the search for message 64 found two. The filler text now ends in a word.
+- *HD-10's header test* pinned `geolocation=()`; AC-8 is the task that
+  allows location for this origin, so the expected header is now
+  `camera=(self), geolocation=(self), microphone=(self), payment=(), usb=()`.
+
 ## Live checks
 
 What was looked at on the deployed environments after each merge, without
@@ -441,10 +513,11 @@ not use them).
 | AC-2 (#77, `f35c9c2`) | all checks green (plan; dev, stage and prod lanes; the tests lane; unit tests; five browser engines; Android and iOS builds) | `/up-build.json` names commit `f35c9c2`; the app and the API's `/health` answer 200; the workspace bundle it serves contains "Delete for everyone", `menu-delete-everyone` and "This message was deleted by an admin" | `/up-build.json` names commit `f35c9c2`; the app answers 200 |
 | AC-3 (#83, `3016974`) | all 14 checks green (it had not started when AC-4's pull request went up: the runners' queue was long) | serves `035456c`, a later merge that contains it; the app and the API's `/health` answer 200; the workspace bundle contains the forward dialog and the selection bar (`forward-dialog`, `menu-forward`, `selection-forward`) | serves `035456c` |
 | AC-4 (#88, `696c2cb`) | all 8 checks of its run green (the deploy waited about two hours in the runners' queue) | serves `b638528`, a later merge that contains it; the API's `/health` answers 200; the workspace bundle contains the star menu and the starred list (`menu-star`, `starred-row`) | serves `b638528` |
-| AC-5 (#96, `3c66dde`) | not finished when AC-7's pull request went up: 10 checks green, the deploy lanes still queued | still serving `b638528`, from before it | still serving `b638528` |
-| AC-6 (#99, `b9f1848`) | just started | as above | as above |
+| AC-5 (#96, `3c66dde`) | all 15 checks green | serves `6959935`, a later merge that contains it; the API's `/health` answers 200; the workspace bundle contains the message info dialog ("Message info", `message-info-read`) | serves `6959935` |
+| AC-6 (#99, `b9f1848`) | all 10 checks of its run green. A later run on `main` (for `9386805`) went red once on mobile-safari in `actions-mentions.spec.ts`: the @ list reopening after Escape, fixed in AC-8's pull request | serves `6959935`, which contains it; the bundle contains the @ list (`mention-picker`, `mention-option`) | serves `6959935` |
+| AC-7 (#102, `3860649`) | running when AC-8's pull request went up | still serving `6959935`, from before it | still serving `6959935` |
 
-AC-5's and AC-6's rows are completed in AC-8's pull request.
+AC-7's row is completed in AC-9's pull request.
 
 Not checked live: an edit or a delete for everyone between two signed-in
 accounts.

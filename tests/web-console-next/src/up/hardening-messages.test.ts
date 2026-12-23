@@ -345,7 +345,8 @@ describe("HD-10: opened attachments are not kept without bound", () => {
 
 describe("HD-10: the microphone and the camera", () => {
   it("the page may use its own camera and microphone, and nothing embedded may", () => {
-    expect(SECURITY_HEADERS["Permissions-Policy"]).toBe("camera=(self), geolocation=(), microphone=(self), payment=(), usb=()");
+    // geolocation=(self) since up-actions AC-8: this origin may ask where the device is when the member shares a location.
+    expect(SECURITY_HEADERS["Permissions-Policy"]).toBe("camera=(self), geolocation=(self), microphone=(self), payment=(), usb=()");
   });
 
   it("says what went wrong, and where to allow it on the device in hand", () => {
