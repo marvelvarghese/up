@@ -24,6 +24,6 @@ spec:
     - "tasks/SF-2.TaskContract.yaml"
   doneWhen:
     - "Report (from contact info or a message's menu) sends the owners the reporter's reason and, if they choose, the reported messages from their own device"
-    - "owners see reports of people and of bots in the workspace's settings and can dismiss one, remove the member, or suspend the bot"
+    - "owners see reports of people and of bots in the workspace's settings and can dismiss one, remove the member, or suspend the bot when its owner is a member of the workspace (a bot has no workspace and a suspension is global; anyone else's bot stays with the operators: design.md section 2)"
     - "reports are retained 90 days, listed on the retention page and in the policy"
   gates: []

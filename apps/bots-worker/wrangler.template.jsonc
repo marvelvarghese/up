@@ -62,7 +62,9 @@
         }
       ],
       "services": [
-        { "binding": "IDENTITY_WORKER", "service": "up-identity-worker-stage" }
+        { "binding": "IDENTITY_WORKER", "service": "up-identity-worker-stage" },
+        { "binding": "MEMBERSHIP_WORKER", "service": "up-membership-worker-stage" },
+        { "binding": "POLICY_WORKER", "service": "up-policy-worker-stage" }
       ],
       "durable_objects": {
         "bindings": [
@@ -88,7 +90,9 @@
         }
       ],
       "services": [
-        { "binding": "IDENTITY_WORKER", "service": "up-identity-worker-prod" }
+        { "binding": "IDENTITY_WORKER", "service": "up-identity-worker-prod" },
+        { "binding": "MEMBERSHIP_WORKER", "service": "up-membership-worker-prod" },
+        { "binding": "POLICY_WORKER", "service": "up-policy-worker-prod" }
       ],
       "durable_objects": {
         "bindings": [

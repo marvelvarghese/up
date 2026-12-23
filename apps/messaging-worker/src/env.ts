@@ -19,6 +19,8 @@ export interface Env {
    *  Generated at deploy by tooling/deploy/mesh-signing-key.mjs when absent,
    *  never committed and never printed. Absent: the mesh routes answer 503. */
   MESH_SIGNING_KEY?: string;
+  /** 32 random bytes, base64: seals a report's note and attached messages at rest (up-safety SF-2). Generated at deploy (tooling/deploy/reports-key.mjs). */
+  REPORTS_KEY?: string;
   /** Test-only hook for intercepting outbound Web Push HTTP calls. */
   PUSH_FETCH?: typeof fetch;
   /**

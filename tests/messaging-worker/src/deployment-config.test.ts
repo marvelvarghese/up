@@ -118,6 +118,16 @@ describe("messaging-worker deployment config", () => {
     expect(read("apps/messaging-worker/wrangler.template.jsonc")).not.toContain("MESH_SIGNING_KEY");
   });
 
+  it("generates the key that seals reports at deploy when the environment has none (up-safety SF-2)", () => {
+    const component = read("apps/messaging-worker/component.yaml");
+    expect(component).toContain("tooling/deploy/reports-key.mjs --config wrangler.jsonc --env prod");
+    expect(read("apps/messaging-worker/wrangler.template.jsonc")).not.toContain("REPORTS_KEY");
+    // The script names the secret and never prints a value.
+    const script = read("tooling/deploy/reports-key.mjs");
+    expect(script).toContain('const NAME = "REPORTS_KEY"');
+    expect(script).not.toMatch(/console\.log\([^)]*newSigningKey/);
+  });
+
   it.each(["stage", "prod"])("is not publicly routable in %s", (env) => {
     expect(template.env[env]!.workers_dev).toBe(false);
   });

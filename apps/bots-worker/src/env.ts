@@ -8,5 +8,8 @@ export interface Env {
   BOT_SECRETS_KEY?: string;
   /** identity-worker, for the verified numbers of a person writing to a listed bot (BT-7). */
   IDENTITY_WORKER?: Fetcher;
+  /** membership-worker and policy-worker, for a workspace owner suspending a member's bot (up-safety SF-2). */
+  MEMBERSHIP_WORKER?: Fetcher;
+  POLICY_WORKER?: Fetcher;
   ENVIRONMENT: string;
 }

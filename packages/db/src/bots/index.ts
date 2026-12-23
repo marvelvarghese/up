@@ -1,5 +1,6 @@
 import type { SqlExecutor, SqlRow } from "../d1/executor.js";
 import { executeBatch } from "../d1/executor.js";
+import { isMissingTable } from "../d1/errors.js";
 
 // bots_bots and bots_commands (migration 300, up-bots BT-2). The rules
 // (names, lengths, who may change what) live in apps/bots-worker; this file
@@ -194,6 +195,12 @@ export interface BotsRepository {
   /** Marks the bot deleted and frees its name; its commands go with it. */
   deleteBot(id: string, now: Date): Promise<BotsResult<Bot>>;
   setStatus(id: string, status: BotStatus, now: Date): Promise<BotsResult<Bot>>;
+  /** The workspace whose owner suspended the bot (up-safety SF-2), or null: not suspended, or suspended by an operator. */
+  workspaceSuspension(botId: string): Promise<BotsResult<{ orgId: string; suspendedBy: string; suspendedAt: string } | null>>;
+  /** Suspends the bot and records which workspace's owner did it, together. */
+  suspendForWorkspace(input: { botId: string; orgId: string; by: string; now: Date }): Promise<BotsResult<true>>;
+  /** Lifts a suspension that workspace's owner made, and only that: false when there is none by that workspace. */
+  liftWorkspaceSuspension(input: { botId: string; orgId: string; now: Date }): Promise<BotsResult<boolean>>;
   listCommands(botId: string): Promise<BotsResult<BotCommand[]>>;
   /** Replaces the whole menu, atomically. */
   replaceCommands(botId: string, commands: BotCommand[]): Promise<BotsResult<BotCommand[]>>;
@@ -343,6 +350,23 @@ export function createBotsRepository(executor: SqlExecutor): BotsRepository {
   /** Every table about a bot but bots_bots (its number stays) and bots_chats (the work list for clearing chats). */
   const RETIRED_WITH_THE_BOT = ["bots_commands", "bots_ai", "bots_mcp", "bots_access", "bots_limits", "bots_blocks", "bots_reports"];
 
+  /**
+   * The record of a workspace owner's suspension goes with the bot (up-safety
+   * SF-2), in a step of its own before the batch that retires it: the table
+   * came with the same release as this code, and a Worker can deploy minutes
+   * before its migration is applied. With no table there is no record to
+   * delete, and deleting a bot must not fail for it. If the batch after it
+   * fails, the bot stays as it was but for this record; a suspension without
+   * one is lifted by the operators only, which is the safe side.
+   */
+  async function dropSuspensionRecord(botId: string): Promise<void> {
+    try {
+      await executor.execute(`${ERASE} bots_workspace_suspensions WHERE bot_id = $1`, [botId]);
+    } catch (error) {
+      if (!isMissingTable(error, "bots_workspace_suspensions")) throw error;
+    }
+  }
+
   return {
     async personalFootprint(userId, chatsLimit) {
       try {
@@ -357,6 +381,7 @@ export function createBotsRepository(executor: SqlExecutor): BotsRepository {
 
     async retireBot(botId, now) {
       try {
+        await dropSuspensionRecord(botId);
         await executeBatch(executor, [
           ...RETIRED_WITH_THE_BOT.map((table) => ({
             text: `${ERASE} ${table} WHERE bot_id = $1`,
@@ -833,6 +858,7 @@ export function createBotsRepository(executor: SqlExecutor): BotsRepository {
         // limits, blocks and reports go with it, the name is freed and the
         // token can never match again. The row stays so a bot's number is
         // never reused, and its chat list stays until each chat is cleared.
+        await dropSuspensionRecord(id);
         const results = await executeBatch(executor, [
           {
             text: `SELECT ${COLUMNS} FROM bots_bots WHERE id = $1 AND status <> 'deleted'`,
@@ -860,6 +886,49 @@ export function createBotsRepository(executor: SqlExecutor): BotsRepository {
       }
     },
 
+    async workspaceSuspension(botId) {
+      try {
+        const result = await executor.execute(`SELECT org_id, suspended_by, suspended_at FROM bots_workspace_suspensions WHERE bot_id = $1`, [botId]);
+        const row = result.rows[0];
+        return {
+          ok: true,
+          value: row ? { orgId: row.org_id as string, suspendedBy: row.suspended_by as string, suspendedAt: row.suspended_at as string } : null,
+        };
+      } catch {
+        return internal("Failed to read the suspension");
+      }
+    },
+    async suspendForWorkspace(input) {
+      try {
+        const at = input.now.toISOString();
+        await executeBatch(executor, [
+          { text: `UPDATE bots_bots SET status = 'suspended', updated_at = $2 WHERE id = $1 AND status = 'active'`, params: [input.botId, at] },
+          {
+            text: `INSERT INTO bots_workspace_suspensions (bot_id, org_id, suspended_by, suspended_at) VALUES ($1, $2, $3, $4) ON CONFLICT (bot_id) DO NOTHING`,
+            params: [input.botId, input.orgId, input.by, at],
+          },
+        ]);
+        return { ok: true, value: true };
+      } catch {
+        return internal("Failed to suspend the bot");
+      }
+    },
+    async liftWorkspaceSuspension(input) {
+      try {
+        const removed = await executor.execute(`DELETE FROM bots_workspace_suspensions WHERE bot_id = $1 AND org_id = $2 RETURNING bot_id`, [
+          input.botId,
+          input.orgId,
+        ]);
+        if (removed.rowCount === 0) return { ok: true, value: false };
+        await executor.execute(`UPDATE bots_bots SET status = 'active', updated_at = $2 WHERE id = $1 AND status = 'suspended'`, [
+          input.botId,
+          input.now.toISOString(),
+        ]);
+        return { ok: true, value: true };
+      } catch {
+        return internal("Failed to lift the suspension");
+      }
+    },
     setStatus: (id, status, now) =>
       one(
         `UPDATE bots_bots SET status = $2, updated_at = $3 WHERE id = $1 AND status <> 'deleted' RETURNING ${COLUMNS}`,

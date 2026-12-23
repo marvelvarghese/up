@@ -21,6 +21,7 @@ import { ChatActionsSection } from "./flow/chat-row-actions";
 import { GroupInfo } from "./group-info";
 import { useContact, useMessenger } from "./messenger-provider";
 import { BlockPersonSection } from "./safety/blocking";
+import { ReportPersonRow } from "./safety/reporting";
 import { useWorkspace } from "./workspace-context";
 
 /**
@@ -218,7 +219,9 @@ function ContactInfo({
           <ChatActionsSection conversation={conversation} name={name} onDeleted={() => router.replace(workspacePath(org.slug))} />
         </>
       )}
-      <BlockPersonSection person={person} />
+      <BlockPersonSection person={person}>
+        <ReportPersonRow person={person} conversationId={conversation?.id ?? null} />
+      </BlockPersonSection>
     </>
   );
 }

@@ -59,6 +59,35 @@ export async function authorizeMember(
   return { ok: true };
 }
 
+/** What a workspace's owners hold and nobody else does: reading and resolving members' reports (up-safety SF-2). */
+export const REPORTS_REVIEW_ACTION = "organization.messaging.reports.review";
+
+/**
+ * The gate on the owners' report routes: a member of the workspace (anyone
+ * else gets the usual 404) who may review reports (a member who may not gets
+ * 403: they already know the workspace exists).
+ */
+export async function authorizeReportReviewer(env: Env, actor: ActorContext, orgId: string, requestId: string): Promise<Authorized> {
+  const member = await authorizeMember(env, actor, orgId, requestId);
+  if (!member.ok) return member;
+  const context = await fetchAuthorizationContext(env.MEMBERSHIP_WORKER!, actor.subjectId, actor.subjectType, orgId, requestId);
+  if (!context.ok) return { ok: false, response: errorResponse("not_found", "Not found", 404, requestId) };
+  const resource: PolicyResource = { kind: "organization", id: orgId, orgId };
+  const decision = await authorizeViaPolicy(
+    env.POLICY_WORKER!,
+    actor.subjectId,
+    actor.subjectType,
+    REPORTS_REVIEW_ACTION,
+    resource,
+    context.memberships,
+    requestId,
+  );
+  if (!decision.allow) {
+    return { ok: false, response: errorResponse("forbidden", "Only the workspace's owners can review reports", 403, requestId) };
+  }
+  return { ok: true };
+}
+
 function isOrganizationRole(fact: MembershipFact, orgId: string): boolean {
   return fact.kind === "role_assignment" && fact.scope.kind === "organization" && fact.scope.orgId === orgId;
 }

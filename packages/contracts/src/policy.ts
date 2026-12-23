@@ -121,6 +121,7 @@ export const ORGANIZATION_ACTIONS = [
   "project.webhook.read",
   "project.webhook.write",
   "organization.messaging.use",
+  "organization.messaging.reports.review",
 ] as const;
 
 export type OrganizationAction = (typeof ORGANIZATION_ACTIONS)[number];

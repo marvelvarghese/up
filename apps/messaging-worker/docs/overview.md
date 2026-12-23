@@ -31,6 +31,9 @@ All under `/v1/organizations/{org}`, answered in the `{ data, meta }` envelope. 
 | `PUT` | `/blocks/{userId}` | (up-safety SF-1) the caller blocks a member of the workspace, for themselves, on all their devices. The send path then hands that person's direct messages (Status keys and typing among them) to none of the caller's Mailboxes and sends no push, and answers the sender as for a delivered send. The blocked person is not told. Groups are not filtered: the blocker's device collapses the messages |
 | `DELETE` | `/blocks/{userId}` | Unblock |
 | `GET` | `/blocks` | The caller's own block list. Nobody can read another member's, or ask who has blocked them |
+| `POST` | `/reports` | (up-safety SF-2) a member reports another member to the workspace's owners: a reason, an optional note, and up to 10 messages the reporter chose to attach from their own device. The one route that stores message content, sealed under `REPORTS_KEY`; kept 90 days, the text deleted sooner on dismissal. The reported person is not told. Never written to the edge's idempotency store |
+| `GET` | `/reports` | Owners only (policy action `organization.messaging.reports.review`): the workspace's reports of the last 90 days, open ones first |
+| `PATCH` | `/reports/{id}` | Owners only: dismiss an open report (which deletes its note and attached messages), or mark it acted on |
 | `POST` | `/devices/{dev}/socket-tickets` | A single-use ticket, good for 30 seconds, to open the device's socket |
 | `GET` | `/devices/{dev}/socket` | WebSocket upgrade to the device's Mailbox. No session: the ticket, in `Sec-WebSocket-Protocol`, is the credential |
 | `POST` | `/devices/{dev}/acks` | `{ ids }`: delete envelopes the device has processed (also a socket frame) |
