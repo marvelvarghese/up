@@ -104,7 +104,8 @@ for (const [size, viewport] of [["desktop", undefined], ["phone", PHONE]] as con
 
     for (const [name, address, ready] of [
       ["chats", HOME, "chat-row"],
-      ["status", `${HOME}/status`, "status-new-text"],
+      // A phone has the round button in place of the one in the header.
+      ["status", `${HOME}/status`, size === "phone" ? "status-fab-text" : "status-new-text"],
       ["settings", `${HOME}/settings`, "settings-link-about"],
       ["language", `${HOME}/settings/language`, "language-panel"],
     ] as const) {
