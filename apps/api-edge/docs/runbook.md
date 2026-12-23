@@ -30,3 +30,11 @@ exercised through `api-edge` (this Worker has no public URL).
 - **Smoke fails right after a first deploy**: a brand-new workers.dev
   route can 4xx for a few seconds; the lane already retries — persistent
   failure means a real regression.
+
+- **Link previews never appear** (up-media MD-5). `POST /v1/link-preview`
+  answers `preview: null` when a site is slow, refuses automated clients or
+  has no title, and `400 link_not_allowed` for an address it will not fetch;
+  both are by design. If EVERY address is refused, the name lookup is
+  failing: the route asks `cloudflare-dns.com` over HTTPS and fetches
+  nothing when that does not answer. There is no log of addresses to look
+  at, on purpose; reproduce with a known public page.

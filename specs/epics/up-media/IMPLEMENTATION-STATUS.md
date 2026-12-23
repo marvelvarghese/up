@@ -8,8 +8,8 @@ the code departed from the README and `design.md`.
 | MD-1: See it before you send it: preview, several photos, sensible sizes | Live on stage 2026-12-23 | #75 |
 | MD-2: Paste and drag-and-drop | Live on stage 2026-12-23 | #78 |
 | MD-3: Video in the chat | Live on stage 2026-12-23 | #87 |
-| MD-4: Voice notes with a shape and a speed | Built; not live until merged | this pull request |
-| MD-5: Links you can tap, with a preview | Not started | |
+| MD-4: Voice notes with a shape and a speed | Live on stage 2026-12-23 | #90 |
+| MD-5: Links you can tap, with a preview | Built; not live until merged | this pull request |
 | MD-6: Media, links and files of a chat; storage and downloads | Not started | |
 | MD-7: Photos and files inside a backup | Not started | |
 | MD-8: A full emoji picker | Not started | |
@@ -360,3 +360,107 @@ signed in, so no video was sent on stage.
   no microphone button at all). The phone apps declare no microphone
   permission until HD-10; nothing here was tried on a phone, and holding and
   sliding were driven with a mouse, not a finger.
+
+**MD-4's live check** (2026-12-23, 17:25 UTC, without signing in). On main
+for `d6c4b07`: Unit tests, Native app builds, Dependency audit and the run
+that deploys the console all passed; the five-engine run was still going.
+The stage console serves a bundle built from `d6c4b07` with the recorder,
+the lock and the speed button in it. Not signed in, so no voice note was
+recorded or played on stage, and none has been on a phone.
+
+## MD-5: links you can tap, with a preview
+
+**What shipped**
+
+- **Links in text** (`lib/up/media/links.ts`, `LinkedText`). Web addresses
+  (with a scheme, or starting `www.`), email addresses and phone numbers in
+  a message are links. Web links open in a new tab with `rel="noopener
+  noreferrer nofollow"` and `referrerpolicy="no-referrer"`. Only `http:`,
+  `https:`, `mailto:` and `tel:` targets are ever made, built from what
+  matched; the text itself is rendered as text. Dates, times, decimals and
+  version numbers are not taken for phone numbers.
+- **The preview is the sender's.** While a link is in the composer (after
+  0.6 s without typing) the device asks the edge for the page's title,
+  description, site and picture, shrinks the picture to a thumbnail of at
+  most 16 KiB, and shows the card above the composer with a button to send
+  without it. On send the card travels as `preview` inside the encrypted
+  text payload. The recipient's device draws it from the message: its
+  picture is a `data:` image, and it makes no request to the site or to the
+  preview route.
+- **The route** (`apps/api-edge/src/link-preview.ts`,
+  `link-preview-facade.ts`): `POST /v1/link-preview` and
+  `POST /v1/link-preview/image`, on the edge itself, for a signed-in person,
+  with the address in the body. What it refuses, caps and does not log is in
+  `apps/api-edge/docs/architecture.md` and design.md §6.
+- **The shared rule.** `@saas/contracts/public-url`: `isPublicHostname` (a
+  public name, never an address literal or a local name) and
+  `isPublicAddress` (for an address a name resolved to). bots-worker's
+  `webhookProblem` now calls `isPublicHostname` instead of its own copy.
+- **The switch.** Settings → Privacy has "Link previews", under Blocked
+  people: off, this device never asks. Cards other people send still show.
+- `packages/sdk`: `client.links.preview(url)` and `.image(url)`;
+  `Transport.requestBinary` can POST a JSON body.
+- The retention page says the route keeps nothing; the privacy policy has a
+  "Link previews" section.
+
+**Touched in the shared files**
+
+- `wire.ts`: `TextPayload.preview`, checked in `decodePayload` (a bad one is
+  dropped). `message-store.ts`: `StoredMessage.preview`. `messenger.ts`:
+  `sendText` takes and stores `preview`; `retry` and the receive path carry
+  it. `conversation.tsx`: the bubble's text goes through `LinkedText`, the
+  card is drawn above it, and the composer has the preview hook.
+  `settings.tsx`: one panel.
+- `apps/bots-worker/src/handlers/bot-api.ts`: three lines of `webhookProblem`
+  replaced by the shared call (so a merge redeploys bots-worker).
+
+- **A voice note this device cannot play says so** (asked for with MD-4).
+  The player now knows why a note failed: its file is no longer on the
+  server ("No longer available", the same words as for a photo or a file),
+  it could not be fetched ("Couldn't play"; pressing again tries again), or
+  this device has no player for the format the other one recorded ("This
+  device can't play this voice note." with "Save it", which hands the
+  decrypted file to the browser's downloads as `voice-note.m4a`, `.webm` or
+  `.ogg`). `src/up/media-voice.test.ts` covers the three reasons.
+
+- **What the edge will not fetch, beyond the address rules.** Itself, and
+  on `workers.dev` any host under its own account's subdomain (the console,
+  the other environments' edges). The name is looked up before the
+  connection, not by it; against a name that changes its answer in between,
+  the hold is Cloudflare's: its edge refuses a Worker's fetch to an address
+  literal and to a name that resolves to a private, loopback or link-local
+  address or to Cloudflare's internal ranges, when it connects. The lookup
+  itself goes to Cloudflare's DNS-over-HTTPS resolver, which therefore
+  learns the host name (not the path) of a link being previewed.
+
+**Checks**
+
+| Done when | Evidence |
+|---|---|
+| URLs, email addresses and phone numbers in message text are clickable; links open in a new tab with no referrer | `tests/web-console-next/e2e/media-links.spec.ts`: three links in one message on both sides, with `target`, `rel` and `referrerpolicy` checked. `src/up/media-links.test.ts`: what is and is not a link, and that no other scheme can come out |
+| the sender's device builds the preview and sends it inside the encrypted message; the recipient's device makes no request to the linked site | same e2e test: the sender's two calls to the edge are the only preview calls; the recipient's card has the title, description, site and a `data:` picture of at most 16 KiB, and none of the recipient page's requests went to the site, its picture host or the preview route |
+| the edge route refuses private and local addresses, follows no redirect to them, caps size and time, is rate-limited per account, and logs no address | `tests/api-edge/src/link-preview.test.ts` (108 tests): sixty spellings refused; names that resolve inside refused with nothing fetched; redirects to literals, local names, other ports and inside-resolving names not followed; three redirects at most; 512 KiB and 2 MiB caps; the deadline; 401 without a session with nothing fetched; the 61st request of an account across three sessions is 429; and every console method captured while the route handles nine kinds of request five times over shows no address, host, path or title |
+| Settings has a switch to stop making previews | same e2e test: off, a typed link causes no call in 1.5 s and the message goes without a card |
+
+**Departures and gaps**
+
+- In a message that carries an @-mention (up-actions AC-6) the text is drawn
+  by the mention code, and web addresses in it are not made into links yet.
+- design.md first said `GET /v1/link-preview?url=…`. It is a POST with the
+  address in the body, so the address is never in a request line; design.md
+  is corrected.
+- A message with an attachment carries no preview (the caption's links are
+  still links).
+- The name lookup uses Cloudflare's DNS-over-HTTPS resolver, so that
+  resolver (the same company that runs the Workers) sees the host name. A
+  lookup and the connection that follows are separate, so a name that
+  changes its answer between the two is stopped by Cloudflare's network not
+  routing to private space, not by this code.
+- The edge identifies itself as `UpLinkPreview/1.0`. Sites that answer only
+  known preview bots show no card.
+- Previews are made for the first web address in a message only, and only
+  in end-to-end encrypted chats (not bot chats).
+- An edited message (AC-1) keeps its card while the address is still in the
+  text, and loses it otherwise; editing does not make a new card.
+- The outbound fetch itself was exercised only against stand-ins. On stage:
+  after the merge, with a public page.

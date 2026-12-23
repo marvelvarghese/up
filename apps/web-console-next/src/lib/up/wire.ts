@@ -31,6 +31,7 @@
 
 import { AttachmentError, validateAttachmentRef, type AttachmentRef } from "./attachments";
 import { decodeChatSyncChange, type ChatSyncPayload } from "./flow/chat-sync";
+import { validateLinkPreview, type LinkPreview } from "./media/links";
 import { decodeAction, decodeTextExtras, type ActionPayload, type TextExtras } from "./actions/wire";
 import { decodeCall, type CallPayload } from "./calls/wire";
 import { decodeGroupDescription, decodeGroupSettings, decodeGroupsEvent, type GroupSettings, type GroupsEvent } from "./groups/wire";
@@ -104,6 +105,11 @@ export interface TextPayload extends Base, TextExtras {
    * or a label ("📷 Photo") so a client older than UP5 still shows something.
    */
   attachment?: AttachmentRef;
+  /**
+   * The preview of a link in `body` (up-media MD-5), made by the sender's
+   * device. A client that does not know it shows the text alone.
+   */
+  preview?: LinkPreview;
 }
 
 export interface DisappearingPayload extends Base {
@@ -303,6 +309,8 @@ export function decodePayload(bytes: Uint8Array): DecodedPayload {
         throw error;
       }
     }
+    // A preview that is not one is dropped; it never costs the message.
+    const preview = validateLinkPreview(r.preview);
     return {
       ...base,
       kind: "text",
@@ -313,6 +321,7 @@ export function decodePayload(bytes: Uint8Array): DecodedPayload {
       ...decodeTextExtras(r, (message) => {
         throw new WireError(message);
       }),
+      ...(preview ? { preview } : {}),
     };
   }
   if (r.kind === "disappearing") {
