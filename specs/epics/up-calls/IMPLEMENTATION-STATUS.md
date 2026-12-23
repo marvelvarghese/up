@@ -204,20 +204,32 @@ on an older client. The route is live and answers `not_configured`.
 
 ### CL-1 on the live app
 
-CL-1 merged as `74d58c1` on 2026-12-23. When this pull request went up its
-run on main was still queued (the runners were 30 minutes behind), so
-nothing of CL-1 was deployed yet: `POST …/messaging/calls/relay-credentials`
-on the stage edge answered 404, as an unknown route does. Not checked live;
-CL-3's entry records the check once the deploy has happened. CL-1 changes
-nothing a person can see in any case.
+CL-1 merged as `74d58c1` on 2026-12-23 and is deployed on stage: checked the
+same day at 13:20 UTC, `POST /v1/organizations/{org}/calls/relay-credentials`
+on the stage edge answers 401 without a sign-in, where an unknown path beside
+it answers 404. Nothing more can be seen without signing in, and CL-1 changes
+nothing a person can see.
+
+### Firefox and WebKit
+
+- **Firefox** runs the whole voice-call test, connecting included. A
+  headless Firefox has no sound output to drive an audio context, so there
+  the test reads what was heard from the connection's own receiver
+  statistics for the track on the page's audio element (`heardLevel` in
+  `e2e/calls-helpers.ts`); Chromium measures the element's stream itself.
+- **WebKit** (desktop and phone size) runs cancel, decline, the notices and
+  Settings. Its connecting test is skipped with the reason: two connections
+  in one page never leave "new" in WebKit's test build, so no call can
+  connect there whatever Up does.
+- Both were run locally as well as in CI (the first push had these two
+  wrong: the test's stand-in microphone did not hold in WebKit, and the
+  sound measurement could not run in Firefox; the app itself was unchanged).
 
 ### Not verified
 
-- **Firefox, WebKit and the phone-sized projects** ran in CI only. The
-  connecting test skips, with the reason, on an engine whose test build
-  cannot connect two WebRTC connections; which engines ran it, and how each
-  verified the certificate, is in the CI log (`[calls] <project>: fingerprint
-  verified by …`) and is recorded with CL-3.
+- **WebKit connecting a call**: see above; only a real Safari can show it.
+  Firefox verified both certificates as presented (`certificate,
+  certificate`), as Chromium does.
 - **A relayed call.** There is no TURN key: every call here was direct, on
   one machine. "Always relay calls" with a relay present, and the renewal of
   a credential on a live relayed call (`setConfiguration`), are tested

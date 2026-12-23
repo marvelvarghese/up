@@ -10,11 +10,27 @@
 import type { BrowserContext, Page } from "@playwright/test";
 
 export async function giveMicrophone(context: BrowserContext, browserName: string): Promise<void> {
-  if (browserName !== "webkit") return;
-  await context.addInitScript(() => {
-    const devices = navigator.mediaDevices;
-    if (!devices) return;
-    devices.getUserMedia = async () => {
+  const standIn = (webkit: boolean) => {
+    const marked = window as unknown as { __upTestCalls?: true; __upTestConnections?: RTCPeerConnection[] };
+    if (marked.__upTestCalls) return;
+    marked.__upTestCalls = true;
+
+    // For `heardLevel`: the page's connections, so a test can ask a receiver what it decoded. Nothing of Up reads this.
+    const Real = window.RTCPeerConnection;
+    if (typeof Real === "function") {
+      const made: RTCPeerConnection[] = [];
+      marked.__upTestConnections = made;
+      window.RTCPeerConnection = class extends Real {
+        constructor(configuration?: RTCConfiguration) {
+          super(configuration);
+          made.push(this);
+        }
+      };
+    }
+
+    // On the prototype: WebKit can drop a property set on `navigator.mediaDevices` itself when it collects that object.
+    if (!webkit || typeof MediaDevices !== "function") return;
+    MediaDevices.prototype.getUserMedia = async () => {
       const audio = new AudioContext();
       const oscillator = audio.createOscillator();
       const out = audio.createMediaStreamDestination();
@@ -23,7 +39,8 @@ export async function giveMicrophone(context: BrowserContext, browserName: strin
       oscillator.start();
       return out.stream;
     };
-  });
+  };
+  await context.addInitScript(standIn, browserName === "webkit");
 }
 
 /**
@@ -69,28 +86,64 @@ export async function canCarryMedia(page: Page): Promise<{ ok: boolean; why: str
   });
 }
 
-/** What the page's call element is playing, measured over about a second: the loudest sample, 0 when silent or nothing is attached. */
+/**
+ * What the page's call element is playing, measured over about a second: 0
+ * when silent or nothing is attached.
+ *
+ * Where the engine's audio context runs (Chromium, WebKit) this is the
+ * loudest sample of the stream on the element. A headless Firefox has no
+ * sound output to drive an audio context, so there it is the level the
+ * connection's own receiver reports for the track on the element (the RMS of
+ * what was decoded in that second, from `totalAudioEnergy`).
+ */
 export async function heardLevel(page: Page, ms = 1_200): Promise<number> {
   return page.evaluate(async (wait) => {
     const element = document.querySelector<HTMLAudioElement>('[data-testid="call-audio"]');
     const stream = element?.srcObject as MediaStream | null | undefined;
-    if (!stream || stream.getAudioTracks().length === 0) return 0;
+    const track = stream?.getAudioTracks()[0];
+    if (!stream || !track) return 0;
+    const pause = (time: number) => new Promise((resolve) => setTimeout(resolve, time));
+
+    type Received = { energy: number; duration: number; level: number };
+    const received = async (): Promise<Received | null> => {
+      const connections = (window as unknown as { __upTestConnections?: RTCPeerConnection[] }).__upTestConnections ?? [];
+      for (const connection of connections) {
+        const receiver = connection.connectionState === "closed" ? undefined : connection.getReceivers().find((r) => r.track === track);
+        if (!receiver) continue;
+        let found: Received | null = null;
+        (await receiver.getStats()).forEach((report: { type: string; kind?: string; totalAudioEnergy?: number; totalSamplesDuration?: number; audioLevel?: number }) => {
+          if (report.type !== "inbound-rtp" || report.kind !== "audio") return;
+          found = { energy: report.totalAudioEnergy ?? 0, duration: report.totalSamplesDuration ?? 0, level: report.audioLevel ?? 0 };
+        });
+        if (found) return found;
+      }
+      return null;
+    };
+
     const audio = new AudioContext();
     try {
-      await audio.resume();
+      await Promise.race([audio.resume(), pause(1_000)]);
+      const startedAt = audio.currentTime;
+      const before = await received();
       const analyser = audio.createAnalyser();
       audio.createMediaStreamSource(stream).connect(analyser);
       const samples = new Float32Array(analyser.fftSize);
       let loudest = 0;
       const until = Date.now() + wait;
       while (Date.now() < until) {
-        await new Promise((resolve) => setTimeout(resolve, 60));
+        await pause(60);
         analyser.getFloatTimeDomainData(samples);
         for (const sample of samples) loudest = Math.max(loudest, Math.abs(sample));
       }
-      return loudest;
+      if (audio.state === "running" && audio.currentTime > startedAt) return loudest;
+      // The audio context is not running: ask the receiver what it decoded meanwhile.
+      const after = await received();
+      if (!before || !after) throw new Error("this engine can neither run an audio context nor report what the call received");
+      const seconds = after.duration - before.duration;
+      if (seconds > 0) return Math.sqrt(Math.max(0, after.energy - before.energy) / seconds);
+      return after.duration > 0 ? 0 : after.level;
     } finally {
-      await audio.close();
+      void audio.close().catch(() => undefined);
     }
   }, ms);
 }
