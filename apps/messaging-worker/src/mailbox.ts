@@ -8,6 +8,7 @@ import {
   MESSAGING_LIMITS,
 } from "@saas/contracts/messaging";
 import type { EphemeralEnvelope, MailboxServerFrame, ReceivedEnvelope } from "@saas/contracts/messaging";
+import { CALL_PUSH_LIMITS } from "@saas/contracts/messaging";
 
 // The Mailbox Durable Object: one per device (up-messenger UP3).
 //
@@ -74,6 +75,12 @@ export interface DeliverRequest {
    * This replaces the edge's KV idempotency store on the send route.
    */
   sendKey?: string;
+  /**
+   * The send starts a call and this device belongs to the person called
+   * (up-calls CL-4). If no socket is open, the mailbox says whether a call
+   * push may be sent for it (see `callPush` below).
+   */
+  call?: boolean;
 }
 
 export interface DeliverResponse {
@@ -81,6 +88,14 @@ export interface DeliverResponse {
   id: string | null;
   /** True when the envelope was pushed straight to at least one open WebSocket. */
   deliveredLive?: boolean;
+  /**
+   * Only for a delivery marked `call` that reached no open socket: true when
+   * this sender is still within its allowance of call pushes to this device
+   * (CALL_PUSH_LIMITS), false when it has used it up and the device gets the
+   * ordinary push instead. The times are kept here, in the device's own
+   * mailbox, for the length of the window and no longer.
+   */
+  callPush?: boolean;
 }
 
 export interface StoreTicketRequest {
@@ -246,6 +261,21 @@ export class Mailbox {
       at           INTEGER NOT NULL
     )`);
     this.sql.exec("CREATE INDEX IF NOT EXISTS send_keys_at_idx ON send_keys (at)");
+    // up-calls CL-4: when each member last caused a call push to this device,
+    // for the length of the allowance's window: how one person is kept from
+    // making a closed phone ring without end.
+    this.sql.exec("CREATE TABLE IF NOT EXISTS call_pushes (sender_user_id TEXT NOT NULL, at INTEGER NOT NULL)");
+    this.sql.exec("CREATE INDEX IF NOT EXISTS call_pushes_at_idx ON call_pushes (at)");
+  }
+
+  /** Whether `sender` may cause one more call push to this device now; if so, it is counted. */
+  private allowCallPush(sender: string, now: number): boolean {
+    const since = now - CALL_PUSH_LIMITS.windowSeconds * 1000;
+    this.sql.exec("DELETE FROM call_pushes WHERE at < ?", since);
+    const used = this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM call_pushes WHERE sender_user_id = ?", sender).toArray()[0]?.n ?? 0;
+    if (used >= CALL_PUSH_LIMITS.perSenderPerWindow) return false;
+    this.sql.exec("INSERT INTO call_pushes (sender_user_id, at) VALUES (?, ?)", sender, now);
+    return true;
   }
 
   private readState(key: string): string | null {
@@ -354,7 +384,10 @@ export class Mailbox {
     if ((await this.state.storage.getAlarm()) === null) {
       await this.state.storage.setAlarm(input.sentAt + RETENTION_MS);
     }
-    return json({ id: `env_${id}`, deliveredLive: pushed > 0 } satisfies DeliverResponse);
+    const live = pushed > 0;
+    // A call for a device with no socket open: may its phone be rung by a push?
+    const callPush = input.call && !live ? { callPush: this.allowCallPush(input.senderUserId, Date.now()) } : {};
+    return json({ id: `env_${id}`, deliveredLive: live, ...callPush } satisfies DeliverResponse);
   }
 
   /**
@@ -729,6 +762,7 @@ export class Mailbox {
     const deletedEnvelopes = this.sql.exec("DELETE FROM envelopes RETURNING id").toArray().length;
     this.sql.exec("DELETE FROM tickets");
     this.sql.exec("DELETE FROM send_keys");
+    this.sql.exec("DELETE FROM call_pushes");
     if (!this.revoked) this.writeState("revoked_at", String(Date.now()));
     await this.state.storage.deleteAlarm();
     return json({ closedSockets, deletedEnvelopes } satisfies RevokeResponse);

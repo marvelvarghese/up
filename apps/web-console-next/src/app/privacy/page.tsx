@@ -114,7 +114,10 @@ export default function PrivacyPage() {
             allow it, the call passes through a relay run by Cloudflare, which sees the two IP addresses, when the
             call happened and how much data it carried, and cannot hear it. In Settings you can choose to always use
             the relay. We keep no record of your calls on our servers: the note of a call in a chat is stored only on
-            your devices.
+            your devices. If you allow notifications, a call can ring a device that has Up closed: your device tells
+            our server that it is starting a call, and the server asks Apple’s, Google’s or your browser’s push
+            service to wake the other person’s device. That signal says only that a call is ringing, never who is
+            calling.
           </li>
           <li>We may disclose data where the law requires it. Because of the encryption, we cannot disclose the content of your messages.</li>
         </ul>

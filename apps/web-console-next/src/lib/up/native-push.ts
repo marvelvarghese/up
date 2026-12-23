@@ -10,7 +10,15 @@
  */
 
 export interface NativePushDeps {
-  register(token: { platform: "apns" | "fcm"; token: string }): Promise<unknown>;
+  register(token: { platform: "apns" | "fcm"; token: string; voipToken?: string }): Promise<unknown>;
+  /**
+   * up-calls CL-4, iPhone only: the PushKit token call pushes go to. It is
+   * sent with the notification token, and sent again when it arrives later.
+   */
+  voip?: {
+    token(): Promise<string | null>;
+    onToken(listener: () => void): Promise<() => void>;
+  };
 }
 
 interface PushPlugin {
@@ -29,16 +37,28 @@ export async function startNativePush(deps: NativePushDeps, load: () => Promise<
   const kind = platform === "ios" ? "apns" : platform === "android" ? "fcm" : null;
   if (!kind) return () => {};
   const handles: Array<{ remove(): Promise<void> }> = [];
+  let last: string | null = null;
+  const send = async (): Promise<void> => {
+    if (!last) return;
+    const voipToken = kind === "apns" ? await deps.voip?.token().catch(() => null) : null;
+    await deps.register({ platform: kind, token: last, ...(voipToken ? { voipToken } : {}) }).catch(() => undefined);
+  };
   try {
     let permission = (await plugin.checkPermissions()).receive;
     if (permission === "prompt" || permission === "prompt-with-rationale") permission = (await plugin.requestPermissions()).receive;
     if (permission !== "granted") return () => {};
     handles.push(
       await plugin.addListener("registration", (token) => {
-        if (token?.value) void deps.register({ platform: kind, token: token.value }).catch(() => undefined);
+        if (!token?.value) return;
+        last = token.value;
+        void send();
       }),
       await plugin.addListener("registrationError", () => undefined),
     );
+    if (kind === "apns" && deps.voip) {
+      const off = await deps.voip.onToken(() => void send());
+      handles.push({ remove: async () => off() });
+    }
     await plugin.register();
   } catch {
     // No push on this build (no Firebase project, no entitlement): the app works without it.

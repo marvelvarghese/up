@@ -409,6 +409,15 @@ export const manifest: MigrationManifest = {
         "A bot suspended by a workspace's owner (up-safety SF-2) — which workspace, who and when, so an owner of that workspace can lift it",
     },
     {
+      id: "400_messaging_native_push_voip",
+      context: "messaging",
+      path: "400_messaging_native_push_voip/up.sql",
+      checksum:
+        "dba11d0e805968aaf262fe0b62411bc2eec565a797c0a743171f7932355edaea",
+      description:
+        "Calls that ring when Up is closed (up-calls CL-4) — an iPhone's second push token (PushKit), the only one a call push is delivered to",
+    },
+    {
       id: "410_bots_chat_state",
       context: "bots",
       path: "410_bots_chat_state/up.sql",

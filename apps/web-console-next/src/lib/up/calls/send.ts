@@ -56,6 +56,8 @@ export async function sendCallSignal(host: CallHost, conversationId: string, cal
       if (!conversation) throw new CallSendError("no_conversation");
     }
     const body = await host.encrypt(conversation, payload);
+    // CL-4: the offer is what rings a phone whose app is closed; the server is told only that it starts a call.
+    if (signal.type === "offer") body.call = true;
     if (!stored) {
       body.ephemeral = true;
       // Nobody to offer it to: an ephemeral signal is simply dropped.

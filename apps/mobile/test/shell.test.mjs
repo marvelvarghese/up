@@ -134,3 +134,39 @@ test("SF-4: screen security is on by default on both platforms, kept natively, a
   assert.match(swift, /UIApplication\.didBecomeActiveNotification/);
   assert.match(swift, /host\.addSubview\(view\)/);
 });
+
+test("CL-4: both native halves of the calls plugin offer what the page asks for, and are wired into the apps", () => {
+  const swift = read("ios/App/App/UpCallsPlugin.swift");
+  const java = read("android/app/src/main/java/com/sourceplane/up/calls/UpCallsPlugin.java");
+  const page = read("../web-console-next/src/lib/up/calls/native.ts");
+  assert.match(swift, /jsName = "UpCalls"/);
+  assert.match(java, /@CapacitorPlugin\(name = "UpCalls"\)/);
+  for (const method of ["voipToken", "reportIncoming", "reportOutgoing", "reportConnected", "reportEnded", "pending", "clearPending", "setSpeaker"]) {
+    assert.match(page, new RegExp(`\\b${method}\\(`));
+    assert.match(swift, new RegExp(`CAPPluginMethod\\(name: "${method}"`));
+    assert.match(swift, new RegExp(`@objc func ${method}\\(`));
+    assert.match(java, new RegExp(`@PluginMethod\\s+public void ${method}\\(`));
+  }
+
+  // iOS: PushKit and CallKit start with the app (a call push can start it with no page), and the file is in the build.
+  assert.match(read("ios/App/App/AppDelegate.swift"), /UpCallCenter\.shared\.start\(\)/);
+  assert.match(read("ios/App/App/UpMeshPlugin.swift"), /registerPluginInstance\(UpCallsPlugin\(\)\)/);
+  assert.match(read("ios/App/App.xcodeproj/project.pbxproj"), /UpCallsPlugin\.swift in Sources/);
+  assert.match(read("ios/App/App/Info.plist"), /<key>UIBackgroundModes<\/key>\s*<array>[^]*?<string>voip<\/string>[^]*?<\/array>/);
+  // Every call push becomes a system call, named only "Up"; calls stay out of Recents (and so out of iCloud).
+  assert.match(swift, /reportNewIncomingCall/);
+  assert.match(swift, /localizedCallerName = "Up"/);
+  assert.match(swift, /includesCallsInRecents = false/);
+
+  // Android: Up's messaging service stands in for Capacitor's, and the telecom service is declared.
+  const manifest = read("android/app/src/main/AndroidManifest.xml");
+  assert.match(manifest, /android:name="\.calls\.UpMessagingService"/);
+  assert.match(manifest, /android:name="\.calls\.UpCallConnectionService"/);
+  assert.match(manifest, /android\.permission\.BIND_TELECOM_CONNECTION_SERVICE/);
+  for (const permission of ["MANAGE_OWN_CALLS", "USE_FULL_SCREEN_INTENT", "POST_NOTIFICATIONS"]) {
+    assert.match(manifest, new RegExp(`android\\.permission\\.${permission}"`));
+  }
+  assert.match(read("android/app/src/main/java/com/sourceplane/up/MainActivity.java"), /registerPlugin\(UpCallsPlugin\.class\)/);
+  // A push that is not a call still reaches Capacitor's push plugin.
+  assert.match(read("android/app/src/main/java/com/sourceplane/up/calls/UpMessagingService.java"), /super\.onMessageReceived\(message\)/);
+});

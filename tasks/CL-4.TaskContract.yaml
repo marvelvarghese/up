@@ -17,7 +17,12 @@ spec:
     - "packages/db/**"
     - "specs/epics/up-calls/**"
     - "tasks/CL-4.TaskContract.yaml"
+    - "specs/epics/up-launch/retention.md"
+    - "specs/epics/up-hardening/threat-model.md"
+    - "specs/epics/PROGRAM.md"
   doneWhen:
     - "the native apps use the platform's call screen (CallKit on iOS, the telecom framework on Android) and a call push; the web shows a notification with accept and decline"
     - "built to be inert without the owner's push keys, with the steps to finish in the mobile runbook"
+    - "a call push names nobody and carries no content; the server is told only that a send starts a call, and limits how often one person's calls can wake a device"
+    - "a muted chat's calls do not wake a closed app; the caller's own other devices are never rung"
   gates: []

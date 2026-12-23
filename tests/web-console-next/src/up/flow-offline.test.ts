@@ -558,13 +558,24 @@ describe("what the service worker never touches", () => {
     expect(await b.caches.keys()).toEqual(["thumbnails"]);
   });
 
-  it("still wakes for a push with no content in it", () => {
+  it("still wakes for a push, and shows nothing a push carries", () => {
     const b = browser();
     expect(b.listeners.has("push")).toBe(true);
     expect(b.listeners.has("notificationclick")).toBe(true);
     const source = fs.readFileSync(SW, "utf8");
     expect(source).toContain('"You may have new messages"');
-    expect(source).not.toMatch(/event\.data\.(json|text)\(/);
+    // A message push has no body. Since up-calls CL-4 one push has: {"up":"call"}. The worker reads a body
+    // in one place only, to answer one question (is this the call marker?), and never as text.
+    expect(source.match(/event\.data\.json\(/g)).toHaveLength(1);
+    expect(source).not.toMatch(/event\.data\.(text|arrayBuffer|blob|bytes)\(/);
+    const reader = source.slice(source.indexOf("function isCallPush("), source.indexOf("async function windows("));
+    expect(reader).toContain("event.data.json(");
+    expect(reader).toMatch(/return Boolean\(data\) && data\.up === "call";/);
+    // Whatever a push carried, what is shown is fixed words: every title and body is a literal in this file.
+    const titles = [...source.matchAll(/showNotification\(([^,]+),/g)].map((match) => match[1]!.trim());
+    const bodies = [...source.matchAll(/^\s*body: (.+),$/gm)].map((match) => match[1]!.trim());
+    expect(titles).toEqual(['"Up"', '"Up"']);
+    expect(bodies).toEqual(['"Incoming call"', '"You may have new messages"']);
   });
 });
 

@@ -46,6 +46,16 @@ export async function handlePutNativePush(
   if (!token || token.length > NATIVE_PUSH_LIMITS.maxTokenLength || !TOKEN_RE.test(token)) {
     fields.token = [`Must be the platform's push token (at most ${NATIVE_PUSH_LIMITS.maxTokenLength} characters)`];
   }
+  // up-calls CL-4: an iPhone's second token, for call pushes. Only APNs has one.
+  let voipToken: string | null = null;
+  if (raw.voipToken !== undefined && raw.voipToken !== null) {
+    const candidate = typeof raw.voipToken === "string" ? raw.voipToken.trim() : "";
+    if (raw.platform !== "apns" || !candidate || candidate.length > NATIVE_PUSH_LIMITS.maxTokenLength || !TOKEN_RE.test(candidate)) {
+      fields.voipToken = [`Must be an iPhone's call push token (at most ${NATIVE_PUSH_LIMITS.maxTokenLength} characters), with platform apns`];
+    } else {
+      voipToken = candidate;
+    }
+  }
   if (Object.keys(fields).length > 0) return validationError(requestId, fields);
 
   if (bindingsMissing(env)) return unavailable(requestId);
@@ -64,6 +74,7 @@ export async function handlePutNativePush(
       userId: actor.subjectId,
       platform: raw.platform as "apns" | "fcm",
       token,
+      voipToken,
       now: new Date(),
     });
     if (!saved.ok) return errorResponse("internal_error", "Could not save the push token", 500, requestId);
