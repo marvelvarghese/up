@@ -95,6 +95,7 @@ describe("shellView", () => {
       "profile",
       "devices",
       "notifications",
+      "starred",
       "backup",
       "workspace",
       "mesh",
