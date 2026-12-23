@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import { Search, UserPlus, Users } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -33,17 +34,17 @@ export function NewChatDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-md gap-3 p-4" data-testid="new-chat-dialog">
         <DialogHeader className="px-1">
-          <DialogTitle>New chat</DialogTitle>
-          <DialogDescription>Choose someone in {org.name}.</DialogDescription>
+          <DialogTitle>{t("newChatDialog.newChat")}</DialogTitle>
+          <DialogDescription>{t("newChatDialog.chooseSomeoneIn", { name: org.name })}</DialogDescription>
         </DialogHeader>
         <label className="relative block">
-          <span className="sr-only">Search people</span>
+          <span className="sr-only">{t("common.searchPeople")}</span>
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
           <input
             type="search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search people"
+            placeholder={t("common.searchPeople")}
             className="h-9 w-full rounded-full border border-transparent bg-up-row pl-9 pr-3 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-up-accent"
           />
         </label>
@@ -58,7 +59,7 @@ export function NewChatDialog({
               <span className="grid h-10 w-10 place-items-center rounded-full bg-up-accent-soft text-up-accent">
                 <Users className="h-5 w-5" aria-hidden />
               </span>
-              New group
+              {t("newChatDialog.newGroup")}
             </button>
           )}
           <button
@@ -69,7 +70,7 @@ export function NewChatDialog({
             <span className="grid h-10 w-10 place-items-center rounded-full bg-up-accent-soft text-up-accent">
               <UserPlus className="h-5 w-5" aria-hidden />
             </span>
-            Invite people
+            {t("newChatDialog.invitePeople")}
           </button>
           {rows.map((person) => (
             <PersonRow
@@ -82,7 +83,7 @@ export function NewChatDialog({
           ))}
           {rows.length === 0 && (
             <p className="px-3 py-6 text-center text-xs text-muted-foreground">
-              {people.length === 0 ? "Nobody else is in this workspace yet." : "No one matches."}
+              {people.length === 0 ? t("newChatDialog.nobodyElseIsInThisWorkspace") : t("newChatDialog.noOneMatches")}
             </p>
           )}
         </div>

@@ -6,6 +6,7 @@
  * out from the text when it is sent (`findMentions`), so a name typed in
  * full by hand mentions just the same, and one deleted again does not.
  */
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import { cn } from "@/lib/cn";
 import type { Mentionable } from "@/lib/up/actions/mentions";
@@ -92,7 +93,7 @@ export function useMentionPicker({
     picker: open ? (
       <ul
         role="listbox"
-        aria-label="Mention a member"
+        aria-label={t("mentionPicker.mentionAMember")}
         data-testid="mention-picker"
         className="absolute bottom-full left-2 z-20 mb-2 max-h-64 w-[min(18rem,calc(100%-1rem))] overflow-y-auto rounded-xl border bg-popover p-1 shadow-xl"
       >

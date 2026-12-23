@@ -1,5 +1,6 @@
 "use client";
 
+import { locale, t } from "@/lib/i18n";
 import * as React from "react";
 import { Check, CheckCheck } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -14,8 +15,8 @@ function at(iso: string | null): string | null {
   if (!iso) return null;
   const date = new Date(iso);
   const today = new Date();
-  const time = date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-  return date.toDateString() === today.toDateString() ? time : `${date.toLocaleDateString(undefined, { day: "numeric", month: "short" })}, ${time}`;
+  const time = date.toLocaleTimeString(locale(), { hour: "numeric", minute: "2-digit" });
+  return date.toDateString() === today.toDateString() ? time : `${date.toLocaleDateString(locale(), { day: "numeric", month: "short" })}, ${time}`;
 }
 
 /**
@@ -45,36 +46,36 @@ export function MessageInfoDialog({
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-md gap-3 p-4" data-testid="message-info">
         <DialogHeader className="px-1">
-          <DialogTitle>Message info</DialogTitle>
+          <DialogTitle>{t("messageInfo.messageInfo")}</DialogTitle>
           <DialogDescription>
             {conversation.kind === "group"
-              ? "Two ticks mean everyone in the group has it; coloured ticks mean everyone who shares read receipts has read it."
-              : "When it reached them, and when they read it."}
+              ? t("messageInfo.twoTicksMeanEveryoneInThe")
+              : t("messageInfo.whenItReachedThemAndWhen")}
           </DialogDescription>
         </DialogHeader>
         {!sent ? (
           <p className="px-1 text-sm text-muted-foreground" data-testid="message-info-unsent">
-            This message has not been sent yet.
+            {t("messageInfo.thisMessageHasNotBeenSent")}
           </p>
         ) : (
           <>
             {!info.known && (
               <p className="rounded-lg bg-up-row px-3 py-2 text-xs text-muted-foreground" data-testid="message-info-legacy">
-                This message was sent before Up kept a line per person. Only what has been reported since is shown.
+                {t("messageInfo.thisMessageWasSentBeforeUp")}
               </p>
             )}
             {!readsOn && (
               <p className="rounded-lg bg-up-row px-3 py-2 text-xs text-muted-foreground" data-testid="message-info-reads-off">
-                Your read receipts are off, so you do not see when others read your messages.
+                {t("messageInfo.yourReadReceiptsAreOffSo")}
               </p>
             )}
-            <ul className="scrollbar-thin -mx-1 max-h-[50dvh] overflow-y-auto" aria-label="Recipients">
+            <ul className="scrollbar-thin -mx-1 max-h-[50dvh] overflow-y-auto" aria-label={t("messageInfo.recipients")}>
               {rows.map((row) => (
                 <InfoRow key={row.userId} row={row} person={personFor(row.userId)} readsOn={readsOn} />
               ))}
               {rows.length === 0 && (
                 <li className="px-3 py-6 text-center text-xs text-muted-foreground" data-testid="message-info-empty">
-                  {info.known ? "Nobody else was in this chat when it was sent." : "Nothing has been reported yet."}
+                  {info.known ? t("messageInfo.nobodyElseWasInThisChat") : t("messageInfo.nothingHasBeenReportedYet")}
                 </li>
               )}
             </ul>
@@ -94,16 +95,16 @@ function InfoRow({ row, person, readsOn }: { row: RecipientRow; person: Person; 
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-medium">
           {personName(person)}
-          {row.left && <span className="ml-1.5 text-xs font-normal text-muted-foreground">left the group</span>}
+          {row.left && <span className="ml-1.5 text-xs font-normal text-muted-foreground">{t("messageInfo.leftTheGroup")}</span>}
         </p>
         <p className="flex items-center gap-1 text-xs text-muted-foreground" data-testid="message-info-delivered" data-state={delivered ? "yes" : "no"}>
           {delivered ? <CheckCheck className="h-3.5 w-3.5" aria-hidden /> : <Check className="h-3.5 w-3.5" aria-hidden />}
-          {delivered ? `Delivered ${delivered}` : "Not delivered yet"}
+          {delivered ? t("messageInfo.delivered", { delivered }) : t("messageInfo.notDeliveredYet")}
         </p>
         {readsOn && (
           <p className="flex items-center gap-1 text-xs text-muted-foreground" data-testid="message-info-read" data-state={read ? "yes" : row.readsOff ? "off" : "no"}>
             <CheckCheck className={read ? "h-3.5 w-3.5 text-up-accent" : "h-3.5 w-3.5 opacity-40"} aria-hidden />
-            {read ? `Read ${read}` : row.readsOff ? "Read receipts off" : "Not read yet"}
+            {read ? t("messageInfo.read", { read }) : row.readsOff ? t("messageInfo.readReceiptsOff") : t("messageInfo.notReadYet")}
           </p>
         )}
       </div>

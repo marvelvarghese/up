@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import Link from "next/link";
 import { CircleDashed, MessageCircle, SlidersHorizontal, type LucideIcon } from "lucide-react";
@@ -48,9 +49,9 @@ export function TabBar({ active }: { active: Tab }) {
   const style = useNavStyle();
   const tabs = (
     <>
-      <TabLink style={style} href={workspacePath(org.slug)} label="Chats" active={active === "chats"} testid="tab-chats" badge={unread > 0 ? String(unread) : null} icon={MessageCircle} />
-      <TabLink style={style} href={statusPath(org.slug)} label="Status" active={active === "status"} testid="tab-status" dot={unseen > 0} icon={CircleDashed} />
-      <TabLink style={style} href={settingsPath(org.slug)} label="Settings" active={active === "settings"} testid="tab-settings" icon={SlidersHorizontal} />
+      <TabLink style={style} href={workspacePath(org.slug)} label={t("nav.chats")} active={active === "chats"} testid="tab-chats" badge={unread > 0 ? String(unread) : null} icon={MessageCircle} />
+      <TabLink style={style} href={statusPath(org.slug)} label={t("nav.status")} active={active === "status"} testid="tab-status" dot={unseen > 0} icon={CircleDashed} />
+      <TabLink style={style} href={settingsPath(org.slug)} label={t("common.settings")} active={active === "settings"} testid="tab-settings" icon={SlidersHorizontal} />
     </>
   );
   if (style === "ios") {
@@ -168,17 +169,17 @@ export function NavRail({ active }: { active: Tab }) {
   const self = { userId: user.id, displayName: user.displayName, email: user.email, photo: user.photo ?? null };
   return (
     <nav aria-label="Up" data-testid="nav-rail" className="hidden w-16 shrink-0 flex-col items-center gap-1 border-r bg-up-row/60 py-3 wide:flex">
-      <RailLink href={workspacePath(org.slug)} label="Chats" active={active === "chats"} testid="rail-chats" badge={unread > 0 ? String(unread) : null}>
+      <RailLink href={workspacePath(org.slug)} label={t("nav.chats")} active={active === "chats"} testid="rail-chats" badge={unread > 0 ? String(unread) : null}>
         <MessageCircle />
       </RailLink>
-      <RailLink href={statusPath(org.slug)} label="Status" active={active === "status"} testid="rail-status" dot={unseen > 0}>
+      <RailLink href={statusPath(org.slug)} label={t("nav.status")} active={active === "status"} testid="rail-status" dot={unseen > 0}>
         <CircleDashed />
       </RailLink>
       <div className="flex-1" />
       <Link
         href={settingsPath(org.slug)}
-        aria-label="Settings"
-        title="Settings"
+        aria-label={t("common.settings")}
+        title={t("common.settings")}
         data-testid="rail-settings"
         className={cn(
           "rounded-full outline-none ring-offset-2 ring-offset-up-row focus-visible:ring-2 focus-visible:ring-ring",

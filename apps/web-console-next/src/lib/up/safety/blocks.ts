@@ -15,6 +15,7 @@
  * server.
  */
 
+import { t } from "../../i18n";
 import type { BlockedPerson } from "@saas/contracts/messaging";
 
 /** The part of the API the block list needs. */
@@ -65,4 +66,4 @@ export async function unblockPerson(api: Pick<BlockApi, "deleteBlock">, target: 
 }
 
 /** What a collapsed message from a blocked person says in a group. */
-export const BLOCKED_MESSAGE_LABEL = "Message from someone you blocked";
+export const blockedMessageLabel = () => t("blocks.messageFromSomeoneYouBlocked");

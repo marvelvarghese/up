@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import { Check, MoreVertical, ShieldMinus, ShieldPlus, UserMinus } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -49,7 +50,7 @@ export function useGroupMemberActions(options: {
   const [busy, setBusy] = React.useState(false);
 
   const canManage = isAdmin(conversation, selfId) && !conversation.left;
-  const groupName = conversation.groupName || "Group";
+  const groupName = conversation.groupName || t("common.group");
   const onlyAdmin = mustNameSuccessor(conversation, selfId);
   const others = conversation.memberIds.filter((id) => id !== selfId);
 

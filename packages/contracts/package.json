@@ -28,7 +28,8 @@
     "./bots": "./src/bots.ts",
     "./idempotency": "./src/idempotency.ts",
     "./public-url": "./src/public-url.ts",
-    "./link-preview": "./src/link-preview.ts"
+    "./link-preview": "./src/link-preview.ts",
+    "./i18n": "./src/i18n.ts"
   },
   "scripts": {
     "build": "tsc --project tsconfig.build.json",

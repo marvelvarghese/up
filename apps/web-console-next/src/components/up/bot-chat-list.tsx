@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
@@ -36,10 +37,10 @@ import { useWorkspace } from "./workspace-context";
 const BOT_CHATS_REFRESH_MS = 20_000;
 
 /** The words a bot chat is marked with, in the list and in the chat. */
-export const BOT_NOT_ENCRYPTED = "Not end-to-end encrypted";
+export const botNotEncrypted = () => t("botChatList.notEndToEndEncrypted");
 
 function BotBadge() {
-  return <span className="rounded bg-up-accent-soft px-1 text-[10px] font-semibold uppercase tracking-wide text-up-accent">bot</span>;
+  return <span className="rounded bg-up-accent-soft px-1 text-[10px] font-semibold uppercase tracking-wide text-up-accent">{t("botChatList.bot")}</span>;
 }
 
 /**
@@ -155,8 +156,8 @@ export function BotChatRow({ chat, active, now, swipeStyle }: { chat: BotChatSum
                   {bot.displayName}
                 </span>
                 <BotBadge />
-                <LockOpen className="h-3 w-3 shrink-0 text-muted-foreground" aria-label={BOT_NOT_ENCRYPTED} data-testid="bot-chat-row-not-encrypted">
-                  <title>{BOT_NOT_ENCRYPTED}</title>
+                <LockOpen className="h-3 w-3 shrink-0 text-muted-foreground" aria-label={botNotEncrypted()} data-testid="bot-chat-row-not-encrypted">
+                  <title>{botNotEncrypted()}</title>
                 </LockOpen>
               </span>
               <span className={cn("shrink-0 text-[12px] leading-4 tabular-nums", unread > 0 ? "font-medium text-up-accent" : "text-muted-foreground")} data-testid="bot-chat-row-time">
@@ -170,8 +171,8 @@ export function BotChatRow({ chat, active, now, swipeStyle }: { chat: BotChatSum
               >
                 {chat.lastText || `@${bot.username}`}
               </span>
-              {muted && <BellOff className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-label="Muted" data-testid="bot-chat-muted" />}
-              {pinned && <Pin className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-label="Pinned" data-testid="bot-chat-pinned" />}
+              {muted && <BellOff className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-label={t("botChatList.muted")} data-testid="bot-chat-muted" />}
+              {pinned && <Pin className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-label={t("botChatList.pinned")} data-testid="bot-chat-pinned" />}
               {unread > 0 && (
                 <span
                   className={cn(
@@ -179,7 +180,7 @@ export function BotChatRow({ chat, active, now, swipeStyle }: { chat: BotChatSum
                     muted ? "bg-muted text-muted-foreground" : "bg-up-accent text-up-accent-foreground",
                   )}
                   data-testid="bot-chat-row-unread"
-                  aria-label={`${unread} unread`}
+                  aria-label={t("botChatList.unread", { count: unread })}
                 >
                   {unreadLabel(unread)}
                 </span>
@@ -207,7 +208,7 @@ export function BotChatRow({ chat, active, now, swipeStyle }: { chat: BotChatSum
           <DialogContent className="max-w-sm gap-3" data-testid="mute-dialog">
             <DialogHeader>
               <DialogTitle>{FLOW_STRINGS.muteTitle}</DialogTitle>
-              <DialogDescription>A muted bot chat shows its unread count in grey. Bot chats don&apos;t send notifications.</DialogDescription>
+              <DialogDescription>{t("botChatList.aMutedBotChatShowsIts")}</DialogDescription>
             </DialogHeader>
             <ul>
               {MUTE_CHOICES.map((choice) => (
@@ -231,9 +232,9 @@ export function BotChatRow({ chat, active, now, swipeStyle }: { chat: BotChatSum
         <ConfirmDialog
           open={confirmClear}
           onOpenChange={setConfirmClear}
-          title="Clear this chat?"
-          description={`Your messages with ${bot.displayName} are deleted from Up, and the chat leaves your list. The bot may have kept its own copy.`}
-          confirmLabel="Clear chat"
+          title={t("botChatList.clearThisChat")}
+          description={t("botChatList.yourMessagesWithAreDeletedFrom", { name: bot.displayName })}
+          confirmLabel={t("botChatList.clearChat")}
           destructive
           onConfirm={() => clear()}
         />
@@ -298,7 +299,7 @@ export function BotChatsSection({ query }: { query: string; activeBot?: string |
 
   return (
     <div data-testid="bot-chats" className="px-1.5 pt-1">
-      <p className="px-2.5 pb-1 pt-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Bots</p>
+      <p className="px-2.5 pb-1 pt-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t("botChatList.bots")}</p>
       <ul>
         {others.map((bot) => (
           <BotSearchRow key={bot.id} bot={bot} />

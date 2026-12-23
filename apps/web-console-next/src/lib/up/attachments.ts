@@ -19,6 +19,7 @@
  * opened. Nothing here logs, and nothing imports React.
  */
 
+import { locale, number, t } from "../i18n";
 import { fromBase64, toBase64 } from "./base64";
 import { encodeToFit, type Encoder } from "./image";
 import { validateWaveform } from "./media/waveform";
@@ -248,8 +249,8 @@ export interface Sealed {
 
 /** Seal a file's bytes under a fresh key. */
 export async function sealAttachment(plaintext: Uint8Array): Promise<Sealed> {
-  if (plaintext.byteLength < 1) throw new AttachmentError("That file is empty.");
-  if (plaintext.byteLength > ATTACHMENT_MAX_BYTES) throw new AttachmentError("Files can be at most 25 MB.");
+  if (plaintext.byteLength < 1) throw new AttachmentError(t("attachments.thatFileIsEmpty"));
+  if (plaintext.byteLength > ATTACHMENT_MAX_BYTES) throw new AttachmentError(t("attachments.filesCanBeAtMost25"));
   const raw = crypto.getRandomValues(new Uint8Array(32));
   const key = await crypto.subtle.importKey("raw", raw as BufferSource, "AES-GCM", false, ["encrypt"]);
   const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES));
@@ -265,7 +266,7 @@ export async function sealAttachment(plaintext: Uint8Array): Promise<Sealed> {
 /** Open what was downloaded for `ref`. Throws `AttachmentError` if it is not that attachment. */
 export async function openAttachment(ref: Pick<AttachmentRef, "key" | "digest">, ciphertext: Uint8Array): Promise<Uint8Array> {
   if (ciphertext.byteLength <= IV_BYTES + 16) throw new AttachmentError("too short");
-  if ((await sha256(ciphertext)) !== ref.digest) throw new AttachmentError("This file is not the one that was sent.");
+  if ((await sha256(ciphertext)) !== ref.digest) throw new AttachmentError(t("attachments.thisFileIsNotTheOne"));
   const key = await crypto.subtle.importKey("raw", fromBase64(ref.key) as BufferSource, "AES-GCM", false, ["decrypt"]);
   let plain: ArrayBuffer;
   try {
@@ -275,12 +276,15 @@ export async function openAttachment(ref: Pick<AttachmentRef, "key" | "digest">,
       ciphertext.subarray(IV_BYTES) as BufferSource,
     );
   } catch {
-    throw new AttachmentError("This file could not be decrypted.");
+    throw new AttachmentError(t("attachments.thisFileCouldNotBeDecrypted"));
   }
   return unpad(new Uint8Array(plain));
 }
 
-/** What a chat list or a notification shows for a message with an attachment. */
+/**
+ * The body a message with an attachment travels with, for a client that does not draw attachments. On the wire,
+ * so always English whatever the sender's language (RC-1); what is shown is `attachmentText` (last-words.ts).
+ */
 export function attachmentLabel(ref: Pick<AttachmentRef, "kind" | "name" | "durationMs" | "video">): string {
   if (ref.kind === "image") return "📷 Photo";
   if (ref.kind === "file" && ref.video) return `🎥 Video${ref.video.durationMs ? ` (${formatDuration(ref.video.durationMs)})` : ""}`;
@@ -293,10 +297,14 @@ export function formatDuration(ms: number): string {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
 }
 
+function inUnit(value: number, unit: string, digits: number): string {
+  return new Intl.NumberFormat(locale(), { style: "unit", unit, minimumFractionDigits: digits, maximumFractionDigits: digits }).format(value);
+}
+
 export function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} kB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  if (bytes < 1024) return `${number(bytes)} B`;
+  if (bytes < 1024 * 1024) return inUnit(Math.round(bytes / 1024), "kilobyte", 0);
+  return inUnit(bytes / (1024 * 1024), "megabyte", 1);
 }
 
 /**

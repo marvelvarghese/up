@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import { Camera, Loader2, QrCode, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -67,13 +68,14 @@ export function ReceiveTransferPanel() {
         if (bytes) {
           slotRef.current = null;
           setCode(null);
-          if (readPreamble(bytes).kdf !== "raw") throw new BackupError("not_a_backup", "That wasn't a transfer from Up.");
+          if (readPreamble(bytes).kdf !== "raw") throw new BackupError("not_a_backup", t("transfer.thatWasntATransferFromUp"));
           const opened = await readBackup(bytes, key);
-          if (opened.header.userId !== messenger.userId) throw new BackupError("not_a_backup", "That came from another Up account.");
+          if (opened.header.userId !== messenger.userId) throw new BackupError("not_a_backup", t("transfer.thatCameFromAnotherUpAccount"));
           const outcome = await messenger.restoreBackup(opened.records);
           setDone(
-            `Moved ${outcome.messagesAdded.toLocaleString()} messages in ${outcome.conversationsAdded.toLocaleString()} new chats` +
-              (outcome.skipped ? ` (${outcome.skipped.toLocaleString()} were already here).` : "."),
+            outcome.skipped
+          ? t("transfer.movedSomeHere", { messages: outcome.messagesAdded, chats: outcome.conversationsAdded, skipped: outcome.skipped })
+          : t("transfer.moved", { messages: outcome.messagesAdded, chats: outcome.conversationsAdded }),
           );
           return;
         }
@@ -85,8 +87,8 @@ export function ReceiveTransferPanel() {
         err instanceof BackupError
           ? err.message
           : (err as Error)?.message === "expired" || errorCode(err) === "not_found"
-            ? "The code expired. Start again."
-            : `The chats couldn't be moved: ${(err as Error)?.message ?? "unknown error"}`,
+            ? t("transfer.theCodeExpiredStartAgain")
+            : t("transfer.couldNotBeMoved", { reason: (err as Error)?.message ?? t("common.unknownError") }),
       );
     } finally {
       setBusy(false);
@@ -98,8 +100,7 @@ export function ReceiveTransferPanel() {
   return (
     <div className="space-y-4" data-testid="receive-panel">
       <p className="text-sm leading-relaxed text-muted-foreground">
-        On a new phone or computer: show a code here, then on your old device open Settings → Chat backup → Send to my new device and scan it.
-        Your chats travel encrypted with a key that only these two devices see; Up keeps nothing once they arrive.
+        {t("transfer.onANewPhoneOrComputer")}
       </p>
       {code && qr ? (
         <div className="flex flex-col items-center gap-3">
@@ -108,27 +109,27 @@ export function ReceiveTransferPanel() {
             className="h-52 w-52 rounded-lg bg-white p-1 shadow-sm"
             shapeRendering="crispEdges"
             role="img"
-            aria-label="Transfer QR code"
+            aria-label={t("transfer.transferQrCode")}
             data-testid="receive-qr"
           >
             <path d={qrPath(qr)} fill="#000" />
           </svg>
           <p className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Loader2 className="size-4 animate-spin" /> Waiting for your other device…
+            <Loader2 className="size-4 animate-spin" /> {t("transfer.waitingForYourOtherDevice")}
           </p>
           <details className="w-full text-xs text-muted-foreground">
-            <summary className="cursor-pointer">Can't scan? Copy the code instead</summary>
+            <summary className="cursor-pointer">{t("transfer.cantScanCopyTheCodeInstead")}</summary>
             <code className="mt-2 block break-all rounded-md bg-up-row p-2 select-all" data-testid="receive-code">
               {code}
             </code>
           </details>
           <Button type="button" variant="ghost" size="sm" onClick={cancel} data-testid="receive-cancel">
-            Cancel
+            {t("common.cancel")}
           </Button>
         </div>
       ) : (
         <Button type="button" disabled={busy || !messenger} onClick={() => void start()} data-testid="receive-start">
-          {busy ? <Loader2 className="animate-spin" /> : <QrCode />} Receive chats on this device
+          {busy ? <Loader2 className="animate-spin" /> : <QrCode />} {t("transfer.receiveChatsOnThisDevice")}
         </Button>
       )}
       {problem && (
@@ -170,7 +171,7 @@ export function SendTransferPanel() {
     if (!messenger) return;
     const code = parseTransferCode(raw);
     if (!code) {
-      setProblem("That isn't a code from Up's “Receive chats” screen.");
+      setProblem(t("transfer.thatIsntACodeFromUps"));
       return;
     }
     setBusy(true);
@@ -194,17 +195,17 @@ export function SendTransferPanel() {
       const bytes = new Uint8Array(await new Blob(parts as BlobPart[]).arrayBuffer());
       await client.messaging.sendBackupTransfer(org.id, code.transferId, bytes);
       setText("");
-      setDone(`Sent ${summary.messages.toLocaleString()} messages in ${summary.conversations.toLocaleString()} chats. Your new device is opening them.`);
+      setDone(t("transfer.sentMessagesInChatsYourNew", { messages: summary.messages, chats: summary.conversations }));
     } catch (err) {
       const c = errorCode(err);
       setProblem(
         c === "not_found"
-          ? "That code has expired or was used. Show a new one on the new device."
+          ? t("transfer.thatCodeHasExpiredOrWas")
           : c === "transfer_too_large"
-            ? "This history is too large to move this way. Make a backup file instead."
+            ? t("transfer.thisHistoryIsTooLargeTo")
             : c === "transfer_already_sent"
-              ? "Something was already sent to that code."
-              : `The chats couldn't be sent: ${(err as Error)?.message ?? "unknown error"}`,
+              ? t("transfer.somethingWasAlreadySentToThat")
+              : t("transfer.couldNotBeSent", { reason: (err as Error)?.message ?? t("common.unknownError") }),
       );
     } finally {
       setBusy(false);
@@ -235,32 +236,32 @@ export function SendTransferPanel() {
       }
     } catch (error) {
       stopCamera();
-      setProblem(`${captureProblem("camera", error, upPlatform())} You can paste the code instead.`);
+      setProblem(t("transfer.youCanPasteTheCodeInstead", { problem: captureProblem("camera", error, upPlatform()) }));
     }
   };
 
   return (
     <div className="space-y-4" data-testid="send-panel">
       <p className="text-sm leading-relaxed text-muted-foreground">
-        On this, your old device: scan the code your new device shows under “Receive chats on this device”.
+        {t("transfer.onThisYourOldDeviceScan")}
       </p>
       {scanning && <video ref={videoRef} className="w-full max-w-xs rounded-lg bg-black" muted playsInline data-testid="send-video" />}
       {canScan && !scanning && (
         <Button type="button" disabled={busy || !messenger} onClick={() => void scan()} data-testid="send-scan">
-          <Camera /> Scan the code
+          <Camera /> {t("transfer.scanTheCode")}
         </Button>
       )}
       {scanning && (
         <Button type="button" variant="ghost" size="sm" onClick={stopCamera}>
-          Stop the camera
+          {t("transfer.stopTheCamera")}
         </Button>
       )}
       <div className="space-y-1.5">
-        <Label htmlFor="send-code">{canScan ? "Or paste the code" : "Paste the code"}</Label>
+        <Label htmlFor="send-code">{canScan ? t("transfer.orPasteTheCode") : t("transfer.pasteTheCode")}</Label>
         <div className="flex gap-2">
           <Input id="send-code" value={text} onChange={(e) => setText(e.target.value)} placeholder="UPMOVE:…" autoComplete="off" data-testid="send-code" />
           <Button type="button" disabled={!text.trim() || busy || !messenger} onClick={() => void send(text)} data-testid="send-start">
-            {busy ? <Loader2 className="animate-spin" /> : <Send />} Send
+            {busy ? <Loader2 className="animate-spin" /> : <Send />} {t("common.send")}
           </Button>
         </div>
       </div>

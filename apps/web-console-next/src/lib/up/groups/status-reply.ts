@@ -7,6 +7,7 @@
  *
  * The server learns nothing new: it is a direct message like any other.
  */
+import { t } from "../../i18n";
 import type { ConversationRecord, StatusRecord, StoredMessage } from "../message-store";
 import type { StatusContent } from "../status";
 
@@ -76,7 +77,7 @@ export async function answerStatus(
 ): Promise<StoredMessage> {
   const reaction = "reaction" in answer;
   const body = reaction ? answer.reaction : answer.text.trim();
-  if (!body) throw new Error("A reply needs some text.");
+  if (!body) throw new Error(t("statusReply.aReplyNeedsSomeText"));
   const conversation = await messenger.openDirect(target.authorUserId);
   return messenger.sendText(conversation.id, body, { extras: { statusReply: statusReplyFor(target.statusId, target.content, reaction) } });
 }

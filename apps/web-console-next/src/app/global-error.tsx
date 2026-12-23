@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n";
 import * as React from "react";
 
 /**
@@ -33,9 +34,9 @@ export default function GlobalError({
         }}
       >
         <div style={{ maxWidth: 420, textAlign: "center" }}>
-          <h1 style={{ fontSize: 18, fontWeight: 600, margin: "0 0 8px" }}>Something went wrong</h1>
+          <h1 style={{ fontSize: 18, fontWeight: 600, margin: "0 0 8px" }}>{t("errorPage.somethingWentWrong")}</h1>
           <p style={{ fontSize: 14, color: "#a1a1aa", margin: "0 0 16px" }}>
-            The console hit an unexpected error. Please retry.
+            {t("errorPage.theConsoleHitAnUnexpectedError")}
           </p>
           <div style={{ display: "flex", gap: 8, justifyContent: "center" }}>
             <button
@@ -52,7 +53,7 @@ export default function GlobalError({
                 cursor: "pointer",
               }}
             >
-              Try again
+              {t("common.tryAgain")}
             </button>
             <a
               href="/orgs"
@@ -68,7 +69,7 @@ export default function GlobalError({
                 textDecoration: "none",
               }}
             >
-              Back to organizations
+              {t("errorPage.backToOrganizations")}
             </a>
           </div>
         </div>

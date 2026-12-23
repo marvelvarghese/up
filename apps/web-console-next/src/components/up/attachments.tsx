@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import { FileText, Download, Loader2, AlertTriangle, X } from "lucide-react";
 import { Overlay } from "./a11y/overlay";
@@ -8,7 +9,7 @@ import { AttachmentCache, formatBytes, isVideo, thumbnailUrl, type AttachmentRef
 import { indexedDbPendingUploads, pendingUploadsDatabaseName } from "@/lib/up/media/pending-uploads";
 import { VideoAttachment } from "./media/video";
 import { VoiceAttachment } from "./media/voice";
-import { AttachmentGone, GONE_TEXT, asGone, isGone } from "@/lib/up/actions/gone";
+import { AttachmentGone, goneText, asGone, isGone } from "@/lib/up/actions/gone";
 import { useMessenger } from "./messenger-provider";
 import { useWorkspace } from "./workspace-context";
 
@@ -169,18 +170,18 @@ export function ImageAttachment({
       data-loaded={url ? "full" : preview ? "preview" : "none"}
     >
       {shown ? (
-        <button type="button" className="block h-full w-full" onClick={() => (url || fill) && onOpenImage?.(url ?? "")} aria-label="Open photo" disabled={!url && !fill}>
-          <img src={shown} alt="Photo" className="h-full w-full object-cover" />
+        <button type="button" className="block h-full w-full" onClick={() => (url || fill) && onOpenImage?.(url ?? "")} aria-label={t("attachments.openPhoto")} disabled={!url && !fill}>
+          <img src={shown} alt={t("common.photo")} className="h-full w-full object-cover" />
         </button>
       ) : null}
       {!url && (
         <div className={`absolute inset-0 grid place-items-center ${shown ? "" : "text-muted-foreground"}`}>
           {gone ? (
-            <span className={`rounded-md px-2 py-1 text-xs ${shown ? "bg-black/60 text-white" : ""}`} data-testid="attachment-gone">{GONE_TEXT}</span>
+            <span className={`rounded-md px-2 py-1 text-xs ${shown ? "bg-black/60 text-white" : ""}`} data-testid="attachment-gone">{goneText()}</span>
           ) : failed ? (
-            <AlertTriangle className={`h-5 w-5 ${shown ? "rounded-full bg-black/50 p-0.5 text-white" : ""}`} aria-label="Couldn't open this photo" />
+            <AlertTriangle className={`h-5 w-5 ${shown ? "rounded-full bg-black/50 p-0.5 text-white" : ""}`} aria-label={t("attachments.couldntOpenThisPhoto")} />
           ) : (
-            <Loader2 className={`h-5 w-5 animate-spin ${shown ? "rounded-full bg-black/40 p-0.5 text-white" : ""}`} aria-label="Loading" />
+            <Loader2 className={`h-5 w-5 animate-spin ${shown ? "rounded-full bg-black/40 p-0.5 text-white" : ""}`} aria-label={t("common.loading")} />
           )}
         </div>
       )}
@@ -203,22 +204,22 @@ function FileAttachment({ attachment }: { attachment: AttachmentRef }) {
   const gone = state !== null && "error" in state && state.gone === true;
   const url = state !== null && "url" in state ? state.url : null;
 
-  const name = attachment.name ?? "File";
+  const name = attachment.name ?? t("common.file");
   return (
     <div className="mb-1 flex min-w-[220px] items-center gap-2 rounded-md bg-black/5 p-2 dark:bg-white/10" data-testid="bubble-file">
       <FileText className="h-8 w-8 shrink-0 text-up-accent" aria-hidden />
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-medium">{name}</p>
-        <p className="text-xs text-muted-foreground">{gone ? <span data-testid="attachment-gone">{GONE_TEXT}</span> : formatBytes(attachment.size)}</p>
+        <p className="text-xs text-muted-foreground">{gone ? <span data-testid="attachment-gone">{goneText()}</span> : formatBytes(attachment.size)}</p>
       </div>
       {url ? (
-        <a href={url} download={name} aria-label={`Download ${name}`} data-testid="bubble-file-download" className="grid h-8 w-8 place-items-center rounded-full hover:bg-black/10 dark:hover:bg-white/15">
+        <a href={url} download={name} aria-label={t("attachments.download", { name })} data-testid="bubble-file-download" className="grid h-8 w-8 place-items-center rounded-full hover:bg-black/10 dark:hover:bg-white/15">
           <Download className="h-4 w-4" />
         </a>
       ) : failed ? (
-        <AlertTriangle className="h-4 w-4 text-muted-foreground" aria-label="Couldn't open this file" />
+        <AlertTriangle className="h-4 w-4 text-muted-foreground" aria-label={t("attachments.couldntOpenThisFile")} />
       ) : (
-        <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-label="Loading" />
+        <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-label={t("common.loading")} />
       )}
     </div>
   );
@@ -227,11 +228,11 @@ function FileAttachment({ attachment }: { attachment: AttachmentRef }) {
 /** A full-screen view of an opened photo. */
 export function ImageLightbox({ url, onClose }: { url: string; onClose: () => void }) {
   return (
-    <Overlay label="Photo" onClose={onClose} className="fixed inset-0 z-50 grid place-items-center bg-black/90 p-4 outline-none" onClick={onClose} data-testid="image-lightbox">
-      <img src={url} alt="Photo" className="max-h-full max-w-full object-contain" />
+    <Overlay label={t("common.photo")} onClose={onClose} className="fixed inset-0 z-50 grid place-items-center bg-black/90 p-4 outline-none" onClick={onClose} data-testid="image-lightbox">
+      <img src={url} alt={t("common.photo")} className="max-h-full max-w-full object-contain" />
       <button
         type="button"
-        aria-label="Close"
+        aria-label={t("common.close")}
         data-testid="lightbox-close"
         className="absolute right-3 top-[calc(env(safe-area-inset-top)+0.75rem)] grid h-11 w-11 place-items-center rounded-full bg-black/50 text-white outline-none hover:bg-black/70 focus-visible:ring-2 focus-visible:ring-white"
         onClick={onClose}

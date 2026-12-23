@@ -7,6 +7,7 @@
  * `lib/up/safety/blocks.ts` and the epic's design.md.
  */
 
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import { Ban, CircleSlash } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -14,7 +15,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
 import { useSession } from "@/lib/session";
 import { personName, type Person } from "@/lib/up/people";
-import { BLOCKED_MESSAGE_LABEL, blockPerson, syncBlocks, unblockPerson, type BlockApi } from "@/lib/up/safety/blocks";
+import { blockedMessageLabel, blockPerson, syncBlocks, unblockPerson, type BlockApi } from "@/lib/up/safety/blocks";
 import { PersonAvatar } from "../avatar";
 import { useContact, useMessenger } from "../messenger-provider";
 import { usePeople, useWorkspace } from "../workspace-context";
@@ -69,7 +70,7 @@ export function useBlockActions(): { block(person: Person): Promise<boolean>; un
           await blockPerson(api, messenger, person.userId);
           return true;
         } catch {
-          toast({ kind: "error", title: `Could not block ${personName(person)}`, description: "Check your connection and try again." });
+          toast({ kind: "error", title: t("blocking.couldNotBlock", { name: personName(person) }), description: t("common.checkYourConnectionAndTryAgain") });
           return false;
         }
       },
@@ -79,7 +80,7 @@ export function useBlockActions(): { block(person: Person): Promise<boolean>; un
           await unblockPerson(api, messenger, person.userId);
           return true;
         } catch {
-          toast({ kind: "error", title: `Could not unblock ${personName(person)}`, description: "Check your connection and try again." });
+          toast({ kind: "error", title: t("blocking.couldNotUnblock", { name: personName(person) }), description: t("common.checkYourConnectionAndTryAgain") });
           return false;
         }
       },
@@ -111,7 +112,7 @@ export function BlockPersonSection({ person, children }: { person: Person; child
   const name = personName(person);
 
   return (
-    <section className="mt-4 border-y bg-up-pane" aria-label="Block and report" data-testid="block-section">
+    <section className="mt-4 border-y bg-up-pane" aria-label={t("blocking.blockAndReport")} data-testid="block-section">
       <button
         type="button"
         data-testid={blocked ? "unblock-person" : "block-person"}
@@ -129,10 +130,10 @@ export function BlockPersonSection({ person, children }: { person: Person; child
           <Ban className="h-5 w-5 shrink-0 text-destructive" aria-hidden />
         )}
         <span className="min-w-0 flex-1">
-          <span className="block">{blocked ? `Unblock ${name}` : `Block ${name}`}</span>
+          <span className="block">{blocked ? t("blocking.unblock", { name }) : t("blocking.block", { name })}</span>
           {blocked && (
             <span className="block text-xs font-normal text-muted-foreground" data-testid="blocked-hint">
-              Blocked. Their messages and Status do not reach you.
+              {t("blocking.blockedTheirMessagesAndStatusDo")}
             </span>
           )}
         </span>
@@ -140,9 +141,9 @@ export function BlockPersonSection({ person, children }: { person: Person; child
       <ConfirmDialog
         open={asking}
         onOpenChange={setAsking}
-        title={`Block ${name}?`}
-        description="Their messages and Status will not reach you, and they will not see your new Status. In groups you share, their messages are hidden until you choose to show one. They are not told."
-        confirmLabel="Block"
+        title={t("blocking.block2", { name })}
+        description={t("blocking.theirMessagesAndStatusWillNot")}
+        confirmLabel={t("blocking.block3")}
         onConfirm={async () => {
           await actions.block(person);
         }}
@@ -159,7 +160,7 @@ export function BlockedComposerBar({ person }: { person: Person }) {
   const name = personName(person);
   return (
     <div className="flex shrink-0 items-center justify-between gap-3 border-t bg-up-pane px-4 py-3 pb-safe" data-testid="blocked-composer-bar">
-      <p className="min-w-0 flex-1 text-sm text-muted-foreground">You blocked {name}. Unblock them to send a message.</p>
+      <p className="min-w-0 flex-1 text-sm text-muted-foreground">{t("blocking.youBlockedUnblockThemToSend", { name })}</p>
       <Button
         size="sm"
         variant="outline"
@@ -170,7 +171,7 @@ export function BlockedComposerBar({ person }: { person: Person }) {
           void actions.unblock(person).finally(() => setBusy(false));
         }}
       >
-        Unblock
+        {t("blocking.unblock2")}
       </Button>
     </div>
   );
@@ -189,7 +190,7 @@ export function BlockedPeopleList() {
   if (blocked.length === 0) {
     return (
       <p className="text-sm text-muted-foreground" data-testid="blocked-empty">
-        You have not blocked anyone. To block someone, open their chat, tap their name, then Block.
+        {t("blocking.youHaveNotBlockedAnyoneTo")}
       </p>
     );
   }
@@ -206,14 +207,14 @@ export function BlockedPeopleList() {
               size="sm"
               variant="outline"
               disabled={!actions.ready || busy === userId}
-              aria-label={`Unblock ${name}`}
+              aria-label={t("blocking.unblock", { name })}
               data-testid="blocked-row-unblock"
               onClick={() => {
                 setBusy(userId);
                 void actions.unblock(person).finally(() => setBusy(null));
               }}
             >
-              Unblock
+              {t("blocking.unblock2")}
             </Button>
           </li>
         );
@@ -235,14 +236,14 @@ export function BlockedMessageGate({ senderUserId, children }: { senderUserId: s
     <li className="mt-2 flex justify-start pl-10" data-testid="blocked-message">
       <span className="flex items-center gap-2 rounded-lg bg-up-pane px-3 py-1.5 text-xs text-muted-foreground shadow-sm">
         <Ban className="h-3.5 w-3.5 shrink-0" aria-hidden />
-        {BLOCKED_MESSAGE_LABEL}
+        {blockedMessageLabel()}
         <button
           type="button"
           className="rounded font-medium text-up-accent outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
           data-testid="blocked-message-show"
           onClick={() => setShown(true)}
         >
-          Show
+          {t("blocking.show")}
         </button>
       </span>
     </li>

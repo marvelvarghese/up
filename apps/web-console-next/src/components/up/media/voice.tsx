@@ -1,10 +1,12 @@
 "use client";
 
+import { rich } from "@/lib/i18n/rich";
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import { AlertTriangle, Loader2, Pause, Play } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { formatDuration, type AttachmentRef } from "@/lib/up/attachments";
-import { GONE_TEXT } from "@/lib/up/actions/gone";
+import { goneText } from "@/lib/up/actions/gone";
 import { noteProgress, voiceFileName, VoicePlayback, type PlaybackState } from "@/lib/up/media/voice-playback";
 import { waveformBars } from "@/lib/up/media/waveform";
 import { useAttachmentCache } from "../attachments";
@@ -182,7 +184,7 @@ export function VoiceAttachment({ attachment }: { attachment: AttachmentRef }) {
       <button
         type="button"
         onClick={() => void voicePlayback().toggle(id)}
-        aria-label={playing ? "Pause voice message" : "Play voice message"}
+        aria-label={playing ? t("voice.pauseVoiceMessage") : t("voice.playVoiceMessage")}
         data-testid="voice-play"
         className={roundButton}
       >
@@ -201,35 +203,38 @@ export function VoiceAttachment({ attachment }: { attachment: AttachmentRef }) {
           bars={bars}
           fraction={progress.fraction}
           onSeek={(fraction) => void voicePlayback().seek(id, fraction)}
-          label="Voice message position"
-          valueText={`${time} left`}
+          label={t("voice.voiceMessagePosition")}
+          valueText={t("voice.left", { time })}
           className="w-full"
         />
         <div className="flex items-center gap-2 text-[11px] leading-none text-muted-foreground">
-          <span className="tabular-nums" data-testid="voice-time" aria-label={progress.active ? `${time} left` : `Voice message, ${time}`}>
+          <span className="tabular-nums" data-testid="voice-time" aria-label={progress.active ? t("voice.left", { time }) : t("voice.voiceMessage", { time })}>
             {time}
           </span>
           {progress.status === "error" && (
             <span role="alert" data-testid="voice-error" data-problem={state.problem ?? "fetch"} className="min-w-0 leading-tight">
               {state.problem === "gone" ? (
-                <span data-testid="attachment-gone">{GONE_TEXT}</span>
+                <span data-testid="attachment-gone">{goneText()}</span>
               ) : state.problem === "format" ? (
                 <>
                   {/* Recorded in a format this device has no player for (MP4/AAC from Safari, WebM/Opus from the others). */}
-                  This device can&apos;t play this voice note.{" "}
-                  <button type="button" onClick={save} data-testid="voice-save" className="font-medium text-foreground underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                    Save it
-                  </button>
+                  {rich("voice.cantPlay", {
+                    a: (words) => (
+                      <button type="button" onClick={save} data-testid="voice-save" className="font-medium text-foreground underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                        {words}
+                      </button>
+                    ),
+                  })}
                 </>
               ) : (
-                "Couldn't play"
+                t("voice.couldntPlay")
               )}
             </span>
           )}
           <button
             type="button"
             onClick={() => voicePlayback().cycleRate()}
-            aria-label={`Playback speed ${state.rate}×. Change`}
+            aria-label={t("voice.playbackSpeedChange", { rate: state.rate })}
             data-testid="voice-rate"
             className="relative ml-auto h-6 min-w-[2.5rem] rounded-full bg-black/10 px-2 text-[11px] font-semibold tabular-nums text-foreground outline-none after:absolute after:-inset-2 after:content-[''] hover:bg-black/15 focus-visible:ring-2 focus-visible:ring-ring dark:bg-white/15 dark:hover:bg-white/20"
           >

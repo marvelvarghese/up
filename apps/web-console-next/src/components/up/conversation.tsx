@@ -1,5 +1,8 @@
 "use client";
 
+import { disappearingNotice, quoteText } from "@/lib/up/last-words";
+import { nameList } from "@/lib/up/groups/strings";
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import Link from "next/link";
 import { ArrowLeft, Ban, ChevronDown, Copy, Laptop, LockKeyhole, Radio, Reply, RotateCw, SendHorizontal, ShieldAlert, Smile, Timer, Trash2, X } from "lucide-react";
@@ -77,7 +80,7 @@ export function EmptyDetail() {
           <LockKeyhole className="h-7 w-7" aria-hidden />
         </span>
         <p className="text-sm text-muted-foreground" data-testid="encryption-line">
-          Messages are end-to-end encrypted. Only the people in a chat can read them.
+          {t("conversation.messagesAreEndToEndEncrypted")}
         </p>
       </div>
     </div>
@@ -90,7 +93,7 @@ export function DetailHeader({ backHref, children, alwaysBack = false }: { backH
     <header className="flex h-14 shrink-0 items-center gap-2 border-b bg-up-pane px-2 wide:px-4">
       <Link
         href={backHref}
-        aria-label="Back"
+        aria-label={t("common.back")}
         data-testid="back"
         className={cn(
           "grid h-11 w-11 shrink-0 place-items-center rounded-full text-muted-foreground outline-none hover:bg-up-row hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring wide:h-9 wide:w-9",
@@ -167,7 +170,7 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
     let cancelled = false;
     setOpenError(null);
     messenger.openDirect(peerId).catch((error: unknown) => {
-      if (!cancelled) setOpenError(error instanceof Error ? error.message : "The chat could not be opened.");
+      if (!cancelled) setOpenError(error instanceof Error ? error.message : t("conversation.theChatCouldNotBeOpened"));
     });
     return () => {
       cancelled = true;
@@ -202,11 +205,11 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
     return (
       <>
         <DetailHeader backHref={backHref}>
-          <h2 className="text-sm font-semibold">Chat</h2>
+          <h2 className="text-sm font-semibold">{t("common.chat")}</h2>
         </DetailHeader>
         <div className="grid flex-1 place-items-center bg-up-thread px-8 text-center" data-testid="chat-missing">
           <p className="max-w-xs text-sm text-muted-foreground">
-            There is no one here by that address. They may have left the workspace.
+            {t("conversation.thereIsNoOneHereBy")}
           </p>
         </div>
       </>
@@ -226,16 +229,16 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
     typingIds.length === 0
       ? null
       : !isGroup
-        ? "typing…"
+        ? t("conversation.typing")
         : typingIds.length === 1
-          ? `${personName(personFor(typingIds[0]!))} is typing…`
-          : `${typingIds.slice(0, 2).map((id) => personName(personFor(id))).join(" and ")} are typing…`;
+          ? t("conversation.isTyping", { name: personName(personFor(typingIds[0]!)) })
+          : t("conversation.areTyping", { names: nameList(typingIds.slice(0, 2).map((id) => personName(personFor(id)))) });
 
   return (
     <>
       {/* RC-4: that someone is typing is said once, politely; in a direct chat with the person's name. */}
       <Announcer
-        text={typingText === null ? "" : isGroup || !person ? typingText : `${personName(person)} is typing…`}
+        text={typingText === null ? "" : isGroup || !person ? typingText : t("conversation.isTyping", { name: personName(person) })}
         testId="typing-announcer"
       />
       {isGroup && conversation ? (
@@ -268,10 +271,10 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
         <div className="flex shrink-0 items-center gap-2 border-b bg-destructive/10 px-4 py-2 text-xs" role="alert" data-testid="verified-changed-banner">
           <ShieldAlert className="h-4 w-4 shrink-0 text-destructive" aria-hidden />
           <span className="flex-1">
-            You had verified {personName(person)}, and their security code has changed. Messages to them wait until you review it.
+            {t("conversation.youHadVerifiedAndTheirSecurity", { name: personName(person) })}
           </span>
           <Link href={infoHref} className="font-medium text-up-accent hover:underline">
-            Review
+            {t("conversation.review")}
           </Link>
         </div>
       )}
@@ -309,7 +312,7 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
         replyTo={replyTo ? { quote: replyTo, senderName: personName(personFor(replyTo.senderUserId)) } : null}
         onCancelReply={() => setReplyTo(null)}
         {...(leftGroup
-          ? { disabledReason: "You are no longer a member of this group" }
+          ? { disabledReason: t("conversation.youAreNoLongerAMember") }
           : conversation && !mayPost(conversation, user.id)
             ? { disabledReason: GROUP_STRINGS.settings.composerClosed }
           : messenger && conversation
@@ -340,7 +343,7 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
                   void messenger.sendTyping(conversation.id, action);
                 },
               }
-            : { disabledReason: openError ? "This chat could not be opened" : "Opening the chat…" })}
+            : { disabledReason: openError ? t("conversation.thisChatCouldNotBeOpened") : t("conversation.openingTheChat") })}
       />
       )}
     </>
@@ -367,11 +370,11 @@ function GroupConversationHeader({
     connection === "connecting" || connection === "offline"
       ? "Connecting…"
       : connection === "replaced"
-        ? "Open in another window"
+        ? t("conversation.openInAnotherWindow")
         : typingText
           ? typingText
           : conversation.left
-            ? "You left this group"
+            ? t("conversation.youLeftThisGroup")
             : `${conversation.memberIds.length} ${conversation.memberIds.length === 1 ? "member" : "members"}`;
   return (
     <DetailHeader backHref={backHref}>
@@ -383,7 +386,7 @@ function GroupConversationHeader({
         <GroupAvatar conversationId={conversation.id} photo={conversation.groupPhoto} size="sm" className="h-9 w-9" />
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-sm font-semibold leading-5" data-testid="conversation-name">
-            {conversation.groupName || "Group"}
+            {conversation.groupName || t("common.group")}
           </h2>
           <p
             className={cn("truncate text-xs leading-4", typingText ? "font-medium text-up-accent" : "text-muted-foreground")}
@@ -418,7 +421,7 @@ export function ConversationHeader({
     connection === "connecting" || connection === "offline"
       ? "Connecting…"
       : connection === "replaced"
-        ? "Open in another window"
+        ? t("conversation.openInAnotherWindow")
         : null;
   const body = (
     <>
@@ -466,7 +469,7 @@ function EncryptionNotice({ href }: { href: string }) {
         data-testid="encryption-notice"
       >
         <LockKeyhole className="h-3.5 w-3.5 shrink-0" aria-hidden />
-        Messages are end-to-end encrypted. Only people in this chat can read them.
+        {t("conversation.messagesAreEndToEndEncrypted2")}
       </Link>
     </div>
   );
@@ -482,7 +485,7 @@ export const Thread = React.forwardRef<HTMLDivElement, { children: React.ReactNo
       onKeyDown={onThreadKeyDown}
       tabIndex={0}
       role="region"
-      aria-label="Messages. Use the up and down arrow keys to move between them."
+      aria-label={t("conversation.messagesUseTheUpAndDown")}
       className="scrollbar-thin up-pattern min-h-0 flex-1 overflow-y-auto px-3 py-4 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring wide:px-[6%]"
       data-testid="thread"
     >
@@ -776,7 +779,7 @@ function ThreadView({
         <ol
           className="flex flex-col"
           data-testid="messages"
-          aria-label={isGroup ? `Messages in ${conversation.groupName || "Group"}` : `Messages with ${person ? personName(person) : "chat"}`}
+          aria-label={isGroup ? t("conversation.messagesIn", { name: conversation.groupName || t("common.group") }) : person ? t("conversation.messagesWith", { name: personName(person) }) : t("conversation.messagesWithChat")}
         >
           {items.map((item) => (
             <React.Fragment key={item.key}>
@@ -841,7 +844,7 @@ function ThreadRow({
     return (
       <li data-testid="identity-notice">
         <ThreadNotice tone="accent" icon={<ShieldAlert className="h-3.5 w-3.5 shrink-0" aria-hidden />}>
-          {personName(subject)}&apos;s security code changed
+          {t("conversation.sSecurityCodeChanged", { name: personName(subject) })}
         </ThreadNotice>
       </li>
     );
@@ -852,7 +855,7 @@ function ThreadRow({
     return (
       <li data-testid="device-notice">
         <ThreadNotice tone="accent" icon={<Laptop className="h-3.5 w-3.5 shrink-0" aria-hidden />}>
-          {personName(subject)} linked a new device
+          {t("conversation.linkedANewDevice", { name: personName(subject) })}
         </ThreadNotice>
       </li>
     );
@@ -877,7 +880,7 @@ function ThreadRow({
     return (
       <li data-testid="disappearing-notice">
         <ThreadNotice icon={<Timer className="h-3.5 w-3.5 shrink-0" aria-hidden />}>
-          {message.body ?? "Disappearing messages updated"}
+          {disappearingNotice(message, (id) => personName(personFor(id)))}
         </ThreadNotice>
       </li>
     );
@@ -1020,14 +1023,14 @@ function Bubble({
             onClick={() => onJumpToMessage(message.replyTo!.messageId)}
             className="mb-1.5 block w-full rounded-md border-l-2 border-up-accent bg-black/5 px-2 py-1 text-left text-xs outline-none hover:bg-black/10 focus-visible:ring-2 focus-visible:ring-ring dark:bg-white/10 dark:hover:bg-white/15"
           >
-            <span className="block truncate font-semibold text-up-accent">{quoteSenderName ?? "Reply"}</span>
-            <span className="block truncate text-muted-foreground">{actions.quote ?? message.replyTo.excerpt}</span>
+            <span className="block truncate font-semibold text-up-accent">{quoteSenderName ?? t("conversation.reply")}</span>
+            <span className="block truncate text-muted-foreground">{actions.quote ?? quoteText(message.replyTo.excerpt)}</span>
           </button>
         )}
         {undecryptable ? (
           <p className="italic text-muted-foreground" data-testid="bubble-text">
             <LockKeyhole className="mr-1 inline h-3.5 w-3.5 align-[-2px]" aria-hidden />
-            Couldn&apos;t decrypt this message
+            {t("conversation.couldntDecryptThisMessage")}
             <MetaSpacer time={time} mine={false} />
             {actions.undecryptable}
           </p>
@@ -1062,7 +1065,7 @@ function Bubble({
         {actions.overlays}
         <span className={cn("absolute bottom-1 right-2 flex items-center gap-0.5 text-[11px] leading-none", message.mine ? "text-up-bubble-own-meta" : "text-muted-foreground")}>
           {message.road === "mesh" && (
-            <span title="Carried over the offline mesh" aria-label="Over the mesh" data-testid="road-mesh">
+            <span title={t("conversation.carriedOverTheOfflineMesh")} aria-label={t("conversation.overTheMesh")} data-testid="road-mesh">
               <Radio className="h-3 w-3" aria-hidden />
             </span>
           )}
@@ -1074,7 +1077,7 @@ function Bubble({
             message.status &&
             !actions.deleted &&
             (message.status === "failed" ? (
-              <button type="button" onClick={() => onRetry(message.id)} aria-label="Not sent. Try again" data-testid="retry" className="text-up-bubble-own-danger">
+              <button type="button" onClick={() => onRetry(message.id)} aria-label={t("conversation.notSentTryAgain")} data-testid="retry" className="text-up-bubble-own-danger">
                 <Ticks status="failed" onOwnBubble />
               </button>
             ) : (
@@ -1086,7 +1089,7 @@ function Bubble({
           <DropdownMenuTrigger asChild>
             <button
               type="button"
-              aria-label="Message menu"
+              aria-label={t("conversation.messageMenu")}
               data-testid="bubble-menu"
               className={cn(
                 "absolute right-1 top-1 grid h-5 w-5 place-items-center rounded-full text-muted-foreground opacity-0 outline-none transition-opacity focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100 data-[state=open]:opacity-100",
@@ -1105,7 +1108,7 @@ function Bubble({
                       key={emoji}
                       type="button"
                       data-testid="reaction-option"
-                      aria-label={`React with ${emoji}`}
+                      aria-label={t("conversation.reactWith", { emoji })}
                       onClick={() => {
                         setMenuOpen(false);
                         onReact(message.id, emoji);
@@ -1118,21 +1121,21 @@ function Bubble({
                 </div>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem data-testid="menu-reply" onSelect={() => onReply(message)}>
-                  <Reply className="h-4 w-4 opacity-70" /> Reply
+                  <Reply className="h-4 w-4 opacity-70" /> {t("conversation.reply")}
                 </DropdownMenuItem>
                 <DropdownMenuItem data-testid="menu-copy" onSelect={() => void navigator.clipboard?.writeText(message.body ?? "").catch(() => undefined)}>
-                  <Copy className="h-4 w-4 opacity-70" /> Copy
+                  <Copy className="h-4 w-4 opacity-70" /> {t("common.copy")}
                 </DropdownMenuItem>
                 {actions.menu}
               </>
             )}
             {message.mine && message.status === "failed" && (
               <DropdownMenuItem onSelect={() => onRetry(message.id)}>
-                <RotateCw className="h-4 w-4 opacity-70" /> Try again
+                <RotateCw className="h-4 w-4 opacity-70" /> {t("common.tryAgain")}
               </DropdownMenuItem>
             )}
             <DropdownMenuItem data-testid="menu-delete" onSelect={() => void messenger?.deleteForMe(conversationId, message.id)}>
-              <Trash2 className="h-4 w-4 opacity-70" /> Delete for me
+              <Trash2 className="h-4 w-4 opacity-70" /> {t("conversation.deleteForMe")}
             </DropdownMenuItem>
             {actions.menuEnd}
           </DropdownMenuContent>
@@ -1242,7 +1245,7 @@ export function Composer({
     enabled: Boolean(onAttach) && picked === null,
     pane: () => root.current?.parentElement ?? null,
     onFiles: setPicked,
-    label: "Drop files here to send them",
+    label: t("conversation.dropFilesHereToSendThem"),
   });
   const voice = useVoiceNote();
   // One microphone (up-calls): while a call rings or is up there is no voice-note button, and a note being
@@ -1264,7 +1267,7 @@ export function Composer({
       await onAttach(input, caption);
     } catch (error) {
       const message = error instanceof Error ? error.message : "";
-      setAttachError(/25 MB|too large|413/i.test(message) ? "Files can be at most 25 MB." : message || "Couldn't send that file.");
+      setAttachError(/25 MB|too large|413/i.test(message) ? t("conversation.filesCanBeAtMost25") : message || t("conversation.couldntSendThatFile"));
     } finally {
       setSending(false);
     }
@@ -1329,7 +1332,7 @@ export function Composer({
     // Too long to send (HD-10): say so and keep the text, instead of dropping it.
     if (value.length > MAX_TEXT_LENGTH) {
       setAttachError(
-        `A message can be at most ${MAX_TEXT_LENGTH.toLocaleString("en-US")} characters. This one has ${value.length.toLocaleString("en-US")}.`,
+        t("conversation.aMessageCanBeAtMost", { max: MAX_TEXT_LENGTH, count: value.length }),
       );
       return;
     }
@@ -1339,7 +1342,7 @@ export function Composer({
       .then(() => onSend(value, preview))
       .catch((error: unknown) => {
         // Not stored, so not sent: the text goes back in the box unless something new was typed.
-        setAttachError(error instanceof Error && error.message ? error.message : "Couldn't send that message.");
+        setAttachError(error instanceof Error && error.message ? error.message : t("conversation.couldntSendThatMessage"));
         setText((current) => (current === "" ? value : current));
       });
     tapFeedback();
@@ -1383,11 +1386,11 @@ export function Composer({
         >
           <div className="min-w-0 flex-1 border-l-2 border-up-accent pl-2">
             <p className="truncate font-semibold text-up-accent">{replyTo.senderName}</p>
-            <p className="truncate text-muted-foreground">{replyTo.quote.excerpt}</p>
+            <p className="truncate text-muted-foreground">{quoteText(replyTo.quote.excerpt)}</p>
           </div>
           <button
             type="button"
-            aria-label="Cancel reply"
+            aria-label={t("conversation.cancelReply")}
             data-testid="reply-cancel"
             onClick={onCancelReply}
             className="grid h-6 w-6 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-up-row hover:text-foreground"
@@ -1412,7 +1415,7 @@ export function Composer({
             ref={pickerRef}
             className="absolute bottom-full left-2 z-20 mb-2 grid w-[18rem] grid-cols-8 gap-0.5 rounded-xl border bg-popover p-2 shadow-xl"
             role="dialog"
-            aria-label="Emoji"
+            aria-label={t("conversation.emoji")}
             data-testid="emoji-picker"
             onKeyDown={(event) => {
               if (event.key === "Escape") setPicker(false);
@@ -1437,7 +1440,7 @@ export function Composer({
       <button
         ref={emojiButton}
         type="button"
-        aria-label="Emoji"
+        aria-label={t("conversation.emoji")}
         aria-expanded={picker}
         disabled={disabled}
         data-testid="emoji-button"
@@ -1492,14 +1495,14 @@ export function Composer({
             send();
           }
         }}
-        placeholder={disabled ? (disabledReason ?? "Message") : "Message"}
-        aria-label="Message"
+        placeholder={disabled ? (disabledReason ?? t("common.message")) : t("common.message")}
+        aria-label={t("common.message")}
         {...COMPOSER_FIELD}
         data-testid="composer-input"
         className="max-h-[120px] min-h-11 flex-1 resize-none rounded-[1.375rem] border border-transparent bg-up-row px-4 py-3 text-[16px] wide:min-h-10 wide:px-3.5 wide:py-2.5 leading-5 wide:text-[14.5px] outline-none placeholder:text-muted-foreground focus-visible:border-up-accent disabled:cursor-not-allowed disabled:opacity-70"
       />
       )}
-      {sending && <span className="grid h-10 w-6 shrink-0 place-items-center text-xs text-muted-foreground" data-testid="attach-sending" aria-label="Sending file">…</span>}
+      {sending && <span className="grid h-10 w-6 shrink-0 place-items-center text-xs text-muted-foreground" data-testid="attach-sending" aria-label={t("conversation.sendingFile")}>…</span>}
       {!hasText && !disabled && onAttach && voice.supported && (!inCall || voice.phase !== "idle") && (
         <VoiceButton
           voice={voice}
@@ -1511,7 +1514,7 @@ export function Composer({
       {hasText && !disabled && (
         <button
           type="button"
-          aria-label="Send"
+          aria-label={t("common.send")}
           onClick={send}
           data-testid="composer-send"
           className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-up-accent text-up-accent-foreground wide:h-10 wide:w-10 outline-none transition-transform focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 active:scale-95"

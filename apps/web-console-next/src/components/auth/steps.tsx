@@ -1,5 +1,7 @@
 "use client";
 
+import { rich } from "@/lib/i18n/rich";
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import { Camera, Loader2, User, X } from "lucide-react";
 import type { OAuthProviderInfo } from "@saas/contracts/auth";
@@ -56,18 +58,18 @@ export function WelcomeStep({ onStart, children }: { onStart: () => void; childr
       <div className="flex flex-1 flex-col items-center justify-center">
         <WelcomeArt className="h-52 w-52 wide:h-44 wide:w-44" />
         <h1 id="welcome-title" tabIndex={-1} className="mt-10 text-[30px] font-bold leading-9 tracking-[-0.02em] outline-none wide:mt-8 wide:text-[26px]">
-          Welcome to Up
+          {t("signIn.welcomeToUp")}
         </h1>
         <p className="mt-3 max-w-[18rem] text-balance text-[16px] leading-relaxed text-muted-foreground">
-          Private messages for the people you choose. End-to-end encrypted.
+          {t("signIn.privateMessagesForThePeopleYou")}
         </p>
       </div>
       <div className="flex w-full flex-col items-center gap-4 pt-10">
         <p className="max-w-[19rem] text-xs leading-relaxed text-muted-foreground">
-          You'll sign in with your mobile number. By signing in you agree to the Acceptable Use Policy.
+          {t("signIn.youllSignInWithYourMobile")}
         </p>
         <PillButton type="button" onClick={onStart} data-testid="welcome-start">
-          Get started
+          {t("signIn.getStarted")}
         </PillButton>
         {children}
       </div>
@@ -106,12 +108,12 @@ export function OAuthButtons({ providers, onPick }: { providers: OAuthProviderIn
           className="flex h-11 w-full items-center justify-center gap-2 rounded-full border bg-background text-sm font-medium transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-up-accent"
         >
           {PROVIDER_ICONS[p.id] ?? null}
-          Continue with {p.displayName}
+          {t("signIn.continueWith", { name: p.displayName })}
         </button>
       ))}
       <div className="flex items-center gap-3 py-2 text-[11px] uppercase tracking-wide text-muted-foreground" aria-hidden>
         <span className="h-px flex-1 bg-border" />
-        or
+        {t("signIn.or")}
         <span className="h-px flex-1 bg-border" />
       </div>
     </div>
@@ -147,23 +149,23 @@ export function EmailStep({
       }}
     >
       <StepScreen
-        title="Enter your email"
+        title={t("signIn.enterYourEmail")}
         titleId="email-title"
         onBack={onBack}
         testId="email-step"
         footer={
           <PillButton type="submit" loading={busy} data-testid="email-next">
-            Next
+            {t("common.next")}
           </PillButton>
         }
       >
         <p className="mx-auto max-w-[19rem] text-balance text-center text-sm leading-relaxed text-muted-foreground" id="email-help">
-          We&apos;ll send you a 6-digit code. There&apos;s no password.
+          {t("signIn.wellSendYouA6Digit")}
         </p>
         <div className="mx-auto mt-8 w-full max-w-[19rem]">
           <OAuthButtons providers={providers} onPick={onProvider} />
           <label htmlFor="email" className="block text-xs font-medium text-up-accent">
-            Email address
+            {t("signIn.emailAddress")}
           </label>
           <input
             id="email"
@@ -234,22 +236,22 @@ export function PhoneStep({
       }}
     >
       <StepScreen
-        title="Enter your phone number"
+        title={t("signIn.enterYourPhoneNumber")}
         titleId="phone-title"
         {...(onBack ? { onBack } : {})}
         testId="phone-step"
         footer={
           <PillButton type="submit" loading={busy} data-testid="phone-next">
-            Next
+            {t("common.next")}
           </PillButton>
         }
       >
         <p className="mx-auto max-w-[19rem] text-balance text-center text-sm leading-relaxed text-muted-foreground" id="phone-help">
-          Up will text you a 6-digit code to check your number. Carrier charges may apply.
+          {t("signIn.upWillTextYouA6")}
         </p>
         <div className="mx-auto mt-8 w-full max-w-[19rem]">
           <label htmlFor="phone-country" className="block text-xs font-medium text-up-accent">
-            Country
+            {t("signIn.country")}
           </label>
           <select
             id="phone-country"
@@ -265,7 +267,7 @@ export function PhoneStep({
             ))}
           </select>
           <label htmlFor="phone" className="mt-5 block text-xs font-medium text-up-accent">
-            Phone number
+            {t("signIn.phoneNumber")}
           </label>
           <div className="mt-1 flex items-end gap-3">
             <span className="h-11 shrink-0 border-b-2 border-up-accent px-1 pt-2.5 text-base tabular-nums text-foreground" data-testid="phone-dial">
@@ -281,7 +283,7 @@ export function PhoneStep({
               required
               value={number}
               onChange={(e) => onNumberChange(e.currentTarget.value)}
-              placeholder="Phone number"
+              placeholder={t("signIn.phoneNumber")}
               aria-invalid={error ? true : undefined}
               aria-describedby="phone-help phone-error"
               data-testid="phone-input"
@@ -298,7 +300,7 @@ export function PhoneStep({
           {onUseEmail && (
             <p className="mt-4 text-center text-sm">
               <button type="button" onClick={onUseEmail} className={linkButton} data-testid="use-email">
-                Sign in with email instead
+                {t("signIn.signInWithEmailInstead")}
               </button>
             </p>
           )}
@@ -320,12 +322,12 @@ export function DebugCodeNote({ code, onDismiss }: { code: string | null; onDism
       className="mx-auto mt-6 flex w-full max-w-[19rem] items-center gap-2 rounded-lg border border-dashed border-amber-500/50 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:bg-amber-500/10 dark:text-amber-200"
     >
       <span className="flex-1">
-        Test environment — code: <code className="font-mono font-semibold tracking-wider">{code}</code>
+        {rich("signIn.testEnvironmentCode", { code: (words) => <code className="font-mono font-semibold tracking-wider">{words}</code> }, { code })}
       </span>
       <button
         type="button"
         onClick={onDismiss}
-        aria-label="Dismiss test code"
+        aria-label={t("signIn.dismissTestCode")}
         className="grid h-6 w-6 place-items-center rounded-full hover:bg-amber-500/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
       >
         <X className="h-3.5 w-3.5" aria-hidden />
@@ -372,19 +374,19 @@ export function CodeStep({
   const phone = kind === "phone";
   return (
     <StepScreen
-      title={phone ? "Verify your number" : "Verify your email"}
+      title={phone ? t("signIn.verifyYourNumber") : t("signIn.verifyYourEmail")}
       titleId="code-title"
       onBack={onWrongEmail}
-      backLabel={phone ? "Change number" : "Change email"}
+      backLabel={phone ? t("signIn.changeNumber") : t("signIn.changeEmail")}
       testId="code-step"
     >
       <p className="mx-auto max-w-[20rem] text-balance text-center text-sm leading-relaxed text-muted-foreground">
-        {phone ? "Enter the 6-digit code we texted to" : "Enter the 6-digit code we sent to"}
+        {phone ? t("signIn.enterThe6DigitCodeWe") : t("signIn.enterThe6DigitCodeWe2")}
         <strong className="block font-medium text-foreground [overflow-wrap:anywhere]" data-testid="code-email">
           {email}
         </strong>
         <button type="button" onClick={onWrongEmail} className={linkButton} data-testid={phone ? "wrong-number" : "wrong-email"}>
-          {phone ? "Wrong number?" : "Wrong email?"}
+          {phone ? t("signIn.wrongNumber") : t("signIn.wrongEmail")}
         </button>
       </p>
       <form
@@ -397,7 +399,7 @@ export function CodeStep({
         }}
       >
         <span id="code-label" className="sr-only">
-          Sign-in code
+          {t("signIn.signInCode")}
         </span>
         <CodeInput
           value={digits}
@@ -411,10 +413,10 @@ export function CodeStep({
         <p className="mt-3 flex h-5 items-center justify-center gap-1.5 text-center text-sm text-muted-foreground" aria-live="polite">
           {verifying ? (
             <>
-              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Checking…
+              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> {t("signIn.checking")}
             </>
           ) : (
-            "Enter 6-digit code"
+            t("signIn.enter6DigitCode")
           )}
         </p>
         <div className="mt-2">
@@ -424,11 +426,11 @@ export function CodeStep({
       <div className="mt-6 border-t pt-4 text-center text-sm">
         {resendIn > 0 ? (
           <p className="text-muted-foreground" data-testid="resend-countdown">
-            Resend code in <span className="tabular-nums">{formatCountdown(resendIn)}</span>
+            {rich("signIn.resendCodeIn", { time: (words) => <span className="tabular-nums">{words}</span> }, { time: formatCountdown(resendIn) })}
           </p>
         ) : (
           <button type="button" onClick={onResend} disabled={resending} className={cn(linkButton, "disabled:opacity-60")} data-testid="resend-code">
-            {resending ? "Sending…" : "Resend code"}
+            {resending ? t("signIn.sending") : t("signIn.resendCode")}
           </button>
         )}
         <p className="mt-2 min-h-5 text-xs text-muted-foreground" role="status" data-testid="code-notice">
@@ -470,24 +472,24 @@ export function NameStep({
       }}
     >
       <StepScreen
-        title="Profile info"
+        title={t("signIn.profileInfo")}
         titleId="name-title"
         testId="name-step"
         footer={
           <PillButton type="submit" loading={busy} data-testid="name-next">
-            Next
+            {t("common.next")}
           </PillButton>
         }
       >
         <p className="mx-auto max-w-[19rem] text-balance text-center text-sm leading-relaxed text-muted-foreground" id="name-help">
-          This is the name people in your workspaces will see.
+          {t("signIn.thisIsTheNamePeopleIn")}
         </p>
         <div className="mx-auto mt-8 grid place-items-center">
           <div className="relative">
             <button
               type="button"
               onClick={onPickPhoto}
-              aria-label={photoUrl ? "Change your profile photo" : "Add a profile photo"}
+              aria-label={photoUrl ? t("signIn.changeYourProfilePhoto") : t("signIn.addAProfilePhoto")}
               className="grid h-28 w-28 place-items-center overflow-hidden rounded-full bg-muted text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-up-accent"
               data-testid="name-photo"
             >
@@ -499,7 +501,7 @@ export function NameStep({
             </button>
             <button
               type="button"
-              aria-label={photoUrl ? "Change your profile photo" : "Add a profile photo"}
+              aria-label={photoUrl ? t("signIn.changeYourProfilePhoto") : t("signIn.addAProfilePhoto")}
               data-testid="photo-add"
               onClick={onPickPhoto}
               className="absolute bottom-0.5 right-0.5 grid h-9 w-9 place-items-center rounded-full border-2 border-background bg-up-accent text-up-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-up-accent"
@@ -510,7 +512,7 @@ export function NameStep({
         </div>
         <div className="mx-auto mt-8 w-full max-w-[19rem]">
           <label htmlFor="display-name" className="block text-xs font-medium text-up-accent">
-            Your name
+            {t("signIn.yourName")}
           </label>
           <input
             id="display-name"
@@ -520,7 +522,7 @@ export function NameStep({
             maxLength={64}
             value={name}
             onChange={(e) => onNameChange(e.currentTarget.value)}
-            placeholder="Type your name here"
+            placeholder={t("signIn.typeYourNameHere")}
             aria-invalid={error ? true : undefined}
             aria-describedby="name-help name-error"
             data-testid="name-input"

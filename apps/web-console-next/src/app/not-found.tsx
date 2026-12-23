@@ -1,3 +1,4 @@
+import { t } from "@/lib/i18n";
 import Link from "next/link";
 import { Compass } from "lucide-react";
 
@@ -14,10 +15,9 @@ export default function NotFound() {
           <Compass className="h-6 w-6" aria-hidden />
         </div>
         <div className="space-y-1.5">
-          <h1 className="text-lg font-semibold tracking-tight">Page not found</h1>
+          <h1 className="text-lg font-semibold tracking-tight">{t("notFound.pageNotFound")}</h1>
           <p className="text-sm text-muted-foreground">
-            That address doesn&apos;t match anything in Up. It may have moved, or
-            the link may be stale.
+            {t("notFound.thatAddressDoesntMatchAnythingIn")}
           </p>
         </div>
         <div className="flex items-center justify-center gap-2">
@@ -25,7 +25,7 @@ export default function NotFound() {
             href="/"
             className="inline-flex h-9 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground shadow-sm hover:bg-primary/90"
           >
-            Back to chats
+            {t("notFound.backToChats")}
           </Link>
         </div>
         <p className="font-mono text-[11px] text-muted-foreground/70">404 · not_found</p>

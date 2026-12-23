@@ -8,6 +8,7 @@
  * thread and a prompt to read the server's list again. A device words the
  * notice only as far as the server's list bears it out (groups/receive.ts).
  */
+import { t } from "../../i18n";
 import type { ConversationRecord } from "../message-store";
 import type { GroupHost } from "./host";
 import { announceGroupState, queueGroupState } from "./state";
@@ -38,7 +39,7 @@ export async function changeGroupAdmins(
   conversationId: string,
   change: { promote?: string[]; demote?: string[] },
 ): Promise<void> {
-  if (!host.updateRoles) throw new Error("Changing a group's admins is not supported.");
+  if (!host.updateRoles) throw new Error(t("roles.changingAGroupsAdminsIsNot"));
   const promote = [...new Set(change.promote ?? [])];
   const demote = [...new Set(change.demote ?? [])];
   if (promote.length + demote.length === 0) return;
@@ -68,7 +69,7 @@ export async function changeGroupAdmins(
 export async function leaveGroup(host: GroupHost, conversationId: string, options: { successor?: string } = {}): Promise<void> {
   const conversation = host.store.conversation(conversationId);
   if (conversation && !conversation.left && mustNameSuccessor(conversation, host.userId)) {
-    if (!options.successor) throw new Error("Choose who becomes the group's admin before you leave.");
+    if (!options.successor) throw new Error(t("roles.chooseWhoBecomesTheGroupsAdmin"));
     await changeGroupAdmins(host, conversationId, { promote: [options.successor], demote: [host.userId] });
   }
   await host.serial(async () => {

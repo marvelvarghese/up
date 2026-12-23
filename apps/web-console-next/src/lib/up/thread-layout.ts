@@ -5,6 +5,7 @@
  * Dependency-free; the clock and the locale are arguments.
  */
 
+import { locale as deviceLocale, t } from "../i18n";
 import { isChatHidden, isChatUnread } from "./flow/chat-sync";
 import { hasDraft } from "./flow/drafts";
 import type { ChatFilter } from "./people";
@@ -19,13 +20,13 @@ function dayKey(date: Date): string {
 }
 
 /** "Today", "Yesterday", a weekday within the week, then the date. */
-export function dateChipLabel(iso: string, now: Date, locale?: string): string {
+export function dateChipLabel(iso: string, now: Date, locale: string = deviceLocale()): string {
   const date = new Date(iso);
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const day = new Date(date.getFullYear(), date.getMonth(), date.getDate());
   const days = Math.round((today.getTime() - day.getTime()) / 86_400_000);
-  if (days === 0) return "Today";
-  if (days === 1) return "Yesterday";
+  if (days === 0) return t("threadLayout.today");
+  if (days === 1) return t("threadLayout.yesterday");
   if (days > 1 && days < 7) return date.toLocaleDateString(locale, { weekday: "long" });
   return date.toLocaleDateString(locale, {
     day: "numeric",
@@ -35,15 +36,15 @@ export function dateChipLabel(iso: string, now: Date, locale?: string): string {
 }
 
 /** The time inside a bubble: "14:05" or "2:05 PM", by the locale. */
-export function bubbleTime(iso: string, locale?: string): string {
+export function bubbleTime(iso: string, locale: string = deviceLocale()): string {
   return new Date(iso).toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" });
 }
 
 /** The time on the right of a chat row: the time today, "Yesterday", a weekday, then a short date. */
-export function listTime(iso: string, now: Date, locale?: string): string {
+export function listTime(iso: string, now: Date, locale: string = deviceLocale()): string {
   const label = dateChipLabel(iso, now, locale);
-  if (label === "Today") return bubbleTime(iso, locale);
-  if (label === "Yesterday") return label;
+  if (label === t("threadLayout.today")) return bubbleTime(iso, locale);
+  if (label === t("threadLayout.yesterday")) return label;
   const date = new Date(iso);
   const days = (now.getTime() - date.getTime()) / 86_400_000;
   if (days < 7) return label;
@@ -64,7 +65,7 @@ function sameRun(a: StoredMessage, b: StoredMessage): boolean {
 }
 
 /** The thread's items in order: a date chip before each new day, then the bubbles. */
-export function layoutThread(messages: readonly StoredMessage[], now: Date, locale?: string): ThreadItem[] {
+export function layoutThread(messages: readonly StoredMessage[], now: Date, locale: string = deviceLocale()): ThreadItem[] {
   const items: ThreadItem[] = [];
   let lastDay = "";
   messages.forEach((message, i) => {

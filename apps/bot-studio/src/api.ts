@@ -5,6 +5,7 @@
 // stage. The session is the same bearer session the messenger uses, kept in
 // this site's own storage, so signing in here is signing in to Up.
 
+import { t } from "./i18n";
 import { Up, UpError } from "@saas/sdk";
 
 import { environmentOf } from "./where";
@@ -39,7 +40,7 @@ export function client(token: string | null): Up {
 /** A message for a failed call: the server's, or a plain one when it never answered. */
 export function problemOf(err: unknown): string {
   if (err instanceof UpError) return err.message;
-  return "Couldn't reach Up. Check your connection and try again.";
+  return t("studio.couldntReachUpCheckYourConnection");
 }
 
 export function codeOf(err: unknown): string | null {

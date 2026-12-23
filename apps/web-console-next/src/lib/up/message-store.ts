@@ -18,9 +18,11 @@
  * check followed by a write cannot race another writer. Nothing here logs.
  */
 
+import { t } from "../i18n";
 import type { DeviceListEntry, OfflinePackResponse, SendMessageRequest } from "@saas/contracts/messaging";
 import type { MessageBackend, SealedRecord, SealedStore } from "./message-backend";
 import { attachmentLabel, type AttachmentRef } from "./attachments";
+import { attachmentText, disappearingNotice, lastWords, type LastWords } from "./last-words";
 import type { Receipts } from "./actions/receipts";
 import type { StoredExtras } from "./actions/wire";
 import type { LinkPreview } from "./media/links";
@@ -58,6 +60,8 @@ export interface StoredMessage extends StoredExtras {
   senderUserId: string;
   mine: boolean;
   body?: string;
+  /** A `disappearing_event`: what the timer was set to, 0 for off (up-reach RC-1). Older ones have their sentence in `body`. */
+  disappearingSeconds?: number;
   /** The time shown in the bubble. ISO 8601. */
   sentAt: string;
   /** Own messages only. From AC-5 it is worked out from `receipts` (actions/receipts.ts). */
@@ -133,6 +137,8 @@ export interface LastMessage {
   deleted?: boolean;
   /** The last thing in the chat is a call (up-calls CL-2): `preview` is empty and the list words it. */
   call?: CallNotice;
+  /** What a notice or an attachment is worded from when the row is drawn (up-reach RC-1, last-words.ts). */
+  words?: LastWords;
 }
 
 export interface ConversationRecord {
@@ -565,13 +571,14 @@ export class MessageStore {
           ? {
               id: latest.id,
               kind: latest.kind,
-              preview: previewOf(latest, () => "Someone"),
+              preview: previewOf(latest, () => t("common.someone")),
               mine: latest.mine,
               senderUserId: latest.senderUserId,
               ...(latest.status ? { status: latest.status } : {}),
               at: latest.sortAt,
               ...(latest.deletedBy ? { deleted: true } : {}),
               ...(latest.call ? { call: latest.call } : {}),
+              ...lastWords(latest),
             }
           : null,
       });
@@ -690,22 +697,22 @@ export function previewOf(message: StoredMessage, names: (userId: string) => str
       if (message.deletedBy) return "";
       const body = (message.body ?? "").replace(/\s+/g, " ").trim();
       if (message.attachment) {
-        const label = attachmentLabel(message.attachment);
+        const label = attachmentText(message.attachment);
         // A caption shows after the kind's icon; without one, the label is the body.
-        return (body && body !== label ? `${label.split(" ")[0]} ${body}` : label).slice(0, 120);
+        return (body && body !== attachmentLabel(message.attachment) ? `${label.split(" ")[0]} ${body}` : label).slice(0, 120);
       }
       return body.slice(0, 120);
     }
     case "undecryptable":
-      return "Couldn't decrypt this message";
+      return t("messageStore.couldntDecryptThisMessage");
     case "identity_changed":
-      return `${names(message.subjectUserId ?? message.senderUserId)}'s security code changed`;
+      return t("messageStore.sSecurityCodeChanged", { names: names(message.subjectUserId ?? message.senderUserId) });
     case "device_added":
-      return `${names(message.subjectUserId ?? message.senderUserId)} linked a new device`;
+      return t("messageStore.linkedANewDevice", { names: names(message.subjectUserId ?? message.senderUserId) });
     case "group_event":
       return groupNoticePreview(message, { selfId, nameOf: names });
     case "disappearing_event":
-      return (message.body ?? "Disappearing messages updated").slice(0, 120);
+      return disappearingNotice(message, names).slice(0, 120);
     case "call":
       // Worded where it is drawn, from `call` (calls/strings.ts).
       return "";

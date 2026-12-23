@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -42,7 +43,7 @@ export function ChatPanel({ chatId, panel, backHref }: { chatId: string; panel: 
       data-testid={isGroup ? "group-info-panel" : panel === "info" ? "contact-info" : "safety-screen"}
     >
       <PanelHeader
-        title={isGroup ? "Group info" : panel === "info" ? "Contact info" : "Safety number"}
+        title={isGroup ? t("contactInfo.groupInfo") : panel === "info" ? t("contactInfo.contactInfo") : t("contactInfo.safetyNumber")}
         backHref={backHref}
         closeHref={panel === "info" || isGroup ? closeHref : infoHref}
       />
@@ -55,7 +56,7 @@ export function ChatPanel({ chatId, panel, backHref }: { chatId: string; panel: 
         ) : isGroup && conversation ? (
           <GroupInfo conversation={conversation} />
         ) : !person ? (
-          <p className="p-8 text-center text-sm text-muted-foreground">There is no one here by that address.</p>
+          <p className="p-8 text-center text-sm text-muted-foreground">{t("contactInfo.thereIsNoOneHereBy")}</p>
         ) : panel === "info" ? (
           <ContactInfo person={person} conversation={conversation} safetyHref={chatPanelPath(org.slug, chatId, "safety")} />
         ) : (
@@ -71,7 +72,7 @@ function PanelHeader({ title, backHref, closeHref }: { title: string; backHref: 
     <DetailHeader backHref={backHref}>
       <Link
         href={closeHref}
-        aria-label="Close"
+        aria-label={t("common.close")}
         data-testid="panel-close"
         className="hidden h-9 w-9 shrink-0 place-items-center rounded-full text-muted-foreground outline-none hover:bg-up-row hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring wide:grid"
       >
@@ -83,12 +84,12 @@ function PanelHeader({ title, backHref, closeHref }: { title: string; backHref: 
 }
 
 const DISAPPEARING_OPTIONS = [
-  { label: "Off", seconds: 0 },
-  { label: "30 seconds", seconds: 30 },
-  { label: "5 minutes", seconds: 300 },
-  { label: "1 hour", seconds: 3600 },
-  { label: "24 hours", seconds: 86_400 },
-  { label: "7 days", seconds: 604_800 },
+  { get label() { return t("common.off"); }, seconds: 0 },
+  { get label() { return t("contactInfo.n30Seconds"); }, seconds: 30 },
+  { get label() { return t("contactInfo.n5Minutes"); }, seconds: 300 },
+  { get label() { return t("contactInfo.n1Hour"); }, seconds: 3600 },
+  { get label() { return t("contactInfo.n24Hours"); }, seconds: 86_400 },
+  { get label() { return t("contactInfo.n7Days"); }, seconds: 604_800 },
 ] as const;
 
 function ContactInfo({
@@ -114,7 +115,7 @@ function ContactInfo({
         <button
           type="button"
           className="rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default"
-          aria-label={`View ${name}'s photo`}
+          aria-label={t("contactInfo.viewSPhoto", { name })}
           data-testid="contact-photo"
           disabled={!person.photo}
           onClick={() => setViewing(true)}
@@ -133,7 +134,7 @@ function ContactInfo({
       </div>
       {person.about?.trim() && (
         <div className="mb-4 border-y bg-up-pane px-5 py-3.5">
-          <p className="text-xs text-muted-foreground">About</p>
+          <p className="text-xs text-muted-foreground">{t("contactInfo.about")}</p>
           <p className="mt-0.5 break-words text-sm" data-testid="contact-about">
             {person.about}
           </p>
@@ -145,18 +146,17 @@ function ContactInfo({
           <div className="flex gap-3">
             <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-destructive" aria-hidden />
             <div className="min-w-0 flex-1 text-sm">
-              <p className="font-medium">{name}&apos;s security code changed</p>
+              <p className="font-medium">{t("contactInfo.sSecurityCodeChanged", { name })}</p>
               <p className="mt-1 text-muted-foreground">
-                This usually means {name} started over in a new browser. To be sure no one else is in the middle,
-                compare the new safety number with them in person or on a call.
-                {change.wasVerified && " You had marked them verified, so messages to them are waiting until you acknowledge this."}
+                {t("contactInfo.startedOver", { name })}
+                {change.wasVerified && ` ${t("contactInfo.hadMarkedVerified")}`}
               </p>
               <div className="mt-3 flex flex-wrap gap-2">
                 <Button size="sm" variant="outline" asChild>
-                  <Link href={safetyHref}>View safety number</Link>
+                  <Link href={safetyHref}>{t("contactInfo.viewSafetyNumber")}</Link>
                 </Button>
                 <Button size="sm" data-testid="acknowledge-identity" onClick={() => void messenger?.acknowledgeIdentityChange(person.userId)}>
-                  OK
+                  {t("contactInfo.ok")}
                 </Button>
               </div>
             </div>
@@ -172,14 +172,14 @@ function ContactInfo({
         >
           <LockKeyhole className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden />
           <span className="min-w-0 flex-1">
-            <span className="block text-sm font-medium">Encryption</span>
+            <span className="block text-sm font-medium">{t("contactInfo.encryption")}</span>
             <span className="block text-xs text-muted-foreground">
-              Messages are end-to-end encrypted. Tap to verify the safety number.
+              {t("contactInfo.messagesAreEndToEndEncrypted")}
             </span>
           </span>
           {contact?.verified && (
             <span className="inline-flex items-center gap-1 text-xs font-medium text-up-accent" data-testid="verified-badge">
-              <ShieldCheck className="h-4 w-4" aria-hidden /> Verified
+              <ShieldCheck className="h-4 w-4" aria-hidden /> {t("contactInfo.verified")}
             </span>
           )}
           <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
@@ -189,7 +189,7 @@ function ContactInfo({
             <Timer className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden />
             <div className="min-w-0 flex-1">
               <label htmlFor="disappearing-select" className="block text-sm font-medium">
-                Disappearing messages
+                {t("contactInfo.disappearingMessages")}
               </label>
               <p className="text-xs text-muted-foreground">
                 {formatDisappearingDuration(conversation.disappearingSeconds ?? 0)}
@@ -266,7 +266,7 @@ function SafetyNumber({ person }: { person: Person }) {
   if (fingerprint === null) {
     return (
       <p className="px-8 py-10 text-center text-sm text-muted-foreground" data-testid="safety-unavailable">
-        The safety number appears once you and {name} have exchanged a message.
+        {t("contactInfo.theSafetyNumberAppearsOnceYou", { name })}
       </p>
     );
   }
@@ -276,8 +276,7 @@ function SafetyNumber({ person }: { person: Person }) {
     <div className="flex flex-col items-center px-6 py-6 text-center">
       <PersonAvatar person={person} size="lg" />
       <p className="mt-3 max-w-xs text-sm text-muted-foreground">
-        To check that your chat with {name} is end-to-end encrypted, compare these numbers with theirs, or scan the
-        code on their device.
+        {t("contactInfo.toCheckThatYourChatWith", { name })}
       </p>
       {qr && (
         <svg
@@ -285,7 +284,7 @@ function SafetyNumber({ person }: { person: Person }) {
           className="mt-5 h-52 w-52 rounded-lg bg-white"
           shapeRendering="crispEdges"
           role="img"
-          aria-label="Safety number as a QR code"
+          aria-label={t("contactInfo.safetyNumberAsAQrCode")}
           data-testid="safety-qr"
         >
           <path d={qrPath(qr)} fill="#000" />
@@ -306,13 +305,13 @@ function SafetyNumber({ person }: { person: Person }) {
       </div>
       <label className={cn("mt-6 flex w-full max-w-xs items-center justify-between gap-3 rounded-xl border px-4 py-3 text-left text-sm")}>
         <span>
-          <span className="block font-medium">Mark as verified</span>
-          <span className="block text-xs text-muted-foreground">Kept in this browser only.</span>
+          <span className="block font-medium">{t("contactInfo.markAsVerified")}</span>
+          <span className="block text-xs text-muted-foreground">{t("contactInfo.keptInThisBrowserOnly")}</span>
         </span>
         <Switch
           checked={contact?.verified ?? false}
           onCheckedChange={(checked) => void messenger?.setVerified(person.userId, checked)}
-          aria-label="Mark as verified"
+          aria-label={t("contactInfo.markAsVerified")}
           className={contact?.verified ? "!bg-up-accent" : ""}
         />
       </label>

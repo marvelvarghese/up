@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { readStoredToken } from "@/lib/session";
@@ -25,7 +26,7 @@ export default function HomePage() {
   if (visitor) return <Landing />;
   return (
     <div className="grid min-h-screen place-items-center text-sm text-muted-foreground">
-      Loading…
+      {t("common.loading2")}
     </div>
   );
 }

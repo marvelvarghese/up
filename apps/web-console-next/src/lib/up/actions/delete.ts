@@ -17,6 +17,7 @@
  * A message of one's own that has not reached the server is not announced as
  * deleted: its send is cancelled and it is removed.
  */
+import { t } from "../../i18n";
 import type { ConversationRecord, StoredMessage } from "../message-store";
 import type { ActionHost, ActionOutcome, ReceivedAction } from "./host";
 import { unchanged } from "./host";
@@ -118,10 +119,10 @@ export async function deleteForEveryone(host: ActionHost, conversationId: string
   const result = await host.serial(async () => {
     const conversation = host.store.conversation(conversationId);
     const message = await host.store.message(messageId);
-    if (!conversation || !message || message.conversationId !== conversationId) throw new Error("That message is no longer here.");
+    if (!conversation || !message || message.conversationId !== conversationId) throw new Error(t("actions.thatMessageIsNoLongerHere"));
     const nowMs = host.now();
     if (!canDeleteForEveryone(message, conversation, host.userId, nowMs)) {
-      throw new Error("A message can be deleted for everyone for 48 hours after it is sent.");
+      throw new Error(t("actions.aMessageCanBeDeletedFor"));
     }
     const now = new Date(nowMs).toISOString();
     const queued = host.store.outbox().find((entry) => entry.id === messageId);
@@ -187,7 +188,7 @@ export async function receiveDelete(host: ActionHost, payload: DeletePayload, re
 
 /** How a deleted message reads, for the bubble and the chat list. Worded here, never stored. */
 export function deletedLabel(message: Pick<StoredMessage, "deletedBy" | "senderUserId">, selfId: string): string {
-  if (message.deletedBy === selfId) return "You deleted this message";
-  if (message.deletedBy && message.deletedBy !== message.senderUserId) return "This message was deleted by an admin";
-  return "This message was deleted";
+  if (message.deletedBy === selfId) return t("actions.youDeletedThisMessage");
+  if (message.deletedBy && message.deletedBy !== message.senderUserId) return t("actions.thisMessageWasDeletedByAn");
+  return t("actions.thisMessageWasDeleted");
 }

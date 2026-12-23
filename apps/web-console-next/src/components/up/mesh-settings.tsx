@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import { ExternalLink, Loader2, RefreshCw, Waypoints } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -40,7 +41,7 @@ export function MeshSection() {
   if (!meshControl) {
     return (
       <Card testid="mesh-starting">
-        <p className="text-sm text-muted-foreground">Setting up the mesh on this phone…</p>
+        <p className="text-sm text-muted-foreground">{t("mesh.settingUpTheMeshOnThis")}</p>
       </Card>
     );
   }
@@ -53,13 +54,11 @@ function MeshOnTheWeb() {
       <div className="flex items-start gap-3">
         <MeshMark state="off" />
         <div className="min-w-0 space-y-2 text-sm">
-          <p className="font-medium text-foreground">The mesh works in the phone apps</p>
+          <p className="font-medium text-foreground">{t("mesh.theMeshWorksInThePhone")}</p>
           <p className="text-muted-foreground">
-            With no internet, Up for iPhone and Android passes messages between members&apos; phones nearby, over Bluetooth and
-            the local Wi-Fi, still end-to-end encrypted. A browser can&apos;t reach nearby phones that way, so there is
-            nothing to set here.
+            {t("mesh.withNoInternetUpForIphone")}
           </p>
-          <p className="text-muted-foreground">Open Settings → Mesh in the phone app to see who is in reach and choose when the mesh runs.</p>
+          <p className="text-muted-foreground">{t("mesh.openSettingsMeshInThePhone")}</p>
         </div>
       </div>
     </Card>
@@ -127,8 +126,8 @@ function MeshOnThisPhone({ control }: { control: MeshControl }) {
       const ok = await control.refreshNow();
       toast(
         ok
-          ? { kind: "success", title: "Mesh credential and offline keys refreshed" }
-          : { kind: "error", title: "Could not refresh", description: "Up could not reach the server. Try again when you're online." },
+          ? { kind: "success", title: t("mesh.meshCredentialAndOfflineKeysRefreshed") }
+          : { kind: "error", title: t("mesh.couldNotRefresh"), description: t("mesh.upCouldNotReachTheServer") },
       );
     } finally {
       setRefreshing(false);
@@ -137,7 +136,7 @@ function MeshOnThisPhone({ control }: { control: MeshControl }) {
 
   const openSystemSettings = async () => {
     if (!(await control.openSystemSettings())) {
-      toast({ kind: "error", title: "Could not open the system's settings", description: "Open them yourself and find Up." });
+      toast({ kind: "error", title: t("mesh.couldNotOpenTheSystemsSettings"), description: t("mesh.openThemYourselfAndFindUp") });
     }
   };
 
@@ -176,7 +175,7 @@ function MeshOnThisPhone({ control }: { control: MeshControl }) {
         </div>
         {snapshot.status.state === "on" && snapshot.nearby.length > 0 && (
           <div className="mt-3 border-t pt-3">
-            <p className="text-xs font-medium text-muted-foreground">In reach now</p>
+            <p className="text-xs font-medium text-muted-foreground">{t("mesh.inReachNow")}</p>
             <ul className="mt-1.5 space-y-1.5" data-testid="mesh-nearby">
               {names.map((name) => (
                 <li key={name} className="flex items-center gap-2 text-sm">
@@ -187,7 +186,7 @@ function MeshOnThisPhone({ control }: { control: MeshControl }) {
               {unnamed > 0 && (
                 <li className="flex items-center gap-2 text-sm text-muted-foreground">
                   <span className="h-2 w-2 shrink-0 rounded-full bg-up-mesh/60" aria-hidden />
-                  {unnamed} {unnamed === 1 ? "device" : "devices"} of members this phone has no name for yet
+                  {t("mesh.devicesOfMembersThisPhoneHas", { count: unnamed })}
                 </li>
               )}
             </ul>
@@ -195,8 +194,8 @@ function MeshOnThisPhone({ control }: { control: MeshControl }) {
         )}
       </Card>
 
-      <Group title="When the mesh runs" style={style} testid="mesh-mode">
-        <div role="radiogroup" aria-label="When the mesh runs">
+      <Group title={t("mesh.whenTheMeshRuns")} style={style} testid="mesh-mode">
+        <div role="radiogroup" aria-label={t("mesh.whenTheMeshRuns")}>
           {MESH_MODE_CHOICES.map((choice, index) => {
             const selected = preference.mode === choice.id;
             return (
@@ -233,12 +232,12 @@ function MeshOnThisPhone({ control }: { control: MeshControl }) {
         </div>
       </Group>
 
-      <Group title="Radios" style={style} testid="mesh-radios">
+      <Group title={t("mesh.radios")} style={style} testid="mesh-radios">
         <SwitchRow
           id="mesh-wifi"
-          label="Wi-Fi"
-          detail={`Members on the same Wi-Fi or hotspot.${running("lan") ? " In use now." : ""}`}
-          note={`Local network: ${localNetwork.text}`}
+          label={t("mesh.wiFi")}
+          detail={running("lan") ? t("mesh.membersOnWifiInUse") : t("mesh.membersOnWifi")}
+          note={t("mesh.localNetwork", { text: localNetwork.text })}
           noteProblem={localNetwork.problem}
           noteTestid="mesh-permission-wifi"
           checked={preference.wifi}
@@ -247,9 +246,9 @@ function MeshOnThisPhone({ control }: { control: MeshControl }) {
         />
         <SwitchRow
           id="mesh-bluetooth"
-          label="Bluetooth"
-          detail={`Members within a few rooms, with no network at all.${bluetoothInUse ? " In use now." : ""}`}
-          note={`Bluetooth: ${bluetooth.text}`}
+          label={t("mesh.bluetooth")}
+          detail={bluetoothInUse ? t("mesh.membersOverBluetoothInUse") : t("mesh.membersOverBluetooth")}
+          note={t("mesh.bluetooth2", { text: bluetooth.text })}
           noteProblem={bluetooth.problem}
           noteTestid="mesh-permission-bluetooth"
           checked={preference.bluetooth}
@@ -260,32 +259,32 @@ function MeshOnThisPhone({ control }: { control: MeshControl }) {
         <div className="border-t border-foreground/[0.08] px-4 py-3">
           <Button variant="outline" size="sm" onClick={() => void openSystemSettings()} data-testid="mesh-open-system-settings">
             <ExternalLink className="mr-1.5 h-3.5 w-3.5" />
-            Open the system&apos;s settings for Up
+            {t("mesh.openTheSystemsSettingsForUp")}
           </Button>
         </div>
       </Group>
 
-      <Group title="Offline readiness" style={style} testid="mesh-readiness">
+      <Group title={t("mesh.offlineReadiness")} style={style} testid="mesh-readiness">
         <dl className="space-y-2 px-4 py-3 text-sm">
-          <Fact label="Mesh credential" value={credential.text} problem={credential.problem} testid="mesh-credential" />
-          <Fact label="Offline keys refreshed" value={pack.text} problem={pack.problem} testid="mesh-pack" />
+          <Fact label={t("mesh.meshCredential")} value={credential.text} problem={credential.problem} testid="mesh-credential" />
+          <Fact label={t("mesh.offlineKeysRefreshed")} value={pack.text} problem={pack.problem} testid="mesh-pack" />
         </dl>
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-foreground/[0.08] px-4 py-3">
           <p className="min-w-0 flex-1 text-[13px] leading-[18px] text-muted-foreground">
-            Up refreshes both by itself while online. Refresh before you go somewhere with no signal.
+            {t("mesh.upRefreshesBothByItselfWhile")}
           </p>
           <Button size="sm" variant="outline" onClick={() => void refresh()} disabled={refreshing} data-testid="mesh-refresh">
             {refreshing ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="mr-1.5 h-3.5 w-3.5" />}
-            {refreshing ? "Refreshing…" : "Refresh now"}
+            {refreshing ? t("mesh.refreshing") : t("mesh.refreshNow")}
           </Button>
         </div>
       </Group>
 
-      <Group title="Relaying" style={style} testid="mesh-relay">
+      <Group title={t("mesh.relaying")} style={style} testid="mesh-relay">
         <SwitchRow
           id="mesh-relay-switch"
-          label="Relay for others"
-          detail="Pass on and hold messages for members who are out of each other's reach. Off, this phone only sends and receives its own."
+          label={t("mesh.relayForOthers")}
+          detail={t("mesh.passOnAndHoldMessagesFor")}
           note={describeHeld(snapshot.held, formatBytes)}
           noteTestid="mesh-held"
           checked={preference.relay}
@@ -295,11 +294,11 @@ function MeshOnThisPhone({ control }: { control: MeshControl }) {
         {control.platform === "ios" && (
           <SwitchRow
             id="mesh-background-relay"
-            label="Background relay"
+            label={t("mesh.backgroundRelay")}
             detail={
               preference.relay
-                ? "Keep relaying over Bluetooth while Up is off screen. Off, this iPhone leaves the mesh when you leave Up."
-                : "Needs relaying: off screen, the relay both carries for others and receives for you."
+                ? t("mesh.keepRelayingOverBluetoothWhileUp")
+                : t("mesh.needsRelayingOffScreenTheRelay")
             }
             checked={preference.relay && preference.backgroundRelay}
             disabled={busy || !preference.relay}

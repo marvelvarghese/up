@@ -1,3 +1,5 @@
+import { rich } from "@/lib/i18n/rich";
+import { t } from "@/lib/i18n";
 import Link from "next/link";
 import { KeyRound, Lock, ServerCog, Smartphone } from "lucide-react";
 import { UpMark } from "@/components/up/up-mark";
@@ -6,23 +8,23 @@ import { LegalFooter } from "./legal-page";
 const POINTS = [
   {
     icon: Lock,
-    title: "Locked on your device",
-    body: "Messages, photos, files, voice notes and Status are encrypted in your browser before they leave it, with the Signal protocol.",
+    get title() { return t("landing.lockedOnYourDevice"); },
+    get body() { return t("landing.messagesPhotosFilesVoiceNotesAnd"); },
   },
   {
     icon: KeyRound,
-    title: "Only the people in the chat hold the keys",
-    body: "Each device makes its own keys. Our server passes on locked data it cannot open, and keeps no key that could.",
+    get title() { return t("landing.onlyThePeopleInTheChat"); },
+    get body() { return t("landing.eachDeviceMakesItsOwnKeys"); },
   },
   {
     icon: ServerCog,
-    title: "The server keeps little, and not for long",
-    body: "Waiting messages are deleted once your device collects them. Everything we do keep, and for how long, is listed in our privacy policy.",
+    get title() { return t("landing.theServerKeepsLittleAndNot"); },
+    get body() { return t("landing.waitingMessagesAreDeletedOnceYour"); },
   },
   {
     icon: Smartphone,
-    title: "On every device you use",
-    body: "Works in any modern browser and installs like an app. Link a second device with a QR code; compare safety numbers to check who you are talking to.",
+    get title() { return t("landing.onEveryDeviceYouUse"); },
+    get body() { return t("landing.worksInAnyModernBrowserAnd"); },
   },
 ] as const;
 
@@ -33,35 +35,34 @@ export function Landing() {
       <header className="bg-up-accent text-white dark:bg-up-accent-soft">
         <div className="mx-auto flex h-16 max-w-5xl items-center gap-2.5 px-5">
           <UpMark className="h-8 w-8 bg-white text-up-accent dark:bg-up-accent dark:text-up-accent-foreground" title="" />
-          <span className="text-[15px] font-semibold tracking-wide">Up</span>
+          <span className="text-[15px] font-semibold tracking-wide">{t("landing.up")}</span>
           <Link
             href="/login"
             className="ml-auto rounded-full bg-white/15 px-4 py-1.5 text-sm font-medium hover:bg-white/25"
             data-testid="landing-sign-in"
           >
-            Sign in
+            {t("landing.signIn")}
           </Link>
         </div>
         <div className="mx-auto max-w-5xl px-5 pb-16 pt-10">
           <h1 className="max-w-2xl text-3xl font-semibold leading-tight tracking-tight sm:text-4xl">
-            Private messaging for your team, encrypted from end to end.
+            {t("landing.privateMessagingForYourTeamEncrypted")}
           </h1>
           <p className="mt-4 max-w-xl text-base text-white/85">
-            Chat one to one or in groups, share photos, files and voice notes, and post a Status. Only the people
-            you message can read any of it. Not us, and not anyone between you.
+            {t("landing.chatOneToOneOrIn")}
           </p>
           <Link
             href="/login"
             className="mt-8 inline-flex h-11 items-center rounded-full bg-white px-6 text-sm font-semibold text-up-accent shadow-sm hover:bg-white/90"
             data-testid="landing-get-started"
           >
-            Get started
+            {t("landing.getStarted")}
           </Link>
         </div>
       </header>
 
       <main className="mx-auto max-w-5xl px-5 py-14">
-        <h2 className="text-xl font-semibold tracking-tight">How the encryption works</h2>
+        <h2 className="text-xl font-semibold tracking-tight">{t("landing.howTheEncryptionWorks")}</h2>
         <div className="mt-6 grid gap-5 sm:grid-cols-2">
           {POINTS.map(({ icon: Icon, title, body }) => (
             <div key={title} className="rounded-xl border bg-card p-5">
@@ -72,9 +73,10 @@ export function Landing() {
           ))}
         </div>
         <p className="mt-10 text-sm text-muted-foreground">
-          Read exactly what our server keeps in the{" "}
-          <Link href="/privacy" className="font-medium text-up-accent hover:underline">privacy policy</Link>, and the{" "}
-          <Link href="/terms" className="font-medium text-up-accent hover:underline">terms of service</Link>.
+          {rich("landing.readMore", {
+            privacy: (words) => <Link href="/privacy" className="font-medium text-up-accent hover:underline">{words}</Link>,
+            terms: (words) => <Link href="/terms" className="font-medium text-up-accent hover:underline">{words}</Link>,
+          })}
         </p>
       </main>
       <LegalFooter />

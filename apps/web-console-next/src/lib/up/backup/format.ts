@@ -15,6 +15,7 @@
  * device keys: restoring it shows what was readable, and the new device joins
  * chats as a new device.
  */
+import { t } from "../../i18n";
 
 export const BACKUP_MAGIC = "UPBK";
 export const BACKUP_VERSION = 1;
@@ -143,9 +144,9 @@ export async function writeBackup(
 /** What the preamble says: how to make the key. */
 export function readPreamble(bytes: Uint8Array): { kdf: "pbkdf2" | "raw"; iterations: number; salt: Uint8Array; offset: number } {
   if (bytes.length < 26 || td.decode(bytes.subarray(0, 4)) !== BACKUP_MAGIC) {
-    throw new BackupError("not_a_backup", "This isn't an Up backup file.");
+    throw new BackupError("not_a_backup", t("backup.thisIsntAnUpBackupFile"));
   }
-  if (bytes[4] !== BACKUP_VERSION) throw new BackupError("newer_version", "This backup is from a newer version of Up. Update Up and try again.");
+  if (bytes[4] !== BACKUP_VERSION) throw new BackupError("newer_version", t("backup.thisBackupIsFromANewer"));
   const kdf = bytes[5] === 1 ? "pbkdf2" : "raw";
   const iterations = new DataView(bytes.buffer, bytes.byteOffset + 6, 4).getUint32(0);
   return { kdf, iterations, salt: bytes.slice(10, 26), offset: 26 };
@@ -163,10 +164,10 @@ export async function readBackup(
   const { offset: start } = readPreamble(bytes);
   let offset = start;
   const next = async (index: number, wrongKeyReason: "wrong_passphrase" | "damaged"): Promise<Uint8Array> => {
-    if (offset + 4 > bytes.length) throw new BackupError("cut_off", "This backup is incomplete: the file was cut off.");
+    if (offset + 4 > bytes.length) throw new BackupError("cut_off", t("backup.thisBackupIsIncompleteTheFile"));
     const length = new DataView(bytes.buffer, bytes.byteOffset + offset, 4).getUint32(0);
     offset += 4;
-    if (length < 28 || offset + length > bytes.length) throw new BackupError("cut_off", "This backup is incomplete: the file was cut off.");
+    if (length < 28 || offset + length > bytes.length) throw new BackupError("cut_off", t("backup.thisBackupIsIncompleteTheFile"));
     const iv = bytes.slice(offset, offset + 12);
     const ciphertext = bytes.slice(offset + 12, offset + length);
     offset += length;
@@ -174,8 +175,8 @@ export async function readBackup(
       return new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv, additionalData: additionalData(index) }, key, ciphertext));
     } catch {
       throw wrongKeyReason === "wrong_passphrase"
-        ? new BackupError("wrong_passphrase", "That passphrase doesn't open this backup.")
-        : new BackupError("damaged", "This backup is damaged.");
+        ? new BackupError("wrong_passphrase", t("backup.thatPassphraseDoesntOpenThisBackup"))
+        : new BackupError("damaged", t("backup.thisBackupIsDamaged"));
     }
   };
   const header = JSON.parse(td.decode(await next(0, "wrong_passphrase"))) as BackupHeader;
@@ -184,8 +185,8 @@ export async function readBackup(
     const plain = await next(index, "damaged");
     if (plain.length >= 8 && td.decode(plain.subarray(0, 4)) === END_MARK) {
       const count = new DataView(plain.buffer, plain.byteOffset + 4, 4).getUint32(0);
-      if (count !== index - 1) throw new BackupError("damaged", "This backup is damaged.");
-      if (offset !== bytes.length) throw new BackupError("damaged", "This backup is damaged.");
+      if (count !== index - 1) throw new BackupError("damaged", t("backup.thisBackupIsDamaged"));
+      if (offset !== bytes.length) throw new BackupError("damaged", t("backup.thisBackupIsDamaged"));
       return { header, records, summary: JSON.parse(td.decode(plain.subarray(8))) as BackupSummary };
     }
     for (const line of td.decode(plain).split("\n")) {

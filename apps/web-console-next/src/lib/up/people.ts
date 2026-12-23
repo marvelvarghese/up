@@ -4,6 +4,7 @@
  * and filtered. Dependency-free.
  */
 
+import { t } from "../i18n";
 import type { DirectoryMember, PhotoRef } from "./api";
 
 export interface Person {
@@ -58,7 +59,7 @@ export function personName(person: Pick<Person, "userId" | "displayName" | "emai
   const local = person.email?.split("@")[0]?.trim();
   if (local) return local;
   const tail = person.userId.replace(/^usr_/, "").slice(-6).toUpperCase();
-  return tail ? `Member ${tail}` : "Member";
+  return tail ? t("people.member", { tail }) : t("people.member2");
 }
 
 /** Whether the server told us who this is (a name or an email). */
@@ -66,17 +67,17 @@ export function personIsNamed(person: Pick<Person, "displayName" | "email">): bo
   return Boolean(person.displayName?.trim() || person.email?.trim());
 }
 
-/** WhatsApp-like quick picks for the about line. */
+/** WhatsApp-like quick picks for the about line, by their key: what is picked is saved in the words it was shown in. */
 export const ABOUT_PRESETS = [
-  "Available",
-  "Busy",
-  "At work",
-  "In a meeting",
-  "At school",
-  "At the gym",
-  "Sleeping",
-  "Battery about to die",
-  "Urgent calls only",
+  "people.about.available",
+  "people.about.busy",
+  "people.about.atWork",
+  "people.about.inAMeeting",
+  "people.about.atSchool",
+  "people.about.atTheGym",
+  "people.about.sleeping",
+  "people.about.batteryAboutToDie",
+  "people.about.urgentCallsOnly",
 ] as const;
 
 /** The about line's limit, in code points (the server counts the same way). */
@@ -85,8 +86,8 @@ export const ABOUT_MAX = 140;
 /** An about line as the server takes it, or the reason it will not. */
 export function validateAbout(value: string): { ok: true; value: string } | { ok: false; message: string } {
   const trimmed = value.trim();
-  if ([...trimmed].some((ch) => ch.charCodeAt(0) < 0x20 || ch.charCodeAt(0) === 0x7f)) return { ok: false, message: "Keep it to one line." };
-  if ([...trimmed].length > ABOUT_MAX) return { ok: false, message: `At most ${ABOUT_MAX} characters.` };
+  if ([...trimmed].some((ch) => ch.charCodeAt(0) < 0x20 || ch.charCodeAt(0) === 0x7f)) return { ok: false, message: t("people.keepItToOneLine") };
+  if ([...trimmed].length > ABOUT_MAX) return { ok: false, message: t("people.atMostCharacters", { max: ABOUT_MAX }) };
   return { ok: true, value: trimmed };
 }
 
@@ -117,13 +118,13 @@ export function hueFor(id: string): number {
 export function roleLabel(role: string): string {
   switch (role) {
     case "owner":
-      return "Owner";
+      return t("people.owner");
     case "admin":
-      return "Admin";
+      return t("people.admin");
     case "billing_admin":
-      return "Billing";
+      return t("people.billing");
     default:
-      return "Member";
+      return t("people.member2");
   }
 }
 
@@ -134,9 +135,9 @@ export function canAdminister(role: string | null | undefined): boolean {
 export type ChatFilter = "all" | "unread" | "groups";
 
 export const CHAT_FILTERS: readonly { id: ChatFilter; label: string }[] = [
-  { id: "all", label: "All" },
-  { id: "unread", label: "Unread" },
-  { id: "groups", label: "Groups" },
+  { id: "all", get label() { return t("people.all"); } },
+  { id: "unread", get label() { return t("people.unread"); } },
+  { id: "groups", get label() { return t("people.groups"); } },
 ];
 
 /**

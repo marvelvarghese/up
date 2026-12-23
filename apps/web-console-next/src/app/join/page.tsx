@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
@@ -61,7 +62,7 @@ export default function JoinPage() {
     if (!accepted.ok) {
       setMessage(
         accepted.error.code === "not_found"
-          ? "This invitation is not for the account you are signed in with, or it was cancelled."
+          ? t("join.thisInvitationIsNotForThe")
           : accepted.error.message,
       );
       setStage("failed");
@@ -93,22 +94,22 @@ export default function JoinPage() {
           {stage === "invalid" ? (
             <>
               <WorkspaceAvatar name={null} />
-              <h1 className="mt-6 text-xl font-semibold tracking-tight">This invitation link is not complete</h1>
+              <h1 className="mt-6 text-xl font-semibold tracking-tight">{t("join.thisInvitationLinkIsNotComplete")}</h1>
               <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-                Open the link from your invitation again, or ask the person who invited you for a new one.
+                {t("join.openTheLinkFromYourInvitation")}
               </p>
             </>
           ) : stage === "failed" ? (
             <>
               <WorkspaceAvatar name={workspaceName} />
-              <h1 className="mt-6 text-xl font-semibold tracking-tight">Couldn&apos;t join</h1>
+              <h1 className="mt-6 text-xl font-semibold tracking-tight">{t("join.couldntJoin")}</h1>
               <p role="alert" className="mt-2 text-sm leading-relaxed text-muted-foreground" data-testid="join-error">
                 {message}
               </p>
             </>
           ) : stage === "reading" ? (
             <p className="text-sm text-muted-foreground" role="status">
-              Opening your invitation…
+              {t("join.openingYourInvitation")}
             </p>
           ) : (
             <>
@@ -117,8 +118,7 @@ export default function JoinPage() {
                 {invitationLine(known?.invitedBy.displayName, workspaceName)}
               </h1>
               <p className="mt-3 text-balance text-sm leading-relaxed text-muted-foreground">
-                Join to message the people in it. Messages are end-to-end encrypted: this browser makes your keys when
-                you join.
+                {t("join.joinToMessageThePeopleIn")}
               </p>
             </>
           )}
@@ -126,12 +126,12 @@ export default function JoinPage() {
         <div className="flex w-full flex-col items-center gap-2 pt-10">
           {stage === "invalid" ? (
             <PillButton type="button" onClick={() => router.replace("/")}>
-              Go to Up
+              {t("join.goToUp")}
             </PillButton>
           ) : stage === "failed" ? (
             <>
               <PillButton type="button" onClick={() => void join()}>
-                Try again
+                {t("common.tryAgain")}
               </PillButton>
               <button
                 type="button"
@@ -141,13 +141,13 @@ export default function JoinPage() {
                   router.replace("/");
                 }}
               >
-                Go to Up
+                {t("join.goToUp")}
               </button>
             </>
           ) : stage === "reading" ? null : (
             <>
               <PillButton type="button" className="wide:min-w-[260px]" loading={stage === "joining"} data-testid="join-accept" onClick={() => void join()}>
-                Join
+                {t("join.join")}
               </PillButton>
               <button
                 type="button"
@@ -158,7 +158,7 @@ export default function JoinPage() {
                   router.replace("/");
                 }}
               >
-                Not now
+                {t("join.notNow")}
               </button>
             </>
           )}

@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import type { StatusItemSummary } from "@saas/contracts/messaging";
 import { useSession } from "@/lib/session";
@@ -140,7 +141,7 @@ export function StatusProvider({ children }: { children: React.ReactNode }) {
 
   const post = React.useCallback(
     async (content: StatusContent) => {
-      if (!messenger || !deviceId) throw new Error("This device is not ready yet.");
+      if (!messenger || !deviceId) throw new Error(t("statusProvider.thisDeviceIsNotReadyYet"));
       const { ciphertext, key } = await encryptStatus(content);
       const { status } = await clientRef.current.messaging.postStatus(org.id, { authorDeviceId: deviceId, ciphertext: toBase64(ciphertext) });
       const record: StatusRecord = {
@@ -199,7 +200,7 @@ export function StatusProvider({ children }: { children: React.ReactNode }) {
   );
   const setAudience = React.useCallback(
     async (setting: StatusAudienceSetting) => {
-      if (!messenger) throw new Error("This device is not ready yet.");
+      if (!messenger) throw new Error(t("statusProvider.thisDeviceIsNotReadyYet"));
       // Here, and on this member's other devices (up-groups GR-6).
       await setStatusAudienceEverywhere(messenger.groups, setting);
       setVersion((v) => v + 1);

@@ -10,6 +10,7 @@
  *
  * Dependency-free; nothing here logs.
  */
+import { t } from "../i18n";
 
 export interface BuildManifest {
   format: "up-build/v1";
@@ -67,7 +68,7 @@ export async function checkRunningBuild(
   fetcher: (path: string) => Promise<Response> = (p) => fetch(p, { cache: "no-store" }),
 ): Promise<BuildCheck> {
   const response = await fetcher("/up-build.json");
-  if (!response.ok) throw new Error("This deploy published no build hashes.");
+  if (!response.ok) throw new Error(t("buildCheck.thisDeployPublishedNoBuildHashes"));
   const manifest = parseManifest(await response.json());
   if ((await manifestDigest(manifest.files)) !== manifest.digest) throw new Error("The published list does not match its own digest.");
   const matched: string[] = [];

@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import type { OAuthProviderInfo, SignInMethod } from "@saas/contracts/auth";
@@ -27,7 +28,7 @@ type Step = "welcome" | "phone" | "email" | "code" | "name";
 /** Used when the server can't say which methods it offers (older servers): all of them. */
 const ALL_METHODS: SignInMethod[] = ["phone", "email", "oauth"];
 
-const OFFLINE = "Couldn't reach Up. Check your connection and try again.";
+const offline = () => t("common.couldntReachUpCheckYourConnection");
 
 /** Where a fresh sign-in goes: back to a waiting invitation link, else home. */
 async function afterSignIn(client: Parameters<typeof resolvePostAuthDestination>[0]): Promise<string> {
@@ -142,7 +143,7 @@ export default function LoginPage() {
     if ("problem" in parsed) return parsed.problem;
     const r = await wrap(() => client.auth.phoneStart({ phone: parsed.e164 }));
     if (!r.ok) {
-      if (r.error.code === "network_error") return OFFLINE;
+      if (r.error.code === "network_error") return offline();
       const retry = r.error.details?.["retryAfterSeconds"];
       return phoneErrorMessage(r.error.code, typeof retry === "number" ? retry : undefined);
     }
@@ -180,8 +181,8 @@ export default function LoginPage() {
     if (via === "phone") return requestPhoneCode();
     const r = await wrap(() => client.auth.loginStart({ email: email.trim() }));
     if (!r.ok) {
-      if (r.error.code === "network_error") return OFFLINE;
-      if (r.status === 429) return "Too many codes asked for. Wait a minute and try again.";
+      if (r.error.code === "network_error") return offline();
+      if (r.status === 429) return t("login.tooManyCodesAskedForWait");
       return r.error.message;
     }
     setVia("email");
@@ -202,7 +203,7 @@ export default function LoginPage() {
     const r0 = await wrap(() => client.auth.loginStart({ email: email.trim() }));
     let failed: string | null = null;
     if (!r0.ok) {
-      failed = r0.error.code === "network_error" ? OFFLINE : r0.status === 429 ? "Too many codes asked for. Wait a minute and try again." : r0.error.message;
+      failed = r0.error.code === "network_error" ? offline() : r0.status === 429 ? t("login.tooManyCodesAskedForWait") : r0.error.message;
     } else {
       setChallengeId(r0.data.challengeId);
       setDebugCode(visibleDebugCode(r0.data.delivery.code, deployEnv ?? target.name));
@@ -231,7 +232,7 @@ export default function LoginPage() {
       setCodeError(failed);
       return;
     }
-    setCodeNotice(`We sent a new code to ${via === "phone" ? phoneDisplay : email.trim()}.`);
+    setCodeNotice(t("login.weSentANewCodeTo", { to: via === "phone" ? phoneDisplay : email.trim() }));
     setFocusTick((n) => n + 1);
   };
 
@@ -251,7 +252,7 @@ export default function LoginPage() {
         setStep("name");
         return;
       }
-      setCodeError(r.error.code === "network_error" ? OFFLINE : phoneErrorMessage(r.error.code));
+      setCodeError(r.error.code === "network_error" ? offline() : phoneErrorMessage(r.error.code));
       setDigits(emptyCode());
       setFocusTick((n) => n + 1);
       return;
@@ -268,7 +269,7 @@ export default function LoginPage() {
     const r = await wrap(() => client.auth.loginComplete({ challengeId, code }));
     if (!r.ok) {
       setVerifying(false);
-      setCodeError(r.error.code === "network_error" ? OFFLINE : "That code isn't right. Check the email we sent and try again.");
+      setCodeError(r.error.code === "network_error" ? offline() : t("login.thatCodeIsntRightCheckThe"));
       setDigits(emptyCode());
       setFocusTick((n) => n + 1);
       return;
@@ -294,7 +295,7 @@ export default function LoginPage() {
       const made = await wrap(() => client.auth.phoneVerify({ challengeId, code: pendingCode, displayName: name.trim() }));
       if (!made.ok) {
         setSaving(false);
-        setNameError(made.error.code === "network_error" ? OFFLINE : phoneErrorMessage(made.error.code));
+        setNameError(made.error.code === "network_error" ? offline() : phoneErrorMessage(made.error.code));
         return;
       }
       token = made.data.token;
@@ -310,7 +311,7 @@ export default function LoginPage() {
       const r = await wrap(() => signedInFirst.auth.updateProfile({ displayName: name.trim() }));
       if (!r.ok) {
         setSaving(false);
-        setNameError(r.error.code === "network_error" ? OFFLINE : r.error.message);
+        setNameError(r.error.code === "network_error" ? offline() : r.error.message);
         return;
       }
     }
@@ -319,7 +320,7 @@ export default function LoginPage() {
       const uploaded = await wrap(() => signedIn.auth.setProfilePhoto(photo.blob, photo.type));
       if (!uploaded.ok) {
         setSaving(false);
-        setNameError(`Your name is saved, but the photo wasn't: ${uploaded.error.message}`);
+        setNameError(t("login.yourNameIsSavedButThe", { message: uploaded.error.message }));
         setPhoto(null);
         return;
       }
@@ -344,7 +345,7 @@ export default function LoginPage() {
         <WelcomeStep onStart={() => setStep("phone")}>
           {!isLocked && availableTargets.length > 1 && (
             <label className="flex items-center gap-2 text-xs text-muted-foreground">
-              Server
+              {t("login.server")}
               <select
                 value={target.name}
                 onChange={(e) => {

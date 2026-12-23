@@ -1,3 +1,4 @@
+import { t } from "../../i18n";
 import type { UpPlatform } from "../platform";
 
 /**
@@ -10,17 +11,17 @@ export function captureProblem(device: "microphone" | "camera", error: unknown, 
   if (name === "NotAllowedError" || name === "SecurityError" || name === "PermissionDeniedError") {
     const where =
       platform === "ios"
-        ? `Turn it on in Settings › Up › ${device === "microphone" ? "Microphone" : "Camera"}.`
+        ? t(device === "microphone" ? "captureErrors.iosMicrophone" : "captureErrors.iosCamera")
         : platform === "android"
-          ? "Turn it on in Settings › Apps › Up › Permissions."
-          : "Allow it in the browser's site settings, then try again.";
-    return `Up isn't allowed to use the ${device}. ${where}`;
+          ? t("captureErrors.turnItOnInSettingsApps")
+          : t("captureErrors.allowItInTheBrowsersSite");
+    return t("captureErrors.upIsntAllowedToUseThe", { device, where });
   }
   if (name === "NotFoundError" || name === "DevicesNotFoundError" || name === "OverconstrainedError") {
-    return `This device has no ${device} Up can use.`;
+    return t("captureErrors.thisDeviceHasNoUpCan", { device });
   }
   if (name === "NotReadableError" || name === "TrackStartError" || name === "AbortError") {
-    return `The ${device} is being used by something else. Close it there and try again.`;
+    return t("captureErrors.theIsBeingUsedBySomething", { device });
   }
-  return `Up can't use the ${device} right now.`;
+  return t("captureErrors.upCantUseTheRightNow", { device });
 }

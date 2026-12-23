@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import { Overlay } from "../a11y/overlay";
 import { AlertTriangle, ChevronLeft, ChevronRight, Clock, Loader2, X } from "lucide-react";
@@ -48,7 +49,7 @@ export function AlbumView({ album, onRetry }: { album: readonly StoredMessage[];
                   <button
                     type="button"
                     onClick={() => onRetry?.(message.id)}
-                    aria-label="Not sent. Try again"
+                    aria-label={t("album.notSentTryAgain")}
                     data-testid="album-retry"
                     className="absolute bottom-1 left-1 grid h-7 w-7 place-items-center rounded-full bg-destructive text-destructive-foreground"
                   >
@@ -56,7 +57,7 @@ export function AlbumView({ album, onRetry }: { album: readonly StoredMessage[];
                   </button>
                 )}
                 {message.mine && message.status === "pending" && (
-                  <span className="pointer-events-none absolute bottom-1 left-1 grid h-5 w-5 place-items-center rounded-full bg-black/50 text-white" data-testid="album-pending" aria-label="Sending">
+                  <span className="pointer-events-none absolute bottom-1 left-1 grid h-5 w-5 place-items-center rounded-full bg-black/50 text-white" data-testid="album-pending" aria-label={t("album.sending")}>
                     <Clock className="h-3 w-3" />
                   </span>
                 )}
@@ -90,7 +91,7 @@ export function PhotoViewer({ photos, start, onClose }: { photos: readonly Attac
     "grid h-11 w-11 place-items-center rounded-full bg-black/50 text-white outline-none hover:bg-black/70 focus-visible:ring-2 focus-visible:ring-white";
   return (
     <Overlay
-      label={many ? `Photo ${at + 1} of ${photos.length}` : "Photo"}
+      label={many ? t("album.photoOf", { number: at + 1, count: photos.length }) : t("common.photo")}
       onClose={onClose}
       className="fixed inset-0 z-50 grid place-items-center bg-black/90 p-4"
       onClick={onClose}
@@ -100,7 +101,7 @@ export function PhotoViewer({ photos, start, onClose }: { photos: readonly Attac
       <ViewerPhoto key={photo.digest} photo={photo} />
       <button
         type="button"
-        aria-label="Close"
+        aria-label={t("common.close")}
         data-testid="viewer-close"
         className={cn(button, "absolute right-3 top-[calc(env(safe-area-inset-top)+0.75rem)]")}
         onClick={onClose}
@@ -111,7 +112,7 @@ export function PhotoViewer({ photos, start, onClose }: { photos: readonly Attac
         <>
           <button
             type="button"
-            aria-label="Previous photo"
+            aria-label={t("album.previousPhoto")}
             data-testid="viewer-previous"
             className={cn(button, "absolute left-3 top-1/2 -translate-y-1/2")}
             onClick={(event) => {
@@ -123,7 +124,7 @@ export function PhotoViewer({ photos, start, onClose }: { photos: readonly Attac
           </button>
           <button
             type="button"
-            aria-label="Next photo"
+            aria-label={t("album.nextPhoto")}
             data-testid="viewer-next"
             className={cn(button, "absolute right-3 top-1/2 -translate-y-1/2")}
             onClick={(event) => {
@@ -153,16 +154,16 @@ function ViewerPhoto({ photo }: { photo: AttachmentRef }) {
       {shown && (
         <img
           src={shown}
-          alt="Photo"
+          alt={t("common.photo")}
           className={cn("max-h-[calc(100dvh-2rem)] max-w-full object-contain", !url && "w-[min(90vw,40rem)] blur-sm")}
           data-testid="viewer-photo"
         />
       )}
       {!url &&
         (failed ? (
-          <AlertTriangle className="absolute h-7 w-7 rounded-full bg-black/50 p-1 text-white" aria-label="Couldn't open this photo" />
+          <AlertTriangle className="absolute h-7 w-7 rounded-full bg-black/50 p-1 text-white" aria-label={t("album.couldntOpenThisPhoto")} />
         ) : (
-          <Loader2 className="absolute h-7 w-7 animate-spin text-white" aria-label="Loading" />
+          <Loader2 className="absolute h-7 w-7 animate-spin text-white" aria-label={t("common.loading")} />
         ))}
     </div>
   );

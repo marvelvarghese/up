@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import { Check, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -55,7 +56,7 @@ export function ForwardDialog({
       .sort((a, b) => (a.lastActivityAt < b.lastActivityAt ? 1 : -1));
     for (const conversation of chats) {
       if (conversation.kind === "group") {
-        out.push({ key: conversation.id, title: conversation.groupName || "Group", target: { conversationId: conversation.id }, person: null, group: conversation });
+        out.push({ key: conversation.id, title: conversation.groupName || t("common.group"), target: { conversationId: conversation.id }, person: null, group: conversation });
       } else if (conversation.peerUserId) {
         const person = byId.get(conversation.peerUserId);
         // Someone who left the workspace cannot be sent to.
@@ -89,7 +90,7 @@ export function ForwardDialog({
     const outcome = await forwardMessages(messenger, messages, targets.map((row) => row.target));
     if (outcome.failed.length === 0) return onClose(true);
     setSending(false);
-    setError(outcome.sent > 0 ? "Some chats could not be opened; the rest were sent." : "Those chats could not be opened.");
+    setError(outcome.sent > 0 ? t("forwardDialog.someChatsCouldNotBeOpened") : t("forwardDialog.thoseChatsCouldNotBeOpened"));
     if (outcome.sent > 0) setChosen(new Set());
   };
 
@@ -98,22 +99,22 @@ export function ForwardDialog({
     <Dialog open onOpenChange={(open) => !open && onClose(false)}>
       <DialogContent className="max-w-md gap-3 p-4" data-testid="forward-dialog">
         <DialogHeader className="px-1">
-          <DialogTitle>{count === 1 ? "Forward message" : `Forward ${count} messages`}</DialogTitle>
-          <DialogDescription>Choose one or more chats. Each gets its own encrypted copy, marked Forwarded.</DialogDescription>
+          <DialogTitle>{t("forwardDialog.forwardMessages", { count })}</DialogTitle>
+          <DialogDescription>{t("forwardDialog.chooseOneOrMoreChatsEach")}</DialogDescription>
         </DialogHeader>
         <label className="relative block">
-          <span className="sr-only">Search chats</span>
+          <span className="sr-only">{t("forwardDialog.searchChats")}</span>
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
           <input
             type="search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search chats"
+            placeholder={t("forwardDialog.searchChats")}
             data-testid="forward-search"
             className="h-9 w-full rounded-full border border-transparent bg-up-row pl-9 pr-3 text-[16px] outline-none placeholder:text-muted-foreground focus-visible:border-up-accent wide:text-sm"
           />
         </label>
-        <ul className="scrollbar-thin -mx-1 max-h-[45dvh] overflow-y-auto" aria-label="Chats">
+        <ul className="scrollbar-thin -mx-1 max-h-[45dvh] overflow-y-auto" aria-label={t("forwardDialog.chats")}>
           {visible.map((row) => {
             const on = chosen.has(row.key);
             return (
@@ -146,7 +147,7 @@ export function ForwardDialog({
             );
           })}
           {visible.length === 0 && (
-            <li className="px-3 py-6 text-center text-xs text-muted-foreground">{rows.length === 0 ? "There is no one to forward to yet." : "No chat matches."}</li>
+            <li className="px-3 py-6 text-center text-xs text-muted-foreground">{rows.length === 0 ? t("forwardDialog.thereIsNoOneToForward") : t("forwardDialog.noChatMatches")}</li>
           )}
         </ul>
         {error && (
@@ -156,10 +157,10 @@ export function ForwardDialog({
         )}
         <DialogFooter className="gap-2">
           <Button type="button" variant="ghost" onClick={() => onClose(false)}>
-            Cancel
+            {t("common.cancel")}
           </Button>
           <Button type="button" onClick={() => void send()} disabled={targets.length === 0 || sending || !messenger} data-testid="forward-send">
-            {targets.length > 1 ? `Forward to ${targets.length} chats` : "Forward"}
+            {targets.length > 1 ? t("forwardDialog.forwardToChats", { count: targets.length }) : t("forwardDialog.forward")}
           </Button>
         </DialogFooter>
       </DialogContent>

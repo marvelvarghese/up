@@ -225,7 +225,7 @@ describe("AC-3: copying several messages as text", () => {
 
 describe("AC-3: a forwarded attachment whose upload is gone", () => {
   it("a download the server answers 404 or 410 is 'gone'; anything else stays an error to retry", async () => {
-    const { AttachmentGone, GONE_TEXT, asGone, isGone } = await import("@web-console-next/lib/up/actions/gone");
+    const { AttachmentGone, goneText, asGone, isGone } = await import("@web-console-next/lib/up/actions/gone");
     expect(isGone(asGone({ status: 404 }))).toBe(true);
     expect(isGone(asGone({ status: 410 }))).toBe(true);
     const offline = new Error("network");
@@ -233,6 +233,6 @@ describe("AC-3: a forwarded attachment whose upload is gone", () => {
     expect(isGone(asGone({ status: 500 }))).toBe(false);
     expect(isGone(asGone(null))).toBe(false);
     expect(isGone(new AttachmentGone())).toBe(true);
-    expect(GONE_TEXT).toBe("No longer available");
+    expect(goneText()).toBe("No longer available");
   });
 });

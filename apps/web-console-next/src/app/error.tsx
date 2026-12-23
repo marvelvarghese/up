@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import { useRouter } from "next/navigation";
 
@@ -24,12 +25,12 @@ export default function RootError({
   return (
     <div className="grid min-h-screen place-items-center px-4">
       <div className="w-full max-w-md space-y-4 text-center">
-        <h1 className="text-lg font-semibold tracking-tight">Something went wrong</h1>
+        <h1 className="text-lg font-semibold tracking-tight">{t("errorPage.somethingWentWrong")}</h1>
         <p className="text-sm text-muted-foreground">
-          Up hit an unexpected error. Try again, or go back to your chats.
+          {t("errorPage.upHitAnUnexpectedErrorTry")}
         </p>
         {error.digest && (
-          <p className="font-mono text-[11px] text-muted-foreground/70">ref: {error.digest}</p>
+          <p className="font-mono text-[11px] text-muted-foreground/70">{t("errorPage.ref", { digest: error.digest })}</p>
         )}
         <div className="flex items-center justify-center gap-2">
           <button
@@ -37,14 +38,14 @@ export default function RootError({
             onClick={() => reset()}
             className="inline-flex h-9 items-center rounded-md border px-4 text-sm hover:bg-accent"
           >
-            Try again
+            {t("common.tryAgain")}
           </button>
           <button
             type="button"
             onClick={() => router.push("/")}
             className="inline-flex h-9 items-center rounded-md bg-primary px-4 text-sm text-primary-foreground hover:bg-primary/90"
           >
-            Back to chats
+            {t("errorPage.backToChats")}
           </button>
         </div>
       </div>

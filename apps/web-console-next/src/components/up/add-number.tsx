@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import type { SignInMethod } from "@saas/contracts/auth";
 import { CodeStep, PhoneStep } from "@/components/auth/steps";
@@ -9,7 +10,7 @@ import { countries as allCountries, guessCountry, parsePhone, phoneErrorMessage 
 import { RESEND_AFTER_SECONDS, emptyCode, secondsLeft, visibleDebugCode } from "@/lib/auth/sign-in";
 import { UpMark } from "./up-mark";
 
-const OFFLINE = "Couldn't reach Up. Check your connection and try again.";
+const offline = () => t("common.couldntReachUpCheckYourConnection");
 
 /** Ticks once a second while `active`, so the resend countdown re-renders. */
 function useNow(active: boolean): number {
@@ -64,7 +65,7 @@ export function AddNumberFlow({
     if ("problem" in parsed) return parsed.problem;
     const r = await wrap(() => client.auth.phoneAddStart({ phone: parsed.e164 }));
     if (!r.ok) {
-      if (r.error.code === "network_error") return OFFLINE;
+      if (r.error.code === "network_error") return offline();
       const retry = r.error.details?.["retryAfterSeconds"];
       return phoneErrorMessage(r.error.code, typeof retry === "number" ? retry : undefined);
     }
@@ -94,7 +95,7 @@ export function AddNumberFlow({
     const r = await wrap(() => client.auth.phoneAddVerify({ challengeId, code }));
     setVerifying(false);
     if (!r.ok) {
-      setCodeError(r.error.code === "network_error" ? OFFLINE : phoneErrorMessage(r.error.code));
+      setCodeError(r.error.code === "network_error" ? offline() : phoneErrorMessage(r.error.code));
       setDigits(emptyCode());
       return;
     }
@@ -114,7 +115,7 @@ export function AddNumberFlow({
         onComplete={(code) => void verify(code)}
         onWrongEmail={() => setStep("phone")}
         onResend={() =>
-          void send().then((failed) => (failed ? setCodeError(failed) : setNotice(`We sent a new code to ${display}.`)))
+          void send().then((failed) => (failed ? setCodeError(failed) : setNotice(t("addNumber.weSentANewCodeTo", { to: display }))))
         }
         resendIn={secondsLeft(sentAt, now, RESEND_AFTER_SECONDS)}
         resending={false}
@@ -155,7 +156,7 @@ export function AddNumberFlow({
             className="rounded font-medium text-muted-foreground underline-offset-4 hover:underline"
             data-testid="add-number-skip"
           >
-            {cancelLabel ?? "Not now"}
+            {cancelLabel ?? t("addNumber.notNow")}
           </button>
         </p>
       )}
@@ -212,8 +213,8 @@ export function AddNumberGate({
         </div>
         <p className="mx-auto max-w-[20rem] text-balance text-center text-sm text-muted-foreground">
           {canSkip
-            ? "Up now signs you in with your mobile number. Add yours, and next time you'll sign in with a texted code."
-            : "Up signs you in with your mobile number now. Add yours to carry on."}
+            ? t("addNumber.upNowSignsYouInWith")
+            : t("addNumber.upSignsYouInWithYour")}
         </p>
         <AddNumberFlow
           onAdded={onAdded}

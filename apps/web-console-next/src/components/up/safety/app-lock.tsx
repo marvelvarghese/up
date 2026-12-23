@@ -12,6 +12,7 @@
  * drawn outside the app's own tree.
  */
 
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { LockKeyhole } from "lucide-react";
@@ -26,7 +27,6 @@ import {
   NO_TRIES,
   afterWrongTry,
   checkPasscode,
-  lockDelayLabel,
   makeVerifier,
   noteAway,
   passcodeProblem,
@@ -42,7 +42,7 @@ import {
   type LockDelay,
   type LockSettings,
 } from "@/lib/up/safety/app-lock";
-import { lockKindLabel, nativeLockPlugin, type LockAvailability, type UpLockPlugin } from "@/lib/up/safety/lock-plugin";
+import { lockAsksFor, nativeLockPlugin, type LockAvailability, type UpLockPlugin } from "@/lib/up/safety/lock-plugin";
 import { upPlatform } from "@/lib/up/platform";
 import { UpMark } from "../up-mark";
 
@@ -225,10 +225,10 @@ function LockScreen({
     if (!plugin) return;
     setBusy(true);
     setProblem(null);
-    const { ok } = await plugin.authenticate({ reason: "Unlock Up" });
+    const { ok } = await plugin.authenticate({ reason: t("appLock.unlockUp") });
     setBusy(false);
     if (ok) onUnlocked();
-    else setProblem("Up is still locked.");
+    else setProblem(t("appLock.upIsStillLocked"));
   }, [plugin, onUnlocked]);
 
   // In the native apps the system's prompt comes up by itself, once, when the lock screen shows.
@@ -255,7 +255,7 @@ function LockScreen({
     setTries(next);
     setNow(Date.now());
     setPasscode("");
-    setProblem("That is not the passcode.");
+    setProblem(t("appLock.thatIsNotThePasscode"));
   };
 
   const screen = (
@@ -264,20 +264,20 @@ function LockScreen({
       data-testid="lock-screen"
       role="dialog"
       aria-modal="true"
-      aria-label="Up is locked"
+      aria-label={t("appLock.upIsLocked")}
       className="fixed inset-0 z-[1000] flex flex-col items-center justify-center gap-5 bg-background px-6 pb-safe pt-safe text-center text-foreground"
     >
       <UpMark className="h-14 w-14" />
       <div>
         <h1 className="flex items-center justify-center gap-2 text-lg font-semibold">
-          <LockKeyhole className="h-4 w-4" aria-hidden /> Up is locked
+          <LockKeyhole className="h-4 w-4" aria-hidden /> {t("appLock.upIsLocked")}
         </h1>
-        <p className="mt-1 text-sm text-muted-foreground">{native ? "Confirm it is you to open Up." : "Enter your passcode to open Up."}</p>
+        <p className="mt-1 text-sm text-muted-foreground">{native ? t("appLock.confirmItIsYouToOpen") : t("appLock.enterYourPasscodeToOpenUp")}</p>
       </div>
 
       {native ? (
         <Button onClick={() => void askSystem()} disabled={busy || !plugin} data-testid="lock-unlock">
-          {busy ? "Waiting…" : "Unlock"}
+          {busy ? t("appLock.waiting") : t("appLock.unlock")}
         </Button>
       ) : (
         <form onSubmit={(event) => void tryPasscode(event)} className="flex w-full max-w-xs flex-col gap-3">
@@ -287,7 +287,7 @@ function LockScreen({
             inputMode="numeric"
             autoComplete="off"
             autoFocus
-            aria-label="Passcode"
+            aria-label={t("appLock.passcode")}
             value={passcode}
             disabled={waitMs > 0}
             onChange={(event) => {
@@ -297,13 +297,13 @@ function LockScreen({
             className="h-11 w-full rounded-lg border bg-background px-3 text-center text-lg tracking-[0.3em] outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
           />
           <Button type="submit" disabled={busy || waitMs > 0 || passcode.length === 0} data-testid="lock-unlock">
-            {busy ? "Checking…" : "Unlock"}
+            {busy ? t("appLock.checking") : t("appLock.unlock")}
           </Button>
         </form>
       )}
 
       <p className="min-h-5 text-sm text-destructive" role="alert" data-testid="lock-problem">
-        {waitMs > 0 ? `Too many wrong tries. Try again in ${Math.ceil(waitMs / 1000)} seconds.` : (problem ?? "")}
+        {waitMs > 0 ? t("appLock.tooManyWrongTriesTryAgain", { seconds: Math.ceil(waitMs / 1000) }) : (problem ?? "")}
       </p>
 
       <div className="mt-4 max-w-xs text-xs text-muted-foreground">
@@ -314,13 +314,12 @@ function LockScreen({
             data-testid="lock-wipe"
             onClick={() => setWiping("armed")}
           >
-            Wipe this device…
+            {t("appLock.wipeThisDevice")}
           </button>
         ) : (
           <div className="space-y-2">
             <p>
-              Deletes your keys and every message from this device and signs it out. It does not need the lock to be opened, and it
-              cannot be undone.
+              {t("appLock.deletesYourKeysAndEveryMessage")}
             </p>
             <div className="flex justify-center gap-2">
               <Button
@@ -333,10 +332,10 @@ function LockScreen({
                   void panicWipe().then(() => window.location.replace("/login"));
                 }}
               >
-                {wiping === "going" ? "Wiping…" : "Wipe everything now"}
+                {wiping === "going" ? t("appLock.wiping") : t("appLock.wipeEverythingNow")}
               </Button>
               <Button variant="ghost" size="sm" disabled={wiping === "going"} onClick={() => setWiping("no")}>
-                Cancel
+                {t("common.cancel")}
               </Button>
             </div>
           </div>
@@ -360,15 +359,15 @@ export function AppLockSettings() {
   const cannot = native && availability !== null && !availability.available;
 
   const turnOnNative = async () => {
-    if (!(await lock.confirm("Turn on app lock"))) {
-      toast({ kind: "error", title: "App lock was not turned on", description: "The phone did not confirm it is you." });
+    if (!(await lock.confirm(t("appLock.turnOnAppLock")))) {
+      toast({ kind: "error", title: t("appLock.appLockWasNotTurnedOn"), description: t("appLock.thePhoneDidNotConfirmIt") });
       return;
     }
     lock.save({ enabled: true, delayMinutes: settings.delayMinutes });
   };
   const turnOffNative = async () => {
-    if (!(await lock.confirm("Turn off app lock"))) {
-      toast({ kind: "error", title: "App lock is still on", description: "The phone did not confirm it is you." });
+    if (!(await lock.confirm(t("appLock.turnOffAppLock")))) {
+      toast({ kind: "error", title: t("appLock.appLockIsStillOn"), description: t("appLock.thePhoneDidNotConfirmIt") });
       return;
     }
     lock.save(LOCK_OFF);
@@ -378,22 +377,22 @@ export function AppLockSettings() {
     <div data-testid="app-lock-settings" data-enabled={settings.enabled ? "true" : "false"}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium">{settings.enabled ? "On" : "Off"}</p>
+          <p className="text-sm font-medium">{settings.enabled ? t("common.on") : t("common.off")}</p>
           <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
             {native
-              ? `Up asks for ${lockKindLabel(availability?.kind ?? "biometric")} before it shows anything.`
-              : "Up asks for a passcode before it shows anything in this browser."}{" "}
-            It locks the screen; your messages on this device are encrypted either way.
+              ? lockAsksFor(availability?.kind ?? "biometric")
+              : t("appLock.asksForPasscode")}{" "}
+            {t("appLock.locksTheScreenOnly")}
           </p>
           {cannot && (
             <p className="mt-1 text-xs text-destructive" data-testid="app-lock-unavailable">
-              This phone has no screen lock. Set one in the phone&apos;s settings to use app lock.
+              {t("appLock.thisPhoneHasNoScreenLock")}
             </p>
           )}
         </div>
         <Switch
           data-testid="app-lock-switch"
-          aria-label="App lock"
+          aria-label={t("appLock.appLock")}
           checked={settings.enabled}
           disabled={cannot === true || (native && availability === null)}
           onCheckedChange={(on) => {
@@ -406,7 +405,7 @@ export function AppLockSettings() {
       {settings.enabled && (
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t pt-3">
           <label htmlFor="app-lock-delay" className="text-sm">
-            Lock
+            {t("appLock.lock")}
           </label>
           <select
             id="app-lock-delay"
@@ -417,7 +416,7 @@ export function AppLockSettings() {
           >
             {LOCK_DELAYS.map((minutes) => (
               <option key={minutes} value={String(minutes)}>
-                {minutes === 0 ? "At once, when I leave Up" : `${lockDelayLabel(minutes)} away`}
+                {minutes === 0 ? t("appLock.atOnceWhenILeaveUp") : t("appLock.awayFor", { minutes })}
               </option>
             ))}
           </select>
@@ -427,11 +426,11 @@ export function AppLockSettings() {
       {settings.enabled && (
         <div className="mt-3 flex flex-wrap gap-2">
           <Button size="sm" variant="outline" data-testid="app-lock-now" onClick={() => lock.lockNow()}>
-            Lock now
+            {t("appLock.lockNow")}
           </Button>
           {!native && (
             <Button size="sm" variant="outline" data-testid="app-lock-change" onClick={() => setDialog("change")}>
-              Change passcode
+              {t("appLock.changePasscode")}
             </Button>
           )}
         </div>
@@ -439,7 +438,7 @@ export function AppLockSettings() {
 
       {!native && (
         <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
-          If you forget the passcode there is no way to recover it: wipe this browser from the lock screen and link it again.
+          {t("appLock.ifYouForgetThePasscodeThere")}
         </p>
       )}
 
@@ -463,7 +462,7 @@ function PasscodeDialog({ mode, onClose }: { mode: "set" | "change" | "off"; onC
     setBusy(true);
     try {
       if (mode !== "set" && !(await lock.confirm("", current))) {
-        setProblem("That is not the current passcode.");
+        setProblem(t("appLock.thatIsNotTheCurrentPasscode"));
         return;
       }
       if (mode === "off") {
@@ -473,7 +472,7 @@ function PasscodeDialog({ mode, onClose }: { mode: "set" | "change" | "off"; onC
       }
       const bad = passcodeProblem(first);
       if (bad) return setProblem(bad);
-      if (first !== second) return setProblem("The two passcodes are not the same.");
+      if (first !== second) return setProblem(t("appLock.theTwoPasscodesAreNotThe"));
       lock.save({ enabled: true, delayMinutes: lock.settings.delayMinutes, verifier: await makeVerifier(first) });
       onClose();
     } finally {
@@ -503,25 +502,25 @@ function PasscodeDialog({ mode, onClose }: { mode: "set" | "change" | "off"; onC
       <DialogContent data-testid="app-lock-dialog">
         <form onSubmit={(event) => void submit(event)} className="space-y-3">
           <DialogHeader>
-            <DialogTitle>{mode === "set" ? "Choose a passcode" : mode === "change" ? "Change the passcode" : "Turn off app lock"}</DialogTitle>
+            <DialogTitle>{mode === "set" ? t("appLock.chooseAPasscode") : mode === "change" ? t("appLock.changeThePasscode") : t("appLock.turnOffAppLock")}</DialogTitle>
             <DialogDescription>
               {mode === "off"
-                ? "Enter the passcode to turn the lock off."
-                : "Six digits or more. Up will ask for it before showing anything in this browser. It cannot be recovered if you forget it."}
+                ? t("appLock.enterThePasscodeToTurnThe")
+                : t("appLock.sixDigitsOrMoreUpWill")}
             </DialogDescription>
           </DialogHeader>
-          {mode !== "set" && field("app-lock-current", "Current passcode", current, setCurrent, true)}
-          {mode !== "off" && field("app-lock-new", mode === "set" ? "Passcode" : "New passcode", first, setFirst, mode === "set")}
-          {mode !== "off" && field("app-lock-repeat", "Once more", second, setSecond)}
+          {mode !== "set" && field("app-lock-current", t("appLock.currentPasscode"), current, setCurrent, true)}
+          {mode !== "off" && field("app-lock-new", mode === "set" ? t("appLock.passcode") : t("appLock.newPasscode"), first, setFirst, mode === "set")}
+          {mode !== "off" && field("app-lock-repeat", t("appLock.onceMore"), second, setSecond)}
           <p className="min-h-5 text-sm text-destructive" role="alert" data-testid="app-lock-dialog-problem">
             {problem ?? ""}
           </p>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose} disabled={busy}>
-              Cancel
+              {t("common.cancel")}
             </Button>
             <Button type="submit" disabled={busy} data-testid="app-lock-dialog-save">
-              {busy ? "Checking…" : mode === "off" ? "Turn off" : "Save"}
+              {busy ? t("appLock.checking") : mode === "off" ? t("common.turnOff") : t("common.save")}
             </Button>
           </DialogFooter>
         </form>

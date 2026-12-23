@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import { Minus, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -32,8 +33,8 @@ export function PhotoCropDialog({
   onDone,
   maxBytes = PROFILE_PHOTO_MAX_BYTES,
   sizes = PROFILE_PHOTO_SIZES,
-  title = "Crop your photo",
-  description = "Drag to move it, zoom to fit. Everyone in your workspaces will see it.",
+  title = t("photoCrop.cropYourPhoto"),
+  description = t("photoCrop.dragToMoveItZoomTo"),
 }: {
   file: File | null;
   onCancel: () => void;
@@ -137,7 +138,7 @@ export function PhotoCropDialog({
             <path d="M0 0H100V100H0Z M50 1A49 49 0 1 0 50 99A49 49 0 1 0 50 1Z" fillRule="evenodd" fill="rgba(0,0,0,0.55)" />
             <circle cx="50" cy="50" r="49" fill="none" stroke="rgba(255,255,255,0.85)" strokeWidth="0.6" />
           </svg>
-          {!image && !error && <div className="absolute inset-0 grid place-items-center text-xs text-white/70">Opening…</div>}
+          {!image && !error && <div className="absolute inset-0 grid place-items-center text-xs text-white/70">{t("photoCrop.opening")}</div>}
         </div>
         <div className="flex items-center gap-3 px-2">
           <Minus className="h-4 w-4 text-muted-foreground" aria-hidden />
@@ -147,7 +148,7 @@ export function PhotoCropDialog({
             max={MAX_ZOOM}
             step={0.01}
             value={crop.zoom}
-            aria-label="Zoom"
+            aria-label={t("photoCrop.zoom")}
             data-testid="crop-zoom"
             onChange={(event) => set({ ...crop, zoom: Number(event.target.value) })}
             className="flex-1 accent-[hsl(var(--up-accent))]"
@@ -161,10 +162,10 @@ export function PhotoCropDialog({
         )}
         <DialogFooter>
           <Button variant="outline" onClick={onCancel} disabled={busy}>
-            Cancel
+            {t("common.cancel")}
           </Button>
           <Button onClick={() => void done()} loading={busy} disabled={!image} data-testid="crop-done">
-            Done
+            {t("common.done")}
           </Button>
         </DialogFooter>
       </DialogContent>

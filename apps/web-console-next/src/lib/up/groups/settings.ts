@@ -6,6 +6,7 @@
  * roles the server vouches for, so a modified client that ignores a setting
  * is ignored by everyone else.
  */
+import { t } from "../../i18n";
 import type { ConversationRecord } from "../message-store";
 import type { GroupHost } from "./host";
 import { announceGroupState, queueGroupState } from "./state";
@@ -43,8 +44,8 @@ export function mayEditGroup(conversation: ConversationRecord, userId: string): 
 export async function setGroupSettings(host: GroupHost, conversationId: string, patch: Partial<GroupSettings>): Promise<void> {
   const queued = await host.serial(async () => {
     const conversation = host.store.conversation(conversationId);
-    if (!conversation || conversation.kind !== "group" || conversation.left) throw new Error("That group is not open on this device.");
-    if (conversation.memberRoles?.[host.userId] !== "admin") throw new Error("Only group admins can change the group's settings.");
+    if (!conversation || conversation.kind !== "group" || conversation.left) throw new Error(t("settings.thatGroupIsNotOpenOn"));
+    if (conversation.memberRoles?.[host.userId] !== "admin") throw new Error(t("settings.onlyGroupAdminsCanChangeThe"));
     const before = groupSettings(conversation);
     const after: GroupSettings = { send: patch.send ?? before.send, edit: patch.edit ?? before.edit };
     const sendChanged = after.send !== before.send;

@@ -6,6 +6,7 @@
  * a tap toggles. The thread wraps itself in `SelectionProvider`; a bubble's
  * menu enters the mode through `useSelection`.
  */
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import { Check, Copy, Forward, Trash2, X } from "lucide-react";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -113,22 +114,22 @@ export function SelectionProvider({
         <div
           className="flex h-12 shrink-0 items-center gap-1 border-b bg-up-pane px-2 text-sm wide:px-4"
           role="toolbar"
-          aria-label="Selected messages"
+          aria-label={t("selection.selectedMessages")}
           data-testid="selection-bar"
         >
-          <BarButton label="Cancel selection" testid="selection-cancel" onClick={() => setIds(null)}>
+          <BarButton label={t("selection.cancelSelection")} testid="selection-cancel" onClick={() => setIds(null)}>
             <X className="h-5 w-5" />
           </BarButton>
           <p className="min-w-0 flex-1 truncate font-medium" data-testid="selection-count" aria-live="polite">
-            {selected.length} selected
+            {t("selection.selected", { count: selected.length })}
           </p>
-          <BarButton label="Copy" testid="selection-copy" disabled={!selected.some(canCopy)} onClick={copy}>
+          <BarButton label={t("common.copy")} testid="selection-copy" disabled={!selected.some(canCopy)} onClick={copy}>
             <Copy className="h-5 w-5" />
           </BarButton>
-          <BarButton label="Forward" testid="selection-forward" disabled={forwardable.length === 0} onClick={() => setForwarding(forwardable)}>
+          <BarButton label={t("selection.forward")} testid="selection-forward" disabled={forwardable.length === 0} onClick={() => setForwarding(forwardable)}>
             <Forward className="h-5 w-5" />
           </BarButton>
-          <BarButton label="Delete for me" testid="selection-delete" disabled={selected.length === 0} onClick={() => setConfirmDelete(true)}>
+          <BarButton label={t("selection.deleteForMe")} testid="selection-delete" disabled={selected.length === 0} onClick={() => setConfirmDelete(true)}>
             <Trash2 className="h-5 w-5" />
           </BarButton>
         </div>
@@ -148,9 +149,9 @@ export function SelectionProvider({
         <ConfirmDialog
           open
           onOpenChange={(open) => !open && setConfirmDelete(false)}
-          title={selected.length === 1 ? "Delete this message for you?" : `Delete ${selected.length} messages for you?`}
-          description="They are removed from this device only. Everyone else in the chat keeps them."
-          confirmLabel="Delete for me"
+          title={t("selection.deleteMessagesForYou", { count: selected.length })}
+          description={t("selection.theyAreRemovedFromThisDevice")}
+          confirmLabel={t("selection.deleteForMe")}
           onConfirm={deleteForMe}
         />
       )}

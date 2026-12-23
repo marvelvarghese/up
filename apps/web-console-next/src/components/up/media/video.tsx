@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import { AlertTriangle, Download, Loader2, Maximize2, Play } from "lucide-react";
 import { formatBytes, formatDuration, thumbnailUrl, type AttachmentRef } from "@/lib/up/attachments";
@@ -31,7 +32,7 @@ export function VideoAttachment({ attachment }: { attachment: AttachmentRef }) {
   const player = React.useRef<FullscreenVideo>(null);
   const size = videoBox(attachment.width, attachment.height);
   const length = attachment.video?.durationMs ? formatDuration(attachment.video.durationMs) : null;
-  const name = attachment.name ?? "Video";
+  const name = attachment.name ?? t("common.video");
 
   const fullScreen = () => {
     const video = player.current;
@@ -67,7 +68,7 @@ export function VideoAttachment({ attachment }: { attachment: AttachmentRef }) {
           <button
             type="button"
             onClick={fullScreen}
-            aria-label="Full screen"
+            aria-label={t("video.fullScreen")}
             data-testid="video-fullscreen"
             className="absolute right-1.5 top-1.5 grid h-8 w-8 place-items-center rounded-full bg-black/60 text-white outline-none hover:bg-black/80 focus-visible:ring-2 focus-visible:ring-white"
           >
@@ -81,7 +82,7 @@ export function VideoAttachment({ attachment }: { attachment: AttachmentRef }) {
             {url && broken ? (
               <div className="flex flex-col items-center gap-2 px-3 text-center text-xs text-white">
                 <span className="rounded bg-black/60 px-2 py-1" data-testid="video-unplayable">
-                  This browser can&apos;t play this video.
+                  {t("video.thisBrowserCantPlayThisVideo")}
                 </span>
                 <a
                   href={url}
@@ -89,7 +90,7 @@ export function VideoAttachment({ attachment }: { attachment: AttachmentRef }) {
                   data-testid="video-download"
                   className="inline-flex items-center gap-1 rounded-full bg-white px-3 py-1.5 font-medium text-neutral-900 outline-none focus-visible:ring-2 focus-visible:ring-up-accent"
                 >
-                  <Download className="h-3.5 w-3.5" aria-hidden /> Save it
+                  <Download className="h-3.5 w-3.5" aria-hidden /> {t("video.saveIt")}
                 </a>
               </div>
             ) : failed ? (
@@ -97,20 +98,20 @@ export function VideoAttachment({ attachment }: { attachment: AttachmentRef }) {
                 type="button"
                 onClick={() => setWanted(true)}
                 className="grid h-12 w-12 place-items-center rounded-full bg-black/60 text-white"
-                aria-label="Couldn't open this video"
+                aria-label={t("video.couldntOpenThisVideo")}
                 disabled
               >
                 <AlertTriangle className="h-5 w-5" />
               </button>
             ) : wanted ? (
-              <span className="grid h-12 w-12 place-items-center rounded-full bg-black/60 text-white" aria-label="Loading" role="status">
+              <span className="grid h-12 w-12 place-items-center rounded-full bg-black/60 text-white" aria-label={t("common.loading")} role="status">
                 <Loader2 className="h-5 w-5 animate-spin" />
               </span>
             ) : (
               <button
                 type="button"
                 onClick={() => setWanted(true)}
-                aria-label={`Play video${length ? `, ${length}` : ""}, ${formatBytes(attachment.size)}`}
+                aria-label={length ? t("video.playVideoLength", { length, size: formatBytes(attachment.size) }) : t("video.playVideo", { size: formatBytes(attachment.size) })}
                 data-testid="video-play"
                 className="grid h-12 w-12 place-items-center rounded-full bg-black/60 text-white outline-none transition-transform hover:scale-105 focus-visible:ring-2 focus-visible:ring-white"
               >
@@ -121,7 +122,7 @@ export function VideoAttachment({ attachment }: { attachment: AttachmentRef }) {
           {!(url && broken) && (
             <div className="pointer-events-none absolute inset-x-1.5 bottom-1.5 flex items-center justify-between" aria-hidden>
               <span className={badge} data-testid="video-length">
-                {length ?? "Video"}
+                {length ?? t("common.video")}
               </span>
               <span className={badge} data-testid="video-size">
                 {formatBytes(attachment.size)}

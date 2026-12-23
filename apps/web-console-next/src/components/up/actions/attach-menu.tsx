@@ -8,6 +8,7 @@
  * Without a conversation (a composer that only attaches files) it is the
  * plain button it was.
  */
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import { BarChart3, MapPin, Paperclip, File as FileIcon, UserRound } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -30,7 +31,7 @@ export function AttachMenu({
   const [open, setOpen] = React.useState<"poll" | "location" | "contact" | null>(null);
   if (!conversationId) {
     return (
-      <button type="button" aria-label="Attach a photo or file" disabled={disabled} data-testid="attach-button" onClick={onPickFile} className={BUTTON}>
+      <button type="button" aria-label={t("attachMenu.attachAPhotoOrFile")} disabled={disabled} data-testid="attach-button" onClick={onPickFile} className={BUTTON}>
         <Paperclip className="h-5 w-5" />
       </button>
     );
@@ -39,22 +40,22 @@ export function AttachMenu({
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <button type="button" aria-label="Attach" disabled={disabled} data-testid="attach-button" className={BUTTON}>
+          <button type="button" aria-label={t("attachMenu.attach")} disabled={disabled} data-testid="attach-button" className={BUTTON}>
             <Paperclip className="h-5 w-5" />
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" side="top" className="min-w-[190px]" data-testid="attach-menu">
           <DropdownMenuItem data-testid="attach-file" onSelect={onPickFile}>
-            <FileIcon className="h-4 w-4 opacity-70" /> Photo or file
+            <FileIcon className="h-4 w-4 opacity-70" /> {t("attachMenu.photoOrFile")}
           </DropdownMenuItem>
           <DropdownMenuItem data-testid="attach-poll" onSelect={() => setOpen("poll")}>
-            <BarChart3 className="h-4 w-4 opacity-70" /> Poll
+            <BarChart3 className="h-4 w-4 opacity-70" /> {t("attachMenu.poll")}
           </DropdownMenuItem>
           <DropdownMenuItem data-testid="attach-location" onSelect={() => setOpen("location")}>
-            <MapPin className="h-4 w-4 opacity-70" /> Location
+            <MapPin className="h-4 w-4 opacity-70" /> {t("attachMenu.location")}
           </DropdownMenuItem>
           <DropdownMenuItem data-testid="attach-contact" onSelect={() => setOpen("contact")}>
-            <UserRound className="h-4 w-4 opacity-70" /> Contact
+            <UserRound className="h-4 w-4 opacity-70" /> {t("attachMenu.contact")}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>

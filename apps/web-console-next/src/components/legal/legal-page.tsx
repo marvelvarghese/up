@@ -1,3 +1,4 @@
+import { t } from "@/lib/i18n";
 import Link from "next/link";
 import { UpMark } from "@/components/up/up-mark";
 import { LEGAL } from "@/lib/legal";
@@ -37,8 +38,8 @@ export function LegalFooter() {
   return (
     <footer className="border-t py-6 text-center text-xs text-muted-foreground">
       © {new Date(LEGAL.effective).getUTCFullYear()} {LEGAL.company} ·{" "}
-      <Link href="/privacy" className="hover:text-foreground">Privacy</Link> ·{" "}
-      <Link href="/terms" className="hover:text-foreground">Terms</Link>
+      <Link href="/privacy" className="hover:text-foreground">{t("legalPage.privacy")}</Link> ·{" "}
+      <Link href="/terms" className="hover:text-foreground">{t("legalPage.terms")}</Link>
     </footer>
   );
 }

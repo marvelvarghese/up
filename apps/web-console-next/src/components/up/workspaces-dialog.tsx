@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { Check } from "lucide-react";
@@ -27,8 +28,8 @@ export function WorkspacesDialog({ open, onOpenChange }: { open: boolean; onOpen
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-md" data-testid="workspaces-dialog">
         <DialogHeader>
-          <DialogTitle>Workspaces</DialogTitle>
-          <DialogDescription>Each workspace is its own closed group, with its own keys on this browser.</DialogDescription>
+          <DialogTitle>{t("workspacesDialog.workspaces")}</DialogTitle>
+          <DialogDescription>{t("workspacesDialog.eachWorkspaceIsItsOwnClosed")}</DialogDescription>
         </DialogHeader>
         <ul className="space-y-1">
           {(orgs.data ?? []).map((item) => {
@@ -52,13 +53,13 @@ export function WorkspacesDialog({ open, onOpenChange }: { open: boolean; onOpen
                     {item.name.charAt(0).toUpperCase()}
                   </span>
                   <span className="min-w-0 flex-1 truncate text-sm font-medium">{item.name}</span>
-                  {current && <Check className="h-4 w-4 text-up-accent" aria-label="Current workspace" />}
+                  {current && <Check className="h-4 w-4 text-up-accent" aria-label={t("workspacesDialog.currentWorkspace")} />}
                 </button>
               </li>
             );
           })}
         </ul>
-        <PendingInvitations heading="Invitations" onJoined={() => onOpenChange(false)} />
+        <PendingInvitations heading={t("workspacesDialog.invitations")} onJoined={() => onOpenChange(false)} />
       </DialogContent>
     </Dialog>
   );

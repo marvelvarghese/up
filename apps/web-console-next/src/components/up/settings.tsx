@@ -1,5 +1,8 @@
 "use client";
 
+import type { MessageKey } from "@/lib/i18n";
+import { rich } from "@/lib/i18n/rich";
+import { locale, t } from "@/lib/i18n";
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -110,7 +113,7 @@ export const SETTINGS_GROUPS: readonly (readonly SettingsSection[])[] = [
 ];
 
 /** Each group's heading, in the same order (UP-24). */
-export const SETTINGS_GROUP_TITLES = ["Account", "Chats and people", "App"] as const;
+export const SETTINGS_GROUP_TITLES: readonly MessageKey[] = ["settings.account", "settings.chatsAndPeople", "settings.app"];
 
 /**
  * Apple's settings put each row's icon on a small coloured tile (UP-24). The
@@ -141,7 +144,7 @@ export function SettingsMenuPane({ active }: { active: SettingsSection | null })
       <header className="flex shrink-0 items-center gap-2 px-2 pb-2 pt-safe wide:h-14 wide:pb-0">
         <Link
           href={workspacePath(org.slug)}
-          aria-label="Back to chats"
+          aria-label={t("settings.backToChats")}
           data-testid="settings-back"
           className="hidden h-10 w-10 place-items-center rounded-full text-muted-foreground outline-none wide:grid hover:bg-up-row hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
         >
@@ -161,7 +164,7 @@ export function SettingsMenuPane({ active }: { active: SettingsSection | null })
             ios ? "text-[34px] leading-[41px]" : "text-[22px] font-semibold leading-7 tracking-normal",
           )}
         >
-          Settings
+          {t("common.settings")}
         </h1>
         <Link
           href={settingsPath(org.slug, "profile")}
@@ -175,7 +178,7 @@ export function SettingsMenuPane({ active }: { active: SettingsSection | null })
           </span>
           {ios && <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground/60 wide:hidden" aria-hidden />}
         </Link>
-        <nav aria-label="Settings sections">
+        <nav aria-label={t("settings.settingsSections")}>
           {SETTINGS_GROUPS.map((group, groupIndex) => (
             <section key={group.join()} aria-labelledby={`settings-group-${groupIndex}`}>
               <h2
@@ -187,7 +190,7 @@ export function SettingsMenuPane({ active }: { active: SettingsSection | null })
                     : "pt-4 text-[14px] font-semibold text-up-accent",
                 )}
               >
-                {SETTINGS_GROUP_TITLES[groupIndex]}
+                {t(SETTINGS_GROUP_TITLES[groupIndex]!)}
               </h2>
               <ul>
                 {group.map((id, index) => {
@@ -254,15 +257,15 @@ export function SettingsDetail({ section, backHref }: { section: SettingsSection
           {section === "notifications" && <NotificationsSection />}
           {section === "privacy" && (
             <>
-              <Panel title="App lock" testid="app-lock-panel">
+              <Panel title={t("settings.appLock")} testid="app-lock-panel">
                 <AppLockSettings />
               </Panel>
               {hasScreenSecurity() && (
-                <Panel title="Screen security" testid="screen-security-panel">
+                <Panel title={t("settings.screenSecurity")} testid="screen-security-panel">
                   <ScreenSecuritySettings />
                 </Panel>
               )}
-              <Panel title="Blocked people" testid="blocked-panel">
+              <Panel title={t("settings.blockedPeople")} testid="blocked-panel">
                 <BlockedPeopleList />
               </Panel>
               <LinkPreviewsPanel />
@@ -281,16 +284,16 @@ export function SettingsDetail({ section, backHref }: { section: SettingsSection
           )}
           {section === "backup" && (
             <>
-              <Panel title="Back up your chats">
+              <Panel title={t("settings.backUpYourChats")}>
                 <BackupPanel />
               </Panel>
-              <Panel title="Restore from a backup">
+              <Panel title={t("settings.restoreFromABackup")}>
                 <RestorePanel />
               </Panel>
-              <Panel title="Move chats to a new device">
+              <Panel title={t("settings.moveChatsToANewDevice")}>
                 <ReceiveTransferPanel />
               </Panel>
-              <Panel title="Send to my new device">
+              <Panel title={t("settings.sendToMyNewDevice")}>
                 <SendTransferPanel />
               </Panel>
             </>
@@ -372,11 +375,11 @@ function ProfileSection() {
     const result = await wrap(() => client.auth.updateProfile(patch));
     setSaving(false);
     if (!result.ok) {
-      toast({ kind: "error", title: "Couldn't save your name", description: result.error.message });
+      toast({ kind: "error", title: t("settings.couldntSaveYourName"), description: result.error.message });
       return;
     }
     await refreshProfile();
-    toast({ kind: "success", title: "Name saved" });
+    toast({ kind: "success", title: t("settings.nameSaved") });
   };
 
   const saveAbout = async (value: string) => {
@@ -387,11 +390,11 @@ function ProfileSection() {
     const result = await wrap(() => client.auth.updateProfile({ about: checked.value }));
     setSavingAbout(false);
     if (!result.ok) {
-      toast({ kind: "error", title: "Couldn't save your about", description: result.error.message });
+      toast({ kind: "error", title: t("settings.couldntSaveYourAbout"), description: result.error.message });
       return;
     }
     await refreshProfile();
-    toast({ kind: "success", title: "About saved" });
+    toast({ kind: "success", title: t("settings.aboutSaved") });
   };
 
   const upload = async (photo: Encoded) => {
@@ -399,7 +402,7 @@ function ProfileSection() {
     if (!result.ok) throw new Error(result.error.message);
     setCropping(null);
     await refreshProfile();
-    toast({ kind: "success", title: "Profile photo updated" });
+    toast({ kind: "success", title: t("settings.profilePhotoUpdated") });
   };
 
   const remove = async () => {
@@ -407,7 +410,7 @@ function ProfileSection() {
     const result = await wrap(() => client.auth.deleteProfilePhoto());
     setRemoving(false);
     if (!result.ok) {
-      toast({ kind: "error", title: "Couldn't remove your photo", description: result.error.message });
+      toast({ kind: "error", title: t("settings.couldntRemoveYourPhoto"), description: result.error.message });
       return;
     }
     await refreshProfile();
@@ -423,7 +426,7 @@ function ProfileSection() {
             <button
               type="button"
               className="rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              aria-label={user.photo ? "View your photo" : "Add a profile photo"}
+              aria-label={user.photo ? t("settings.viewYourPhoto") : t("settings.addAProfilePhoto")}
               data-testid="profile-photo"
               onClick={() => (user.photo ? setViewing(true) : picker.pick())}
             >
@@ -431,7 +434,7 @@ function ProfileSection() {
             </button>
             <button
               type="button"
-              aria-label={user.photo ? "Change your photo" : "Add a profile photo"}
+              aria-label={user.photo ? t("settings.changeYourPhoto") : t("settings.addAProfilePhoto")}
               data-testid="profile-photo-edit"
               onClick={picker.pick}
               className="absolute bottom-1 right-1 grid h-10 w-10 place-items-center rounded-full border-2 border-card bg-up-accent text-up-accent-foreground shadow outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -448,37 +451,36 @@ function ProfileSection() {
               disabled={removing}
               data-testid="profile-photo-remove"
             >
-              {removing ? "Removing…" : "Remove photo"}
+              {removing ? t("settings.removing") : t("settings.removePhoto")}
             </button>
           )}
           <p className="max-w-sm text-center text-xs leading-relaxed text-muted-foreground">
-            Your name, photo and about are what people in your workspaces see. The server keeps them, like your email
-            address; your messages and Status updates it cannot read.
+            {t("settings.yourNamePhotoAndAboutAre")}
           </p>
         </div>
         <form onSubmit={(event) => void save(event)} className="space-y-4">
           <div className="space-y-1.5">
-            <Label htmlFor="profile-name">Name</Label>
+            <Label htmlFor="profile-name">{t("settings.name")}</Label>
             <Input
               id="profile-name"
               value={name}
               maxLength={DISPLAY_NAME_MAX + 20}
               onChange={(event) => setName(event.target.value)}
-              placeholder="Your name"
+              placeholder={t("settings.yourName")}
               data-testid="profile-name"
             />
             {!validation.ok && <p className="text-xs text-destructive">{validation.message}</p>}
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="profile-email">Email</Label>
+            <Label htmlFor="profile-email">{t("settings.email")}</Label>
             <Input id="profile-email" value={user.email} readOnly disabled data-testid="profile-email" />
           </div>
           <Button type="submit" loading={saving} disabled={!patch || !validation.ok}>
-            Save
+            {t("common.save")}
           </Button>
         </form>
       </Panel>
-      <Panel title="About">
+      <Panel title={t("settings.about")}>
         <form
           className="space-y-2"
           onSubmit={(event) => {
@@ -491,21 +493,21 @@ function ProfileSection() {
               value={about}
               onChange={(event) => setAbout(event.target.value)}
               maxLength={ABOUT_MAX + 10}
-              placeholder="Say something about yourself"
-              aria-label="About"
+              placeholder={t("settings.saySomethingAboutYourself")}
+              aria-label={t("settings.about")}
               data-testid="profile-about"
             />
             <Button type="submit" loading={savingAbout} disabled={!aboutChanged} data-testid="profile-about-save">
-              Save
+              {t("common.save")}
             </Button>
           </div>
           <div className="flex justify-between text-[11px] text-muted-foreground">
-            <span>{!aboutCheck.ok ? <span className="text-destructive">{aboutCheck.message}</span> : "One line, shown under your name."}</span>
+            <span>{!aboutCheck.ok ? <span className="text-destructive">{aboutCheck.message}</span> : t("settings.oneLineShownUnderYourName")}</span>
             <span className="tabular-nums">{ABOUT_MAX - [...about.trim()].length}</span>
           </div>
         </form>
         <div className="mt-3 flex flex-wrap gap-1.5" data-testid="about-presets">
-          {ABOUT_PRESETS.map((preset) => (
+          {ABOUT_PRESETS.map((key) => t(key)).map((preset) => (
             <button
               key={preset}
               type="button"
@@ -523,10 +525,9 @@ function ProfileSection() {
       <PhotoCropDialog file={cropping} onCancel={() => setCropping(null)} onDone={upload} />
       <PhotoViewer open={viewing} onClose={() => setViewing(false)} person={self} title={personName(self)} />
       <PhoneNumbersPanel phones={user.phones} onChanged={() => void refreshProfile()} />
-      <Panel title="Session">
+      <Panel title={t("settings.session")}>
         <p className="mb-3 text-xs leading-relaxed text-muted-foreground">
-          Signing out ends this session. Your keys stay in this browser, so signing in again here carries on where you
-          left off. To remove the keys as well, sign this device out under Devices.
+          {t("settings.signingOutEndsThisSessionYour")}
         </p>
         <Button
           variant="outline"
@@ -535,7 +536,7 @@ function ProfileSection() {
             router.replace("/login");
           }}
         >
-          <LogOut /> Sign out
+          <LogOut /> {t("common.signOut")}
         </Button>
       </Panel>
       <DeleteAccountPanel email={user.email ?? ""} />
@@ -551,7 +552,7 @@ function PhoneNumbersPanel({ phones, onChanged }: { phones: string[] | undefined
   const [adding, setAdding] = React.useState(false);
   if (phones === undefined) return null;
   return (
-    <Panel title="Phone number" testid="phone-numbers">
+    <Panel title={t("settings.phoneNumber")} testid="phone-numbers">
       {phones.length > 0 ? (
         <ul className="mb-3 space-y-1 text-sm" data-testid="phone-numbers-list">
           {phones.map((phone) => (
@@ -562,16 +563,16 @@ function PhoneNumbersPanel({ phones, onChanged }: { phones: string[] | undefined
         </ul>
       ) : (
         <p className="mb-3 text-xs leading-relaxed text-muted-foreground">
-          Add your mobile number to sign in with a texted code.
+          {t("settings.addYourMobileNumberToSign")}
         </p>
       )}
       <Button variant="outline" onClick={() => setAdding(true)} data-testid="phone-add-open">
-        {phones.length > 0 ? "Add another number" : "Add your number"}
+        {phones.length > 0 ? t("settings.addAnotherNumber") : t("settings.addYourNumber")}
       </Button>
       <Dialog open={adding} onOpenChange={setAdding}>
         <DialogContent className="flex max-h-[90dvh] flex-col">
           <DialogHeader>
-            <DialogTitle className="sr-only">Add a phone number</DialogTitle>
+            <DialogTitle className="sr-only">{t("settings.addAPhoneNumber")}</DialogTitle>
           </DialogHeader>
           <AddNumberFlow
             onAdded={() => {
@@ -579,7 +580,7 @@ function PhoneNumbersPanel({ phones, onChanged }: { phones: string[] | undefined
               onChanged();
             }}
             onCancel={() => setAdding(false)}
-            cancelLabel="Cancel"
+            cancelLabel={t("common.cancel")}
           />
         </DialogContent>
       </Dialog>
@@ -622,10 +623,12 @@ function DeleteAccountPanel({ email }: { email: string }) {
       const workspaces = (result.error.details?.["workspaces"] as Array<{ name?: string; slug?: string }> | undefined) ?? [];
       setProblem(
         result.error.reason === "last_owner"
-          ? `You are the last owner of ${workspaces.map((w) => w.name ?? w.slug).join(", ") || "a workspace"}, which still has other members. Make someone else an owner there first (Workspace → Members), then try again.`
+          ? workspaces.length > 0
+            ? t("settings.lastOwner", { workspaces: workspaces.map((w) => w.name ?? w.slug).join(", ") })
+            : t("settings.lastOwnerOfSome")
           : result.error.code === "confirmation_mismatch"
-            ? "That is not your account's email address."
-            : "Your account could not be deleted just now. Nothing more was deleted; try again.",
+            ? t("settings.thatIsNotYourAccountsEmail")
+            : t("settings.yourAccountCouldNotBeDeleted"),
       );
       return;
     }
@@ -639,22 +642,19 @@ function DeleteAccountPanel({ email }: { email: string }) {
   };
 
   return (
-    <Panel title="Delete account" testid="delete-account">
+    <Panel title={t("settings.deleteAccount")} testid="delete-account">
       <p className="mb-3 text-xs leading-relaxed text-muted-foreground">
-        Deletes your account and everything Up's server holds about you: your devices and their keys, messages waiting
-        for you, your photo and about, your Status, and your place in every workspace and chat. Messages you already
-        sent stay on the devices of the people you sent them to. This cannot be undone.
+        {t("settings.deletesYourAccountAndEverythingUps")}
       </p>
       <Button variant="outline" className="text-destructive" onClick={() => setOpen(true)} data-testid="delete-account-open">
-        <Trash2 /> Delete account…
+        <Trash2 /> {t("settings.deleteAccount2")}
       </Button>
       <Dialog open={open} onOpenChange={(next) => (busy ? undefined : (setOpen(next), setTyped(""), setProblem(null)))}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Delete your account?</DialogTitle>
+            <DialogTitle>{t("settings.deleteYourAccount")}</DialogTitle>
             <DialogDescription>
-              Everything Up's server holds about you is deleted, and this browser's keys with it. Type{" "}
-              <span className="font-medium text-foreground">{phoneAccount ? "DELETE" : email}</span> to confirm.
+              {rich("settings.typeToConfirm", { b: (words) => <span className="font-medium text-foreground">{words}</span> }, { word: phoneAccount ? "DELETE" : email })}
             </DialogDescription>
           </DialogHeader>
           <Input
@@ -663,7 +663,7 @@ function DeleteAccountPanel({ email }: { email: string }) {
             autoComplete="off"
             value={typed}
             onChange={(e) => setTyped(e.target.value)}
-            aria-label={phoneAccount ? "Type DELETE" : "Your email address"}
+            aria-label={phoneAccount ? t("settings.typeDelete") : t("settings.yourEmailAddress")}
             data-testid="delete-account-email"
           />
           {problem && (
@@ -673,10 +673,10 @@ function DeleteAccountPanel({ email }: { email: string }) {
           )}
           <DialogFooter>
             <Button variant="outline" onClick={() => setOpen(false)} disabled={busy}>
-              Cancel
+              {t("common.cancel")}
             </Button>
             <Button variant="destructive" onClick={() => void remove()} disabled={!matches || busy} data-testid="delete-account-confirm">
-              {busy ? "Deleting…" : "Delete account"}
+              {busy ? t("settings.deleting") : t("settings.deleteAccount")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -692,7 +692,7 @@ function DeleteAccountPanel({ email }: { email: string }) {
 function formatWhen(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "unknown";
-  return date.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+  return date.toLocaleDateString(locale(), { day: "numeric", month: "short", year: "numeric" });
 }
 
 function DevicesSection() {
@@ -720,12 +720,12 @@ function DevicesSection() {
     event.preventDefault();
     const code = parseLinkCodeInput(linkInput);
     if (!code) {
-      setLinkError("Enter the 8-character code shown on the new browser.");
+      setLinkError(t("settings.enterThe8CharacterCodeShown"));
       return;
     }
     const store = session?.store;
     if (!store) {
-      setLinkError("This browser's keys are not ready yet.");
+      setLinkError(t("settings.thisBrowsersKeysAreNotReady"));
       return;
     }
     setApproving(true);
@@ -733,7 +733,7 @@ function DevicesSection() {
     try {
       const { link } = await client.messaging.getDeviceLink(org.id, code);
       if (link.status !== "pending") {
-        setLinkError("That code has already been used.");
+        setLinkError(t("settings.thatCodeHasAlreadyBeenUsed"));
         return;
       }
       const identityKeyPair = await store.exportIdentityKeyPair();
@@ -745,13 +745,13 @@ function DevicesSection() {
         code: link.code,
       });
       await client.messaging.approveDeviceLink(org.id, link.code, wrapped);
-      toast({ kind: "success", title: `Approved ${link.deviceName}` });
+      toast({ kind: "success", title: t("settings.approved", { deviceName: link.deviceName }) });
       setLinkOpen(false);
       setLinkInput("");
       // Refresh device list shortly after the linked browser finishes registering.
       setTimeout(() => devices.reload(), 2000);
     } catch (cause) {
-      setLinkError(cause instanceof Error ? cause.message : "Could not approve that linking code.");
+      setLinkError(cause instanceof Error ? cause.message : t("settings.couldNotApproveThatLinkingCode"));
     } finally {
       setApproving(false);
     }
@@ -760,10 +760,10 @@ function DevicesSection() {
   const revoke = async (device: PublicDevice) => {
     const result = await wrap(() => client.messaging.revokeDevice(org.id, device.id));
     if (!result.ok) {
-      toast({ kind: "error", title: "Couldn't sign that device out", description: result.error.message });
+      toast({ kind: "error", title: t("settings.couldntSignThatDeviceOut"), description: result.error.message });
       return;
     }
-    toast({ kind: "success", title: `${device.name} signed out` });
+    toast({ kind: "success", title: t("settings.signedOut", { name: device.name }) });
     devices.reload();
   };
 
@@ -774,7 +774,7 @@ function DevicesSection() {
     } catch (error) {
       toast({
         kind: "error",
-        title: "Couldn't sign this device out",
+        title: t("settings.couldntSignThisDeviceOut"),
         description: error instanceof Error ? error.message : undefined,
       });
     }
@@ -786,12 +786,12 @@ function DevicesSection() {
         <Panel testid="devices-notice">
           <OnlyCopyWarning className="text-sm leading-relaxed" />
           <p className="mt-2 text-xs text-muted-foreground">
-            Link a second browser below so your keys live in more than one place.
+            {t("settings.linkASecondBrowserBelowSo")}
           </p>
         </Panel>
       )}
       <Panel
-        title="Linked devices"
+        title={t("settings.linkedDevices")}
         action={
           <Button
             size="sm"
@@ -802,7 +802,7 @@ function DevicesSection() {
               setLinkOpen(true);
             }}
           >
-            <Link2 className="h-4 w-4" /> Link a device
+            <Link2 className="h-4 w-4" /> {t("settings.linkADevice")}
           </Button>
         }
         testid="device-list"
@@ -815,11 +815,11 @@ function DevicesSection() {
           <div className="text-sm text-muted-foreground">
             <p>{devices.error.message}</p>
             <Button size="sm" variant="outline" className="mt-3" onClick={devices.reload}>
-              Try again
+              {t("common.tryAgain")}
             </Button>
           </div>
         ) : rows.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No devices.</p>
+          <p className="text-sm text-muted-foreground">{t("settings.noDevices")}</p>
         ) : (
           <ul className="divide-y">
             {rows.map((device) => {
@@ -839,21 +839,21 @@ function DevicesSection() {
                       <span className="truncate text-sm font-medium">{device.name}</span>
                       {current && (
                         <span className="shrink-0 rounded-full bg-up-accent-soft px-2 py-0.5 text-[10px] font-semibold text-up-accent">
-                          This device
+                          {t("settings.thisDevice")}
                         </span>
                       )}
                     </span>
                     <span className="block truncate text-xs text-muted-foreground">
-                      Registered {formatWhen(device.createdAt)} · last active {formatWhen(device.lastSeenAt)}
+                      {t("settings.registeredLastActive", { when: formatWhen(device.createdAt), when2: formatWhen(device.lastSeenAt) })}
                     </span>
                   </span>
                   {current ? (
                     <Button size="sm" variant="outline" data-testid="sign-out-this-device" onClick={() => setLeaving(true)}>
-                      Sign out
+                      {t("common.signOut")}
                     </Button>
                   ) : (
                     <Button size="sm" variant="outline" data-testid="revoke-device" onClick={() => setRevoking(device)}>
-                      Sign out
+                      {t("common.signOut")}
                     </Button>
                   )}
                 </li>
@@ -866,35 +866,35 @@ function DevicesSection() {
       <ConfirmDialog
         open={revoking !== null}
         onOpenChange={(open) => !open && setRevoking(null)}
-        title="Sign this device out?"
-        description="It stops receiving your messages at once. What it already holds stays on it until its data is cleared."
+        title={t("settings.signThisDeviceOut")}
+        description={t("settings.itStopsReceivingYourMessagesAt")}
         resourceName={revoking?.name}
-        confirmLabel="Sign out device"
+        confirmLabel={t("settings.signOutDevice")}
         onConfirm={() => (revoking ? revoke(revoking) : undefined)}
       />
       <ConfirmDialog
         open={leaving}
         onOpenChange={setLeaving}
-        title="Sign out and delete this browser's keys?"
+        title={t("settings.signOutAndDeleteThisBrowsers")}
         description={
           onlyDevice
-            ? "This browser stops being your device and its keys and messages are deleted. It is your only device, so there is no other copy: they cannot be restored."
-            : "This browser stops being your device and its keys and messages are deleted from it. This cannot be undone."
+            ? t("settings.thisBrowserStopsBeingYourDevice")
+            : t("settings.thisBrowserStopsBeingYourDevice2")
         }
-        confirmLabel="Sign out and delete"
+        confirmLabel={t("settings.signOutAndDelete")}
         onConfirm={signOutHere}
       />
       <Dialog open={linkOpen} onOpenChange={(open) => !approving && setLinkOpen(open)}>
         <DialogContent className="max-w-sm" data-testid="link-device-dialog">
           <DialogHeader>
-            <DialogTitle>Link a device</DialogTitle>
+            <DialogTitle>{t("settings.linkADevice")}</DialogTitle>
             <DialogDescription>
-              Sign in on the new browser, click “Link this browser”, and enter the 8-character code shown there.
+              {t("settings.signInOnTheNewBrowser")}
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={(event) => void approveLink(event)} className="space-y-3">
             <div className="space-y-1.5">
-              <Label htmlFor="link-code-input">Linking code</Label>
+              <Label htmlFor="link-code-input">{t("settings.linkingCode")}</Label>
               <Input
                 id="link-code-input"
                 value={linkInput}
@@ -913,10 +913,10 @@ function DevicesSection() {
             </div>
             <DialogFooter>
               <Button type="button" variant="outline" disabled={approving} onClick={() => setLinkOpen(false)}>
-                Cancel
+                {t("common.cancel")}
               </Button>
               <Button type="submit" loading={approving} disabled={!linkInput.trim()} data-testid="approve-link-submit">
-                Approve
+                {t("settings.approve")}
               </Button>
             </DialogFooter>
           </form>
@@ -952,7 +952,7 @@ function WorkspaceSection() {
 
   const revokeInvitation = async (id: string) => {
     const result = await wrap(() => client.memberships.revokeInvitation(org.id, id));
-    if (!result.ok) toast({ kind: "error", title: "Couldn't cancel the invitation", description: result.error.message });
+    if (!result.ok) toast({ kind: "error", title: t("settings.couldntCancelTheInvitation"), description: result.error.message });
     invitations.reload();
   };
 
@@ -967,17 +967,17 @@ function WorkspaceSection() {
     if (!result.ok) {
       toast({
         kind: "error",
-        title: "Couldn't leave the workspace",
+        title: t("settings.couldntLeaveTheWorkspace"),
         description:
           result.error.code === "not_found"
-            ? "This workspace's server does not let members remove themselves yet. Ask an owner to remove you."
+            ? t("settings.thisWorkspacesServerDoesNotLet")
             : result.error.message,
       });
       return;
     }
     clearLastOrgSlug();
     await qc.invalidateQueries({ queryKey: qk.orgs() });
-    toast({ kind: "success", title: `You left ${org.name}` });
+    toast({ kind: "success", title: t("settings.youLeft", { name: org.name }) });
     router.replace("/");
   };
 
@@ -993,19 +993,19 @@ function WorkspaceSection() {
               {org.name}
             </div>
             <div className="text-xs text-muted-foreground">
-              {me ? `Your role: ${roleLabel(me.role)}` : "A closed group: only invited people can join"}
+              {me ? t("settings.yourRole", { role: roleLabel(me.role) }) : t("settings.aClosedGroupOnlyInvitedPeople")}
             </div>
           </div>
         </div>
       </Panel>
 
-      <Panel title="People" testid="workspace-people">
+      <Panel title={t("settings.people")} testid="workspace-people">
         {people.loading ? (
           <Skeleton className="h-12 w-full" />
         ) : people.error ? (
           <p className="text-sm text-muted-foreground">
             {people.error.code === "not_found" || people.error.code === "forbidden"
-              ? "This workspace's server only lists its people to owners and admins for now."
+              ? t("settings.thisWorkspacesServerOnlyListsIts")
               : people.error.message}
           </p>
         ) : (
@@ -1016,7 +1016,7 @@ function WorkspaceSection() {
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-medium">
                     {personName(person)}
-                    {person.userId === user.id && <span className="font-normal text-muted-foreground"> (you)</span>}
+                    {person.userId === user.id && <span className="font-normal text-muted-foreground"> {t("settings.you")}</span>}
                   </span>
                   {person.email && <span className="block truncate text-xs text-muted-foreground">{person.email}</span>}
                 </span>
@@ -1026,21 +1026,21 @@ function WorkspaceSection() {
           </ul>
         )}
         <Button size="sm" className="mt-4" data-testid="workspace-invite" onClick={() => setInviteOpen(true)}>
-          <UserPlus /> Invite people
+          <UserPlus /> {t("settings.invitePeople")}
         </Button>
       </Panel>
 
       {admin && pending.length > 0 && (
-        <Panel title="Invited, not joined yet" testid="workspace-invitations">
+        <Panel title={t("settings.invitedNotJoinedYet")} testid="workspace-invitations">
           <ul className="divide-y">
             {pending.map((invitation) => (
               <li key={invitation.id} className="flex items-center gap-3 py-2.5 first:pt-0 last:pb-0">
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm">{phoneOfInvitationAddress(invitation.email) ?? invitation.email}</span>
-                  <span className="block text-xs text-muted-foreground">Expires {formatWhen(invitation.expiresAt)}</span>
+                  <span className="block text-xs text-muted-foreground">{t("settings.expires", { when: formatWhen(invitation.expiresAt) })}</span>
                 </span>
                 <Button size="sm" variant="ghost" onClick={() => void revokeInvitation(invitation.id)}>
-                  Cancel
+                  {t("common.cancel")}
                 </Button>
               </li>
             ))}
@@ -1050,12 +1050,12 @@ function WorkspaceSection() {
 
       <ReportsQueue />
 
-      <Panel title="Leave">
+      <Panel title={t("settings.leave")}>
         <p className="mb-3 text-xs leading-relaxed text-muted-foreground">
-          Leaving removes you from {org.name}. You stop receiving its messages and need a new invitation to come back.
+          {t("settings.leavingRemovesYouFromYouStop", { name: org.name })}
         </p>
         <Button variant="outline" data-testid="leave-workspace" onClick={() => setConfirmLeave(true)}>
-          Leave workspace
+          {t("settings.leaveWorkspace")}
         </Button>
       </Panel>
 
@@ -1063,9 +1063,9 @@ function WorkspaceSection() {
       <ConfirmDialog
         open={confirmLeave}
         onOpenChange={setConfirmLeave}
-        title={`Leave ${org.name}?`}
-        description="You lose access to this workspace and its people. Someone has to invite you again for you to return."
-        confirmLabel="Leave workspace"
+        title={t("settings.leave2", { name: org.name })}
+        description={t("settings.youLoseAccessToThisWorkspace")}
+        confirmLabel={t("settings.leaveWorkspace")}
         onConfirm={leave}
       />
     </>
@@ -1077,9 +1077,9 @@ function WorkspaceSection() {
 // ---------------------------------------------------------------------------
 
 const THEMES = [
-  { id: "light", label: "Light", icon: Sun },
-  { id: "dark", label: "Dark", icon: Moon },
-  { id: "system", label: "System", icon: Monitor },
+  { id: "light", get label() { return t("settings.light"); }, icon: Sun },
+  { id: "dark", get label() { return t("settings.dark"); }, icon: Moon },
+  { id: "system", get label() { return t("settings.system"); }, icon: Monitor },
 ] as const;
 
 function AppearanceSection() {
@@ -1088,8 +1088,8 @@ function AppearanceSection() {
   const [mounted, setMounted] = React.useState(false);
   React.useEffect(() => setMounted(true), []);
   return (
-    <Panel title="Theme">
-      <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Theme">
+    <Panel title={t("settings.theme")}>
+      <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label={t("settings.theme")}>
         {THEMES.map((option) => {
           const selected = mounted && theme === option.id;
           return (
@@ -1111,7 +1111,7 @@ function AppearanceSection() {
           );
         })}
       </div>
-      <p className="mt-3 text-xs text-muted-foreground">System follows this device&apos;s own light or dark setting.</p>
+      <p className="mt-3 text-xs text-muted-foreground">{t("settings.systemFollowsThisDevicesOwnLight")}</p>
     </Panel>
   );
 }
@@ -1127,13 +1127,13 @@ function BuildIntegrity({ commit }: { commit: string | null }) {
     setState("checking");
     checkRunningBuild(loadedAssets()).then(
       (check) => setState({ check }),
-      (error: unknown) => setState({ error: error instanceof Error ? error.message : "The check failed." }),
+      (error: unknown) => setState({ error: error instanceof Error ? error.message : t("settings.theCheckFailed") }),
     );
   };
   if (state === null || state === "checking") {
     return (
       <button type="button" onClick={run} disabled={state === "checking"} data-testid="build-check" className="text-up-accent underline-offset-4 hover:underline disabled:opacity-60">
-        {state === "checking" ? "Checking…" : "Check this build"}
+        {state === "checking" ? t("settings.checking") : t("settings.checkThisBuild")}
       </button>
     );
   }
@@ -1151,16 +1151,15 @@ function BuildIntegrity({ commit }: { commit: string | null }) {
     <div className="space-y-1" data-testid="build-check-result" data-ok={ok ? "true" : "false"}>
       <p className={ok ? "text-foreground" : "text-destructive"}>
         {ok
-          ? `${matched.length} files this page loaded match the published hashes.`
+          ? t("settings.filesThisPageLoadedMatchThe", { count: matched.length })
           : mismatched.length > 0
-            ? `${mismatched.length} files this page loaded do not match the published hashes.`
+            ? t("settings.filesThisPageLoadedDoNot", { count: mismatched.length })
             : !commitAgrees
-              ? "The published hashes are for a different commit."
-              : "This page loaded no files the list names."}
+              ? t("settings.thePublishedHashesAreForA")
+              : t("settings.thisPageLoadedNoFilesThe")}
       </p>
       <p className="break-all text-xs text-muted-foreground">
-        Digest <code className="font-mono" data-testid="build-digest">sha256:{manifest.digest}</code>. Compare it with the deploy run for this
-        commit on GitHub, or rebuild the commit.
+        {rich("settings.digest", { code: (words) => <code className="font-mono" data-testid="build-digest">{words}</code> }, { digest: `sha256:${manifest.digest}` })}
       </p>
     </div>
   );
@@ -1204,16 +1203,14 @@ function WipePanel() {
   const [armed, setArmed] = React.useState(false);
   const [wiping, setWiping] = React.useState(false);
   return (
-    <Panel title="Wipe this device">
+    <Panel title={t("settings.wipeThisDevice")}>
       <p className="text-sm text-muted-foreground">
-        Deletes your keys, every message, and the offline mesh's keys and pack from this device, then signs it out. Your
-        account and your other devices are not touched. Messages waiting for this device can no longer be read. In an
-        emergency, tap the Up mark above three times.
+        {t("settings.deletesYourKeysEveryMessageAnd")}
       </p>
       <div className="mt-3 flex gap-2">
         {!armed ? (
           <Button variant="outline" className="text-destructive" data-testid="wipe-arm" onClick={() => setArmed(true)}>
-            Wipe this device…
+            {t("settings.wipeThisDevice2")}
           </Button>
         ) : (
           <>
@@ -1226,10 +1223,10 @@ function WipePanel() {
                 void wipeAndLeave();
               }}
             >
-              {wiping ? "Wiping…" : "Wipe everything now"}
+              {wiping ? t("settings.wiping") : t("settings.wipeEverythingNow")}
             </Button>
             <Button variant="ghost" onClick={() => setArmed(false)} disabled={wiping}>
-              Cancel
+              {t("common.cancel")}
             </Button>
           </>
         )}
@@ -1271,28 +1268,28 @@ function AboutSection() {
             <div className="text-base font-semibold" data-testid="about-product">
               {brandName()}
             </div>
-            <div className="text-xs text-muted-foreground">End-to-end encrypted messaging for closed groups.</div>
+            <div className="text-xs text-muted-foreground">{t("settings.endToEndEncryptedMessagingFor")}</div>
           </div>
         </div>
       </Panel>
 
-      <Panel title="This build">
+      <Panel title={t("settings.thisBuild")}>
         <dl className="space-y-3 text-sm">
-          <Row label="App">
+          <Row label={t("settings.app")}>
             <span data-testid="about-platform">{platformLabel(upPlatform())}</span>
           </Row>
-          <Row label="Build">
+          <Row label={t("settings.build")}>
             {info.shortCommit ? (
               <code className="font-mono text-xs" data-testid="about-build" title={info.commit ?? undefined}>
                 {info.shortCommit}
               </code>
             ) : (
               <span className="text-muted-foreground" data-testid="about-build">
-                Unknown: this build was not told its commit
+                {t("settings.unknownThisBuildWasNotTold")}
               </span>
             )}
           </Row>
-          <Row label="Source">
+          <Row label={t("settings.source")}>
             <a
               href={info.sourceUrl}
               target="_blank"
@@ -1300,13 +1297,13 @@ function AboutSection() {
               data-testid="source-link"
               className="break-all text-up-accent underline-offset-4 hover:underline"
             >
-              {info.commit ? `${SOURCE_REPOSITORY_URL.replace("https://", "")} at ${info.shortCommit}` : SOURCE_REPOSITORY_URL.replace("https://", "")}
+              {info.shortCommit ? t("settings.at", { repository: SOURCE_REPOSITORY_URL.replace("https://", ""), shortCommit: info.shortCommit }) : SOURCE_REPOSITORY_URL.replace("https://", "")}
             </a>
           </Row>
-          <Row label="Integrity">
+          <Row label={t("settings.integrity")}>
             <BuildIntegrity commit={info.commit} />
           </Row>
-          <Row label="Licence">
+          <Row label={t("settings.licence")}>
             <a
               href={info.licenceUrl}
               target="_blank"
@@ -1321,31 +1318,29 @@ function AboutSection() {
         </dl>
       </Panel>
 
-      <Panel title="Encryption">
+      <Panel title={t("settings.encryption")}>
         <dl className="space-y-3 text-sm">
-          <Row label="Protocol">
-            Signal Protocol, by libsignal{" "}
+          <Row label={t("settings.protocol")}>
+            {t("settings.signalProtocol")}{" "}
             <code className="font-mono text-xs" data-testid="about-libsignal">
-              {libsignal ?? (moduleFailed ? "(could not load)" : "…")}
+              {libsignal ?? (moduleFailed ? t("settings.couldNotLoad") : "…")}
             </code>
           </Row>
-          <Row label="Module">
+          <Row label={t("settings.module")}>
             {module?.digest ? (
               <code className="break-all font-mono text-[11px] leading-4" data-testid="about-module-digest">
                 {module.digest}
               </code>
             ) : (
-              <span className="text-muted-foreground">{moduleFailed ? "Could not load" : "…"}</span>
+              <span className="text-muted-foreground">{moduleFailed ? t("settings.couldNotLoad2") : "…"}</span>
             )}
             <span className="mt-1 block text-xs text-muted-foreground">
-              SHA-256 of the WebAssembly module this browser loaded. It is the value in packages/crypto/pkg/SHA256SUMS
-              of the source above, which the repository&apos;s checks rebuild from libsignal.
+              {t("settings.sha256OfTheWebassemblyModule")}
             </span>
           </Row>
         </dl>
         <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
-          {brandName()} uses libsignal, © Signal Messenger, LLC, under the AGPL. {brandName()} is not affiliated with
-          Signal and does not talk to the Signal service.
+          {t("settings.usesLibsignalSignalMessengerLlcUnder", { brand: brandName() })}
         </p>
       </Panel>
       <WipePanel />
@@ -1387,7 +1382,7 @@ function NotificationsSection() {
     messenger?.setReadReceiptsEnabled(next);
     toast({
       kind: "success",
-      title: next ? "Read receipts turned on" : "Read receipts turned off",
+      title: next ? t("settings.readReceiptsTurnedOn") : t("settings.readReceiptsTurnedOff"),
     });
   };
 
@@ -1438,15 +1433,15 @@ function NotificationsSection() {
       if (typeof Notification !== "undefined") setPermission(Notification.permission);
       if (result.ok) {
         setSubscribed(true);
-        toast({ kind: "success", title: "Notifications enabled", description: "You will get a wake-up alert when messages arrive." });
+        toast({ kind: "success", title: t("settings.notificationsEnabled"), description: t("settings.youWillGetAWakeUp") });
       } else if (result.reason === "denied") {
         toast({
           kind: "error",
-          title: "Permission blocked",
-          description: "Allow notifications for this site in your browser settings.",
+          title: t("settings.permissionBlocked"),
+          description: t("settings.allowNotificationsForThisSiteIn"),
         });
       } else {
-        toast({ kind: "error", title: "Could not enable notifications" });
+        toast({ kind: "error", title: t("settings.couldNotEnableNotifications") });
       }
     } finally {
       setBusy(false);
@@ -1459,7 +1454,7 @@ function NotificationsSection() {
     try {
       await unsubscribeDeviceFromPush(client.messaging, org.id, deviceId);
       setSubscribed(false);
-      toast({ kind: "success", title: "Notifications turned off for this browser" });
+      toast({ kind: "success", title: t("settings.notificationsTurnedOffForThisBrowser") });
     } finally {
       setBusy(false);
     }
@@ -1479,32 +1474,31 @@ function NotificationsSection() {
 
   return (
     <>
-      <Panel title="Wake-up notifications" testid="notifications-panel">
+      <Panel title={t("settings.wakeUpNotifications")} testid="notifications-panel">
         <p className="text-sm text-muted-foreground">
-          Notifications only wake {brandName()} when a new message arrives while the tab is closed. No sender, chat name,
-          or message text ever leaves your device.
+          {t("settings.notificationsOnlyWakeWhenANew", { brand: brandName() })}
         </p>
 
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
           <div className="text-sm" data-testid="push-status">
             {checking || pushConfig.loading ? (
-              <span className="text-muted-foreground">Checking notification status…</span>
+              <span className="text-muted-foreground">{t("settings.checkingNotificationStatus")}</span>
             ) : !supported ? (
               <span className="text-muted-foreground">
                 {iosSafari && !standalone
-                  ? "Add this app to your Home Screen first to enable notifications on iOS."
-                  : "This browser does not support Web Push notifications."}
+                  ? t("settings.addThisAppToYourHome")
+                  : t("settings.thisBrowserDoesNotSupportWeb")}
               </span>
             ) : !serverEnabled ? (
               <span className="text-muted-foreground">
-                Push is not configured on this server yet (VAPID keys required).
+                {t("settings.pushIsNotConfiguredOnThis")}
               </span>
             ) : permission === "denied" ? (
-              <span className="text-destructive">Notifications are blocked in your browser settings.</span>
+              <span className="text-destructive">{t("settings.notificationsAreBlockedInYourBrowser")}</span>
             ) : subscribed ? (
-              <span className="font-medium text-foreground">Enabled on this browser</span>
+              <span className="font-medium text-foreground">{t("settings.enabledOnThisBrowser")}</span>
             ) : (
-              <span className="text-muted-foreground">Off on this browser</span>
+              <span className="text-muted-foreground">{t("settings.offOnThisBrowser")}</span>
             )}
           </div>
 
@@ -1517,7 +1511,7 @@ function NotificationsSection() {
                 disabled={busy}
                 data-testid="push-disable-button"
               >
-                {busy ? "Turning off…" : "Turn off"}
+                {busy ? t("settings.turningOff") : t("common.turnOff")}
               </Button>
             ) : (
               <Button
@@ -1527,21 +1521,21 @@ function NotificationsSection() {
                 data-testid="push-enable-button"
               >
                 <Bell className="mr-1.5 h-3.5 w-3.5" />
-                {busy ? "Enabling…" : "Enable notifications"}
+                {busy ? t("settings.enabling") : t("settings.enableNotifications")}
               </Button>
             )
           )}
         </div>
       </Panel>
 
-      <Panel title="Read receipts" testid="read-receipts-panel">
+      <Panel title={t("settings.readReceipts")} testid="read-receipts-panel">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0 flex-1">
             <p className="text-sm font-medium text-foreground">
-              {readReceipts ? "On" : "Off"}
+              {readReceipts ? t("common.on") : t("common.off")}
             </p>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              If turned off, you won&apos;t send or receive read receipts. Ticks stay grey on both sides.
+              {t("settings.ifTurnedOffYouWontSend")}
             </p>
           </div>
           <Button
@@ -1550,7 +1544,7 @@ function NotificationsSection() {
             onClick={toggleReadReceipts}
             data-testid="read-receipts-toggle"
           >
-            {readReceipts ? "Turn off" : "Turn on"}
+            {readReceipts ? t("common.turnOff") : t("common.turnOn")}
           </Button>
         </div>
       </Panel>
@@ -1559,32 +1553,28 @@ function NotificationsSection() {
 
       <CallSettings userId={user.id} Panel={Panel} />
 
-      <Panel title="Install app" testid="install-app-panel">
+      <Panel title={t("settings.installApp")} testid="install-app-panel">
         {standalone ? (
           <p className="text-sm text-muted-foreground">
-            {brandName()} is installed and running in app mode.
+            {t("settings.isInstalledAndRunningInApp", { brand: brandName() })}
           </p>
         ) : installPrompt ? (
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-muted-foreground">
-              Install {brandName()} on your home screen or desktop for faster access.
+              {t("settings.installOnYourHomeScreenOr", { brand: brandName() })}
             </p>
             <Button size="sm" variant="outline" onClick={onInstall} data-testid="install-app-button">
               <Download className="mr-1.5 h-3.5 w-3.5" />
-              Install {brandName()}
+              {t("settings.install", { brand: brandName() })}
             </Button>
           </div>
         ) : iosSafari ? (
           <p className="text-sm text-muted-foreground">
-            In Safari, tap the <span className="font-medium text-foreground">Share</span> button and choose{" "}
-            <span className="font-medium text-foreground">Add to Home Screen</span> to install {brandName()} and enable
-            notifications.
+            {rich("settings.installSafari", { b: (words) => <span className="font-medium text-foreground">{words}</span> }, { brand: brandName() })}
           </p>
         ) : (
           <p className="text-sm text-muted-foreground">
-            Use your browser&apos;s <span className="font-medium text-foreground">Install app</span> or{" "}
-            <span className="font-medium text-foreground">Add to Home Screen</span> option to open {brandName()} straight
-            to your chats.
+            {rich("settings.installBrowser", { b: (words) => <span className="font-medium text-foreground">{words}</span> }, { brand: brandName() })}
           </p>
         )}
       </Panel>

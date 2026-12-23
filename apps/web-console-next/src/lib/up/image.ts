@@ -5,6 +5,7 @@
  * loop are pure (the encoder is injected), so they are tested under Node; the
  * canvas encoder at the bottom is the browser's.
  */
+import { t } from "../i18n";
 
 export type ImageType = "image/webp" | "image/jpeg";
 
@@ -41,11 +42,11 @@ export async function encodeToFit(
         type = "image/jpeg";
         blob = await encode(size, quality, type);
       }
-      if (blob.type !== type) throw new Error("This browser cannot encode the picture.");
+      if (blob.type !== type) throw new Error(t("image.thisBrowserCannotEncodeThePicture"));
       if (blob.size <= options.maxBytes) return { blob, type, size, quality };
     }
   }
-  throw new Error("That picture could not be made small enough.");
+  throw new Error(t("image.thatPictureCouldNotBeMade"));
 }
 
 /** A size that keeps the aspect ratio with the longer side at most `max`. */
@@ -114,7 +115,7 @@ export function loadImage(file: Blob): Promise<HTMLImageElement> {
     };
     image.onerror = () => {
       URL.revokeObjectURL(url);
-      reject(new Error("That file is not a picture this browser can open."));
+      reject(new Error(t("image.thatFileIsNotAPicture")));
     };
     image.src = url;
   });
@@ -122,7 +123,7 @@ export function loadImage(file: Blob): Promise<HTMLImageElement> {
 
 function toBlob(canvas: HTMLCanvasElement, type: ImageType, quality: number): Promise<Blob> {
   return new Promise((resolve, reject) =>
-    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("The picture could not be encoded."))), type, quality),
+    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error(t("image.thePictureCouldNotBeEncoded")))), type, quality),
   );
 }
 
@@ -137,7 +138,7 @@ export function canvasEncoder(
     canvas.width = width;
     canvas.height = height;
     const context = canvas.getContext("2d");
-    if (!context) throw new Error("This browser cannot draw pictures.");
+    if (!context) throw new Error(t("image.thisBrowserCannotDrawPictures"));
     context.imageSmoothingQuality = "high";
     if (type === "image/jpeg") {
       context.fillStyle = "#ffffff";

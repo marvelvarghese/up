@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { useSession } from "@/lib/session";
@@ -12,17 +13,15 @@ import { readPendingJoin } from "@/lib/up/pending-join";
 // Human-readable copy for the `error` codes the identity-worker callback may
 // return in the URL fragment.
 const ERROR_COPY: Record<string, string> = {
-  access_denied: "Sign-in was cancelled.",
-  email_required:
-    "Your provider account has no email. Add an email with the provider, or sign in with an email code.",
-  email_unverified:
-    "Your provider email isn't verified. Verify it with the provider, or sign in with an email code.",
-  exchange_failed: "Could not complete the handshake with the provider. Please try again.",
-  identity_failed: "Could not read your profile from the provider. Please try again.",
-  missing_code: "The provider did not return an authorization code. Please try again.",
-  provider_unavailable: "This sign-in method is temporarily unavailable.",
-  oauth_failed: "Something went wrong during sign-in. Please try again.",
-  server_error: "Something went wrong on our side. Please try again.",
+  get access_denied() { return t("authCallback.signInWasCancelled"); },
+  get email_required() { return t("authCallback.yourProviderAccountHasNoEmail"); },
+  get email_unverified() { return t("authCallback.yourProviderEmailIsntVerifiedVerify"); },
+  get exchange_failed() { return t("authCallback.couldNotCompleteTheHandshakeWith"); },
+  get identity_failed() { return t("authCallback.couldNotReadYourProfileFrom"); },
+  get missing_code() { return t("authCallback.theProviderDidNotReturnAn"); },
+  get provider_unavailable() { return t("authCallback.thisSignInMethodIsTemporarily"); },
+  get oauth_failed() { return t("authCallback.somethingWentWrongDuringSignIn"); },
+  get server_error() { return t("authCallback.somethingWentWrongOnOurSide"); },
 };
 
 export default function OAuthCallbackPage() {
@@ -47,7 +46,7 @@ export default function OAuthCallbackPage() {
 
     if (token) {
       setToken(token);
-      toast({ kind: "success", title: "Signed in" });
+      toast({ kind: "success", title: t("authCallback.signedIn") });
       // An invitation link opened before signing in comes first.
       if (readPendingJoin()) router.replace("/join");
       else void resolvePostAuthDestination(createClient(target, token)).then((dest) => router.replace(dest));
@@ -61,11 +60,11 @@ export default function OAuthCallbackPage() {
     return (
       <div className="min-h-screen grid place-items-center px-4">
         <div className="w-full max-w-md space-y-4 text-center">
-          <h1 className="text-lg font-semibold tracking-tight">Sign-in failed</h1>
+          <h1 className="text-lg font-semibold tracking-tight">{t("authCallback.signInFailed")}</h1>
           <p className="text-sm text-muted-foreground">
             {ERROR_COPY[error] ?? ERROR_COPY.oauth_failed}
           </p>
-          <Button onClick={() => router.replace("/login")}>Back to sign in</Button>
+          <Button onClick={() => router.replace("/login")}>{t("authCallback.backToSignIn")}</Button>
         </div>
       </div>
     );
@@ -73,7 +72,7 @@ export default function OAuthCallbackPage() {
 
   return (
     <div className="min-h-screen grid place-items-center text-sm text-muted-foreground">
-      Completing sign-in…
+      {t("authCallback.completingSignIn")}
     </div>
   );
 }

@@ -55,6 +55,8 @@
  * them waits until the member has looked and acknowledged.
  */
 
+import { lastWords } from "./last-words";
+import { t } from "../i18n";
 import { historyRecords, restoreHistory, type RestoreOutcome } from "./backup/history";
 import type { BackupRecord } from "./backup/format";
 import type {
@@ -653,7 +655,7 @@ export class Messenger {
   }
 
   private name(userId: string): string {
-    return this.deps.nameOf?.(userId) ?? "This person";
+    return this.deps.nameOf?.(userId) ?? t("messenger.thisPerson");
   }
 
   private serial<T>(work: () => Promise<T>): Promise<T> {
@@ -765,10 +767,10 @@ export class Messenger {
   async createGroup(options: { name: string; memberIds: string[]; photo?: GroupPhoto | null }): Promise<ConversationRecord> {
     const name = options.name.trim();
     if (!name || name.length > MAX_GROUP_NAME_LENGTH) {
-      throw new Error(`Group name must be 1 to ${MAX_GROUP_NAME_LENGTH} characters.`);
+      throw new Error(t("messenger.groupNameMustBe1To", { max: MAX_GROUP_NAME_LENGTH }));
     }
     const others = [...new Set(options.memberIds.filter((id) => id && id !== this.deps.userId))];
-    if (others.length === 0) throw new Error("Choose at least one other person for the group.");
+    if (others.length === 0) throw new Error(t("messenger.chooseAtLeastOneOtherPerson"));
     const { conversation } = await this.deps.api.createConversation({ kind: "group", userIds: others });
     const photo = options.photo ?? null;
     const { record, notice } = await this.serial(async () => {
@@ -819,11 +821,11 @@ export class Messenger {
   async updateGroupInfo(conversationId: string, patch: { name?: string; photo?: GroupPhoto | null }): Promise<void> {
     const notice = await this.serial(async () => {
       const conversation = this.deps.store.conversation(conversationId);
-      if (!conversation || conversation.kind !== "group") throw new Error("That group is not open in this browser.");
-      if (!mayEditGroup(conversation, this.deps.userId)) throw new Error("Only group admins can edit group info.");
-      const nextName = patch.name !== undefined ? patch.name.trim() : (conversation.groupName ?? "Group");
+      if (!conversation || conversation.kind !== "group") throw new Error(t("messenger.thatGroupIsNotOpenIn"));
+      if (!mayEditGroup(conversation, this.deps.userId)) throw new Error(t("messenger.onlyGroupAdminsCanEditGroup"));
+      const nextName = patch.name !== undefined ? patch.name.trim() : (conversation.groupName ?? t("common.group"));
       if (!nextName || nextName.length > MAX_GROUP_NAME_LENGTH) {
-        throw new Error(`Group name must be 1 to ${MAX_GROUP_NAME_LENGTH} characters.`);
+        throw new Error(t("messenger.groupNameMustBe1To", { max: MAX_GROUP_NAME_LENGTH }));
       }
       const nextPhoto = patch.photo !== undefined ? patch.photo : (conversation.groupPhoto ?? null);
       const nextRev = (conversation.groupStateRevision ?? 0) + 1;
@@ -876,7 +878,7 @@ export class Messenger {
 
   /** Add members to a group (admins only) and send them the encrypted group state. */
   async addGroupMembers(conversationId: string, userIds: string[]): Promise<void> {
-    if (!this.deps.api.updateConversationMembers) throw new Error("Updating group members is not supported.");
+    if (!this.deps.api.updateConversationMembers) throw new Error(t("messenger.updatingGroupMembersIsNotSupported"));
     const toAdd = [...new Set(userIds.filter(Boolean))];
     if (toAdd.length === 0) return;
     const { conversation: serverConv } = await this.deps.api.updateConversationMembers(conversationId, { add: toAdd });
@@ -884,7 +886,7 @@ export class Messenger {
       const existing = this.deps.store.conversation(conversationId);
       const merged = conversationFromServer(serverConv, this.deps.userId, existing);
       const nextRev = (merged.groupStateRevision ?? 0) + 1;
-      const name = merged.groupName ?? "Group";
+      const name = merged.groupName ?? t("common.group");
       const photo = merged.groupPhoto ?? null;
       const event: GroupEvent = { type: "members_added", userIds: toAdd };
       const now = this.iso();
@@ -930,13 +932,13 @@ export class Messenger {
 
   /** Remove a member from a group (admins only) and immediately rotate this device's sender key. */
   async removeGroupMember(conversationId: string, userId: string): Promise<void> {
-    if (!this.deps.api.updateConversationMembers) throw new Error("Updating group members is not supported.");
+    if (!this.deps.api.updateConversationMembers) throw new Error(t("messenger.updatingGroupMembersIsNotSupported"));
     const { conversation: serverConv } = await this.deps.api.updateConversationMembers(conversationId, { remove: [userId] });
     const notice = await this.serial(async () => {
       const existing = this.deps.store.conversation(conversationId);
       const merged = conversationFromServer(serverConv, this.deps.userId, existing);
       const nextRev = (merged.groupStateRevision ?? 0) + 1;
-      const name = merged.groupName ?? "Group";
+      const name = merged.groupName ?? t("common.group");
       const photo = merged.groupPhoto ?? null;
       const event: GroupEvent = { type: "members_removed", userIds: [userId] };
       const now = this.iso();
@@ -983,7 +985,7 @@ export class Messenger {
 
   /** Leave a group conversation. */
   async leaveGroup(conversationId: string): Promise<void> {
-    if (!this.deps.api.updateConversationMembers) throw new Error("Leaving a group is not supported.");
+    if (!this.deps.api.updateConversationMembers) throw new Error(t("messenger.leavingAGroupIsNotSupported"));
     await this.deps.api.updateConversationMembers(conversationId, { remove: [this.deps.userId] });
     const notice = await this.serial(async () => {
       const existing = this.deps.store.conversation(conversationId);
@@ -1079,7 +1081,7 @@ export class Messenger {
    */
   async setMutedUntil(conversationId: string, until: string | null): Promise<void> {
     const mutedUntil = normalizeMuteUntil(until);
-    if (mutedUntil === undefined) throw new Error("Invalid mute time.");
+    if (mutedUntil === undefined) throw new Error(t("messenger.invalidMuteTime"));
     const changed = await this.serial(async () => {
       const conversation = this.deps.store.conversation(conversationId);
       if (!conversation) return false;
@@ -1260,7 +1262,7 @@ export class Messenger {
   /** Set disappearing-message timer for a conversation (0 = off) and broadcast to all members/devices (UP6). */
   async setDisappearing(conversationId: string, seconds: number): Promise<void> {
     if (!Number.isInteger(seconds) || seconds < 0 || seconds > MAX_DISAPPEARING_SECONDS) {
-      throw new Error("Invalid disappearing messages duration.");
+      throw new Error(t("messenger.invalidDisappearingMessagesDuration"));
     }
     const notice = await this.serial(async () => {
       const conversation = this.deps.store.conversation(conversationId);
@@ -1274,7 +1276,7 @@ export class Messenger {
         kind: "disappearing_event",
         senderUserId: this.deps.userId,
         mine: true,
-        body: formatDisappearingNotice("You", seconds),
+        disappearingSeconds: seconds,
         sentAt: now,
       };
       const updated = this.withLast({ ...conversation, disappearingSeconds: seconds }, notice, 0);
@@ -1619,8 +1621,8 @@ export class Messenger {
     // A link's preview (up-media MD-5), checked as a receiver would check it.
     const preview = attachment ? undefined : validateLinkPreview(options?.preview);
     const body = text.trim();
-    if (!body) throw new Error("A message needs some text.");
-    if (body.length > MAX_TEXT_LENGTH) throw new Error("That message is too long.");
+    if (!body) throw new Error(t("messenger.aMessageNeedsSomeText"));
+    if (body.length > MAX_TEXT_LENGTH) throw new Error(t("messenger.thatMessageIsTooLong"));
     const replyTo = options?.replyTo
       ? {
           messageId: options.replyTo.messageId,
@@ -1630,8 +1632,8 @@ export class Messenger {
       : undefined;
     const message = await this.serial(async () => {
       const conversation = this.deps.store.conversation(conversationId);
-      if (!conversation) throw new Error("That conversation is not open in this browser.");
-      if (!mayPost(conversation, this.deps.userId)) throw new Error("Only admins can send messages to this group.");
+      if (!conversation) throw new Error(t("messenger.thatConversationIsNotOpenIn"));
+      if (!mayPost(conversation, this.deps.userId)) throw new Error(t("messenger.onlyAdminsCanSendMessagesTo"));
       const nowMs = this.deps.now();
       const now = new Date(nowMs).toISOString();
       const id = options?.id ?? (this.deps.newId ?? newMessageId)();
@@ -1695,8 +1697,8 @@ export class Messenger {
     file: AttachmentSource,
     options?: { caption?: string; replyTo?: ReplyQuote },
   ): Promise<{ message: StoredMessage; attachment: AttachmentRef }> {
-    if (!this.deps.api.uploadAttachment) throw new Error("Attachments are not available here.");
-    if (file.bytes.byteLength > ATTACHMENT_MAX_BYTES) throw new Error("Files can be at most 25 MB.");
+    if (!this.deps.api.uploadAttachment) throw new Error(t("messenger.attachmentsAreNotAvailableHere"));
+    if (file.bytes.byteLength > ATTACHMENT_MAX_BYTES) throw new Error(t("messenger.filesCanBeAtMost25"));
     const sealed = await sealAttachment(file.bytes);
     // A made-up id until the upload gives the server's: see `uploadFirst`.
     const id = newLocalAttachmentId();
@@ -1804,7 +1806,7 @@ export class Messenger {
   /** Toggle or set an emoji reaction on a message (UP6). Pass `""` or the same emoji to remove. */
   async sendReaction(conversationId: string, targetId: string, emoji: string): Promise<StoredMessage | null> {
     const trimmed = emoji.trim();
-    if (trimmed.length > MAX_REACTION_EMOJI_LENGTH) throw new Error("Reaction is too long.");
+    if (trimmed.length > MAX_REACTION_EMOJI_LENGTH) throw new Error(t("messenger.reactionIsTooLong"));
     const updated = await this.serial(async () => {
       const conversation = this.deps.store.conversation(conversationId);
       if (!conversation || conversation.left) return null;
@@ -2000,6 +2002,7 @@ export class Messenger {
       at: message.sentAt,
       ...(message.deletedBy ? { deleted: true } : {}),
       ...(message.call ? { call: message.call } : {}),
+      ...lastWords(message),
     };
   }
 
@@ -2940,7 +2943,6 @@ export class Messenger {
       current = { ...current, disappearingSeconds: payload.expiresInSeconds };
       const existing = await store.message(payload.id);
       if (!existing) {
-        const actorName = fromSelf ? "You" : this.name(envelope.senderUserId);
         const notice: StoredMessage = {
           id: payload.id,
           conversationId: current.id,
@@ -2948,7 +2950,7 @@ export class Messenger {
           kind: "disappearing_event",
           senderUserId: envelope.senderUserId,
           mine: fromSelf,
-          body: formatDisappearingNotice(actorName, payload.expiresInSeconds),
+          disappearingSeconds: payload.expiresInSeconds,
           sentAt: envelope.receivedAt,
         };
         current = this.withLast(current, notice, 0);
@@ -3183,26 +3185,7 @@ function laneOf(entry: OutboxRecord): Lane {
     : "receipt";
 }
 
-export function formatDisappearingDuration(seconds: number): string {
-  if (seconds <= 0) return "Off";
-  if (seconds < 60) return `${seconds} seconds`;
-  if (seconds < 3600) {
-    const mins = Math.round(seconds / 60);
-    return mins === 1 ? "1 minute" : `${mins} minutes`;
-  }
-  if (seconds < 86_400) {
-    const hrs = Math.round(seconds / 3600);
-    return hrs === 1 ? "1 hour" : `${hrs} hours`;
-  }
-  const days = Math.round(seconds / 86_400);
-  return days === 1 ? "24 hours" : `${days} days`;
-}
-
-function formatDisappearingNotice(actorName: string, seconds: number): string {
-  return seconds > 0
-    ? `${actorName} turned on disappearing messages (${formatDisappearingDuration(seconds)})`
-    : `${actorName} turned off disappearing messages`;
-}
+export { formatDisappearingDuration } from "./last-words";
 
 function randomUuid(): string {
   return crypto.randomUUID();

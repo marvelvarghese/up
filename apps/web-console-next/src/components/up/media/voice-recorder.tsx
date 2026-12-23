@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import { Lock, Mic, Pause, Play, SendHorizontal, Square, Trash2 } from "lucide-react";
 import { cn } from "@/lib/cn";
@@ -243,7 +244,7 @@ export function VoiceBar({ voice }: { voice: VoiceNoteRecorder }) {
       data-phase={voice.phase}
       data-locked={voice.locked ? "true" : "false"}
     >
-      <button type="button" onClick={voice.cancel} aria-label="Discard voice message" data-testid="voice-cancel" className={iconButton}>
+      <button type="button" onClick={voice.cancel} aria-label={t("voiceRecorder.discardVoiceMessage")} data-testid="voice-cancel" className={iconButton}>
         <Trash2 className="h-5 w-5" />
       </button>
       {review ? (
@@ -254,7 +255,7 @@ export function VoiceBar({ voice }: { voice: VoiceNoteRecorder }) {
             className={cn("h-2.5 w-2.5 shrink-0 rounded-full bg-destructive", voice.phase === "recording" && "animate-pulse", voice.phase === "paused" && "opacity-40")}
             aria-hidden
           />
-          <span className="shrink-0 tabular-nums" role="timer" aria-label="Recording time" data-testid="voice-timer">
+          <span className="shrink-0 tabular-nums" role="timer" aria-label={t("voiceRecorder.recordingTime")} data-testid="voice-timer">
             {formatDuration(voice.elapsedMs)}
           </span>
           <LiveLevel levels={voice.levels} paused={voice.phase === "paused"} />
@@ -263,19 +264,19 @@ export function VoiceBar({ voice }: { voice: VoiceNoteRecorder }) {
               <button
                 type="button"
                 onClick={voice.phase === "paused" ? voice.resume : voice.pause}
-                aria-label={voice.phase === "paused" ? "Resume recording" : "Pause recording"}
+                aria-label={voice.phase === "paused" ? t("voiceRecorder.resumeRecording") : t("voiceRecorder.pauseRecording")}
                 data-testid="voice-pause"
                 className={iconButton}
               >
                 {voice.phase === "paused" ? <Mic className="h-5 w-5 text-destructive" /> : <Pause className="h-5 w-5" />}
               </button>
-              <button type="button" onClick={() => void voice.stop()} aria-label="Stop and listen" data-testid="voice-stop" className={iconButton}>
+              <button type="button" onClick={() => void voice.stop()} aria-label={t("voiceRecorder.stopAndListen")} data-testid="voice-stop" className={iconButton}>
                 <Square className="h-4 w-4 fill-current" />
               </button>
             </>
           ) : (
             <span className="shrink-0 pr-1 text-xs text-muted-foreground" data-testid="voice-hold-hint">
-              Release to send
+              {t("voiceRecorder.releaseToSend")}
             </span>
           )}
         </>
@@ -291,7 +292,7 @@ function LiveLevel({ levels, paused }: { levels: readonly number[]; paused: bool
     <div
       className={cn("flex h-7 min-w-0 flex-1 items-center justify-end gap-[2px] overflow-hidden px-1", paused && "opacity-40")}
       role="meter"
-      aria-label="Microphone level"
+      aria-label={t("voiceRecorder.microphoneLevel")}
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={Math.round(latest * 100)}
@@ -341,7 +342,7 @@ function ReviewPlayer({ note }: { note: RecordedNote }) {
           if (element.paused) void element.play().catch(() => undefined);
           else element.pause();
         }}
-        aria-label={playing ? "Pause" : "Listen before sending"}
+        aria-label={playing ? t("voiceRecorder.pause") : t("voiceRecorder.listenBeforeSending")}
         data-testid="voice-review-play"
         className={iconButton}
       >
@@ -350,8 +351,8 @@ function ReviewPlayer({ note }: { note: RecordedNote }) {
       <WaveBars
         bars={bars}
         fraction={fraction}
-        label="Recorded voice message position"
-        valueText={`${left} left`}
+        label={t("voiceRecorder.recordedVoiceMessagePosition")}
+        valueText={t("voice.left", { time: left })}
         testid="voice-review-wave"
         className="flex-1"
         onSeek={(next) => {
@@ -421,7 +422,7 @@ export function VoiceButton({
       <button
         type="button"
         disabled={disabled}
-        aria-label={sending ? "Send voice message" : held ? "Recording. Release to send, slide up to lock" : "Record a voice message"}
+        aria-label={sending ? t("voiceRecorder.sendVoiceMessage") : held ? t("voiceRecorder.recordingReleaseToSendSlideUp") : t("voiceRecorder.recordAVoiceMessage")}
         data-testid={sending ? "voice-send" : "voice-record"}
         onPointerDown={(event) => {
           expectOwnClick(false);

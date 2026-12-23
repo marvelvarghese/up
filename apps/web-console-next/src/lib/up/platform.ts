@@ -3,6 +3,7 @@
  * native app on iOS or Android. The Capacitor shell puts `window.Capacitor`
  * on the page before any script runs, so this needs no dependency on it.
  */
+import { t } from "../i18n";
 
 export type UpPlatform = "web" | "ios" | "android";
 
@@ -21,11 +22,11 @@ export function upPlatform(scope: { Capacitor?: CapacitorGlobal } | undefined = 
 export function platformLabel(platform: UpPlatform): string {
   switch (platform) {
     case "ios":
-      return "Up for iOS";
+      return t("platform.upForIos");
     case "android":
-      return "Up for Android";
+      return t("platform.upForAndroid");
     default:
-      return "Up for the web";
+      return t("platform.upForTheWeb");
   }
 }
 

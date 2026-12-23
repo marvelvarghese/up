@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { Crop, FileText, Film, Loader2, Plus, RotateCw, SendHorizontal, Trash2, X } from "lucide-react";
@@ -146,7 +147,7 @@ export function SendPreview({
       const room = Math.max(0, MAX_PICKED - count.current);
       const taken = picked.slice(0, room);
       count.current += taken.length;
-      if (picked.length > taken.length) setLeftOut((list) => [...list, `Up to ${MAX_PICKED} at a time: ${picked.length - taken.length} left out.`]);
+      if (picked.length > taken.length) setLeftOut((list) => [...list, t("sendPreview.upToAtATimeLeft", { max: MAX_PICKED, count: picked.length - taken.length })]);
       if (taken.length === 0) return;
       setReading((n) => n + taken.length);
       for (const file of taken) {
@@ -159,8 +160,8 @@ export function SendPreview({
           setCurrent((key) => key ?? item.key);
         } catch (cause) {
           count.current -= 1;
-          const reason = cause instanceof Error ? cause.message : "It could not be read.";
-          setLeftOut((list) => [...list, `${file.name || "A file"}: ${reason}`]);
+          const reason = cause instanceof Error ? cause.message : t("sendPreview.itCouldNotBeRead");
+          setLeftOut((list) => [...list, `${file.name || t("sendPreview.aFile")}: ${reason}`]);
         } finally {
           setReading((n) => n - 1);
         }
@@ -213,21 +214,21 @@ export function SendPreview({
       );
       onClose();
     } catch (cause) {
-      setError(cause instanceof Error && cause.message ? cause.message : "That could not be sent.");
+      setError(cause instanceof Error && cause.message ? cause.message : t("sendPreview.thatCouldNotBeSent"));
       setBusy(false);
     }
   };
 
   const isPhoto = item?.type === "photo" && !state.sendAsFile;
   const title = !item
-    ? "Preview"
+    ? t("sendPreview.preview")
     : items.length > 1
-      ? `${index + 1} of ${items.length}`
+      ? t("sendPreview.of", { number: index + 1, count: items.length })
       : item.type === "video"
-        ? "Video"
+        ? t("common.video")
         : item.type === "file" || state.sendAsFile
-          ? "File"
-          : "Photo";
+          ? t("common.file")
+          : t("common.photo");
 
   return (
     <DialogPrimitive.Root open onOpenChange={(open) => !open && !busy && onClose()}>
@@ -258,12 +259,12 @@ export function SendPreview({
           className="fixed inset-0 z-50 flex flex-col bg-neutral-950 text-white outline-none wide:inset-auto wide:left-1/2 wide:top-1/2 wide:h-[min(88vh,46rem)] wide:w-[min(92vw,56rem)] wide:-translate-x-1/2 wide:-translate-y-1/2 wide:overflow-hidden wide:rounded-2xl wide:shadow-2xl"
         >
           <header className="flex h-14 shrink-0 items-center gap-1 px-2 pt-[env(safe-area-inset-top)]">
-            <DialogPrimitive.Close className={toolButton} aria-label="Close" data-testid="preview-close" disabled={busy}>
+            <DialogPrimitive.Close className={toolButton} aria-label={t("common.close")} data-testid="preview-close" disabled={busy}>
               <X className="h-5 w-5" />
             </DialogPrimitive.Close>
             <DialogPrimitive.Title className="min-w-0 flex-1 truncate px-1 text-sm font-medium" data-testid="preview-title">
               {title}
-              {recipient ? <span className="font-normal text-white/60"> · to {recipient}</span> : null}
+              {recipient ? <span className="font-normal text-white/60"> · {t("sendPreview.to", { name: recipient })}</span> : null}
             </DialogPrimitive.Title>
             {item && !cropping && (
               <>
@@ -272,7 +273,7 @@ export function SendPreview({
                     <button
                       type="button"
                       className={toolButton}
-                      aria-label="Rotate"
+                      aria-label={t("sendPreview.rotate")}
                       data-testid="preview-rotate"
                       disabled={busy}
                       onClick={() =>
@@ -286,12 +287,12 @@ export function SendPreview({
                     >
                       <RotateCw className="h-5 w-5" />
                     </button>
-                    <button type="button" className={toolButton} aria-label="Crop" data-testid="preview-crop" disabled={busy} onClick={() => setCropping(true)}>
+                    <button type="button" className={toolButton} aria-label={t("sendPreview.crop")} data-testid="preview-crop" disabled={busy} onClick={() => setCropping(true)}>
                       <Crop className="h-5 w-5" />
                     </button>
                   </>
                 )}
-                <button type="button" className={toolButton} aria-label="Remove" data-testid="preview-remove" disabled={busy} onClick={() => remove(item.key)}>
+                <button type="button" className={toolButton} aria-label={t("common.remove")} data-testid="preview-remove" disabled={busy} onClick={() => remove(item.key)}>
                   <Trash2 className="h-5 w-5" />
                 </button>
               </>
@@ -328,15 +329,15 @@ export function SendPreview({
                     checked={state.sendAsFile}
                     onCheckedChange={(sendAsFile) => patch({ sendAsFile })}
                     disabled={busy}
-                    aria-label="Send as a file"
+                    aria-label={t("sendPreview.sendAsAFile")}
                     data-testid="preview-as-file"
                   />
                   <span className="min-w-0">
-                    <span className="block">Send as a file</span>
+                    <span className="block">{t("sendPreview.sendAsAFile")}</span>
                     <span className="block text-xs text-white/60">
                       {state.sendAsFile
-                        ? `Exactly as it is: full size (${formatBytes(item.file.size)}), with the details the camera saved in it.`
-                        : "Off: sent smaller, without the location and camera details saved in it."}
+                        ? t("sendPreview.exactlyAsItIsFullSize", { size: formatBytes(item.file.size) })
+                        : t("sendPreview.offSentSmallerWithoutTheLocation")}
                     </span>
                   </span>
                 </label>
@@ -349,12 +350,12 @@ export function SendPreview({
                     item={candidate}
                     state={states[candidate.key] ?? FRESH}
                     selected={candidate.key === item?.key}
-                    label={`Item ${i + 1} of ${items.length}`}
+                    label={t("sendPreview.itemOf", { number: i + 1, count: items.length })}
                     onSelect={() => setCurrent(candidate.key)}
                   />
                 ))}
                 {reading > 0 && (
-                  <span className="grid h-14 w-14 shrink-0 place-items-center rounded-lg bg-white/10" aria-label="Reading">
+                  <span className="grid h-14 w-14 shrink-0 place-items-center rounded-lg bg-white/10" aria-label={t("sendPreview.reading")}>
                     <Loader2 className="h-4 w-4 animate-spin" />
                   </span>
                 )}
@@ -374,7 +375,7 @@ export function SendPreview({
                     />
                     <button
                       type="button"
-                      aria-label="Add more"
+                      aria-label={t("sendPreview.addMore")}
                       data-testid="preview-add"
                       disabled={busy}
                       onClick={() => addInput.current?.click()}
@@ -405,15 +406,15 @@ export function SendPreview({
                       void send();
                     }
                   }}
-                  placeholder="Add a caption"
-                  aria-label="Caption"
+                  placeholder={t("sendPreview.addACaption")}
+                  aria-label={t("common.caption")}
                   data-testid="preview-caption"
                   maxLength={4000}
                   className="max-h-[120px] min-h-11 flex-1 resize-none rounded-[1.375rem] border border-transparent bg-white/10 px-4 py-3 text-[16px] leading-5 text-white outline-none placeholder:text-white/50 focus-visible:border-white/60 disabled:opacity-60 wide:text-[14.5px]"
                 />
                 <button
                   type="button"
-                  aria-label={items.length > 1 ? `Send ${items.length}` : "Send"}
+                  aria-label={items.length > 1 ? t("sendPreview.send", { count: items.length }) : t("common.send")}
                   data-testid="preview-send"
                   disabled={items.length === 0 || busy || reading > 0}
                   onClick={() => void send()}
@@ -442,7 +443,7 @@ export function SendPreview({
 function StageLoading({ reading }: { reading: boolean }) {
   return (
     <div className="grid min-h-0 flex-1 place-items-center text-sm text-white/60" data-testid="preview-empty">
-      {reading ? <Loader2 className="h-6 w-6 animate-spin" aria-label="Reading" /> : "Nothing to send."}
+      {reading ? <Loader2 className="h-6 w-6 animate-spin" aria-label={t("sendPreview.reading")} /> : t("sendPreview.nothingToSend")}
     </div>
   );
 }
@@ -473,16 +474,16 @@ function Stage({ item, state }: { item: PickedItem; state: ItemState }) {
               style={size}
               className="rounded-md bg-black object-contain"
               data-testid="preview-video"
-              aria-label={item.file.name || "Video"}
+              aria-label={item.file.name || t("common.video")}
             />
           ) : (
-            <Loader2 className="h-6 w-6 animate-spin text-white/60" aria-label="Loading" />
+            <Loader2 className="h-6 w-6 animate-spin text-white/60" aria-label={t("common.loading")} />
           )}
         </div>
         <p className="shrink-0 pt-2 text-center text-xs text-white/70" data-testid="preview-video-size">
           {item.durationMs ? `${formatDuration(item.durationMs)} · ` : ""}
-          {formatBytes(item.file.size)} of the {formatBytes(ATTACHMENT_MAX_BYTES)} a video can be. It is sent as it is: Up does not shrink videos.
-          {!item.poster && " This browser can't play it, so it goes without a first frame."}
+          {t("sendPreview.videoSize", { size: formatBytes(item.file.size), max: formatBytes(ATTACHMENT_MAX_BYTES) })}
+          {!item.poster && ` ${t("sendPreview.noFirstFrame")}`}
         </p>
       </>
     );
@@ -492,7 +493,7 @@ function Stage({ item, state }: { item: PickedItem; state: ItemState }) {
       <div className="grid min-h-0 flex-1 place-items-center" data-testid="preview-file">
         <div className="flex max-w-full flex-col items-center gap-2 px-6 text-center">
           <FileText className="h-14 w-14 text-white/70" aria-hidden />
-          <p className="max-w-full break-words text-sm font-medium [overflow-wrap:anywhere]">{item.file.name || "File"}</p>
+          <p className="max-w-full break-words text-sm font-medium [overflow-wrap:anywhere]">{item.file.name || t("common.file")}</p>
           <p className="text-xs text-white/60">{formatBytes(item.file.size)}</p>
         </div>
       </div>
@@ -503,7 +504,7 @@ function Stage({ item, state }: { item: PickedItem; state: ItemState }) {
       {size && url ? (
         <img
           src={url}
-          alt={item.file.name || "Photo"}
+          alt={item.file.name || t("common.photo")}
           style={size}
           className="rounded-md object-contain"
           data-testid="preview-image"
@@ -511,7 +512,7 @@ function Stage({ item, state }: { item: PickedItem; state: ItemState }) {
           data-cropped={isFullCrop(state.edits.crop) ? "false" : "true"}
         />
       ) : (
-        <Loader2 className="h-6 w-6 animate-spin text-white/60" aria-label="Loading" />
+        <Loader2 className="h-6 w-6 animate-spin text-white/60" aria-label={t("common.loading")} />
       )}
     </div>
   );
@@ -563,10 +564,10 @@ function StripThumb({
 }
 
 const HANDLES: { handle: Exclude<CropHandle, "move">; label: string; position: string }[] = [
-  { handle: "nw", label: "Top left corner", position: "-left-5 -top-5 cursor-nwse-resize" },
-  { handle: "ne", label: "Top right corner", position: "-right-5 -top-5 cursor-nesw-resize" },
-  { handle: "sw", label: "Bottom left corner", position: "-bottom-5 -left-5 cursor-nesw-resize" },
-  { handle: "se", label: "Bottom right corner", position: "-bottom-5 -right-5 cursor-nwse-resize" },
+  { handle: "nw", get label() { return t("sendPreview.topLeftCorner"); }, position: "-left-5 -top-5 cursor-nwse-resize" },
+  { handle: "ne", get label() { return t("sendPreview.topRightCorner"); }, position: "-right-5 -top-5 cursor-nesw-resize" },
+  { handle: "sw", get label() { return t("sendPreview.bottomLeftCorner"); }, position: "-bottom-5 -left-5 cursor-nesw-resize" },
+  { handle: "se", get label() { return t("sendPreview.bottomRightCorner"); }, position: "-bottom-5 -right-5 cursor-nwse-resize" },
 ];
 
 const KEY_STEP = 0.02;
@@ -630,7 +631,7 @@ function CropEditor({
             </div>
             <div
               role="group"
-              aria-label="Crop frame"
+              aria-label={t("sendPreview.cropFrame")}
               tabIndex={0}
               data-testid="crop-frame"
               data-rect={`${rect.x.toFixed(3)},${rect.y.toFixed(3)},${rect.width.toFixed(3)},${rect.height.toFixed(3)}`}
@@ -660,13 +661,13 @@ function CropEditor({
             </div>
           </div>
         ) : (
-          <Loader2 className="h-6 w-6 animate-spin text-white/60" aria-label="Loading" />
+          <Loader2 className="h-6 w-6 animate-spin text-white/60" aria-label={t("common.loading")} />
         )}
         </div>
       </div>
       <footer className="flex shrink-0 items-center gap-2 px-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] pt-1">
         <button type="button" onClick={onCancel} data-testid="crop-cancel" className="h-11 rounded-full px-4 text-sm text-white/80 outline-none hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-white">
-          Cancel
+          {t("common.cancel")}
         </button>
         <button
           type="button"
@@ -675,7 +676,7 @@ function CropEditor({
           disabled={isFullCrop(rect)}
           className="h-11 rounded-full px-4 text-sm text-white/80 outline-none hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-white disabled:opacity-40"
         >
-          Reset
+          {t("sendPreview.reset")}
         </button>
         <button
           type="button"
@@ -683,7 +684,7 @@ function CropEditor({
           data-testid="crop-apply"
           className="ml-auto h-11 rounded-full bg-up-accent px-5 text-sm font-medium text-up-accent-foreground outline-none focus-visible:ring-2 focus-visible:ring-white"
         >
-          Done
+          {t("common.done")}
         </button>
       </footer>
     </>

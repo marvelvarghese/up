@@ -1,5 +1,6 @@
 "use client";
 
+import { locale, t } from "@/lib/i18n";
 import * as React from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -99,7 +100,7 @@ function Buttons({ rows, onPress, busy }: { rows: BotButton[][]; onPress: (data:
 }
 
 function timeOf(iso: string): string {
-  return new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  return new Date(iso).toLocaleTimeString(locale(), { hour: "numeric", minute: "2-digit" });
 }
 
 /**
@@ -241,7 +242,7 @@ export function BotConversationPane({ username, backHref }: { username: string; 
     setSending(false);
     if (!sent.ok) {
       if (sent.error.code === "bot_blocked") setBlocked(true);
-      return setProblem(sent.error.code === "network_error" ? "Couldn't reach Up. Try again." : sent.error.message);
+      return setProblem(sent.error.code === "network_error" ? t("botConversation.couldntReachUpTryAgain") : sent.error.message);
     }
     setText("");
     merge([sent.data.message]);
@@ -265,7 +266,7 @@ export function BotConversationPane({ username, backHref }: { username: string; 
     setPressing(data);
     const pressed = await wrap(() => client.bots.press(bot.id, { messageId, data, ...(name ? { name } : {}) }));
     setPressing(null);
-    if (!pressed.ok) setProblem("That button doesn't work any more.");
+    if (!pressed.ok) setProblem(t("botConversation.thatButtonDoesntWorkAnyMore"));
   };
 
   const clear = async () => {
@@ -283,7 +284,7 @@ export function BotConversationPane({ username, backHref }: { username: string; 
           <span className="font-medium">@{username}</span>
         </DetailHeader>
         <div className="grid flex-1 place-items-center p-6 text-center text-sm text-muted-foreground" data-testid="bot-missing">
-          There's no bot called @{username}.
+          {t("botConversation.theresNoBotCalled", { username })}
         </div>
       </div>
     );
@@ -299,11 +300,11 @@ export function BotConversationPane({ username, backHref }: { username: string; 
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-1.5 truncate font-medium" data-testid="bot-title">
             {bot.displayName}
-            <span className="rounded bg-up-accent-soft px-1 text-[10px] font-semibold uppercase tracking-wide text-up-accent">bot</span>
+            <span className="rounded bg-up-accent-soft px-1 text-[10px] font-semibold uppercase tracking-wide text-up-accent">{t("botConversation.bot")}</span>
           </span>
           {typing ? (
             <span className="block truncate text-xs text-up-accent" role="status" data-testid="bot-typing">
-              typing…
+              {t("botConversation.typing")}
             </span>
           ) : (
             <span className="block truncate text-xs text-muted-foreground">@{bot.username}</span>
@@ -311,11 +312,11 @@ export function BotConversationPane({ username, backHref }: { username: string; 
         </span>
         <button
           type="button"
-          aria-label={blocked ? "Unblock bot" : "Block bot"}
-          title={blocked ? "Unblock" : "Block"}
+          aria-label={blocked ? t("botConversation.unblockBot") : t("botConversation.blockBot")}
+          title={blocked ? t("botConversation.unblock") : t("botConversation.block")}
           onClick={() => {
             const act = blocked ? client.bots.unblock(bot.id) : client.bots.block(bot.id);
-            void act.then((r) => setBlocked(r.blocked)).catch(() => setProblem("Couldn't change that. Try again."));
+            void act.then((r) => setBlocked(r.blocked)).catch(() => setProblem(t("botConversation.couldntChangeThatTryAgain")));
           }}
           data-testid="bot-block"
           className="grid h-11 w-11 place-items-center rounded-full text-muted-foreground hover:bg-up-row hover:text-foreground wide:h-9 wide:w-9"
@@ -324,8 +325,8 @@ export function BotConversationPane({ username, backHref }: { username: string; 
         </button>
         <button
           type="button"
-          aria-label="Report bot"
-          title="Report"
+          aria-label={t("botConversation.reportBot")}
+          title={t("botConversation.report")}
           onClick={() => setReporting(true)}
           data-testid="bot-report"
           className="grid h-11 w-11 place-items-center rounded-full text-muted-foreground hover:bg-up-row hover:text-foreground wide:h-9 wide:w-9"
@@ -334,7 +335,7 @@ export function BotConversationPane({ username, backHref }: { username: string; 
         </button>
         <button
           type="button"
-          aria-label="Clear chat"
+          aria-label={t("botConversation.clearChat")}
           onClick={() => setConfirmClear(true)}
           data-testid="bot-clear"
           className="grid h-11 w-11 place-items-center rounded-full text-muted-foreground hover:bg-up-row hover:text-foreground wide:h-9 wide:w-9"
@@ -347,7 +348,7 @@ export function BotConversationPane({ username, backHref }: { username: string; 
         data-testid="bot-not-encrypted"
       >
         <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
-        Messages with bots aren't end-to-end encrypted. The bot's owner can read them.
+        {t("botConversation.messagesWithBotsArentEndTo")}
       </p>
       <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3 wide:px-[6%]" data-testid="bot-messages">
         {messages !== null && messages.length === 0 && (
@@ -372,7 +373,7 @@ export function BotConversationPane({ username, backHref }: { username: string; 
               >
                 <span className="whitespace-pre-wrap [overflow-wrap:anywhere]">{m.text}</span>
                 <span className="ml-2 inline-block translate-y-0.5 text-[11px] text-muted-foreground">
-                  {m.editedAt ? "edited " : ""}
+                  {m.editedAt ? `${t("botConversation.edited")}\u00a0` : ""}
                   {timeOf(m.createdAt)}
                 </span>
               </div>
@@ -413,19 +414,19 @@ export function BotConversationPane({ username, backHref }: { username: string; 
       )}
       {reported && (
         <p className="px-4 pb-1 text-xs text-muted-foreground" data-testid="bot-reported">
-          Thanks. Up's team will look at @{bot.username}.
+          {t("botConversation.thanksUpsTeamWillLookAt", { username: bot.username })}
         </p>
       )}
       {blocked ? (
         <div className="border-t bg-up-pane p-3 text-center text-sm" data-testid="bot-blocked">
-          <p className="mb-2 text-muted-foreground">You blocked @{bot.username}. It can't message you.</p>
+          <p className="mb-2 text-muted-foreground">{t("botConversation.youBlockedItCantMessageYou", { username: bot.username })}</p>
           <button
             type="button"
             onClick={() => void client.bots.unblock(bot.id).then((r) => setBlocked(r.blocked))}
             className="h-10 rounded-full bg-up-accent px-6 font-medium text-up-accent-foreground"
             data-testid="bot-unblock"
           >
-            Unblock
+            {t("botConversation.unblock")}
           </button>
         </div>
       ) : messages !== null && messages.length === 0 ? (
@@ -437,7 +438,7 @@ export function BotConversationPane({ username, backHref }: { username: string; 
             data-testid="bot-start"
             className="h-11 w-full rounded-full bg-up-accent text-[15px] font-medium text-up-accent-foreground disabled:opacity-60"
           >
-            Start
+            {t("botConversation.start")}
           </button>
         </div>
       ) : (
@@ -476,15 +477,15 @@ export function BotConversationPane({ username, backHref }: { username: string; 
                   void send(text);
                 }
               }}
-              placeholder={bot.commands.length > 0 ? "Message, or / for commands" : "Message"}
-              aria-label="Message"
+              placeholder={bot.commands.length > 0 ? t("botConversation.messageOrForCommands") : t("common.message")}
+              aria-label={t("common.message")}
               maxLength={4096}
               data-testid="bot-composer"
               className="max-h-[120px] min-h-10 flex-1 resize-none rounded-[1.25rem] border border-transparent bg-up-row px-3.5 py-2.5 text-[16px] leading-5 outline-none wide:text-[14.5px] placeholder:text-muted-foreground focus-visible:border-up-accent"
             />
             <button
               type="submit"
-              aria-label="Send"
+              aria-label={t("common.send")}
               disabled={sending || !text.trim()}
               data-testid="bot-send"
               className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-up-accent text-up-accent-foreground disabled:opacity-50 wide:h-10 wide:w-10"
@@ -503,7 +504,7 @@ export function BotConversationPane({ username, backHref }: { username: string; 
           </DialogHeader>
           <DialogFooter>
             <Button onClick={() => setAlerts((current) => current.slice(1))} data-testid="bot-alert-ok">
-              OK
+              {t("botConversation.ok")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -511,9 +512,9 @@ export function BotConversationPane({ username, backHref }: { username: string; 
       <ConfirmDialog
         open={reporting}
         onOpenChange={setReporting}
-        title={`Report @${bot.username}?`}
-        description={`Up's team and the owners of ${org.name} are told this bot is spam or abuse, with no messages. You can also block it.`}
-        confirmLabel="Report"
+        title={t("botConversation.report2", { username: bot.username })}
+        description={t("botConversation.upsTeamAndTheOwnersOf", { name: org.name })}
+        confirmLabel={t("botConversation.report")}
         destructive
         onConfirm={() =>
           void client.bots.report(bot.id, "Reported from the messenger as spam or abuse").then(
@@ -522,21 +523,21 @@ export function BotConversationPane({ username, backHref }: { username: string; 
               // up-safety SF-2: the workspace's owners see it in their queue too. Up's team has it either way.
               void client.messaging.createReport(org.id, { reportedBotId: bot.id, reportedBotUsername: bot.username, reason: "spam" }).catch(() => undefined);
             },
-            () => setProblem("Couldn't send the report. Try again."),
+            () => setProblem(t("botConversation.couldntSendTheReportTryAgain")),
           )
         }
       />
       <ConfirmDialog
         open={confirmClear}
         onOpenChange={setConfirmClear}
-        title="Clear this chat?"
-        description={`Your messages with ${bot.displayName} are deleted from Up, and the chat leaves your list. The bot may have kept its own copy.`}
-        confirmLabel="Clear chat"
+        title={t("botConversation.clearThisChat")}
+        description={t("botConversation.yourMessagesWithAreDeletedFrom", { name: bot.displayName })}
+        confirmLabel={t("botConversation.clearChat")}
         destructive
         onConfirm={() => void clear()}
       />
       <span className="sr-only">
-        <Link href={backHref}>Back</Link>
+        <Link href={backHref}>{t("common.back")}</Link>
       </span>
     </div>
   );

@@ -5,6 +5,7 @@
  * asking. It is a label for the member's own device list and nothing else, so
  * a wrong guess costs a confusing row, never access. Dependency-free.
  */
+import { t } from "../i18n";
 
 const MAX_LENGTH = 64; // MESSAGING_LIMITS.maxDeviceNameLength
 
@@ -40,11 +41,11 @@ export function deviceNameFromUserAgent(userAgent: string | null | undefined): s
   const browser = match(BROWSERS, ua);
   const system = match(SYSTEMS, ua);
   const name =
-    browser && system ? `${browser} on ${system}` : browser ? browser : system ? `Browser on ${system}` : "Web browser";
+    browser && system ? t("deviceName.on", { browser, system }) : browser ? browser : system ? t("deviceName.browserOn", { system }) : t("deviceName.unknown");
   return name.slice(0, MAX_LENGTH);
 }
 
-/** This browser's name; "Web browser" where there is no navigator. */
+/** This browser's name; t("deviceName.unknown") where there is no navigator. */
 export function thisDeviceName(): string {
   return deviceNameFromUserAgent(typeof navigator === "undefined" ? "" : navigator.userAgent);
 }

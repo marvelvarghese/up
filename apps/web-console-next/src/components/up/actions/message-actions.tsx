@@ -7,6 +7,7 @@
  * `useMessageActions` and places the parts; each action's own screen lives
  * in this folder.
  */
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import { AtSign, CheckCircle2, Flag, Forward, Info, Pencil, Star, StarOff, Trash } from "lucide-react";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -104,7 +105,7 @@ export function useMessageActions(message: StoredMessage, conversationId: string
     header:
       message.forwarded && !deleted ? (
         <p className="mb-0.5 flex items-center gap-1 text-xs italic leading-4 text-muted-foreground" data-testid="bubble-forwarded">
-          <Forward className="h-3 w-3" aria-hidden /> Forwarded
+          <Forward className="h-3 w-3" aria-hidden /> {t("messageActions.forwarded")}
         </p>
       ) : null,
     menu: (
@@ -118,22 +119,22 @@ export function useMessageActions(message: StoredMessage, conversationId: string
             }}
           >
             {message.starredAt ? <StarOff className="h-4 w-4 opacity-70" /> : <Star className="h-4 w-4 opacity-70" />}
-            {message.starredAt ? "Unstar" : "Star"}
+            {message.starredAt ? t("messageActions.unstar") : t("messageActions.star")}
           </DropdownMenuItem>
         )}
         {selection && whole.some(canForward) && (
           <DropdownMenuItem data-testid="menu-forward" onSelect={() => selection.forward(whole.filter(canForward))}>
-            <Forward className="h-4 w-4 opacity-70" /> Forward
+            <Forward className="h-4 w-4 opacity-70" /> {t("messageActions.forward")}
           </DropdownMenuItem>
         )}
         {message.mine && message.kind === "text" && conversation && (
           <DropdownMenuItem data-testid="menu-info" onSelect={() => setShowingInfo(true)}>
-            <Info className="h-4 w-4 opacity-70" /> Info
+            <Info className="h-4 w-4 opacity-70" /> {t("messageActions.info")}
           </DropdownMenuItem>
         )}
         {canEdit(message, now) && (
           <DropdownMenuItem data-testid="menu-edit" onSelect={() => setEditing(true)}>
-            <Pencil className="h-4 w-4 opacity-70" /> Edit
+            <Pencil className="h-4 w-4 opacity-70" /> {t("messageActions.edit")}
           </DropdownMenuItem>
         )}
       </>
@@ -142,7 +143,7 @@ export function useMessageActions(message: StoredMessage, conversationId: string
       <>
         {selection && isSelectable(message) && (
           <DropdownMenuItem data-testid="menu-select" onSelect={() => selection.start(message.id)}>
-            <CheckCircle2 className="h-4 w-4 opacity-70" /> Select
+            <CheckCircle2 className="h-4 w-4 opacity-70" /> {t("messageActions.select")}
           </DropdownMenuItem>
         )}
         {!message.mine && message.kind === "text" && !deleted && (
@@ -150,12 +151,12 @@ export function useMessageActions(message: StoredMessage, conversationId: string
             data-testid="menu-report"
             onSelect={() => reporting.open({ userId: message.senderUserId, conversationId, messageId: message.id })}
           >
-            <Flag className="h-4 w-4 opacity-70" /> Report
+            <Flag className="h-4 w-4 opacity-70" /> {t("messageActions.report")}
           </DropdownMenuItem>
         )}
         {whole.every((item) => canDeleteForEveryone(item, conversation, selfId, now)) && (
           <DropdownMenuItem data-testid="menu-delete-everyone" onSelect={() => setDeleting(true)}>
-            <Trash className="h-4 w-4 opacity-70" /> Delete for everyone
+            <Trash className="h-4 w-4 opacity-70" /> {t("messageActions.deleteForEveryone")}
           </DropdownMenuItem>
         )}
       </>
@@ -168,13 +169,13 @@ export function useMessageActions(message: StoredMessage, conversationId: string
           <ConfirmDialog
             open
             onOpenChange={(open) => !open && setDeleting(false)}
-            title={whole.length > 1 ? `Delete ${whole.length} photos for everyone?` : "Delete for everyone?"}
+            title={whole.length > 1 ? t("messageActions.deletePhotosForEveryone", { count: whole.length }) : t("messageActions.deleteForEveryone2")}
             description={
               message.mine
-                ? `${whole.length > 1 ? "They are" : "The message is"} removed from every device in this chat. People may have seen ${whole.length > 1 ? "them" : "it"} already.`
-                : `As an admin you can remove ${whole.length > 1 ? "these photos" : "this message"} from every device in the group.`
+                ? t("messageActions.removedEverywhere", { count: whole.length })
+                : t("messageActions.adminCanRemove", { count: whole.length })
             }
-            confirmLabel="Delete for everyone"
+            confirmLabel={t("messageActions.deleteForEveryone")}
             onConfirm={async () => {
               if (messenger) for (const item of whole) await deleteForEveryone(messenger.actions, conversationId, item.id).catch(() => undefined);
               setDeleting(false);
@@ -186,24 +187,24 @@ export function useMessageActions(message: StoredMessage, conversationId: string
     meta: (
       <>
         {starred && (
-          <span title="Starred" aria-label="Starred" role="img" data-testid="bubble-starred">
+          <span title={t("messageActions.starred")} aria-label={t("messageActions.starred")} role="img" data-testid="bubble-starred">
             <Star className="h-3 w-3 fill-current" aria-hidden />
           </span>
         )}
-        {edited && <span className="mr-0.5" data-testid="bubble-edited">edited</span>}
+        {edited && <span className="mr-0.5" data-testid="bubble-edited">{t("messageActions.edited")}</span>}
       </>
     ),
     // The spacer is text: two characters stand in for the star's width.
-    metaText: `${starred ? "★ " : ""}${edited ? "edited " : ""}`,
+    metaText: `${starred ? "★ " : ""}${edited ? `${t("messageActions.edited")} ` : ""}`,
     deleted,
-    quote: message.quoteDeleted ? "Deleted message" : null,
+    quote: message.quoteDeleted ? t("messageActions.deletedMessage") : null,
   };
 }
 
 /** The chat list's preview of a conversation's last message, where an action changes how it reads. */
 export function actionPreview(last: LastMessage): string | null {
   // The list knows who sent the message, not who deleted it: the neutral wording.
-  return last.deleted ? "This message was deleted" : null;
+  return last.deleted ? t("messageActions.thisMessageWasDeleted") : null;
 }
 
 /** The chat row's mark for a chat where a message mentioning this member has not been read. */
@@ -212,8 +213,8 @@ export function MentionMark({ conversation }: { conversation: ConversationRecord
   return (
     <span
       className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-up-accent text-up-accent-foreground"
-      title="You were mentioned"
-      aria-label="You were mentioned"
+      title={t("messageActions.youWereMentioned")}
+      aria-label={t("messageActions.youWereMentioned")}
       role="img"
       data-testid="chat-row-mention"
     >

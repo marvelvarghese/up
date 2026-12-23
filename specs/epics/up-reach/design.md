@@ -119,14 +119,10 @@ behaviour: what the live regions say, where focus is after each key.
 - **The language** follows the device (`navigator.languages`, first
   supported) and can be set per device in Settings; the choice is stored on
   the device only. `<html lang>` and `dir` follow it.
-- **The lanes' string modules plug in as they are.** `FLOW_STRINGS`,
-  the groups and calls modules already keep whole sentences, with functions
-  for the ones that take a name. The shape asked of them: an object whose
-  values are either a string or a function of named values returning a
-  string. Such a module becomes a namespace of the catalogue
-  (`flow.deleteTitle`) with no change at its call sites: the module's export
-  is replaced by a proxy that looks each key up in the current language and
-  falls back to the English the module carries.
+- **The lanes' string modules plug in as they are.** `FLOW_STRINGS`, the
+  groups and calls modules keep their names and their functions of named
+  values; each entry reads the catalogue (`flow.deleteTitle`), with no change
+  at its call sites.
 - **Notices in a thread** ("Asha added Ben") are stored as data (who, what,
   whom) and rendered at view time in the reader's language with the
   person's current name. The actions and groups lanes already store theirs
@@ -134,9 +130,9 @@ behaviour: what the live regions say, where focus is after each key.
 - **The guard**: a test that fails on a new hard-coded user-facing string
   in the directories already converted, and lists the directories still to
   convert, so the list only shrinks.
-- **Emails** (identity-worker and notifications-worker templates) take the
-  language of the request that caused them (`Accept-Language`), falling back
-  to English; no language is stored for an account.
+- **Emails** (notifications-worker's templates) have their own catalogue, in
+  English. Choosing a language for one needs the request's language carried
+  through identity-worker or membership-worker: not part of this epic.
 
 ## 4. Hindi, Malayalam, Spanish and Arabic (RC-2)
 

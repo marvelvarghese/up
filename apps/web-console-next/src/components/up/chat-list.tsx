@@ -1,5 +1,7 @@
 "use client";
 
+import { rich } from "@/lib/i18n/rich";
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -37,8 +39,9 @@ import { CHAT_FILTERS, personIsNamed, personName, roleLabel, visiblePeople, type
 import { useShortcut } from "./flow/shortcuts";
 import { listTime, unreadLabel, visibleConversations } from "@/lib/up/thread-layout";
 import { chatPath, settingsPath, workspacePath } from "@/lib/up/routes";
-import { BLOCKED_MESSAGE_LABEL } from "@/lib/up/safety/blocks";
+import { blockedMessageLabel } from "@/lib/up/safety/blocks";
 import { MentionMark, actionPreview } from "./actions/message-actions";
+import { useLastPreview } from "./last-preview";
 import { callPreview } from "./calls/call-notice";
 import { GroupAvatar, PersonAvatar } from "./avatar";
 import { InviteDialog } from "./invite-dialog";
@@ -117,7 +120,7 @@ export function ChatListPane({ activeChatId, activeBot = null }: { activeChatId:
   );
   const nameOf = React.useCallback(
     (conversation: ConversationRecord) =>
-      conversation.kind === "group" ? (conversation.groupName || "Group") : personName(personFor(conversation.peerUserId)),
+      conversation.kind === "group" ? (conversation.groupName || t("common.group")) : personName(personFor(conversation.peerUserId)),
     [personFor],
   );
 
@@ -190,38 +193,38 @@ export function ChatListPane({ activeChatId, activeBot = null }: { activeChatId:
       <header className="flex h-12 shrink-0 items-center gap-1 px-3 pt-safe wide:h-14">
         <Link
           href={settingsPath(org.slug)}
-          aria-label="Settings"
-          title="Settings"
+          aria-label={t("common.settings")}
+          title={t("common.settings")}
           data-testid="open-settings"
           className="-ml-1.5 grid h-11 w-11 place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring wide:ml-0 wide:h-auto wide:w-auto"
         >
           <PersonAvatar person={self} size="sm" />
         </Link>
         <span className="flex-1" aria-hidden />
-        <IconButton label="New chat" data-testid="new-chat" onClick={() => setNewChatOpen(true)}>
+        <IconButton label={t("chatList.newChat")} data-testid="new-chat" onClick={() => setNewChatOpen(true)}>
           <MessageSquarePlus />
         </IconButton>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <IconButton label="Menu" data-testid="overflow-menu">
+            <IconButton label={t("chatList.menu")} data-testid="overflow-menu">
               <EllipsisVertical />
             </IconButton>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="min-w-[200px]">
             <DropdownMenuItem data-testid="menu-new-group" onSelect={() => setNewGroupOpen(true)}>
-              <Users className="h-4 w-4 opacity-70" /> New group
+              <Users className="h-4 w-4 opacity-70" /> {t("chatList.newGroup")}
             </DropdownMenuItem>
             <DropdownMenuItem data-testid="menu-broadcast" onSelect={() => setBroadcastOpen(true)}>
               <Megaphone className="h-4 w-4 opacity-70" /> {GROUP_STRINGS.broadcast.menu}
             </DropdownMenuItem>
             <DropdownMenuItem data-testid="menu-invite" onSelect={() => setInviteOpen(true)}>
-              <UserPlus className="h-4 w-4 opacity-70" /> Invite people
+              <UserPlus className="h-4 w-4 opacity-70" /> {t("chatList.invitePeople")}
             </DropdownMenuItem>
             <DropdownMenuItem data-testid="menu-workspaces" onSelect={() => setWorkspacesOpen(true)}>
-              <ArrowLeftRight className="h-4 w-4 opacity-70" /> Workspaces
+              <ArrowLeftRight className="h-4 w-4 opacity-70" /> {t("chatList.workspaces")}
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={() => router.push(settingsPath(org.slug))}>
-              <Settings className="h-4 w-4 opacity-70" /> Settings
+              <Settings className="h-4 w-4 opacity-70" /> {t("common.settings")}
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem
@@ -230,7 +233,7 @@ export function ChatListPane({ activeChatId, activeBot = null }: { activeChatId:
                 router.replace("/login");
               }}
             >
-              <LogOut className="h-4 w-4 opacity-70" /> Sign out
+              <LogOut className="h-4 w-4 opacity-70" /> {t("common.signOut")}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -245,41 +248,41 @@ export function ChatListPane({ activeChatId, activeBot = null }: { activeChatId:
       </div>
       {connection === "replaced" && (
         <div className="mx-3 mb-2 flex items-center gap-2 rounded-lg bg-up-accent-soft px-3 py-2 text-xs" data-testid="connection-replaced" role="status">
-          <span className="flex-1">Up connected from another window, so this one stopped receiving messages.</span>
+          <span className="flex-1">{t("chatList.upConnectedFromAnotherWindowSo")}</span>
           <Button size="sm" variant="outline" className="h-7" onClick={reconnect}>
-            Use here
+            {t("chatList.useHere")}
           </Button>
         </div>
       )}
       {failed && (
         <div className="mx-3 mb-2 rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive" data-testid="messages-unavailable" role="alert">
-          Your messages could not be opened in this browser: {failed}
+          {t("chatList.yourMessagesCouldNotBeOpened", { reason: failed })}
         </div>
       )}
       {notSaved && !failed && (
         <div className="mx-3 mb-2 flex items-center gap-2 rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive" data-testid="messages-not-saved" role="alert">
-          <span className="flex-1">New messages can&apos;t be saved on this device right now. They are not lost: they arrive once it can.</span>
+          <span className="flex-1">{t("chatList.newMessagesCantBeSavedOn")}</span>
           <Button size="sm" variant="outline" className="h-7" onClick={() => window.location.reload()}>
-            Reload
+            {t("chatList.reload")}
           </Button>
         </div>
       )}
 
       <div className="shrink-0 px-3 pb-2">
         <label className="relative block">
-          <span className="sr-only">Search</span>
+          <span className="sr-only">{t("common.search")}</span>
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
           <input
             type="search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search"
+            placeholder={t("common.search")}
             ref={searchInput}
             data-testid="chat-search"
             className="h-10 w-full rounded-xl border border-transparent bg-up-row pl-9 pr-3 text-[16px] outline-none wide:h-9 wide:text-sm placeholder:text-muted-foreground focus-visible:border-up-accent"
           />
         </label>
-        <div className="mt-2 flex gap-1.5" role="tablist" aria-label="Filter chats">
+        <div className="mt-2 flex gap-1.5" role="tablist" aria-label={t("chatList.filterChats")}>
           {CHAT_FILTERS.map((chip) => (
             <button
               key={chip.id}
@@ -316,52 +319,55 @@ export function ChatListPane({ activeChatId, activeBot = null }: { activeChatId:
             ))}
           </div>
         ) : people.error && (conversations ?? []).length === 0 ? (
-          <ListNote testid="people-error" title="Couldn't load the people here">
+          <ListNote testid="people-error" title={t("chatList.couldntLoadThePeopleHere")}>
             <p>
               {people.error.code === "not_found" || people.error.code === "forbidden"
-                ? "This workspace's server only lists its people to owners and admins for now."
+                ? t("chatList.thisWorkspacesServerOnlyListsIts")
                 : people.error.message}
             </p>
             <Button size="sm" variant="outline" className="mt-3" onClick={people.reload}>
-              Try again
+              {t("common.tryAgain")}
             </Button>
           </ListNote>
         ) : rows.length === 0 && botChats.visible.length === 0 && peopleMatches.length === 0 && messageResults.length === 0 && !(archivedCount > 0 && !showArchived && !query.trim()) ? (
           query.trim() ? (
-            <ListNote testid="list-empty" title="No one matches">
-              <p>Nothing in your chats matches “{query.trim()}”.</p>
+            <ListNote testid="list-empty" title={t("chatList.noOneMatches")}>
+              <p>{t("chatList.nothingInYourChatsMatches", { query: query.trim() })}</p>
             </ListNote>
           ) : filter === "unread" ? (
-            <ListNote testid="list-empty" title="No unread chats">
-              <p>You&apos;re all caught up.</p>
+            <ListNote testid="list-empty" title={t("chatList.noUnreadChats")}>
+              <p>{t("chatList.youreAllCaughtUp")}</p>
             </ListNote>
           ) : filter === "groups" ? (
-            <ListNote testid="list-empty" title="No groups yet">
-              <p>Start a group chat with people in {org.name}.</p>
+            <ListNote testid="list-empty" title={t("chatList.noGroupsYet")}>
+              <p>{t("chatList.startAGroupChatWithPeople", { name: org.name })}</p>
               {others.length > 0 && (
                 <Button size="sm" className="mt-3" data-testid="start-group" onClick={() => setNewGroupOpen(true)}>
-                  <Users /> New group
+                  <Users /> {t("chatList.newGroup")}
                 </Button>
               )}
             </ListNote>
           ) : others.length === 0 ? (
-            <ListNote testid="list-empty" title="Nobody else is here yet">
-              <p>Invite the people you want to talk to. They appear here once they join.</p>
+            <ListNote testid="list-empty" title={t("chatList.nobodyElseIsHereYet")}>
+              <p>{t("chatList.inviteThePeopleYouWantTo")}</p>
               <Button size="sm" className="mt-3" onClick={() => setInviteOpen(true)}>
-                <UserPlus /> Invite people
+                <UserPlus /> {t("chatList.invitePeople")}
               </Button>
             </ListNote>
           ) : (
-            <ListNote testid="list-empty" title="No chats yet">
-              <p>Start one with someone in {org.name}.</p>
+            <ListNote testid="list-empty" title={t("chatList.noChatsYet")}>
+              <p>{t("chatList.startOneWithSomeoneIn", { name: org.name })}</p>
               <Button size="sm" className="mt-3" data-testid="start-chat" onClick={() => setNewChatOpen(true)}>
-                <MessageSquarePlus /> New chat
+                <MessageSquarePlus /> {t("chatList.newChat")}
               </Button>
               <p className="mt-3 text-xs">
-                Have a backup?{" "}
-                <Link href={settingsPath(org.slug, "backup")} className="font-medium text-up-accent underline-offset-4 hover:underline" data-testid="restore-offer">
-                  Restore your chats
-                </Link>
+                {rich("chatList.haveABackup", {
+                  a: (words) => (
+                    <Link href={settingsPath(org.slug, "backup")} className="font-medium text-up-accent underline-offset-4 hover:underline" data-testid="restore-offer">
+                      {words}
+                    </Link>
+                  ),
+                })}
               </p>
             </ListNote>
           )
@@ -376,7 +382,7 @@ export function ChatListPane({ activeChatId, activeBot = null }: { activeChatId:
                   className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-semibold text-muted-foreground hover:bg-up-row hover:text-foreground"
                 >
                   <ArrowLeft className="h-4 w-4" />
-                  Archived ({archivedCount})
+                  {t("chatList.archived", { count: archivedCount })}
                 </button>
               </li>
             )}
@@ -391,7 +397,7 @@ export function ChatListPane({ activeChatId, activeBot = null }: { activeChatId:
                   <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-up-row text-muted-foreground">
                     <Archive className="h-4 w-4" />
                   </span>
-                  <span className="flex-1">Archived</span>
+                  <span className="flex-1">{t("chatList.archived2")}</span>
                   <span className="text-xs font-medium text-muted-foreground" data-testid="archived-count">
                     {archivedCount}
                   </span>
@@ -431,7 +437,7 @@ export function ChatListPane({ activeChatId, activeBot = null }: { activeChatId:
             {messageResults.length > 0 && (
               <>
                 <li className="px-2.5 pb-1 pt-3 text-xs font-medium text-muted-foreground" data-testid="search-message-results">
-                  Messages
+                  {t("chatList.messages")}
                 </li>
                 {messageResults.map((msg) => {
                   const conv = (conversations ?? []).find((c) => c.id === msg.conversationId);
@@ -459,7 +465,7 @@ export function ChatListPane({ activeChatId, activeBot = null }: { activeChatId:
             )}
             {peopleMatches.length > 0 && (
               <>
-                <li className="px-2.5 pb-1 pt-3 text-xs font-medium text-muted-foreground">People</li>
+                <li className="px-2.5 pb-1 pt-3 text-xs font-medium text-muted-foreground">{t("chatList.people")}</li>
                 {peopleMatches.map((person) => (
                   <li key={person.userId}>
                     <PersonRow person={person} href={chatPath(org.slug, person.userId)} active={person.userId === activeChatId} />
@@ -474,7 +480,7 @@ export function ChatListPane({ activeChatId, activeBot = null }: { activeChatId:
       {/* Phones: the new-chat button, bottom right of the list (§3.1), above the tab bar. */}
       <button
         type="button"
-        aria-label="New chat"
+        aria-label={t("chatList.newChat")}
         data-testid="new-chat-fab"
         onClick={() => setNewChatOpen(true)}
         className="absolute bottom-[calc(env(safe-area-inset-bottom)+6rem)] right-5 grid h-14 w-14 place-items-center rounded-2xl bg-up-accent text-up-accent-foreground shadow-lg outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 wide:hidden"
@@ -530,19 +536,20 @@ export function ConversationRow({
   onOpenActions?: (() => void) | undefined;
 }) {
   const last = conversation.last;
+  const worded = useLastPreview();
   const unread = isChatUnread(conversation);
   const isGroup = conversation.kind === "group";
   const pinned = Boolean(conversation.pinnedAt);
   const muted = chatMuted(conversation, now.getTime());
   const [menuOpen, setMenuOpen] = React.useState(false);
   const pointer = React.useRef("mouse");
-  const title = isGroup ? (conversation.groupName || "Group") : person ? personName(person) : "Chat";
-  const lastText = last ? (callPreview(last) ?? actionPreview(last) ?? last.preview) : "";
+  const title = isGroup ? (conversation.groupName || t("common.group")) : person ? personName(person) : t("common.chat");
+  const lastText = last ? (callPreview(last) ?? actionPreview(last) ?? worded(last)) : "";
   // up-safety SF-1: a group's last message from someone the member blocked is not previewed.
   const lastBlocked = useIsBlocked(isGroup && last && !last.mine ? (last.senderUserId ?? null) : null);
   // What is typed and not sent shows in place of the last message, except in the chat that is open (FL-3).
   const draft = !active && hasDraft(conversation) ? draftPreview(conversation) : null;
-  const preview = draft ?? (last ? (lastBlocked ? BLOCKED_MESSAGE_LABEL : senderName ? `${senderName}: ${lastText}` : lastText) : "");
+  const preview = draft ?? (last ? (lastBlocked ? blockedMessageLabel() : senderName ? `${senderName}: ${lastText}` : lastText) : "");
   const row = (
     <div
       className="relative flex min-w-0 flex-1 items-center"
@@ -602,7 +609,7 @@ export function ConversationRow({
               </span>
             </span>
             {muted && <BellOff className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-label={muteDescription(conversation, now) ?? undefined} data-testid="chat-muted" />}
-            {pinned && <Pin className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-label="Pinned" data-testid="chat-pinned" />}
+            {pinned && <Pin className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-label={t("chatList.pinned")} data-testid="chat-pinned" />}
             <MentionMark conversation={conversation} />
             {unread && (
               <span
@@ -611,7 +618,7 @@ export function ConversationRow({
                   muted ? "bg-muted text-muted-foreground" : "bg-up-accent text-up-accent-foreground",
                 )}
                 data-testid="chat-row-unread"
-                aria-label={conversation.unread > 0 ? `${conversation.unread} unread` : FLOW_STRINGS.markedUnread}
+                aria-label={conversation.unread > 0 ? t("chatList.unread", { count: conversation.unread }) : FLOW_STRINGS.markedUnread}
               >
                 {conversation.unread > 0 ? unreadLabel(conversation.unread) : ""}
               </span>

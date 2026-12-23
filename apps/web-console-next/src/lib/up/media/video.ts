@@ -5,6 +5,7 @@
  *
  * Browser-only: a <video> element decodes, a canvas takes the frame.
  */
+import { t } from "../../i18n";
 
 export interface VideoProbe {
   width: number;
@@ -23,7 +24,7 @@ function once(target: EventTarget, names: string[], ms: number): Promise<string>
     const done = (name: string | null) => {
       clearTimeout(timer);
       for (const n of [...names, "error"]) target.removeEventListener(n, listeners[n]!);
-      if (name === null || name === "error") reject(new Error("This browser cannot play that video."));
+      if (name === null || name === "error") reject(new Error(t("video.thisBrowserCannotPlayThatVideo")));
       else resolve(name);
     };
     const listeners: Record<string, () => void> = {};
@@ -61,7 +62,7 @@ export async function probeVideo(file: Blob, timeoutMs = 8000): Promise<VideoPro
     const loaded = once(video, ["loadedmetadata"], timeoutMs);
     video.src = url;
     await loaded;
-    if (video.videoWidth < 1 || video.videoHeight < 1) throw new Error("That file has no picture.");
+    if (video.videoWidth < 1 || video.videoHeight < 1) throw new Error(t("video.thatFileHasNoPicture"));
 
     // A recording straight from a browser often has no length written in it: seeking past the end finds it.
     if (!Number.isFinite(video.duration)) {
@@ -81,14 +82,14 @@ export async function probeVideo(file: Blob, timeoutMs = 8000): Promise<VideoPro
       await playing;
       video.pause();
     }
-    if (video.readyState < 2) throw new Error("This browser cannot play that video.");
+    if (video.readyState < 2) throw new Error(t("video.thisBrowserCannotPlayThatVideo"));
 
     const { width, height } = posterSize(video.videoWidth, video.videoHeight);
     const poster = document.createElement("canvas");
     poster.width = width;
     poster.height = height;
     const context = poster.getContext("2d");
-    if (!context) throw new Error("This browser cannot draw pictures.");
+    if (!context) throw new Error(t("video.thisBrowserCannotDrawPictures"));
     context.drawImage(video, 0, 0, width, height);
     return { width: video.videoWidth, height: video.videoHeight, durationMs: Math.round(duration * 1000), poster };
   } finally {

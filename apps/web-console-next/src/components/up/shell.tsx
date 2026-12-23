@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -89,14 +90,14 @@ export function WorkspaceShell({ orgSlug }: { orgSlug: string }) {
   const error = orgs.error ?? profile.error;
   if (error || !profile.data) {
     return (
-      <Notice title="Couldn't open Up" body={error?.message ?? "Your account could not be loaded."}>
+      <Notice title={t("shell.couldntOpenUp")} body={error?.message ?? t("shell.yourAccountCouldNotBeLoaded")}>
         <Button
           onClick={() => {
             orgs.reload();
             profile.reload();
           }}
         >
-          Try again
+          {t("common.tryAgain")}
         </Button>
       </Notice>
     );
@@ -106,10 +107,10 @@ export function WorkspaceShell({ orgSlug }: { orgSlug: string }) {
     const other = orgs.data?.[0];
     return (
       <Notice
-        title="This workspace isn't yours to open"
-        body="It may have been removed, or you are no longer a member of it."
+        title={t("shell.thisWorkspaceIsntYoursToOpen")}
+        body={t("shell.itMayHaveBeenRemovedOr")}
       >
-        {other && <Button onClick={() => router.replace(workspacePath(other.slug))}>Open {other.name}</Button>}
+        {other && <Button onClick={() => router.replace(workspacePath(other.slug))}>{t("shell.open", { name: other.name })}</Button>}
       </Notice>
     );
   }
