@@ -345,6 +345,8 @@ export class MockApi {
     }
     // Opening a chat learns its device list with an empty, ephemeral send (UP-11).
     // Nobody else here has a device, so the list is empty and nothing is delivered.
+    // up-flow FL-2: nothing is muted in this mock.
+    if (rest === "/conversation-mutes" && method === "GET") return { data: { mutes: [] } };
     const sendRoute = /^\/conversations\/(cnv_[0-9a-f]{32})\/messages$/.exec(rest);
     if (sendRoute && method === "POST") {
       if (!this.conversations.some((c) => c.id === sendRoute[1])) return notFound;

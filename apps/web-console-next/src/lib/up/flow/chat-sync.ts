@@ -19,6 +19,8 @@ export type ChatSyncChange =
   | { type: "pinned"; value: boolean }
   | { type: "archived"; value: boolean }
   | { type: "unread"; value: boolean }
+  /** up-flow FL-2: muted until an ISO 8601 time or "forever"; null: not muted. */
+  | { type: "muted"; until: string | null }
   /** Every message kept up to this time (ISO 8601) is deleted. */
   | { type: "deleted"; through: string };
 
@@ -43,6 +45,10 @@ export function decodeChatSyncChange(raw: unknown): ChatSyncChange | null {
     case "archived":
     case "unread":
       return typeof change.value === "boolean" ? { type: change.type, value: change.value } : null;
+    case "muted": {
+      const until = normalizeMuteUntil(change.until);
+      return until === undefined ? null : { type: "muted", until };
+    }
     case "deleted":
       return typeof change.through === "string" && !Number.isNaN(Date.parse(change.through))
         ? { type: "deleted", through: new Date(change.through).toISOString() }
@@ -50,6 +56,13 @@ export function decodeChatSyncChange(raw: unknown): ChatSyncChange | null {
     default:
       return null;
   }
+}
+
+/** A mute's end as it is kept: "forever", an ISO 8601 time, or null for none. `undefined`: not a mute at all. */
+export function normalizeMuteUntil(value: unknown): string | null | undefined {
+  if (value === null || value === "forever") return value;
+  if (typeof value !== "string" || Number.isNaN(Date.parse(value))) return undefined;
+  return new Date(value).toISOString();
 }
 
 /** A chat counts as unread while it holds unread messages or was marked unread by hand. */
@@ -75,6 +88,10 @@ export function applyChatChange(
     case "archived":
       if (Boolean(conversation.archived) === change.value) return conversation;
       return { ...conversation, archived: change.value, ...(change.value ? { pinnedAt: null } : {}) };
+    case "muted":
+      // Whichever device hears of a mute makes sure the server has it too (`muteSynced`, see flow/mute.ts).
+      if ((conversation.mutedUntil ?? null) === change.until) return conversation;
+      return { ...conversation, mutedUntil: change.until, muteSynced: false };
     case "unread":
       if (change.value) return conversation.markedUnread ? conversation : { ...conversation, markedUnread: true };
       return conversation.unread === 0 && !conversation.markedUnread ? conversation : { ...conversation, unread: 0, markedUnread: false };

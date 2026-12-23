@@ -47,6 +47,7 @@ import { BotChatsSection } from "./bot-chat-list";
 import { ChatActionMenuItems, SwipeableChatRow, useChatActionHost } from "./flow/chat-row-actions";
 import { chatMuted, type ChatActionId } from "@/lib/up/flow/chat-actions";
 import { isChatUnread } from "@/lib/up/flow/chat-sync";
+import { muteDescription } from "@/lib/up/flow/mute";
 import { FLOW_STRINGS } from "@/lib/up/flow/strings";
 import { useNavStyle } from "./nav";
 
@@ -536,7 +537,7 @@ export function ConversationRow({
                 {preview}
               </span>
             </span>
-            {muted && <BellOff className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-label="Muted" data-testid="chat-muted" />}
+            {muted && <BellOff className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-label={muteDescription(conversation, now) ?? undefined} data-testid="chat-muted" />}
             {pinned && <Pin className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-label="Pinned" data-testid="chat-pinned" />}
             {unread && (
               <span

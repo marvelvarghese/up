@@ -118,6 +118,11 @@ export function MessengerProvider({ children }: { children: React.ReactNode }) {
           deleteAttachment: async (attachmentId) => {
             await messaging().deleteAttachment(orgId, attachmentId);
           },
+          // up-flow FL-2: the server leaves out the push for a muted chat.
+          setConversationMute: async (conversationId, until) => {
+            await messaging().putConversationMute(orgId, conversationId, { until });
+          },
+          listConversationMutes: async () => (await messaging().listConversationMutes(orgId)).mutes,
         }, { mesh: () => meshRef.current, store: () => store, userId: user.id, deviceId }),
       });
       const socket = new MailboxSocket({

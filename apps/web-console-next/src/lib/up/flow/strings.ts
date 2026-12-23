@@ -31,4 +31,13 @@ export const FLOW_STRINGS = {
     `Every message in “${name}” is removed from this device and your linked devices. You stay in the group, and the others keep their copies.`,
   deleteConfirm: "Delete chat",
   cancel: "Cancel",
+  // Mute (FL-2).
+  muteTitle: "Mute notifications",
+  muteBody: "You will not get notifications for this chat on any of your devices.",
+  muteFor8Hours: "8 hours",
+  muteFor1Week: "1 week",
+  muteAlways: "Always",
+  mutedAlways: "Muted",
+  mutedUntil: (time: string) => `Muted until ${time}`,
+  mutedUntilDay: (day: string, time: string) => `Muted until ${day}, ${time}`,
 } as const;

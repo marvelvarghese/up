@@ -106,6 +106,8 @@ export interface ConversationRecord {
   mutedUntil?: string | null;
   /** True when the chat is moved to Archived (UP6). */
   archived?: boolean;
+  /** False while the server has not been told of `mutedUntil` yet (up-flow FL-2); it is told again until it has. */
+  muteSynced?: boolean;
   /** Marked unread by hand (up-flow FL-1): shows as unread until the chat is opened. */
   markedUnread?: boolean;
   /** When the chat was last deleted here (up-flow FL-1): it stays out of the list until something new arrives. */
