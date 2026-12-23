@@ -55,6 +55,7 @@ const ROUTES: Array<[pattern: string, method: string, path: string]> = [
   ["CONVERSATION_MUTE_RE", "PUT", `${B}/conversations/cnv_${HEX}/mute`],
   ["CONVERSATION_MUTES_RE", "GET", `${B}/conversation-mutes`],
   ["CONVERSATION_ROLES_RE", "PUT", `${B}/conversations/cnv_${HEX}/roles`],
+  ["CALL_RELAY_CREDENTIALS_RE", "POST", `${B}/calls/relay-credentials`],
   ["STATUS_RE", "GET", `${B}/status`],
   ["STATUS_RE", "POST", `${B}/status`],
   ["STATUS_ITEM_RE", "GET", `${B}/status/sts_${HEX}`],

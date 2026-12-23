@@ -111,6 +111,7 @@ const CREDENTIAL_ROUTES: readonly RegExp[] = [
   /\/config\/secrets(\/|$)/,
   /\/devices\/links(\/|$)/,
   /\/devices\/[^/]+\/(socket-tickets|mesh-credential)$/,
+  /\/calls\/relay-credentials$/,
   /\/invitations(\/|$)/,
   /\/webhooks\/endpoints(\/|$)/,
 ];

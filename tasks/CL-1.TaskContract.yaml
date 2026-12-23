@@ -17,8 +17,12 @@ spec:
     - "packages/db/**"
     - "specs/epics/up-calls/**"
     - "tasks/CL-1.TaskContract.yaml"
+    - "specs/epics/PROGRAM.md"
+    - "specs/epics/up-hardening/threat-model.md"
   doneWhen:
     - "specs/epics/up-calls/design.md covers signalling, key verification, the relay, ringing, what the server learns, and the limits"
     - "call signalling messages are exchanged end to end between two browsers in a test, with a fake media layer; the server holds no key material"
     - "messaging-worker hands out short-lived relay credentials when the TURN secret is set and answers \"no relay\" when it is not"
+    - "every rule of the design's state machine (glare, busy, several devices, timeouts, old offers) and every fingerprint check has a unit test; no description, fingerprint, candidate or call id is readable in anything the server is sent"
+    - "the TURN key is named in messaging-worker's runbook and in the programme's \"Waiting on the owner\" table, and is in no answer and no log line"
   gates: []
