@@ -86,6 +86,7 @@ import { AppLockSettings } from "./safety/app-lock";
 import { BlockedPeopleList } from "./safety/blocking";
 import { ReportsQueue } from "./safety/reporting";
 import { ScreenSecuritySettings, hasScreenSecurity } from "./safety/screen-security";
+import { AppearanceChoices } from "./appearance-settings";
 import { devicesKey, peopleKey, usePeople, useWorkspace } from "./workspace-context";
 
 const SECTION_ICON: Record<SettingsSection, React.ComponentType<{ className?: string }>> = {
@@ -1112,6 +1113,8 @@ function AppearanceSection() {
         })}
       </div>
       <p className="mt-3 text-xs text-muted-foreground">System follows this device&apos;s own light or dark setting.</p>
+      {/* up-reach RC-5: text size and chat backgrounds. */}
+      <AppearanceChoices />
     </Panel>
   );
 }
