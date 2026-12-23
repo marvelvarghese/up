@@ -285,6 +285,12 @@ self.addEventListener("push", (event) => {
       const hasFocusedClient = clients.some((client) => client.focused && client.visibilityState === "visible");
       if (hasFocusedClient) return;
 
+      // The installed app's icon (up-flow FL-7): a push cannot say how many, so a dot. The app
+      // writes the real count over it when it opens.
+      if (self.navigator && typeof self.navigator.setAppBadge === "function") {
+        await self.navigator.setAppBadge().catch(() => undefined);
+      }
+
       await self.registration.showNotification("Up", {
         body: "You may have new messages",
         tag: "up-wakeup",

@@ -330,22 +330,47 @@ worker's own requests outside Chromium.
 
 ## 7. Badges and sounds (FL-7)
 
+As built.
+
 - **The count** is the number of unread chats (as the Chats tab shows),
-  muted chats left out.
-- Installed web app: `navigator.setAppBadge(count)` / `clearAppBadge()` from
-  the page whenever the count changes, and from the service worker on a push
-  (a push cannot say how many, so the worker sets a dot, and the page
-  corrects it when it opens). The browser tab's title becomes "(3) Up".
-- Native apps: the badge through `@capacitor/push-notifications`' local
-  badge call where the plugin offers it, otherwise `@capawesome/capacitor-badge`
-  (decided in FL-7 after checking what is installed); cleared when the count
-  is zero.
-- **Sound and vibration** for a message that arrives in a chat that is not
-  the open one, while the app is in the foreground: one short sound from the
-  app's own files (no network), and haptics on native. Not for muted chats
-  (mentions excepted), not for one's own messages from a linked device. Two
-  switches in Settings → Notifications, kept on the device, both on by
-  default.
+  muted chats left out unless a mention waits in them (`lib/up/flow/badge.ts`). A chat marked unread by
+  hand counts. Nothing about a chat leaves the device for it: the system is
+  given a number.
+- **Installed web app:** `navigator.setAppBadge(count)` / `clearAppBadge()`
+  from the page whenever the count changes. The service worker, on a push
+  with the app not in front, calls `setAppBadge()` with no number (a push
+  cannot say how many): a dot, which the page replaces with the count when
+  it opens.
+- **The tab's title** becomes "(3) Up", "(99+) Up" past 99, and the plain
+  title at zero. Only what this wrote is ever removed from a title.
+- **Native apps:** `@capacitor/push-notifications` has no call to set the
+  badge, so `@capawesome/capacitor-badge` (9.0.0, for Capacitor 9) is added
+  to the app and the bundle. It is used only where the member has already
+  allowed badges (the app never asks for this by itself), and cleared at
+  zero. On Android the number shows on the launchers that support one.
+- **Sound and vibration** (`lib/up/flow/alerts.ts`) when a message arrives
+  in a chat the member is not looking at, with the app in front. "Arrives"
+  is a chat's unread count going up, which happens exactly then: the
+  messenger does not count a message in the open chat, one's own message
+  from a linked device, an edit, a reaction, a receipt or a deletion. Not
+  for a muted chat, unless it mentions the member (below). Not for what was already unread when the app opened. At
+  most one alert in three seconds, so a backlog is one sound.
+- The sound is two short sine tones made in the page with Web Audio
+  (under half a second): no file, nothing fetched, nothing for the policy to
+  allow. A browser that will not play before the member has touched the page
+  stays silent. Vibration is the phone's haptics in the native apps and
+  `navigator.vibrate` where a browser has it.
+- **Two switches** in Settings → Notifications, "Sound" and "Vibration",
+  kept on the device per member, both on until turned off.
+- Leaving the workspace (sign-out, another workspace) puts the plain title
+  back and clears the icon.
+
+**Mentions in a muted chat** (up-actions AC-6 marks a chat `mentioned`
+when a message that mentions the member arrives and until the chat is read).
+A muted chat with that mark counts on the icon and in the title. The sound
+and vibration come once, with the message that puts the mark on; later
+messages in the still-unread muted chat are quiet, the second mention among
+them too (the record keeps one mark, not a count).
 
 ## 8. Keyboard shortcuts (FL-8)
 

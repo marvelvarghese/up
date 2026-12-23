@@ -5,6 +5,13 @@
  * as an argument.
  */
 export const FLOW_STRINGS = {
+  // up-flow FL-7: Settings → Notifications.
+  alertsTitle: "New messages",
+  alertSound: "Sound",
+  alertSoundDetail: "A short sound when a message arrives in a chat you are not looking at.",
+  alertVibration: "Vibration",
+  alertVibrationDetail: "A short vibration with it, on a device that can.",
+  alertsNote: "Not for a muted chat, unless someone mentions you in it. These two are kept on this device.",
   pin: "Pin chat",
   unpin: "Unpin chat",
   mute: "Mute notifications",

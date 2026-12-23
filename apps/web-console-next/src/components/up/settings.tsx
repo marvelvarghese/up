@@ -58,6 +58,7 @@ import { buildInfo, integrityToHex, LICENCE_NAME, LICENCE_SPDX, SOURCE_REPOSITOR
 import { checkRunningBuild, loadedAssets, type BuildCheck } from "@/lib/up/build-check";
 import { platformLabel, upPlatform } from "@/lib/up/platform";
 import { panicWipe } from "@/lib/up/panic-wipe";
+import { AlertSettings } from "./flow/alert-settings";
 import { ABOUT_MAX, ABOUT_PRESETS, canAdminister, personName, roleLabel, validateAbout } from "@/lib/up/people";
 import type { Encoded } from "@/lib/up/image";
 import { SETTINGS_SECTIONS, settingsPath, workspacePath, type SettingsSection } from "@/lib/up/routes";
@@ -1528,6 +1529,8 @@ function NotificationsSection() {
           </Button>
         </div>
       </Panel>
+
+      <AlertSettings userId={user.id} />
 
       <CallSettings userId={user.id} Panel={Panel} />
 

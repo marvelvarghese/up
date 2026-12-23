@@ -10,8 +10,8 @@ the code departed from the README and `design.md`.
 | FL-3: Drafts | Merged | #84 |
 | FL-4: Search that lands on the message | Merged | #97 |
 | FL-5: Where the new messages start | Merged | #101 |
-| FL-6: The web app opens with no network | Built; in review | (this pull request) |
-| FL-7: Badges and sounds | Not started | |
+| FL-6: The web app opens with no network | Merged | #109 |
+| FL-7: Badges and sounds | Built; in review | (this pull request) |
 | FL-8: Keyboard shortcuts | Not started | |
 
 ## FL-1: chat actions by long-press and swipe
@@ -582,3 +582,69 @@ the code departed from the README and `design.md`.
   connection and try again." `/join` itself, with no network, is the
   browser's own offline page.
 
+## FL-7: badges and sounds
+
+**What shipped**
+
+- The number of unread chats that are not muted, on the installed app's icon
+  (Badging API on the web, `@capawesome/capacitor-badge` in the native apps)
+  and in the tab's title: "(3) Up". The service worker puts a dot on the
+  icon when a push arrives with the app not in front.
+- A short sound (two tones made in the page, no file) and a vibration when
+  a message arrives in a chat that is not the open one, with the app in
+  front; never for a muted chat, for one's own message from another device,
+  or for what was already unread at start; at most one in three seconds.
+- Settings → Notifications → "New messages": a Sound switch and a Vibration
+  switch, kept on this device, both on by default.
+- New files: `lib/up/flow/badge.ts`, `lib/up/flow/alerts.ts`,
+  `components/up/flow/outside-signals.tsx`,
+  `components/up/flow/alert-settings.tsx`. `shell.tsx` mounts the first
+  component; `settings.tsx` shows the second; `sw.js` gained the dot.
+- A new dependency in `apps/mobile` and `apps/web-console-next`:
+  `@capawesome/capacitor-badge@^9.0.0`. The Android and iOS projects' plugin
+  lists were regenerated with `cap sync`.
+- The fake server used by the browser tests now answers
+  `GET …/push/config` (push not set up), which the Notifications page asks.
+
+**Departures from the contract and the design**
+
+- Mentions in a muted chat: built once AC-6 had landed. The sound comes
+  once, with the mention that marks the chat; a second mention in the same
+  still-unread muted chat is quiet, because the record keeps one mark.
+- A missed call (CL-2 counts it as unread) makes the sound like a message.
+  The ringing itself is the calls lane's; this is the mark left afterwards.
+- The sound is synthesised rather than a file in the app, so that there is
+  nothing to fetch and no media source to add to the policy.
+- The design named `@capacitor/push-notifications`' badge call first; the
+  plugin has none, so the badge plugin is used on both platforms.
+- With the app not in front there is no sound from the page: the system's
+  notification is the signal there.
+
+**Verified**
+
+- Unit, `tests/web-console-next/src/up/flow-signals.test.ts` (28): the count
+  (chats not messages, marked unread, muted and mute ended, empty chats),
+  the title written and taken out, the icon set and cleared and a browser
+  with no badge; when a change deserves a sound; over the real Messenger: a
+  message elsewhere, in the open chat, from a linked device, in a muted chat
+  beside one that is not, a muted group before and after a mention,
+  reading, a receipt; the two switches; the tones;
+  the real worker file on a push (dot and content-free notification, neither
+  when the app is in front).
+- Browser, `tests/web-console-next/e2e/signals.spec.ts` (Chromium locally),
+  with the browser's badge, audio and vibration replaced by recorders: one
+  unread chat gives "(1)" in the title, 1 on the icon, one sound and one
+  vibration; a second message in the same chat is still "(1)"; opening the
+  chat clears both; a message in the open chat does nothing; with Sound off a
+  message counts and vibrates silently; the switch survives a reload; and a
+  reload with one unread chat shows the count without sounding.
+
+**Not verified**
+
+- The sound as heard, and the vibration as felt: the tests record that they
+  were asked for, in the right cases; nobody has listened on a device.
+- The native badge on a phone: the plugin is compiled into both apps by CI,
+  and nobody has looked at an icon.
+- The installed web app's icon badge on a real desktop or Android install.
+- `orun validate` and `orun plan`: the orun CLI is not installed in these
+  sessions.
