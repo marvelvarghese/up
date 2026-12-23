@@ -30,6 +30,13 @@ so its number is never reused.
 `answerCallbackQuery`, `sendChatAction`, `setMyCommands` / `getMyCommands` /
 `deleteMyCommands`. JSON, form or query parameters, as Telegram takes them.
 
+`sendChatAction` ("typing") and `answerCallbackQuery` (its text, and
+`show_alert`) reach the person's screen as signals (BT-9): short-lived rows
+in the BotChat, sent with the poll the chat already holds
+(`messages?since=&signal=&wait=`). Typing lasts five seconds or until the
+bot's next message; an answer is shown once and its text is kept at most a
+minute. An AI bot sends "typing" itself while Claude thinks.
+
 Webhooks are delivered by the BotInbox in order, with the owner's secret in
 `X-Up-Bot-Api-Secret-Token` (and `X-Telegram-Bot-Api-Secret-Token`, for
 libraries that check that name); a failure keeps the update and retries on

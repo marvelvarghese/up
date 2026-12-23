@@ -14,9 +14,11 @@ spec:
     - "packages/db/**"
     - "tests/**"
     - "specs/epics/up-bots/**"
+    - "specs/epics/up-launch/retention.md"
     - "pnpm-lock.yaml"
     - "tasks/BT-9.TaskContract.yaml"
   doneWhen:
     - "sendChatAction shows \"typing\u2026\" in the bot chat until the bot's message arrives or 5 seconds pass; an AI bot shows it while it thinks"
     - "answerCallbackQuery's text appears as a brief notice, or as a dialog when show_alert is set"
+    - "a bot can answer only its own presses, once each and within five minutes; an answer's text is kept at most a minute and goes when the chat is cleared"
   gates: []
