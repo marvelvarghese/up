@@ -84,7 +84,8 @@ export type RouteFamily =
   | "status"
   | "attachments"
   | "bots"
-  | "bot_api";
+  | "bot_api"
+  | "link_preview";
 
 interface BucketLimits {
   /** Bucket capacity (max tokens). */
@@ -235,6 +236,14 @@ const LIMITS: Record<RouteFamily, FamilyConfig> = {
     identity: { limit: 1200, windowSec: 60 },
     org: { limit: 1200, windowSec: 60 },
   },
+  // Link previews (up-media MD-5): each request makes the edge fetch a page
+  // (or its picture) somewhere else. One link typed is two requests; a person
+  // does not type thirty links a minute. The per-account cap below is the
+  // one that holds across sessions; the route has no workspace.
+  link_preview: {
+    identity: { limit: 60, windowSec: 60 },
+    org: { limit: 600, windowSec: 60 },
+  },
 };
 
 /** One bot's budget on the Bot API, whatever addresses call with its token. */
@@ -299,6 +308,9 @@ type BucketScope = "org" | "identity" | "ip" | "target";
 const ACCOUNT_LIMITS: Partial<Record<RouteFamily, BucketLimits>> = {
   prekey_bundles: { limit: 120, windowSec: 60 },
   messaging_send: { limit: 600, windowSec: 60 },
+  //   - link_preview: bounds how many outbound fetches one account can make
+  //     Up's servers perform, however many sessions it has.
+  link_preview: { limit: 60, windowSec: 60 },
 };
 
 const KV_PREFIX = "rl:v1";

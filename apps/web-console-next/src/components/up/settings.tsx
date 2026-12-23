@@ -74,6 +74,7 @@ import { OnlyCopyWarning } from "./device-gate";
 import { useDevice } from "./device-provider";
 import { InviteDialog } from "./invite-dialog";
 import { MeshSection } from "./mesh-settings";
+import { LinkPreviewsPanel } from "./media/link-preview";
 import { readReadReceiptsPref, useMessenger, writeReadReceiptsPref } from "./messenger-provider";
 import { CallSettings } from "./calls/call-settings";
 import { UpMark } from "./up-mark";
@@ -243,9 +244,12 @@ export function SettingsDetail({ section, backHref }: { section: SettingsSection
           {section === "devices" && <DevicesSection />}
           {section === "notifications" && <NotificationsSection />}
           {section === "privacy" && (
-            <Panel title="Blocked people" testid="blocked-panel">
-              <BlockedPeopleList />
-            </Panel>
+            <>
+              <Panel title="Blocked people" testid="blocked-panel">
+                <BlockedPeopleList />
+              </Panel>
+              <LinkPreviewsPanel />
+            </>
           )}
           {section === "starred" && (
             <div className="overflow-hidden rounded-xl border bg-up-pane">

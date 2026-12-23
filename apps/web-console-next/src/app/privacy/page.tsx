@@ -68,6 +68,17 @@ export default function PrivacyPage() {
         </p>
       </section>
 
+      <section data-testid="privacy-link-previews">
+        <h2>Link previews</h2>
+        <p>
+          When you type a web address into a message, your device asks our server for that page&apos;s title,
+          description and picture, so that your browser never contacts the site itself. Our server fetches the page,
+          answers, and keeps nothing: the address is not stored and not written to any log. The preview then travels
+          inside your encrypted message, so the people you send it to see it without their devices contacting the
+          site or us. You can turn previews off in Settings, next to read receipts; then your device never asks.
+        </p>
+      </section>
+
       <section>
         <h2>Why we keep it</h2>
         <ul>

@@ -122,7 +122,7 @@ export class Transport {
    * throws the decoded error, as `request` does.
    */
   async requestBinary(
-    input: { path: string; query?: Record<string, string | number | undefined> },
+    input: { path: string; query?: Record<string, string | number | undefined>; method?: "GET" | "POST"; body?: unknown },
     opts: RequestOptions = {},
   ): Promise<BinaryResponse> {
     const url = this.buildUrl(input.path, input.query);
@@ -134,7 +134,12 @@ export class Transport {
     if (opts.headers) {
       for (const [k, v] of Object.entries(opts.headers)) headers.set(k, v);
     }
-    const init: RequestInit = { method: "GET", headers };
+    const init: RequestInit = { method: input.method ?? "GET", headers };
+    // A POST that is answered with bytes: what it asks about goes in the body, as JSON.
+    if (input.method === "POST" && input.body !== undefined) {
+      headers.set("content-type", "application/json");
+      init.body = JSON.stringify(input.body);
+    }
     if (opts.signal !== undefined) init.signal = opts.signal;
     const response = await this.fetchImpl(url, init);
     if (response.status === 304) {

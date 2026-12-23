@@ -4,7 +4,8 @@ import * as React from "react";
 import { AlertTriangle, Loader2, Pause, Play } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { formatDuration, type AttachmentRef } from "@/lib/up/attachments";
-import { noteProgress, VoicePlayback, type PlaybackState } from "@/lib/up/media/voice-playback";
+import { GONE_TEXT } from "@/lib/up/actions/gone";
+import { noteProgress, voiceFileName, VoicePlayback, type PlaybackState } from "@/lib/up/media/voice-playback";
 import { waveformBars } from "@/lib/up/media/waveform";
 import { useAttachmentCache } from "../attachments";
 
@@ -35,7 +36,7 @@ export function voicePlayback(): VoicePlayback {
   return shared;
 }
 
-const IDLE: PlaybackState = { currentId: null, status: "idle", positionMs: 0, durationMs: null, rate: 1 };
+const IDLE: PlaybackState = { currentId: null, status: "idle", problem: null, positionMs: 0, durationMs: null, rate: 1 };
 
 export function usePlaybackState(): PlaybackState {
   const [playback, setPlayback] = React.useState<VoicePlayback | null>(null);
@@ -154,6 +155,19 @@ export function VoiceAttachment({ attachment }: { attachment: AttachmentRef }) {
   );
 
   const progress = noteProgress(state, id, durationMs);
+  /** Hand the decrypted file to the browser's downloads, for a player that can open it. */
+  const save = () => {
+    const now = latest.current;
+    void now.cache
+      ?.url(now.attachment)
+      .then((url) => {
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = voiceFileName(now.attachment.mime);
+        link.click();
+      })
+      .catch(() => undefined);
+  };
   const bars = React.useMemo(() => waveformBars(attachment.waveform, BAR_COUNT), [attachment.waveform]);
   const playing = progress.status === "playing";
   const time = formatDuration(progress.active ? progress.remainingMs : durationMs);
@@ -196,8 +210,20 @@ export function VoiceAttachment({ attachment }: { attachment: AttachmentRef }) {
             {time}
           </span>
           {progress.status === "error" && (
-            <span role="alert" data-testid="voice-error">
-              Couldn&apos;t play
+            <span role="alert" data-testid="voice-error" data-problem={state.problem ?? "fetch"} className="min-w-0 leading-tight">
+              {state.problem === "gone" ? (
+                <span data-testid="attachment-gone">{GONE_TEXT}</span>
+              ) : state.problem === "format" ? (
+                <>
+                  {/* Recorded in a format this device has no player for (MP4/AAC from Safari, WebM/Opus from the others). */}
+                  This device can&apos;t play this voice note.{" "}
+                  <button type="button" onClick={save} data-testid="voice-save" className="font-medium text-foreground underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                    Save it
+                  </button>
+                </>
+              ) : (
+                "Couldn't play"
+              )}
             </span>
           )}
           <button

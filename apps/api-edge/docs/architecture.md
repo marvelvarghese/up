@@ -14,6 +14,40 @@ from `apps/api-edge`, deployed per environment by its CI lane.
   ISO-8601 text, JSON is text, booleans are 0/1, and there is no
   interactive transaction (see `packages/db/src/d1`).
 
+## Link previews: the one place the edge fetches a stranger's address
+
+`src/link-preview-facade.ts` and `src/link-preview.ts` (up-media MD-5).
+`POST /v1/link-preview` and `POST /v1/link-preview/image` are answered by the
+edge itself, for a signed-in person, so that their browser never contacts
+the site a link points to. No worker is behind them and nothing is stored.
+
+- **The address is in the body**, never in a path or a query, so it is in no
+  request line. Nothing in these two files logs, and no error repeats the
+  address: the answers are "not allowed" (400), "nothing to show" (200 with
+  `preview: null`, or 404 for a picture), or the preview.
+- **What is refused before anything is sent:** anything but `http:` and
+  `https:`; a port other than the scheme's own; a user or password in the
+  address; a host that is an address literal in any spelling, or a local
+  name (`isPublicHostname`, shared with bots-worker's webhook check in
+  `@saas/contracts/public-url`); the edge's own host.
+- **Then the name is looked up** over DNS-over-HTTPS (`cloudflare-dns.com`),
+  and if any of its addresses is private, loopback, link-local (the cloud
+  metadata address is one), carrier-grade NAT, unique-local or otherwise not
+  public, nothing is fetched (`isPublicAddress`). A failed lookup fetches
+  nothing. This narrows, but cannot close, the gap between the lookup and
+  the connection; Cloudflare's network not routing to private space is the
+  second line.
+- **Redirects** are followed by hand, at most three, each new address through
+  all of the above.
+- **Caps:** five seconds for everything; 512 KiB of a page read; a picture
+  over 2 MiB, or one that is not JPEG, PNG, WebP, GIF or AVIF, is not handed
+  on. A picture is served `nosniff`, `no-store`, sandboxed, as an attachment.
+- **Rate limits:** the `link_preview` family (60 a minute per session token,
+  before authentication) and a per-account bucket (60 a minute, after), so
+  several sessions of one account share one cap on what they can make the
+  edge fetch.
+- **Not in the idempotency store**, which would keep the answer.
+
 ## The messenger's routes
 
 `src/messaging-facade.ts` forwards devices, prekeys, bundles, conversations,

@@ -41,6 +41,11 @@ export class FakeUpNetwork {
   uploadsDown = false;
   /** Upload tries refused while `uploadsDown`. */
   uploadsRefused = 0;
+  /** Link previews (up-media MD-5): what the edge would answer for an address, and every time it was asked. */
+  readonly linkPages = new Map<string, { url: string; title: string; description?: string; site?: string; imageUrl?: string }>();
+  readonly linkImages = new Map<string, { bytes: Uint8Array; type: string }>();
+  /** `${userId} page|image ${address}` for every request to the link-preview routes. */
+  readonly linkPreviewCalls: string[] = [];
 
   constructor(people: FakePerson[] = [ASHA, BEN, CHIARA]) {
     this.server = new FakeUpServer(people);
@@ -122,6 +127,20 @@ export class FakeUpNetwork {
       body = null;
     }
     const data = (value: unknown, status = 200) => send(status, { data: value, meta: { requestId: "req_e2e", cursor: null } });
+
+    // Link previews (up-media MD-5): the edge's own routes; the address is in the body.
+    if (url.pathname === "/v1/link-preview" && request.method() === "POST") {
+      const asked = String((body as { url?: unknown } | null)?.url ?? "");
+      this.linkPreviewCalls.push(`${person.userId} page ${asked}`);
+      return data({ preview: this.linkPages.get(asked) ?? null });
+    }
+    if (url.pathname === "/v1/link-preview/image" && request.method() === "POST") {
+      const asked = String((body as { url?: unknown } | null)?.url ?? "");
+      this.linkPreviewCalls.push(`${person.userId} image ${asked}`);
+      const image = this.linkImages.get(asked);
+      if (!image) return fail(404, "link_image_unavailable", "There is no picture to show.");
+      return route.fulfill({ status: 200, headers: { ...cors, "content-type": image.type, "cache-control": "no-store" }, body: Buffer.from(image.bytes) });
+    }
 
     const server = this.server;
     const me = () => {
