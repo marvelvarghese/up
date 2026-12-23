@@ -301,6 +301,12 @@ MD-5's pull request.
   `playwright.config.ts` gives the Firefox project the autoplay preferences
   that a grant would, and the stand-in no longer waits for the context to
   resume (in Firefox that wait never ended, and no recording bar appeared).
+- A bug Firefox's run found, fixed here: the click that ends the tap which
+  started a recording could arrive after the recorder had started (Firefox
+  delivers it in a later task than the release), when the button already
+  read "Send", and an empty note was sent at once. The button now ignores
+  the click that belongs to that press. The test makes the click arrive
+  late in any engine; without the fix it fails in Chromium too.
 - The test's microphone is a real audio stream but not a real device, and
   the test skips itself in an engine with no MediaRecorder (where Up shows
   no microphone button at all). The phone apps declare no microphone

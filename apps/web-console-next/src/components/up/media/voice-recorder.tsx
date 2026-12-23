@@ -387,6 +387,17 @@ export function VoiceButton({
   onError: () => void;
 }) {
   const press = React.useRef<{ at: number; y: number; id: number } | null>(null);
+  // The click that ends the press that started a recording is not a press of "send". It can arrive after the
+  // recorder has started (Firefox delivers it in a later task than the pointer's release), when the button already
+  // reads "Send": without this, a tap would send an empty note at once.
+  const ownClick = React.useRef<{ pending: boolean; timer: ReturnType<typeof setTimeout> | null }>({ pending: false, timer: null });
+  const expectOwnClick = (pending: boolean) => {
+    if (ownClick.current.timer !== null) clearTimeout(ownClick.current.timer);
+    ownClick.current = { pending, timer: pending ? setTimeout(() => (ownClick.current = { pending: false, timer: null }), 700) : null };
+  };
+  React.useEffect(() => () => expectOwnClick(false), []);
+  /** The pointer whose press started the recording, until it is let go (it may have slid to the lock meanwhile). */
+  const began = React.useRef<number | null>(null);
   const begin = (lockNow: boolean) => voice.start(lockNow).catch(onError);
   const sending = voice.phase !== "idle" && (voice.locked || voice.phase === "review");
   const held = voice.phase === "recording" && !voice.locked;
@@ -408,9 +419,15 @@ export function VoiceButton({
         aria-label={sending ? "Send voice message" : held ? "Recording. Release to send, slide up to lock" : "Record a voice message"}
         data-testid={sending ? "voice-send" : "voice-record"}
         onPointerDown={(event) => {
+          expectOwnClick(false);
           if (voice.phase !== "idle" || event.button !== 0) return;
-          event.currentTarget.setPointerCapture?.(event.pointerId);
+          try {
+            event.currentTarget.setPointerCapture?.(event.pointerId);
+          } catch {
+            // Not a pointer the browser can capture: the press still records, it only cannot follow a slide off the button.
+          }
           press.current = { at: Date.now(), y: event.clientY, id: event.pointerId };
+          began.current = event.pointerId;
           void begin(false);
         }}
         onPointerMove={(event) => {
@@ -422,6 +439,10 @@ export function VoiceButton({
           }
         }}
         onPointerUp={(event) => {
+          if (began.current === event.pointerId) {
+            began.current = null;
+            expectOwnClick(true);
+          }
           const down = press.current;
           if (!down || down.id !== event.pointerId) return;
           press.current = null;
@@ -432,8 +453,10 @@ export function VoiceButton({
         onPointerCancel={() => {
           if (press.current) voice.lock();
           press.current = null;
+          began.current = null;
         }}
         onClick={(event) => {
+          if (ownClick.current.pending) return expectOwnClick(false);
           // The keyboard (and assistive technology) has no "hold": Enter or Space starts hands-free.
           if (event.detail === 0 && voice.phase === "idle") void begin(true);
           else if (sending && !press.current) onSend();

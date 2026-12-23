@@ -159,6 +159,24 @@ test("MD-4: record hands-free and held, listen before sending; the note plays wi
   await expect(page.getByTestId("bubble-voice")).toHaveCount(2);
   expect(network.attachments.size).toBe(2);
 
+  // --- A tap whose click arrives late (Firefox delivers it after the recorder has started, when the button
+  // already reads "Send"): it is the end of the tap, not a press of Send. The note goes on recording.
+  const pointer = { button: 0, pointerId: 7, pointerType: "mouse", isPrimary: true, clientX: at.x, clientY: at.y, bubbles: true };
+  await page.getByTestId("voice-record").dispatchEvent("pointerdown", pointer);
+  await page.getByTestId("voice-record").dispatchEvent("pointerup", pointer);
+  await expect(bar).toHaveAttribute("data-phase", "recording");
+  await expect(bar).toHaveAttribute("data-locked", "true");
+  await page.getByTestId("voice-send").dispatchEvent("click", { detail: 1, bubbles: true });
+  await page.waitForTimeout(300);
+  await expect(bar).toHaveAttribute("data-phase", "recording");
+  await expect(page.getByTestId("bubble-voice")).toHaveCount(2);
+  // A press of Send after that is one.
+  await page.getByTestId("voice-cancel").click();
+  await expect(bar).toHaveCount(0);
+  await page.waitForTimeout(300);
+  await expect(page.getByTestId("bubble-voice")).toHaveCount(2);
+  expect(network.attachments.size).toBe(2);
+
   // --- Ben: both notes with their shape and length, and nothing fetched until he plays.
   await expect(ben.page.getByTestId("chat-row").filter({ hasText: "Asha Rao" })).toBeVisible({ timeout: 20_000 });
   await ben.page.getByTestId("chat-row").filter({ hasText: "Asha Rao" }).click();
