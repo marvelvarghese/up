@@ -64,6 +64,36 @@ export interface AttachmentRef {
   durationMs?: number;
   /** Images: a JPEG or WebP preview of at most THUMBNAIL_MAX_BYTES, standard base64 (UP-20). */
   thumbnail?: string;
+  /** Photos sent together (up-media MD-1): which album, and this photo's place in it. */
+  album?: AttachmentAlbum;
+}
+
+/**
+ * Several photos sent in one go (up-media MD-1). Each photo is still its own
+ * message, so a client that does not know albums shows them one by one.
+ */
+export interface AttachmentAlbum {
+  /** 16 lowercase hex characters, the same on every photo of the album. */
+  id: string;
+  /** 0-based place in the album. */
+  index: number;
+  /** How many photos were sent together. */
+  count: number;
+}
+
+/** The most photos one album holds. */
+export const MAX_ALBUM = 30;
+const ALBUM_ID = /^[0-9a-f]{16}$/;
+
+/** A well-formed album marker, or undefined: a bad one is dropped and the photo kept. */
+export function validateAlbum(value: unknown): AttachmentAlbum | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const a = value as Record<string, unknown>;
+  if (typeof a.id !== "string" || !ALBUM_ID.test(a.id)) return undefined;
+  const { index, count } = a;
+  if (typeof count !== "number" || !Number.isInteger(count) || count < 2 || count > MAX_ALBUM) return undefined;
+  if (typeof index !== "number" || !Number.isInteger(index) || index < 0 || index >= count) return undefined;
+  return { id: a.id, index, count };
 }
 
 export class AttachmentError extends Error {
@@ -115,6 +145,8 @@ export function validateAttachmentRef(value: unknown): AttachmentRef {
   // A preview that is not one is dropped, not the message: the photo itself
   // still opens. Clients older than UP-20 send none and ignore it.
   if (ref.kind === "image" && typeof r.thumbnail === "string" && isThumbnail(r.thumbnail)) ref.thumbnail = r.thumbnail;
+  const album = ref.kind === "image" ? validateAlbum(r.album) : undefined;
+  if (album) ref.album = album;
   return ref;
 }
 
@@ -255,7 +287,11 @@ export function cleanMime(mime: string, kind: AttachmentKind): string {
   return kind === "voice" ? "audio/webm" : "application/octet-stream";
 }
 
-/** Opened attachments, kept as object URLs for this page's life, so a re-render does not download again. */
+/**
+ * Opened attachments, kept as object URLs for this page's life, so a re-render does not download again.
+ * Kept by the ciphertext's digest, not the id: an attachment still waiting to be uploaded carries a
+ * local id that the server's replaces (up-media MD-1), and its digest is the same before and after.
+ */
 export class AttachmentCache {
   private readonly urls = new Map<string, Promise<string>>();
 
@@ -265,19 +301,19 @@ export class AttachmentCache {
   ) {}
 
   url(ref: AttachmentRef): Promise<string> {
-    let found = this.urls.get(ref.id);
+    let found = this.urls.get(ref.digest);
     if (!found) {
       found = this.download(ref.id)
         .then((ciphertext) => openAttachment(ref, ciphertext))
         .then((plain) => this.createUrl(new Blob([plain as BlobPart], { type: ref.mime })));
-      found.catch(() => this.urls.delete(ref.id));
-      this.urls.set(ref.id, found);
+      found.catch(() => this.urls.delete(ref.digest));
+      this.urls.set(ref.digest, found);
     }
     return found;
   }
 
-  /** Remember the sender's own file under its new id, so it shows without a download. */
-  seed(id: string, blob: Blob): void {
-    this.urls.set(id, Promise.resolve(this.createUrl(blob)));
+  /** Remember the sender's own file by its attachment's digest, so it shows without a download. */
+  seed(digest: string, blob: Blob): void {
+    this.urls.set(digest, Promise.resolve(this.createUrl(blob)));
   }
 }
