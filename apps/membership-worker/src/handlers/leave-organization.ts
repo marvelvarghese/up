@@ -7,6 +7,7 @@ import { createSqlExecutor } from "@saas/db/d1";
 import { createMembershipRepository } from "@saas/db/membership";
 import { createEventsRepository } from "@saas/db/events";
 import { successResponse, errorResponse } from "../http.js";
+import { endMessagingForRemovedMember } from "../messaging-client.js";
 import { parseOrgPublicId, memberPublicId } from "../ids.js";
 
 /**
@@ -157,6 +158,9 @@ export async function handleLeaveOrganization(
         console.error("[membership-worker] audit append failed", { type: "membership.removed", subjectId: member.id });
       }
     }
+
+    // They are out: their messaging in this workspace ends with it.
+    await endMessagingForRemovedMember(env, orgUuid, member, requestId);
 
     return successResponse<LeaveOrganizationResponse>(
       {

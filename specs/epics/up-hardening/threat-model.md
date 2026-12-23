@@ -65,7 +65,7 @@ published).
 | Use a route without signing in | T1 | Every route resolves the session at the edge (401) and the messaging worker refuses a request without an actor (401). The one exception is the device socket upgrade: a browser cannot put a session on a WebSocket, so it carries a single-use 30 s ticket that the worker checks (401 without one); the edge forwards it with no identity headers and no query string. Public by design: `/health`, sign-in start and complete, OAuth start and callback, the integrations install callback and the billing webhook, each authenticated by its own signed state | **HD-3: `tests/messaging-worker/src/route-authorization.test.ts` (every worker route, unauthenticated and non-member), `tests/api-edge/src/hardening-limits.test.ts` (every messaging route and every other route family at the edge); both fail when a route is added without a row** |
 | Reach another workspace's keys, conversations, Status or attachments | T2, T4 | Every route checks active membership of the workspace in the path; a non-member gets the same 404 as a missing workspace; object keys are scoped by workspace | Same HD-3 tests; `attachments.test.ts` (no cross-workspace fetch) |
 | Read a conversation one is not in | T3 | Conversation routes check membership of the conversation; sends to a conversation require membership and the device list rule | `tests/messaging-worker/src/conversations.test.ts`, `send.test.ts` |
-| Keep receiving after removal | T4 | Removal is enforced server-side on every send and fetch; group sender keys are rotated on removal | `tests/web-console-next/src/up/groups.test.ts` |
+| Keep receiving after removal | T4 | Every messaging route refuses a non-member. When someone is removed from a workspace or leaves it, membership-worker tells messaging-worker (and a scheduled sweep does the same for anyone that call missed): their devices there are revoked and go on the signed mesh revocation list, their keys, push registrations and mesh credentials are dropped, their mailboxes are emptied and open sockets closed, and they have left every conversation of the workspace (a group they were the last admin of gets its longest-standing member as admin). The mesh bridge hands nothing to the device of someone who is no longer a member. Group sender keys are rotated on removal | **HD-8:** `tests/messaging-worker/src/member-removed.test.ts`, `mesh-bridge.test.ts` ("HD-8: …"), `tests/membership-worker/src/messaging-end.test.ts`; `tests/web-console-next/src/up/groups.test.ts` |
 | Use a stolen session token | T7 | Tokens are bearer and revocable by signing out; a device can be revoked from another device ("Linked devices"), which drops its mailbox and prekeys | `device-links.test.ts`; `devices.test.ts` |
 | Replay a WebSocket ticket | T5, T7 | Tickets are single-use, live 30 s, and never pass through the idempotency store | `messaging-facade-up3.test.ts` ("socket tickets") |
 
@@ -197,3 +197,67 @@ revoked device.
 - **R13 — A lost phone with an unlocked screen** can be read before anyone
   thinks to wipe it; the panic wipe helps only if it is used.
 
+
+## 7. Calls (up-calls)
+
+Two members can call each other (`specs/epics/up-calls/design.md`). A call's
+set-up travels as encrypted envelopes like messages; its media goes directly
+between the two devices where the network allows, and through Cloudflare
+Realtime TURN where it does not. CL-1 ships the signalling and the relay's
+credential route; no media flows until CL-2.
+
+**Assets added.** C1: a call's media (sound, picture), which exists only on
+the two devices. C2: the call's set-up (session descriptions, certificate
+fingerprints, network candidates), inside envelopes. C3: the TURN key
+(`TURN_KEY_ID`, `TURN_KEY_API_TOKEN`) on messaging-worker. C4: short-lived
+relay credentials, handed to members' devices.
+
+**Actors added.** K1: the relay (Cloudflare Realtime TURN), which carries a
+relayed call's packets. The others are T3, T5 and T6 above.
+
+| Threat | Actor | Mitigation | Held by |
+|---|---|---|---|
+| Listen to a call from the server or the relay | T6, K1 | Media is DTLS-SRTP between the two devices; the server and the relay carry ciphertext only | design §4, §5.5 |
+| Sit in the middle: do one handshake with each side | T6, K1, T5 | Each side's certificate fingerprint travels inside the Signal session. A description is accepted only if it presents exactly that fingerprint; an answer must repeat the offer's; once connected, the certificate actually presented is compared again where the platform can show it; nothing is played before that | `tests/web-console-next/src/up/calls-signalling.test.ts` ("refuses to play anything…", "never rings for an offer…", "ends the call when an answer…") |
+| Read the set-up (fingerprints, candidates, who is calling) from storage | T6 | Signals are ordinary encrypted envelopes; the server stores ciphertext for offer, answer and hang-up and nothing for the rest; no call table, no call log | `e2e/calls-signalling.spec.ts` (nothing readable in anything the server was sent); `tests/messaging-worker/src/no-plaintext.test.ts` |
+| Move an answer to another call, or answer for another device | T3, T6 | `offerFingerprint` binds an answer to its offer; the caller holds the call to the device whose answer it took, the called device to the device that offered | `calls-signalling.test.ts` ("holds the call to the device that answered…") |
+| End or disturb someone's call from a device not in it | T3 | A hang-up or candidate from any device but the pinned one changes nothing; a member's other device cannot end this device's call | same test |
+| Make a phone ring without end | T3 | One call at a time (a second is answered busy); one person can ring a device 10 times in 10 minutes; ring time 60 s; the send limits of §4 | `calls-signalling.test.ts` ("lets one person ring a device only so often…") |
+| Ring for a call that ended long ago (a replayed or late offer) | T6, T3 | An offer's age is measured against the server's clock; an old one never rings; envelope ids are processed once | `calls-signalling.test.ts` ("does not ring for a call that is over…", "tells old from new by the server's clock…") |
+| Use Up's relay for other traffic, or without an account | T1, T2, T3 | Credentials only to an active member of the workspace, for two hours; the route is rate limited; the TURN key never leaves the worker and is in no answer or log | `tests/messaging-worker/src/calls.test.ts`; `route-authorization.test.ts` |
+| Be handed someone else's relay credential by the edge | T1, T7 | The route's answer is `no-store` and never enters the idempotency store | `tests/api-edge/src/idempotency-replay.test.ts` |
+| Put an arbitrary server in a client's connection | T6, T8 | The worker passes on only well-formed `stun:`, `turn:` and `turns:` entries from the relay's answer | `calls.test.ts` ("passes on only well-formed ICE servers") |
+
+### Limits (calls)
+
+| What | Limit | Test |
+|---|---|---|
+| Calls at once per device | 1 | `calls-signalling.test.ts` (busy) |
+| Ring, connect, media-lost times | 60 s, 30 s, 15 s | `calls-signalling.test.ts` |
+| Rings from one person | 10 in 10 minutes | `calls-signalling.test.ts` |
+| A description; candidates | 20 000 characters; 32 a signal, 1 024 characters each | `calls-signalling.test.ts` (wire) |
+| Relay credential | 2 hours | `tests/messaging-worker/src/calls.test.ts` |
+| Relay credential requests | the `messaging` family of §4 (60 a minute per caller) | `tests/api-edge/src/hardening-limits.test.ts` |
+
+### Residual risks (calls)
+
+- **R14 — The server can tell that a call happened.** A call's envelopes are
+  not marked, but their shape is recognisable: a credential request, a
+  stored envelope of a few kilobytes, a burst of ephemeral ones both ways, a
+  stored reply, and a last stored envelope. From the timing an operator
+  learns that two members set up a call, when, and about how long it lasted.
+  Part of R1.
+- **R15 — A relayed call shows the relay both IP addresses**, its times and
+  its size; a direct call shows each member the other's public IP address.
+  A setting to always relay comes with CL-2.
+- **R16 — Where a platform cannot show the certificate the other side
+  presented**, the check that the media goes to the device in the Signal
+  session rests on the browser's own DTLS check against the description. The
+  call records which check it had.
+- **R17 — The same trust on first use as messages (R2).** The fingerprint
+  check binds a call to the Signal session with a device; a directory that
+  handed out its own key for a contact nobody verified would be on the call
+  as it would be in the chat.
+- **R18 — Without a TURN key, calls connect only on a direct path**, and
+  until CL-4 a call rings only devices that have Up open. Neither is a
+  security gap; both are stated to the member.

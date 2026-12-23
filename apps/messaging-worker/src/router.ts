@@ -32,8 +32,10 @@ import {
 import { handleCreateAttachment, handleDeleteAttachment, handleGetAttachment } from "./handlers/attachments.js";
 import { handleIssueMeshCredential, handleOfflinePack } from "./handlers/mesh.js";
 import { handleMeshBridge } from "./handlers/mesh-bridge.js";
+import { handleMemberRemoved } from "./handlers/member-removed.js";
 import { handleDeleteNativePush, handlePutNativePush } from "./handlers/native-push.js";
 import { handleListConversationMutes, handlePutConversationMute } from "./handlers/mutes.js";
+import { handleCallRelayCredentials } from "./handlers/calls.js";
 import { errorResponse, notFound, methodNotAllowed } from "./http.js";
 import {
   generateRequestId,
@@ -90,6 +92,8 @@ const CONVERSATION_SUB_RE = /^\/v1\/organizations\/([^/]+)\/conversations\/([^/]
 // Muted conversations (up-flow FL-2): a member's own mutes.
 const CONVERSATION_MUTE_RE = /^\/v1\/organizations\/([^/]+)\/conversations\/([^/]+)\/mute$/;
 const CONVERSATION_MUTES_RE = /^\/v1\/organizations\/([^/]+)\/conversation-mutes$/;
+// Calls (up-calls CL-1): short-lived credentials for the media relay.
+const CALL_RELAY_RE = /^\/v1\/organizations\/([^/]+)\/calls\/relay-credentials$/;
 // Status (UP7): updates that disappear after 24 hours.
 const STATUS_RE = /^\/v1\/organizations\/([^/]+)\/status$/;
 const STATUS_ITEM_RE = /^\/v1\/organizations\/([^/]+)\/status\/([^/]+)$/;
@@ -99,6 +103,10 @@ const ATTACHMENT_RE = /^\/v1\/organizations\/([^/]+)\/attachments\/([^/]+)$/;
 // Backup transfer (up-backup BK-4): one person's two devices, by QR code.
 const TRANSFERS_RE = /^\/v1\/organizations\/([^/]+)\/backup-transfers$/;
 const TRANSFER_RE = /^\/v1\/organizations\/([^/]+)\/backup-transfers\/([^/]+)$/;
+
+// Internal (HD-8): membership-worker says a person's membership has ended.
+// api-edge forwards no path under /v1/internal/.
+const INTERNAL_MEMBER_REMOVED_RE = /^\/v1\/internal\/organizations\/([^/]+)\/members\/([^/]+)\/removed$/;
 
 type Matched =
   | { route: "devices"; orgId: string }
@@ -118,18 +126,27 @@ type Matched =
   | { route: "conversation-members" | "conversation-messages"; orgId: string; conversationId: string }
   | { route: "conversation-mute"; orgId: string; conversationId: string }
   | { route: "conversation-mutes"; orgId: string }
+  | { route: "call-relay"; orgId: string }
   | { route: "status"; orgId: string }
   | { route: "status-item"; orgId: string; statusId: string }
   | { route: "attachments"; orgId: string }
   | { route: "attachment"; orgId: string; attachmentId: string }
   | { route: "transfers"; orgId: string }
   | { route: "transfer"; orgId: string; transferId: string }
+  | { route: "internal-member-removed"; orgId: string; userId: string }
   | { route: "my-messaging-data" };
 
 /** `undefined`: no messaging route has this shape. `null`: the shape matched
  *  but an id in it is not one, which is a 404 like any unknown resource. */
 function matchRoute(pathname: string): Matched | null | undefined {
   if (MY_MESSAGING_DATA_RE.test(pathname)) return { route: "my-messaging-data" };
+
+  const internal = pathname.match(INTERNAL_MEMBER_REMOVED_RE);
+  if (internal) {
+    const orgId = parseOrgPublicId(internal[1]!);
+    const userId = internal[2]!;
+    return orgId && isSubjectId(userId) ? { route: "internal-member-removed", orgId, userId } : null;
+  }
 
   let t = pathname.match(TRANSFERS_RE);
   if (t) {
@@ -233,6 +250,12 @@ function matchRoute(pathname: string): Matched | null | undefined {
     return orgId ? { route: "conversation-mutes", orgId } : null;
   }
 
+  m = pathname.match(CALL_RELAY_RE);
+  if (m) {
+    const orgId = parseOrgPublicId(m[1]!);
+    return orgId ? { route: "call-relay", orgId } : null;
+  }
+
   m = pathname.match(CONVERSATION_RE);
   if (m) {
     const orgId = parseOrgPublicId(m[1]!);
@@ -300,6 +323,13 @@ export async function route(request: Request, env: Env, ctx?: ExecutionContext):
     if (matched?.route === "socket") {
       if (request.method !== "GET") return methodNotAllowed(requestId);
       return await handleOpenSocket(request, env, requestId, matched.orgId, matched.deviceId);
+    }
+
+    // The fleet's own route: no session, a named internal caller (checked by
+    // the handler, which answers 404 to anything else).
+    if (matched?.route === "internal-member-removed") {
+      if (request.method !== "POST") return methodNotAllowed(requestId);
+      return await handleMemberRemoved(request, env, requestId, matched.orgId, matched.userId);
     }
 
     const actor = resolveActor(request);
@@ -395,6 +425,9 @@ export async function route(request: Request, env: Env, ctx?: ExecutionContext):
         if (request.method === "GET") {
           return handleGetPushConfig(env, requestId, actor, matched.orgId);
         }
+        return methodNotAllowed(requestId);
+      case "call-relay":
+        if (request.method === "POST") return handleCallRelayCredentials(env, requestId, actor, matched.orgId);
         return methodNotAllowed(requestId);
       case "conversations":
         if (request.method === "POST") {

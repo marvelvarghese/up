@@ -50,6 +50,12 @@ export interface TestDatabase {
 
 export interface TestDatabaseOptions {
   /**
+   * false: leave membership-worker's role assignments out of the database,
+   * for a test that seeds them itself. By default the harness keeps them in
+   * step with its directory.
+   */
+  membershipRows?: boolean;
+  /**
    * Wait a random few milliseconds before every unit of work (a statement, or
    * a whole batch), so that requests running "at the same time" really do
    * interleave their statements in a different order on every run. Each unit
@@ -140,16 +146,28 @@ export function createTestDatabase(options: TestDatabaseOptions = {}): TestDatab
 /** Who holds which organization role where. Remove an entry to remove a member. */
 export class Directory {
   private readonly roles = new Map<string, Map<string, string>>();
+  /**
+   * Set by the harness: keeps membership-worker's own table in the test
+   * database (the role assignments its answers come from) in step with this
+   * directory, for the code that reads that table (the HD-8 sweep).
+   */
+  mirror: ((orgId: string, subjectId: string, role: string | null) => void) | null = null;
 
   add(orgId: string, subjectId: string, role = "builder"): this {
     if (!this.roles.has(orgId)) this.roles.set(orgId, new Map());
     this.roles.get(orgId)!.set(subjectId, role);
+    this.mirror?.(orgId, subjectId, role);
     return this;
   }
 
   remove(orgId: string, subjectId: string): this {
     this.roles.get(orgId)?.delete(subjectId);
+    this.mirror?.(orgId, subjectId, null);
     return this;
+  }
+
+  entries(): Array<[orgId: string, subjectId: string, role: string]> {
+    return [...this.roles].flatMap(([orgId, members]) => [...members].map(([subjectId, role]) => [orgId, subjectId, role] as [string, string, string]));
   }
 
   facts(orgId: string, subjectId: string): MembershipFact[] {
@@ -252,6 +270,21 @@ export function createHarness(options: TestDatabaseOptions = {}): Harness {
     .add(ORG_A, ALICE, "owner")
     .add(ORG_A, BOB, "builder")
     .add(ORG_B, CAROL, "owner");
+  // As membership-worker keeps it: a role assignment while someone is a
+  // member, revoked when they are removed or leave.
+  let assignment = 0;
+  directory.mirror = (orgId, subjectId, role) => {
+    database.db
+      .prepare("UPDATE membership_role_assignments SET revoked_at = ? WHERE org_id = ? AND subject_id = ? AND revoked_at IS NULL")
+      .run(new Date().toISOString(), orgId, subjectId);
+    if (role) {
+      database.db
+        .prepare("INSERT INTO membership_role_assignments (id, org_id, subject_id, subject_type, role) VALUES (?, ?, ?, 'user', ?)")
+        .run(`ra_${++assignment}`, orgId, subjectId, role);
+    }
+  };
+  if (options.membershipRows === false) directory.mirror = null;
+  for (const [orgId, subjectId, role] of directory.entries()) directory.mirror?.(orgId, subjectId, role);
   const mailboxes = new MailboxRuntime();
   const membershipCalls: MembershipCalls = { authorizationContext: [], activeMembers: [] };
   const env: Env = {

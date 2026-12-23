@@ -128,3 +128,60 @@ test("a text and a photo are selected and forwarded to another chat; the photo o
   await ben.context.close();
   await chiara.context.close();
 });
+
+// A forward reuses the original upload. When the original sender takes the
+// message back for everyone, the upload goes with it: whoever was forwarded
+// the photo and had not opened it yet is told plainly, with no spinner.
+test("a forwarded photo whose original was deleted for everyone says it is no longer available", async ({ browser }) => {
+  test.setTimeout(180_000);
+  const network = new FakeUpNetwork();
+  const asha = await member(browser, network, ASHA);
+  const ben = await member(browser, network, BEN);
+  const chiara = await member(browser, network, CHIARA);
+  await enter(asha.page);
+  await enter(ben.page);
+  await enter(chiara.page);
+  await expect.poll(() => network.server.sockets.size).toBe(3);
+
+  await newChat(asha.page, "Ben Okafor");
+  await asha.page.getByTestId("composer-input").fill("The timetable");
+  await asha.page.getByTestId("attach-input").setInputFiles({ name: "timetable.png", mimeType: "image/png", buffer: PNG });
+  await asha.page.getByTestId("preview-send").click();
+  await expect(row(ben.page, "Asha Rao")).toBeVisible({ timeout: 20_000 });
+  await row(ben.page, "Asha Rao").click();
+  await expect(bubble(ben.page, "The timetable").getByTestId("bubble-image")).toHaveAttribute("data-loaded", "full", { timeout: 20_000 });
+  await expect(bubble(asha.page, "The timetable").getByTestId("bubble-image")).toHaveAttribute("data-loaded", "full", { timeout: 20_000 });
+  await expect.poll(() => network.attachments.size).toBe(1);
+
+  // Ben forwards it to Chiara, who does not open the chat yet.
+  await openMenu(ben.page, "The timetable");
+  await ben.page.getByTestId("menu-forward").click();
+  const dialog = ben.page.getByTestId("forward-dialog");
+  await dialog.getByTestId("forward-target").filter({ hasText: "Chiara Bianchi" }).click();
+  await dialog.getByTestId("forward-send").click();
+  await expect(dialog).toHaveCount(0);
+  await expect(row(chiara.page, "Ben Okafor")).toBeVisible({ timeout: 20_000 });
+  expect(network.attachments.size).toBe(1);
+
+  // Asha deletes the original for everyone: her device removes the upload.
+  await openMenu(asha.page, "The timetable");
+  await asha.page.getByTestId("menu-delete-everyone").click();
+  await asha.page.getByRole("button", { name: "Delete for everyone" }).click();
+  await expect(asha.page.getByTestId("bubble-deleted")).toBeVisible();
+  await expect.poll(() => network.attachments.size, { timeout: 20_000 }).toBe(0);
+
+  // Chiara opens Ben's forward now: the caption and the small preview are in the message; the file is gone.
+  await row(chiara.page, "Ben Okafor").click();
+  const forwarded = bubble(chiara.page, "The timetable");
+  await expect(forwarded.getByTestId("bubble-forwarded")).toBeVisible({ timeout: 20_000 });
+  await expect(forwarded.getByTestId("attachment-gone")).toHaveText("No longer available", { timeout: 20_000 });
+  await expect(forwarded.getByLabel("Loading")).toHaveCount(0);
+  await expect(forwarded.getByTestId("bubble-image")).not.toHaveAttribute("data-loaded", "full");
+
+  // Nothing went wrong in the page beyond the one request the server answered "not found".
+  expect(chiara.problems.filter((problem) => !/\/attachments\/att_[0-9a-f]+/.test(problem))).toEqual([]);
+  expect(asha.problems).toEqual([]);
+  await asha.context.close();
+  await ben.context.close();
+  await chiara.context.close();
+});

@@ -31,6 +31,8 @@ export const FLOW_STRINGS = {
     `Every message in “${name}” is removed from this device and your linked devices. You stay in the group, and the others keep their copies.`,
   deleteConfirm: "Delete chat",
   cancel: "Cancel",
+  // Drafts (FL-3). The label stands before the member's own text in the chat list.
+  draftLabel: "Draft:",
   // Mute (FL-2).
   muteTitle: "Mute notifications",
   muteBody: "You will not get notifications for this chat on any of your devices.",

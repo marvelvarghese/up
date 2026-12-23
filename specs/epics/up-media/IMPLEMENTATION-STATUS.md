@@ -7,7 +7,7 @@ the code departed from the README and `design.md`.
 |---|---|---|
 | MD-1: See it before you send it: preview, several photos, sensible sizes | Live on stage 2026-12-23 | #75 |
 | MD-2: Paste and drag-and-drop | Live on stage 2026-12-23 | #78 |
-| MD-3: Video in the chat | Merged 2026-12-23 (`a0b5576`); stage deploy queued, see below | #87 |
+| MD-3: Video in the chat | Live on stage 2026-12-23 | #87 |
 | MD-4: Voice notes with a shape and a speed | Built; not live until merged | this pull request |
 | MD-5: Links you can tap, with a preview | Not started | |
 | MD-6: Media, links and files of a chat; storage and downloads | Not started | |
@@ -239,8 +239,14 @@ drop were not tried on stage.
 **MD-3 after the merge.** Merged as `a0b5576`. On main, "Unit tests" and
 "Dependency audit" passed for that commit; the run that deploys the console
 was still queued when MD-4's pull request went up, and stage served a build
-of `035456c`, from before it. The look at MD-3 on stage is recorded with
-MD-5's pull request.
+of `035456c`, from before it.
+
+**MD-3's live check** (2026-12-23, 12:35 UTC, without signing in). Main's
+runs for `a0b5576` all passed (CI with the stage and prod console deploys,
+Messenger shell on five engines, Native app builds, Unit tests, Dependency
+audit). The stage console serves a bundle built from `a0b5576` with the
+video bubble and the preview's "does not shrink videos" line in it. Not
+signed in, so no video was sent on stage.
 
 ## MD-4: voice notes with a shape and a speed
 
@@ -307,6 +313,10 @@ MD-5's pull request.
   read "Send", and an empty note was sent at once. The button now ignores
   the click that belongs to that press. The test makes the click arrive
   late in any engine; without the fix it fails in Chromium too.
+- AC-3/AC-4 made a photo or file whose upload was deleted say "No longer
+  available". A voice note (and MD-3's video) in that state says "Couldn't
+  play" (or "Couldn't open this video") when played: the reason is not
+  carried through the player yet.
 - The test's microphone is a real audio stream but not a real device, and
   the test skips itself in an engine with no MediaRecorder (where Up shows
   no microphone button at all). The phone apps declare no microphone

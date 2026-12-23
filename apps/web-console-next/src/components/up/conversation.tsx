@@ -14,7 +14,9 @@ import { bubbleTime, layoutThread } from "@/lib/up/thread-layout";
 import { MAX_REPLY_EXCERPT_LENGTH, type ReplyQuote } from "@/lib/up/wire";
 import { GroupAvatar, PersonAvatar } from "./avatar";
 import { useMessageActions } from "./actions/message-actions";
+import { useOpenAtMessage } from "./actions/open-at";
 import { SelectableRow, SelectionProvider } from "./actions/selection";
+import { useDraft } from "./flow/use-draft";
 import { AttachmentView, ImageLightbox, useAttachmentCache } from "./attachments";
 import { attachmentLabel, cleanMime } from "@/lib/up/attachments";
 import { albumCaptions, collapseAlbums, type AlbumThreadItem } from "@/lib/up/media/albums";
@@ -104,6 +106,7 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
   const isGroup = conversation?.kind === "group";
   const conversationId = conversation?.id ?? null;
   const typingIds = useTyping(conversationId);
+  const draft = useDraft(messenger, conversation);
 
   React.useEffect(() => {
     setReplyTo(null);
@@ -239,6 +242,9 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
         </Thread>
       )}
       <Composer
+        key={draft.key}
+        initialText={draft.initialText}
+        onTextChange={draft.onTextChange}
         replyTo={replyTo ? { quote: replyTo, senderName: personName(personFor(replyTo.senderUserId)) } : null}
         onCancelReply={() => setReplyTo(null)}
         {...(leftGroup
@@ -476,6 +482,8 @@ function ThreadView({
     if (highlightTimer.current) clearTimeout(highlightTimer.current);
     highlightTimer.current = setTimeout(() => setHighlightedId(null), 1500);
   }, []);
+
+  useOpenAtMessage(conversation.id, thread, jumpToMessage);
 
   const items = React.useMemo(() => collapseAlbums(layoutThread(thread.messages, now)), [thread.messages, now]);
 
@@ -924,7 +932,12 @@ export function Composer({
   replyTo,
   onCancelReply,
   disabledReason,
+  initialText = "",
+  onTextChange,
 }: {
+  /** up-flow FL-3: the chat's draft, and where every change of the text goes. */
+  initialText?: string;
+  onTextChange?: (text: string) => void;
   onSend?: (text: string) => void;
   onAttach?: (file: AttachInput, caption?: string) => Promise<void>;
   onTyping?: (action: "started" | "stopped") => void;
@@ -932,7 +945,13 @@ export function Composer({
   onCancelReply?: () => void;
   disabledReason?: string;
 }) {
-  const [text, setText] = React.useState("");
+  const [text, setText] = React.useState(initialText);
+  const textChanged = React.useRef(false);
+  React.useEffect(() => {
+    // Not on mount: the draft the composer started from is already kept.
+    if (textChanged.current) onTextChange?.(text);
+    textChanged.current = true;
+  }, [text]);
   const [picker, setPicker] = React.useState(false);
   const pickerRef = React.useRef<HTMLDivElement>(null);
   const emojiButton = React.useRef<HTMLButtonElement>(null);

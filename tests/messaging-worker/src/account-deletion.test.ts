@@ -134,7 +134,7 @@ describe("LN-4: deleting a member's messaging data", () => {
 describe("LN-4: membership and identity rows of a deleted account", () => {
   let h: Harness;
   beforeEach(() => {
-    h = createHarness();
+    h = createHarness({ membershipRows: false });
   });
   afterEach(() => h.close());
 

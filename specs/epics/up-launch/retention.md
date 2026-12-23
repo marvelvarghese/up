@@ -16,6 +16,15 @@ browser, and the server only ever holds ciphertext it cannot read.
 - **Mailboxes** (Durable Objects, one per device) delete envelopes when the
   device acknowledges them, drop any older than 30 days on their own alarm,
   and keep at most 10,000.
+- **Leaving or being removed from a workspace** (up-hardening HD-8) ends
+  what messaging holds for that person in that workspace: their devices
+  there are revoked (the rows stay, revoked, so a device number is never
+  reused and the device is on the mesh revocation list), and their prekeys,
+  push registrations, mesh credentials, pending device links and Status are
+  deleted; the envelopes waiting in their mailboxes are deleted; they are
+  marked as having left its conversations. membership-worker tells
+  messaging-worker when it happens, and the ten-minute sweep does the same
+  for anyone that call did not reach.
 - **Account deletion** (Settings → Delete account; `DELETE /v1/auth/account`)
   removes everything kept "while the account exists", below.
 
