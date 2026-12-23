@@ -148,8 +148,30 @@ signed-in, and not on a phone.
 SF-1 merged as `9386805`. Main's run for it finished green on every lane.
 Stage and prod serve a build that includes it, the workspace layout script
 on each contains the block code, the edge's `/health` answers 200 and the
-new `/blocks` route answers 401 without a session. Not checked signed-in,
-and not on a phone.
+new `/blocks` route answers 401 without a session. Not on a phone.
+
+**Not checked with real accounts on stage (SF-1, and the same will hold for
+SF-2): needs the owner.** Tried on 2026-12-23 with the two stage test
+accounts in two scripted browsers. Each signed in once (stage shows the code
+on screen). A new browser then stops at "You already use Up somewhere else"
+with two choices: link it, which an existing device of that account has to
+approve, or start over, which replaces the account's keys and signs its
+other devices out. No session holds a device for either account, and
+starting over could sign out the owner's own phone or browser, so neither
+was done. No message was sent, nobody was blocked, no report was filed and
+no number was added; the two sign-ins leave an unlinked session each and
+nothing else. So a block between two real accounts, and a report an owner
+reviews, have not been seen working on stage. What stands in for it: the
+routes answer, the served build contains the code, and the unit and browser
+tests.
+
+**If stage shows "Something went wrong" from a cloud session, it is the
+session, not stage.** This container's egress proxy re-spells the `(up)` in
+a route chunk's URL (`/_next/static/chunks/app/(up)/…`), stage's asset
+server answers that spelling with a redirect back to the first one, and the
+browser gives up with too many redirects. `curl` gets 200 for the spelling a
+browser asks for. A script can serve those chunks to the page itself
+(Playwright `route`, fetching with `curl -g`).
 
 **Incident, 2026-12-23: direct sends answered 503 while SF-1 deployed.**
 messaging-worker deployed before migration 390 had been applied (its
