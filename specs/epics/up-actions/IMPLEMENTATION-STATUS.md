@@ -7,8 +7,8 @@ the code departed from the README and `design.md`.
 |---|---|---|
 | AC-1: Edit a sent message | Merged | #73 |
 | AC-2: Delete for everyone | Merged | #77 |
-| AC-3: Forward, and select several messages | Built; in review | this pull request |
-| AC-4: Starred messages | Not started | |
+| AC-3: Forward, and select several messages | Merged | #83 |
+| AC-4: Starred messages | Built; in review | this pull request |
 | AC-5: Message info: who has it and who has read it | Not started | |
 | AC-6: Mentions in groups | Not started | |
 | AC-7: Polls | Not started | |
@@ -205,6 +205,80 @@ the one existing upload; one message to two chats; copy; delete two for me).
 guard it; the text is unit-tested). A real phone. Stage with signed-in
 accounts. `orun validate` / `orun plan` (no CLI here).
 
+**Known limits and follow-ups (added with AC-4's pull request, after review).**
+
+- *A forward depends on the original upload.* Forwarding is by reference
+  (the README's decision): the copy points at the file the original sender
+  uploaded. When that sender deletes their message for everyone, or it
+  disappears on its timer, their device deletes the upload, and a forwarded
+  copy stops opening for anyone who had not downloaded it yet. Those who
+  had keep it for the life of the page. The bubble then shows "No longer
+  available" in place of the photo, file size or voice player (the caption
+  and the small preview, which travel in the message, stay): a download the
+  server answers 404 or 410 is `AttachmentGone` (`lib/up/actions/gone.ts`),
+  told apart from a failure worth retrying. Covered by
+  `actions-forward.test.ts` (the rule) and a second test in
+  `actions-forward.spec.ts` (three browsers: forwarded, original deleted
+  for everyone, opened afterwards). Call-in: four small places in
+  `components/up/attachments.tsx`.
+- *The scan before an upload is deleted.* `attachmentUsedElsewhere`
+  (`actions/delete.ts`) reads every conversation's history to see whether
+  another message on this device points at the same upload. It runs only
+  when a member deletes for everyone a message of their own that has an
+  attachment, so it is rare, but it grows with the history. Follow-up, not
+  done here: look the id up in an index instead, either the media lane's
+  attachment index when MD-6 lands or a small one in the message store
+  (a shared file; better changed once, with MD-6).
+
+## AC-4: starred messages
+
+**What shipped.** "Star" / "Unstar" in the bubble menu, a star beside the
+time, a "Starred messages" section in Settings and a block in each chat's
+info; a row opens the chat at the message. Stars are stored on the member's
+devices only and synced between them by a new encrypted kind, `star`, sent
+to the member's own other devices only. No server code, route, table,
+migration or secret.
+
+**Where the code is.** `lib/up/actions/star.ts`, `actions/wire.ts` (the
+kind, and `isOwnDevicesKind`), `components/up/actions/starred.tsx` (the list
+and the chat-info block), `open-at.ts` (open the chat at a message), two
+more parts in `message-actions.tsx`. Shared files, call-ins only:
+`message-store.ts` (`starredAt`), `messenger.ts` (a `star` is prepared,
+retried and answered as FL-1's own-device notes are, and waits in the
+receipt lane so it never holds up a message), `conversation.tsx` (one hook
+call in the thread), `settings.tsx` and `routes.ts` (the new section: its
+entry, icon, tile and group), `contact-info.tsx` and `group-info.tsx` (the
+block).
+
+**Departures from the README and the design.**
+
+- "Synced to linked devices as an encrypted note-to-self message": the
+  first build made a conversation with oneself, which needed the server to
+  allow one. `up-flow` FL-1 then landed sends marked `ownDevicesOnly`, which
+  do the same job with no server change and without waking a device, so the
+  star now travels that way, in the chat the message is in. The server
+  change was dropped before review.
+- No index of starred messages: the lists walk the stored messages, as
+  search does. Fine at today's sizes; an index would be a store change.
+- The "open at this message" request is held in memory rather than in the
+  address, so it does not survive a reload and cannot be shared as a link.
+- A newly linked device does not receive earlier stars (see design §5b).
+- A photo that is part of an album (up-media MD-1) is drawn inside the
+  album's one bubble; starring and selecting work on single-message bubbles.
+
+**Tests.** `tests/web-console-next/src/up/actions-star.test.ts` (5 tests:
+the wire kind; two devices of one member and the other side, with every
+send's address and its `ownDevicesOnly` mark checked; a star forged by the
+other member; one device, then a second, with a star made while the server
+cannot be reached; the lists, a backup, and delete for everyone).
+`tests/web-console-next/e2e/actions-star.spec.ts` (two browsers: star,
+nothing on the other side, Settings list, the jump across more than one
+page of messages, chat info, unstar).
+
+**Not verified.** Two real linked devices (the e2e runs one device per
+member; the two-device sync is covered by the unit test). A real phone.
+Stage with signed-in accounts. `orun validate` / `orun plan` (no CLI here).
+
 ## Live checks
 
 What was looked at on the deployed environments after each merge, without
@@ -215,6 +289,9 @@ not use them).
 |---|---|---|---|
 | AC-1 (#73, `57da03f`) | all 13 checks green, no re-run needed (plan; dev, stage and prod lanes; the tests lane; five browser engines; Android and iOS builds) | `/up-build.json` names commit `57da03f`; the app and the API's `/health` answer 200; the workspace bundle it serves contains the edit dialog ("Edit message", `menu-edit`) | `/up-build.json` names commit `57da03f` |
 | AC-2 (#77, `f35c9c2`) | all checks green (plan; dev, stage and prod lanes; the tests lane; unit tests; five browser engines; Android and iOS builds) | `/up-build.json` names commit `f35c9c2`; the app and the API's `/health` answer 200; the workspace bundle it serves contains "Delete for everyone", `menu-delete-everyone` and "This message was deleted by an admin" | `/up-build.json` names commit `f35c9c2`; the app answers 200 |
+| AC-3 (#83, `3016974`) | not finished when AC-4's pull request went up: the runners' queue was long, and the stage and prod lanes had not started | still serving `ccdbb7b` (the merge before it) | still serving `ccdbb7b` |
+
+AC-3's row is completed in AC-5's pull request, once its run has finished.
 
 Not checked live: an edit or a delete for everyone between two signed-in
 accounts.

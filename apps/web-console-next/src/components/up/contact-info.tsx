@@ -14,6 +14,7 @@ import { personName, type Person } from "@/lib/up/people";
 import { encodeQr, qrPath } from "@/lib/up/qr";
 import { chatPanelPath, chatPath, workspacePath } from "@/lib/up/routes";
 import { safetyNumberRows } from "@/lib/up/thread-layout";
+import { StarredInChat } from "./actions/starred";
 import { PersonAvatar, PhotoViewer } from "./avatar";
 import { DetailHeader, useChatTarget } from "./conversation";
 import { ChatActionsSection } from "./flow/chat-row-actions";
@@ -209,7 +210,12 @@ function ContactInfo({
         )}
       </div>
       {conversation && (
-        <ChatActionsSection conversation={conversation} name={name} onDeleted={() => router.replace(workspacePath(org.slug))} />
+        <>
+          <div className="mt-4">
+            <StarredInChat conversationId={conversation.id} />
+          </div>
+          <ChatActionsSection conversation={conversation} name={name} onDeleted={() => router.replace(workspacePath(org.slug))} />
+        </>
       )}
     </>
   );

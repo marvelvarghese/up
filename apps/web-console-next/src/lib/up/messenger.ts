@@ -78,7 +78,7 @@ import { fromBase64, toBase64 } from "./base64";
 import type { ActionHost } from "./actions/host";
 import type { CallHost, ReceivedCall } from "./calls/host";
 import { receiveAction } from "./actions/receive";
-import { isActionKind, isActionPayload, pickTextExtras, type TextExtras } from "./actions/wire";
+import { isActionKind, isActionPayload, isOwnDevicesKind, pickTextExtras, type TextExtras } from "./actions/wire";
 import {
   CHAT_SYNC_MAX_TRIES,
   applyChatChange,
@@ -481,6 +481,7 @@ export class Messenger {
   get actions(): ActionHost {
     return {
       userId: this.deps.userId,
+      deviceId: this.deps.deviceId,
       store: this.deps.store,
       now: () => this.deps.now(),
       newId: () => (this.deps.newId ?? newMessageId)(),
@@ -1119,7 +1120,7 @@ export class Messenger {
   }
 
   /** Encrypt a note for this member's other devices only; the request says so, and the server holds it to that. */
-  private async prepareOwnDevices(conversation: ConversationRecord, payload: ChatSyncPayload): Promise<{ body: SendMessageRequest }> {
+  private async prepareOwnDevices(conversation: ConversationRecord, payload: WirePayload): Promise<{ body: SendMessageRequest }> {
     const targets = ownOtherDevices(conversation.devices, this.deps.userId, this.deps.deviceId);
     await this.startSessionsFor(targets);
     const plaintext = encodePayload(payload);
@@ -1894,7 +1895,7 @@ export class Messenger {
         await this.setStatus(entry, "blocked");
         return "done";
       }
-      if (entry.payload.kind === "chat-sync" && entry.tries >= CHAT_SYNC_MAX_TRIES) {
+      if ((entry.payload.kind === "chat-sync" || isOwnDevicesKind(entry.payload.kind)) && entry.tries >= CHAT_SYNC_MAX_TRIES) {
         await this.finish(merged, entry, "failed");
         return "done";
       }
@@ -1932,7 +1933,7 @@ export class Messenger {
           const details = detailsOf<DeviceListMismatchDetails>(error);
           if (details?.devices) {
             // A note for own devices is answered with own devices only: everyone else's stay as known.
-            const own = entry.payload.kind === "chat-sync";
+            const own = entry.payload.kind === "chat-sync" || isOwnDevicesKind(entry.payload.kind);
             await this.setDevices(conversation.id, own ? mergeOwnDevices(conversation.devices, this.deps.userId, details.devices) : details.devices);
           }
           entry = await this.clearAttempt(entry);
@@ -2071,7 +2072,7 @@ export class Messenger {
     conversation: ConversationRecord,
     payload: WirePayload,
   ): Promise<{ body: SendMessageRequest; senderKey?: PreparedSend["senderKey"] }> {
-    if (payload.kind === "chat-sync") return this.prepareOwnDevices(conversation, payload);
+    if (payload.kind === "chat-sync" || isOwnDevicesKind(payload.kind)) return this.prepareOwnDevices(conversation, payload);
     if (conversation.kind === "group") {
       return this.prepareGroup(conversation, payload);
     }
@@ -2731,7 +2732,7 @@ function laneOf(entry: OutboxRecord): Lane {
     entry.payload.kind === "group-state" ||
     entry.payload.kind === "reaction" ||
     entry.payload.kind === "disappearing" ||
-    isActionKind(entry.payload.kind)
+    (isActionKind(entry.payload.kind) && !isOwnDevicesKind(entry.payload.kind))
     ? "text"
     : "receipt";
 }
