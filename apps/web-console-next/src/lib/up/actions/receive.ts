@@ -1,5 +1,6 @@
 /** A received action payload, sent to the action that owns its kind (up-actions). */
 import type { ActionHost, ActionOutcome, ReceivedAction } from "./host";
+import { receiveDelete } from "./delete";
 import { receiveEdit } from "./edit";
 import type { ActionPayload } from "./wire";
 
@@ -7,5 +8,7 @@ export function receiveAction(host: ActionHost, payload: ActionPayload, received
   switch (payload.kind) {
     case "edit":
       return receiveEdit(host, payload, received);
+    case "delete":
+      return receiveDelete(host, payload, received);
   }
 }
