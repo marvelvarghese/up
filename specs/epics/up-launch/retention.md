@@ -70,6 +70,7 @@ rest.
 | `messaging_conversations` | a conversation's id, kind and creator | while it has a member | account deletion of its last member |
 | `messaging_conversation_members` | who is in which conversation | while the account exists | account deletion |
 | `messaging_conversation_mutes` | which conversations a member has muted, and until when (up-flow) | until the mute ends or the member unmutes | sweep; account deletion |
+| `messaging_blocks` | which members a member has blocked in a workspace, and when (up-safety) | until the member unblocks | the member unblocking; account deletion (of either person) |
 | `messaging_status_items` | Status ciphertext | 24 hours | sweep (and the Status sweep); account deletion |
 | Mailbox envelopes (Durable Object storage) | message ciphertext waiting for a device | until acknowledged, at most 30 days | the Mailbox; revocation and account deletion delete a device's whole Mailbox |
 | Backup transfers (R2, `up-attachments-<env>`, under `transfers/`) | a chat backup sealed under a key only the person's two devices have (up-backup) | until taken, at most 15 minutes | taking it; cancelling; opening another; found expired; account deletion |

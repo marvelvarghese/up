@@ -70,6 +70,7 @@ export const SERVER_STORES: readonly StoredSection[] = [
       { what: "A request to link a new device (public keys and an encrypted copy of your identity key)", kept: "A few minutes, until it expires", tables: ["messaging_device_links"] },
       { what: "Which conversations exist, of what kind, who started them and who is in them", kept: "While a conversation has members; your place in it while your account exists", tables: ["messaging_conversations", "messaging_conversation_members"] },
       { what: "Which chats you have muted and until when, so we do not send you a notification for them", kept: "Until the mute ends or you unmute", tables: ["messaging_conversation_mutes"] },
+      { what: "Whom you have blocked in a workspace, so we do not deliver their direct messages to you. The person you blocked is not told", kept: "Until you unblock them, or either account is deleted", tables: ["messaging_blocks"] },
       { what: "Your Status updates, encrypted", kept: "24 hours", tables: ["messaging_status_items"] },
       { what: "Encrypted messages waiting for one of your devices to collect them", kept: "Until the device collects them, at most 30 days", tables: ["mailbox:envelopes"] },
       { what: "Encrypted photos, files and voice notes you send, with a note of who uploaded each", kept: "While the message is kept; deleted when your disappearing message expires or you delete your account", tables: ["r2:attachments"] },

@@ -128,6 +128,7 @@ describe("messaging migration", () => {
       "270_messaging_mesh_sign_keys",
       "280_messaging_native_push",
       "370_messaging_conversation_mutes",
+      "390_messaging_blocks",
     ]);
     for (const id of ids.slice(ids.indexOf(MIGRATION_ID))) {
       const m = manifest.migrations.find((x) => x.id === id)!;
@@ -590,6 +591,7 @@ describe("messaging migration 201: conversations", () => {
       }>
     ).map((t) => t.name);
     expect(tables).toEqual([
+      "messaging_blocks",
       "messaging_conversation_members",
       "messaging_conversation_mutes",
       "messaging_conversations",

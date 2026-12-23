@@ -10,6 +10,7 @@ import { emitMetric } from "../metrics.js";
 import { successResponse, validationError } from "../http.js";
 import { conversationPublicId, devicePublicId, directConversationId, orgPublicId, parseConversationPublicId, parseDevicePublicId } from "../ids.js";
 import { deliverEnvelope } from "../mailbox-client.js";
+import { blockersAmong } from "./blocks.js";
 import { base64ToBytes, base64UrlToBytes } from "../mesh-signing.js";
 import { readJsonBody } from "../validation.js";
 import { bindingsMissing, bodyError, mailboxMissing, unavailable } from "./shared.js";
@@ -278,6 +279,14 @@ export async function handleMeshBridge(
     const recipientActive = await isActiveMember(recipient.userId);
     if (recipientActive === null) return "retry";
     if (!recipientActive) return "refused";
+
+    // SF-1: a bridged direct message to someone who blocked its sender is taken
+    // and goes nowhere, exactly as the send path treats it. Not knowing is "retry".
+    if (context.value.conversation.kind === "direct" && recipient.userId !== c.packet.senderUserId) {
+      const blockers = await blockersAmong(env, orgId, c.packet.senderUserId, [recipient.userId]);
+      if (!blockers) return "retry";
+      if (blockers.has(recipient.userId)) return "delivered";
+    }
 
     const outcome = await deliverEnvelope(env, orgId, recipient.id, {
       conversationId: conversationPublicId(c.conversationId),

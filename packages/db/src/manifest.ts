@@ -355,6 +355,15 @@ export const manifest: MigrationManifest = {
         "Muted conversations (up-flow FL-2) — which conversations a member has muted and until when, so the server leaves out the content-free push for a muted conversation",
     },
     {
+      id: "390_messaging_blocks",
+      context: "messaging",
+      path: "390_messaging_blocks/up.sql",
+      checksum:
+        "a60a4d7dfa3cef924c5e61e68626b5e3e221c59f87800e8e81c14c34f1f4684e",
+      description:
+        "Blocked people (up-safety SF-1) — which members a member has blocked in a workspace, so the server leaves the blocked person's direct messages out of the blocker's Mailboxes",
+    },
+    {
       id: "410_bots_chat_state",
       context: "bots",
       path: "410_bots_chat_state/up.sql",

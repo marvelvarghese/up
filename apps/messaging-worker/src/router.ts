@@ -35,6 +35,7 @@ import { handleMeshBridge } from "./handlers/mesh-bridge.js";
 import { handleMemberRemoved } from "./handlers/member-removed.js";
 import { handleDeleteNativePush, handlePutNativePush } from "./handlers/native-push.js";
 import { handleListConversationMutes, handlePutConversationMute } from "./handlers/mutes.js";
+import { handleDeleteBlock, handleListBlocks, handlePutBlock } from "./handlers/blocks.js";
 import { errorResponse, notFound, methodNotAllowed } from "./http.js";
 import {
   generateRequestId,
@@ -91,6 +92,9 @@ const CONVERSATION_SUB_RE = /^\/v1\/organizations\/([^/]+)\/conversations\/([^/]
 // Muted conversations (up-flow FL-2): a member's own mutes.
 const CONVERSATION_MUTE_RE = /^\/v1\/organizations\/([^/]+)\/conversations\/([^/]+)\/mute$/;
 const CONVERSATION_MUTES_RE = /^\/v1\/organizations\/([^/]+)\/conversation-mutes$/;
+// Blocked people (up-safety SF-1): a member's own block list.
+const BLOCK_RE = /^\/v1\/organizations\/([^/]+)\/blocks\/([^/]+)$/;
+const BLOCKS_RE = /^\/v1\/organizations\/([^/]+)\/blocks$/;
 // Status (UP7): updates that disappear after 24 hours.
 const STATUS_RE = /^\/v1\/organizations\/([^/]+)\/status$/;
 const STATUS_ITEM_RE = /^\/v1\/organizations\/([^/]+)\/status\/([^/]+)$/;
@@ -123,6 +127,8 @@ type Matched =
   | { route: "conversation-members" | "conversation-messages"; orgId: string; conversationId: string }
   | { route: "conversation-mute"; orgId: string; conversationId: string }
   | { route: "conversation-mutes"; orgId: string }
+  | { route: "block"; orgId: string; userId: string }
+  | { route: "blocks"; orgId: string }
   | { route: "status"; orgId: string }
   | { route: "status-item"; orgId: string; statusId: string }
   | { route: "attachments"; orgId: string }
@@ -244,6 +250,19 @@ function matchRoute(pathname: string): Matched | null | undefined {
   if (m) {
     const orgId = parseOrgPublicId(m[1]!);
     return orgId ? { route: "conversation-mutes", orgId } : null;
+  }
+
+  m = pathname.match(BLOCK_RE);
+  if (m) {
+    const orgId = parseOrgPublicId(m[1]!);
+    const userId = m[2]!;
+    return orgId && isSubjectId(userId) ? { route: "block", orgId, userId } : null;
+  }
+
+  m = pathname.match(BLOCKS_RE);
+  if (m) {
+    const orgId = parseOrgPublicId(m[1]!);
+    return orgId ? { route: "blocks", orgId } : null;
   }
 
   m = pathname.match(CONVERSATION_RE);
@@ -451,6 +470,13 @@ export async function route(request: Request, env: Env, ctx?: ExecutionContext):
         return methodNotAllowed(requestId);
       case "conversation-mutes":
         if (request.method === "GET") return handleListConversationMutes(env, requestId, actor, matched.orgId);
+        return methodNotAllowed(requestId);
+      case "block":
+        if (request.method === "PUT") return handlePutBlock(env, requestId, actor, matched.orgId, matched.userId);
+        if (request.method === "DELETE") return handleDeleteBlock(env, requestId, actor, matched.orgId, matched.userId);
+        return methodNotAllowed(requestId);
+      case "blocks":
+        if (request.method === "GET") return handleListBlocks(env, requestId, actor, matched.orgId);
         return methodNotAllowed(requestId);
       case "status":
         if (request.method === "POST") return handleCreateStatus(request, env, requestId, actor, matched.orgId);
