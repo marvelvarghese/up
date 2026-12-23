@@ -193,9 +193,9 @@ test("FL-4 on a phone: a search result opens the chat already at its message, an
   await ben.getByTestId("chat-list").getByTestId("chat-row").filter({ hasText: "Asha Rao" }).click();
   await expect(ben.getByTestId("composer-input")).toBeEnabled({ timeout: 15_000 });
   await say(ben, "Ben says hello");
-  await expect(page.getByTestId("new-messages-pill")).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId("jump-to-latest")).toBeVisible({ timeout: 20_000 });
   await expect(first).toBeInViewport();
-  await page.getByTestId("new-messages-pill").click();
+  await page.getByTestId("jump-to-latest").click();
   await expect(bubble(page, "Ben says hello")).toBeInViewport();
 
   expect(problems).toEqual([]);
