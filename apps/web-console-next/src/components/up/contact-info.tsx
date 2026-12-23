@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ChevronRight, LockKeyhole, ShieldAlert, ShieldCheck, Timer, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -11,10 +12,11 @@ import type { ConversationRecord } from "@/lib/up/message-store";
 import { formatDisappearingDuration } from "@/lib/up/messenger";
 import { personName, type Person } from "@/lib/up/people";
 import { encodeQr, qrPath } from "@/lib/up/qr";
-import { chatPanelPath, chatPath } from "@/lib/up/routes";
+import { chatPanelPath, chatPath, workspacePath } from "@/lib/up/routes";
 import { safetyNumberRows } from "@/lib/up/thread-layout";
 import { PersonAvatar, PhotoViewer } from "./avatar";
 import { DetailHeader, useChatTarget } from "./conversation";
+import { ChatActionsSection } from "./flow/chat-row-actions";
 import { GroupInfo } from "./group-info";
 import { useContact, useMessenger } from "./messenger-provider";
 import { useWorkspace } from "./workspace-context";
@@ -96,6 +98,8 @@ function ContactInfo({
   safetyHref: string;
 }) {
   const { messenger } = useMessenger();
+  const { org } = useWorkspace();
+  const router = useRouter();
   const contact = useContact(person.userId);
   const name = personName(person);
   const change = contact?.change ?? null;
@@ -204,6 +208,9 @@ function ContactInfo({
           </div>
         )}
       </div>
+      {conversation && (
+        <ChatActionsSection conversation={conversation} name={name} onDeleted={() => router.replace(workspacePath(org.slug))} />
+      )}
     </>
   );
 }

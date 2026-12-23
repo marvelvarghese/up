@@ -270,6 +270,8 @@ export function createAuthService(deps: AuthServiceDeps) {
           not_found: "invalid_code_or_challenge",
           expired: "expired_challenge",
           already_consumed: "already_consumed",
+          wrong_code: "invalid_code_or_challenge",
+          too_many_attempts: "too_many_attempts",
         };
         await repo.recordSecurityEvent({
           ...eventBase(),
@@ -281,7 +283,11 @@ export function createAuthService(deps: AuthServiceDeps) {
 
         switch (consumeResult.error.kind) {
           case "not_found":
+          case "wrong_code":
+            // The same answer whether the challenge or the code is wrong.
             return { error: "not_found", message: "Challenge not found or code is invalid" };
+          case "too_many_attempts":
+            return { error: "precondition_failed", message: "Too many wrong codes. Ask for a new one" };
           case "expired":
             return { error: "precondition_failed", message: "Challenge has expired" };
           case "already_consumed":

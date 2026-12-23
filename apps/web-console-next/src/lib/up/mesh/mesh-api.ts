@@ -156,6 +156,8 @@ export function meshAwareApi(api: MessengerApi, o: MeshAwareOptions): MessengerA
     idempotencyKey: string,
     original: unknown,
   ): Promise<SendMessageResponse> {
+    // A note between a member's own devices (up-flow FL-1) names only those devices: it waits for the server road.
+    if (body.ownDevicesOnly) throw original;
     const sentAt = new Date(now()).toISOString();
     const conversation = o.store()?.conversation(conversationId);
     if (!conversation) throw original;

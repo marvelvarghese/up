@@ -153,6 +153,7 @@ export function createFakeRepository(): IdentityRepository & {
         expiresAt: input.expiresAt,
         consumedAt: null,
         createdAt: input.createdAt,
+        attempts: 0,
         codeHash: input.codeHash,
       };
       challenges.set(input.id, challenge);
@@ -166,11 +167,18 @@ export function createFakeRepository(): IdentityRepository & {
     },
 
     async consumeLoginChallenge(id: string, codeHash: string, consumedAt: Date): Promise<IdentityResult<LoginChallenge>> {
+      // The same rule as the SQL (packages/db identity repository); the real
+      // statement is exercised against SQLite in login-codes.test.ts.
       const c = challenges.get(id);
       if (!c) return { ok: false, error: { kind: "not_found" } };
       if (c.consumedAt !== null) return { ok: false, error: { kind: "already_consumed" } };
+      if (c.attempts >= 5) return { ok: false, error: { kind: "too_many_attempts" } };
       if (c.expiresAt.getTime() <= consumedAt.getTime()) return { ok: false, error: { kind: "expired" } };
-      if (c.codeHash !== codeHash) return { ok: false, error: { kind: "not_found" } };
+      if (c.codeHash !== codeHash) {
+        c.attempts += 1;
+        if (c.attempts >= 5) return { ok: false, error: { kind: "too_many_attempts" } };
+        return { ok: false, error: { kind: "wrong_code", attemptsLeft: 5 - c.attempts } };
+      }
       c.consumedAt = consumedAt;
       return { ok: true, value: c };
     },

@@ -78,14 +78,24 @@ published).
 | Fill storage with attachments | T3 | 25 MB per upload refused from `Content-Length` before storage, at the edge and the worker; 240/min per session | §4; `attachments.test.ts`, `messaging-facade-up5.test.ts` |
 | Fill storage with Status | T3 | 30 live items per author, 700 KiB each, 24 h life | §4; `status.test.ts` |
 | Register unlimited devices | T3 | 10 active per member per workspace; device numbers are never reused (127 ever) | `device-numbers.test.ts` |
-| Guess sign-in codes | T1 | `auth` family: 10/min per caller, 60/min per workspace | §4 |
+| Guess sign-in codes | T1 | A code is good for its lifetime (email ten minutes, text five) and for five wrong tries, decided by one SQL statement on the challenge's row; sign-in routes are counted per client address (10/min; an IPv6 address by its /64) whatever `Authorization` header is sent, and per target (the email, the number, the challenge) wherever the requests come from | **HD-5:** `tests/identity-worker/src/login-codes.test.ts` (real SQLite), `tests/api-edge/src/hardening-preauth.test.ts`; §4 |
+| Run up the SMS bill | T1 | Per number (3 in 10 min, 10 a day, one per 30 s) and per address (20 an hour), each enforced by the statement that creates the challenge; a daily budget across every number (`SMS_DAILY_BUDGET`, 1000 unless set) | **HD-5:** `login-codes.test.ts` |
+| Be handed someone else's stored answer | T1, T2, T7 | The idempotency store keys an answer to a hash of the caller's bearer and of the body, hands it back only while that bearer resolves, never stores 401/403, and never stores an answer that carries a credential (sign-in, bot tokens, API keys, socket tickets, device links, mesh credentials, invitations) | **HD-5:** `tests/api-edge/src/idempotency-replay.test.ts` |
+| Flood the Bot API | T1 | 1200/min per client address and 1200/min per bot, before the bots worker is called | **HD-5:** `hardening-preauth.test.ts` |
+| Be sent somewhere else after signing in | T1 | In prod an OAuth sign-in returns only to the console's configured origins and the native apps' own (`https://localhost`, `capacitor://localhost`); a developer's localhost is accepted only outside prod | **HD-5:** `login-codes.test.ts` |
 | Guess invitation or attachment ids | T1, T2 | 122+ bit random ids; `invitations` family 30/min; attachments need membership | §4 |
 
 ## 4. Limits and caps
 
 Edge rate limits are token buckets (`apps/api-edge/src/rate-limit.ts`): a
-per-caller bucket (the session token; the IP for the socket upgrade), a
-per-workspace bucket, and for two families a durable per-account bucket.
+per-caller bucket, a per-workspace bucket, and for two families a durable
+per-account bucket. The caller is the session token on routes that need a
+session, and the client address (an IPv4 address, or the /64 of an IPv6 one)
+on routes that need none: sign-in, the OAuth redirects, the socket upgrade
+and the Bot API. A bearer is only a claim until identity has resolved it, so
+(HD-5) the auth routes that take one also count the client address (120/min),
+and a bearer the edge has not yet seen resolve is counted per client address
+(600/min) before identity is asked.
 Worker caps are in `packages/contracts/src/messaging.ts`. The test
 `tests/api-edge/src/hardening-limits.test.ts` asserts that this table and the
 code agree, and that each limit actually refuses.
@@ -97,7 +107,8 @@ code agree, and that each limit actually refuses.
 | Status (`status`) | 240 | 2400 | — | 30 live items per author; 700 KiB an item; 24 h |
 | Attachments (`attachments`) | 240 | 2400 | — | 25 MB an upload (refused before storage) |
 | Other messaging (`messaging`) | 60 | 300 | — | 10 active devices per member; 200 keys an upload |
-| Sign-in (`auth`) | 10 | 60 | — | — |
+| Sign-in (`auth`) | 10 | 60 | — | Per target, per 10 min: 5 codes to one email, 5 to one number, 10 tries at one challenge; a code stops at 5 wrong tries; texts: 3 per number per 10 min, 10 a day, 20 per address an hour, `SMS_DAILY_BUDGET` a day in all |
+| Bot API (`bot_api`) | 1200 | 1200 | — | 1200/min per bot; 64 KiB a request |
 
 ## 5. Residual risks (accepted, or for later)
 

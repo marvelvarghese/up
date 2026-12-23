@@ -389,7 +389,9 @@ export class FakeUpServer {
     if (!conversation || !conversation.members.includes(caller)) return fail(404, "not_found", "Not found");
     const sender = this.ownDevice(caller, request.senderDeviceId);
     if (!sender) return fail(403, "sender_device_invalid", "senderDeviceId is not one of your active devices");
-    const expected = this.expectedDevices(conversation, sender.id);
+    // up-flow FL-1: a note for the member's own other devices names those and nobody else.
+    const ownOnly = (request as { ownDevicesOnly?: boolean }).ownDevicesOnly === true;
+    const expected = this.expectedDevices(conversation, sender.id).filter((device) => !ownOnly || device.userId === caller);
     const want = new Set(expected.map((device) => device.deviceId));
     const got = new Set(request.envelopes.map((envelope) => envelope.deviceId));
     const missing = [...want].filter((id) => !got.has(id));

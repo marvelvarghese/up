@@ -106,6 +106,10 @@ export interface ConversationRecord {
   mutedUntil?: string | null;
   /** True when the chat is moved to Archived (UP6). */
   archived?: boolean;
+  /** Marked unread by hand (up-flow FL-1): shows as unread until the chat is opened. */
+  markedUnread?: boolean;
+  /** When the chat was last deleted here (up-flow FL-1): it stays out of the list until something new arrives. */
+  deletedAt?: string | null;
   /** Disappearing-messages timer in seconds (0 or undefined = off, UP6). */
   disappearingSeconds?: number;
   /** The devices to encrypt to, as the server last said (409 or bundles). Null: not known yet. */
@@ -360,6 +364,22 @@ export class MessageStore {
       if (value) out.push(value);
     }
     return out.reverse();
+  }
+
+  /**
+   * The ids of a conversation's messages that sort before `before` (all when
+   * null), read from the index without opening a record (up-flow FL-1).
+   */
+  async messageIdsBefore(conversationId: string, before: string | null): Promise<string[]> {
+    const ids: string[] = [];
+    let cursor = before;
+    for (;;) {
+      const records = await this.backend.page(conversationId, cursor, 500);
+      for (const record of records) ids.push(record.key);
+      const oldest = records[records.length - 1];
+      if (records.length < 500 || !oldest?.sort) return ids;
+      cursor = oldest.sort;
+    }
   }
 
   /**
