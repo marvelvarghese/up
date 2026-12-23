@@ -32,6 +32,8 @@
 	</array>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Up uses the microphone when you record a voice note or are on a call.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Up uses Face ID to unlock the app when you have turned on app lock.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Up uses the camera to take photos you choose to send, to scan the code that links a device, and for video when you turn it on in a call.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

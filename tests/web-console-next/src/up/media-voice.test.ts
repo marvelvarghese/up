@@ -1,5 +1,6 @@
 import { validateAttachmentRef, type AttachmentRef } from "@web-console-next/lib/up/attachments";
-import { RATES, VoicePlayback, nextRate, noteProgress, type AudioLike, type VoiceNote } from "@web-console-next/lib/up/media/voice-playback";
+import { AttachmentGone } from "@web-console-next/lib/up/actions/gone";
+import { RATES, VoicePlayback, nextRate, noteProgress, voiceFileName, type AudioLike, type VoiceNote } from "@web-console-next/lib/up/media/voice-playback";
 import { WAVEFORM_BARS, encodeWaveform, levelOf, reduceWaveform, validateWaveform, waveformBars } from "@web-console-next/lib/up/media/waveform";
 import { decodePayload, encodePayload, type TextPayload } from "@web-console-next/lib/up/wire";
 
@@ -116,6 +117,7 @@ class FakeAudio implements AudioLike {
   paused = true;
   plays: string[] = [];
   failPlay = false;
+  failWith: Error | null = null;
   private readonly listeners = new Map<string, (() => void)[]>();
 
   addEventListener(type: string, listener: () => void): void {
@@ -125,7 +127,7 @@ class FakeAudio implements AudioLike {
     for (const listener of this.listeners.get(type) ?? []) listener();
   }
   async play(): Promise<void> {
-    if (this.failPlay) throw new Error("NotAllowedError");
+    if (this.failPlay) throw this.failWith ?? new Error("NotAllowedError");
     this.paused = false;
     this.plays.push(this.src);
     this.emit("play");
@@ -290,6 +292,47 @@ describe("MD-4 playing voice notes", () => {
     audio.failPlay = true;
     await playback.toggle("a");
     expect(playback.getState()).toMatchObject({ currentId: "a", status: "error" });
+  });
+
+  it("says why: the file is gone, it could not be fetched, or this device cannot play its format", async () => {
+    const { audio, playback } = setup();
+    let failure: unknown = new AttachmentGone();
+    playback.register({
+      id: "x",
+      durationMs: 1000,
+      load: async () => {
+        if (failure) throw failure;
+        return "blob:x";
+      },
+    });
+    await playback.toggle("x");
+    expect(playback.getState()).toMatchObject({ status: "error", problem: "gone" });
+    failure = new Error("network");
+    await playback.toggle("x");
+    expect(playback.getState()).toMatchObject({ status: "error", problem: "fetch" });
+
+    // Fetched and opened, and the player refuses it: the other device recorded a format this one has no player for.
+    failure = null;
+    audio.failPlay = true;
+    audio.failWith = Object.assign(new Error("no supported source"), { name: "NotSupportedError" });
+    await playback.toggle("x");
+    expect(playback.getState()).toMatchObject({ currentId: "x", status: "error", problem: "format" });
+    // The same when the element reports it only after starting.
+    audio.failPlay = false;
+    await playback.toggle("x");
+    expect(playback.getState()).toMatchObject({ status: "playing", problem: null });
+    audio.emit("error");
+    expect(playback.getState()).toMatchObject({ status: "error", problem: "format" });
+
+    // A press that was interrupted is not the format's fault.
+    audio.failPlay = true;
+    audio.failWith = Object.assign(new Error("interrupted"), { name: "AbortError" });
+    await playback.toggle("x");
+    expect(playback.getState()).toMatchObject({ status: "error", problem: "fetch" });
+
+    expect(voiceFileName("audio/mp4")).toBe("voice-note.m4a");
+    expect(voiceFileName("audio/webm;codecs=opus")).toBe("voice-note.webm");
+    expect(voiceFileName("audio/ogg; codecs=opus")).toBe("voice-note.ogg");
   });
 
   it("a slow fetch does not start over a note pressed after it", async () => {

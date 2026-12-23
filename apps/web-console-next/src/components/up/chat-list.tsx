@@ -17,6 +17,7 @@ import {
   Settings,
   UserPlus,
   Users,
+  Megaphone,
 } from "lucide-react";
 import {
   DropdownMenu,
@@ -33,6 +34,7 @@ import { useSession } from "@/lib/session";
 import type { ConversationRecord, StoredMessage } from "@/lib/up/message-store";
 import type { NavStyle } from "@/lib/up/platform";
 import { CHAT_FILTERS, personIsNamed, personName, roleLabel, visiblePeople, type ChatFilter, type Person } from "@/lib/up/people";
+import { useShortcut } from "./flow/shortcuts";
 import { listTime, unreadLabel, visibleConversations } from "@/lib/up/thread-layout";
 import { chatPath, settingsPath, workspacePath } from "@/lib/up/routes";
 import { BLOCKED_MESSAGE_LABEL } from "@/lib/up/safety/blocks";
@@ -42,6 +44,8 @@ import { GroupAvatar, PersonAvatar } from "./avatar";
 import { InviteDialog } from "./invite-dialog";
 import { useConversations, useMessenger } from "./messenger-provider";
 import { NewGroupDialog } from "./new-group-dialog";
+import { BroadcastListsDialog } from "./groups/broadcast-lists";
+import { GROUP_STRINGS } from "@/lib/up/groups/strings";
 import { Ticks } from "./ticks";
 import { NewChatDialog } from "./new-chat-dialog";
 import { WorkspacesDialog } from "./workspaces-dialog";
@@ -81,7 +85,15 @@ export function ChatListPane({ activeChatId, activeBot = null }: { activeChatId:
   const [messageResults, setMessageResults] = React.useState<StoredMessage[]>([]);
   const [inviteOpen, setInviteOpen] = React.useState(false);
   const [newChatOpen, setNewChatOpen] = React.useState(false);
+  // up-flow FL-8: the keys for search and for a new chat.
+  const searchInput = React.useRef<HTMLInputElement>(null);
+  useShortcut("search", () => {
+    searchInput.current?.focus();
+    searchInput.current?.select();
+  });
+  useShortcut("newChat", () => setNewChatOpen(true));
   const [newGroupOpen, setNewGroupOpen] = React.useState(false);
+  const [broadcastOpen, setBroadcastOpen] = React.useState(false);
   const [workspacesOpen, setWorkspacesOpen] = React.useState(false);
   const [now, setNow] = React.useState(() => new Date());
   React.useEffect(() => {
@@ -199,6 +211,9 @@ export function ChatListPane({ activeChatId, activeBot = null }: { activeChatId:
             <DropdownMenuItem data-testid="menu-new-group" onSelect={() => setNewGroupOpen(true)}>
               <Users className="h-4 w-4 opacity-70" /> New group
             </DropdownMenuItem>
+            <DropdownMenuItem data-testid="menu-broadcast" onSelect={() => setBroadcastOpen(true)}>
+              <Megaphone className="h-4 w-4 opacity-70" /> {GROUP_STRINGS.broadcast.menu}
+            </DropdownMenuItem>
             <DropdownMenuItem data-testid="menu-invite" onSelect={() => setInviteOpen(true)}>
               <UserPlus className="h-4 w-4 opacity-70" /> Invite people
             </DropdownMenuItem>
@@ -259,6 +274,7 @@ export function ChatListPane({ activeChatId, activeBot = null }: { activeChatId:
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Search"
+            ref={searchInput}
             data-testid="chat-search"
             className="h-10 w-full rounded-xl border border-transparent bg-up-row pl-9 pr-3 text-[16px] outline-none wide:h-9 wide:text-sm placeholder:text-muted-foreground focus-visible:border-up-accent"
           />
@@ -482,6 +498,7 @@ export function ChatListPane({ activeChatId, activeBot = null }: { activeChatId:
         }}
       />
       <NewGroupDialog open={newGroupOpen} onOpenChange={setNewGroupOpen} people={others} />
+      <BroadcastListsDialog open={broadcastOpen} onOpenChange={setBroadcastOpen} people={others} />
       <WorkspacesDialog open={workspacesOpen} onOpenChange={setWorkspacesOpen} />
     </>
   );

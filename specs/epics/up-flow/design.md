@@ -330,26 +330,52 @@ worker's own requests outside Chromium.
 
 ## 7. Badges and sounds (FL-7)
 
+As built.
+
 - **The count** is the number of unread chats (as the Chats tab shows),
-  muted chats left out.
-- Installed web app: `navigator.setAppBadge(count)` / `clearAppBadge()` from
-  the page whenever the count changes, and from the service worker on a push
-  (a push cannot say how many, so the worker sets a dot, and the page
-  corrects it when it opens). The browser tab's title becomes "(3) Up".
-- Native apps: the badge through `@capacitor/push-notifications`' local
-  badge call where the plugin offers it, otherwise `@capawesome/capacitor-badge`
-  (decided in FL-7 after checking what is installed); cleared when the count
-  is zero.
-- **Sound and vibration** for a message that arrives in a chat that is not
-  the open one, while the app is in the foreground: one short sound from the
-  app's own files (no network), and haptics on native. Not for muted chats
-  (mentions excepted), not for one's own messages from a linked device. Two
-  switches in Settings → Notifications, kept on the device, both on by
-  default.
+  muted chats left out unless a mention waits in them (`lib/up/flow/badge.ts`). A chat marked unread by
+  hand counts. Nothing about a chat leaves the device for it: the system is
+  given a number.
+- **Installed web app:** `navigator.setAppBadge(count)` / `clearAppBadge()`
+  from the page whenever the count changes. The service worker, on a push
+  with the app not in front, calls `setAppBadge()` with no number (a push
+  cannot say how many): a dot, which the page replaces with the count when
+  it opens.
+- **The tab's title** becomes "(3) Up", "(99+) Up" past 99, and the plain
+  title at zero. Only what this wrote is ever removed from a title.
+- **Native apps:** `@capacitor/push-notifications` has no call to set the
+  badge, so `@capawesome/capacitor-badge` (9.0.0, for Capacitor 9) is added
+  to the app and the bundle. It is used only where the member has already
+  allowed badges (the app never asks for this by itself), and cleared at
+  zero. On Android the number shows on the launchers that support one.
+- **Sound and vibration** (`lib/up/flow/alerts.ts`) when a message arrives
+  in a chat the member is not looking at, with the app in front. "Arrives"
+  is a chat's unread count going up, which happens exactly then: the
+  messenger does not count a message in the open chat, one's own message
+  from a linked device, an edit, a reaction, a receipt or a deletion. Not
+  for a muted chat, unless it mentions the member (below). Not for what was already unread when the app opened. At
+  most one alert in three seconds, so a backlog is one sound.
+- The sound is two short sine tones made in the page with Web Audio
+  (under half a second): no file, nothing fetched, nothing for the policy to
+  allow. A browser that will not play before the member has touched the page
+  stays silent. Vibration is the phone's haptics in the native apps and
+  `navigator.vibrate` where a browser has it.
+- **Two switches** in Settings → Notifications, "Sound" and "Vibration",
+  kept on the device per member, both on until turned off.
+- Leaving the workspace (sign-out, another workspace) puts the plain title
+  back and clears the icon.
+
+**Mentions in a muted chat** (up-actions AC-6 marks a chat `mentioned`
+when a message that mentions the member arrives and until the chat is read).
+A muted chat with that mark counts on the icon and in the title. The sound
+and vibration come once, with the message that puts the mark on; later
+messages in the still-unread muted chat are quiet, the second mention among
+them too (the record keeps one mark, not a count).
 
 ## 8. Keyboard shortcuts (FL-8)
 
-One registry (`flow/shortcuts.ts`): id, keys, label, and what it does.
+One registry (`lib/up/flow/shortcuts.ts`): id, keys, label. The keys the app
+listens for and the list a person reads are that one list.
 
 | Keys | Does |
 |---|---|
@@ -358,16 +384,37 @@ One registry (`flow/shortcuts.ts`): id, keys, label, and what it does.
 | `Ctrl/⌘ Alt N` | new chat |
 | `Alt ↓` / `Alt ↑` | next / previous chat |
 | `Ctrl/⌘ Shift M` | mute or unmute this chat |
-| `Ctrl/⌘ Shift E` | archive this chat |
-| `↑` in an empty composer | edit the last message (once AC-1 has edit; until then it is not registered) |
+| `Ctrl/⌘ Shift E` | archive or unarchive this chat |
+| `↑` in an empty message box | edit your last message |
 | `?` | show the shortcuts |
 | `Esc` | close what is open |
 
-A shortcut with no modifier (`/`, `?`) never fires while the focus is in a
-field, a text area or anything editable. The list is shown by `?` and under
-Settings → Keyboard shortcuts, from the same registry, with ⌘ on Apple
-keyboards and Ctrl elsewhere. Combinations a browser keeps for itself
-(`Ctrl N`, `Ctrl T`, `Ctrl W`) are not used.
+As built:
+
+- A shortcut with no modifier (`/`, `?`) never fires while the focus is in a
+  field, a text area or anything editable; there the key is a character.
+  `↑` means "edit" only in the message box and only while it is empty.
+- `Alt ↓` / `Alt ↑` are left to the text while the focus is in a field with
+  text in it (some systems move the caret with them); from an empty field or
+  anywhere else they change chat. They follow the chat list's own order, stop
+  at either end, and are the only shortcuts that repeat while held.
+- The modifier is ⌘ on an Apple keyboard and Ctrl elsewhere, and the list
+  shows ⌘ ⌥ ⇧ or Ctrl Alt Shift to match. Letters are matched by the key's
+  place (`event.code`), because Alt changes the character a letter types.
+- Nothing fires while an input method is composing a character.
+- Combinations a browser keeps for itself (`Ctrl N`, `Ctrl T`, `Ctrl W`) are
+  not used.
+- **Who answers:** one listener (`ShortcutsHost`, mounted by the shell) turns
+  a key into a shortcut id; whatever is on screen answers it
+  (`useShortcut`). The chat list answers search and new chat; the open chat
+  answers search-in-chat; the host answers the rest. A key nobody answers is
+  left to the browser (no chat open: mute and archive do nothing).
+- Mute by key asks for how long, as everywhere (FL-2); unmute does not ask.
+  Edit opens the actions lane's own edit dialog (AC-1) on the member's newest
+  message, if it may still be edited.
+- `Esc` is not intercepted: dialogs, menus and the two searches already
+  close on it. It is in the list so that people know.
+- The list is shown by `?` and under Settings → Keyboard shortcuts.
 
 ## What an older client does
 

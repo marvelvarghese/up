@@ -132,11 +132,29 @@ function browser(options: { source?: string; origin?: string; protocol?: string;
       return "failed";
     }
   };
+  /** The worker's answer alone, as the page gets it: before anything the worker is still doing in the background. */
+  const answer = async (target: string): Promise<Response | null> => {
+    let answered: Promise<Response> | null = null;
+    listeners.get("fetch")?.({
+      request: { url: new URL(target, origin).href, method: "GET", mode: "cors" },
+      respondWith: (promise: Promise<Response>) => {
+        answered = promise;
+      },
+      waitUntil: (promise: Promise<unknown>) => waits.push(promise),
+    });
+    return answered ? await (answered as Promise<Response>) : null;
+  };
   const message = async (data: unknown, from = origin) => {
     listeners.get("message")?.({ data, origin: from, waitUntil: (promise: Promise<unknown>) => waits.push(promise) });
     await settle();
   };
-  return { site, asked, state, caches, lifecycle, request, message, listeners };
+  return { site, asked, state, caches, lifecycle, request, answer, settle, message, listeners };
+}
+
+/** The status of the worker's answer; "failed" when the worker rejected, which it must never do. */
+async function status(answer: Promise<Response | "untouched" | "failed">): Promise<number | "untouched" | "failed"> {
+  const got = await answer;
+  return typeof got === "string" ? got : got.status;
 }
 
 /** A published build list for `files`, as scripts/build-hashes.mjs writes it. */
@@ -228,8 +246,64 @@ describe("the service worker keeps the build's files", () => {
       const answer = await b.request(file);
       expect(answer !== "untouched" && answer !== "failed" && (await answer.text())).toBe(body);
     }
-    // One it never had fails as the network does.
-    expect(await b.request("/_next/static/chunks/never.js")).toBe("failed");
+    // One it never had: a plain failed answer. The worker itself never rejects.
+    expect(await status(b.request("/_next/static/chunks/never.js"))).toBe(504);
+  });
+
+  it("never rejects: a cache that cannot be opened, read or written is an empty one, and the network answers", async () => {
+    for (const broken of ["open", "match", "put"] as const) {
+      const caches = new FakeCaches();
+      const b = browser({ caches });
+      publish(b.site, FILES);
+      if (broken === "open") {
+        caches.open = async () => {
+          throw new DOMException("The operation is insecure.", "SecurityError");
+        };
+      } else {
+        const open = caches.open.bind(caches);
+        caches.open = async (name: string) => {
+          const cache = await open(name);
+          cache[broken] = async () => {
+            throw new DOMException("QuotaExceededError", "QuotaExceededError");
+          };
+          return cache;
+        };
+      }
+      const answer = await b.request("/icons/icon-192.png");
+      expect(answer).not.toBe("failed");
+      expect(answer !== "untouched" && answer !== "failed" && (await answer.text())).toBe(FILES["/icons/icon-192.png"]);
+      // And with no network either: a failed answer, still not a rejection.
+      b.state.online = false;
+      expect(await status(b.request("/icons/icon-192.png"))).toBe(504);
+      expect(await status(b.request("/w/acme", { navigate: true }))).toBe(504);
+    }
+  });
+
+  it("hands a file on without waiting for it to be kept", async () => {
+    const caches = new FakeCaches();
+    const b = browser({ caches });
+    b.site.set("/icons/apple-touch-icon.png", { body: "icon", type: "image/png" });
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const open = caches.open.bind(caches);
+    caches.open = async (name: string) => {
+      const cache = await open(name);
+      const put = cache.put.bind(cache);
+      cache.put = async (target, response) => {
+        await held;
+        return put(target, response);
+      };
+      return cache;
+    };
+    const answered = await b.answer("/icons/apple-touch-icon.png");
+    expect(await answered?.text()).toBe("icon");
+    release();
+    await b.settle();
+    b.state.online = false;
+    const kept = await b.request("/icons/apple-touch-icon.png");
+    expect(kept !== "untouched" && kept !== "failed" && (await kept.text())).toBe("icon");
   });
 
   it("a new build is a new cache, and the old build's caches are deleted", async () => {
@@ -308,15 +382,15 @@ describe("the service worker and the app's pages", () => {
     const entry = await b.request("/", { navigate: true });
     expect(entry !== "untouched" && entry !== "failed" && entry.status).toBe(302);
     expect(entry !== "untouched" && entry !== "failed" && entry.headers.get("location")).toBe(`${ORIGIN}/w/acme`);
-    expect(await b.request("/w/other", { navigate: true })).toBe("failed");
-    expect(await b.request("/w/other/c/usr_1", { navigate: true })).toBe("failed");
+    expect(await status(b.request("/w/other", { navigate: true }))).toBe(504);
+    expect(await status(b.request("/w/other/c/usr_1", { navigate: true }))).toBe(504);
   });
 
   it("with nothing kept, no network is no network", async () => {
     const b = browser();
     b.state.online = false;
-    expect(await b.request("/w/acme", { navigate: true })).toBe("failed");
-    expect(await b.request("/", { navigate: true })).toBe("failed");
+    expect(await status(b.request("/w/acme", { navigate: true }))).toBe(504);
+    expect(await status(b.request("/", { navigate: true }))).toBe(504);
   });
 
   it("keeps only a plain page: not an error, not a redirect's landing, not something that is not a page", async () => {

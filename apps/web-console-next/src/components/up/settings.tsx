@@ -15,6 +15,7 @@ import {
   Download,
   Hand,
   Info,
+  Keyboard,
   Laptop,
   Link2,
   LogOut,
@@ -58,6 +59,9 @@ import { buildInfo, integrityToHex, LICENCE_NAME, LICENCE_SPDX, SOURCE_REPOSITOR
 import { checkRunningBuild, loadedAssets, type BuildCheck } from "@/lib/up/build-check";
 import { platformLabel, upPlatform } from "@/lib/up/platform";
 import { panicWipe } from "@/lib/up/panic-wipe";
+import { AlertSettings } from "./flow/alert-settings";
+import { ShortcutsList } from "./flow/shortcuts";
+import { FLOW_STRINGS } from "@/lib/up/flow/strings";
 import { ABOUT_MAX, ABOUT_PRESETS, canAdminister, personName, roleLabel, validateAbout } from "@/lib/up/people";
 import type { Encoded } from "@/lib/up/image";
 import { SETTINGS_SECTIONS, settingsPath, workspacePath, type SettingsSection } from "@/lib/up/routes";
@@ -74,11 +78,14 @@ import { OnlyCopyWarning } from "./device-gate";
 import { useDevice } from "./device-provider";
 import { InviteDialog } from "./invite-dialog";
 import { MeshSection } from "./mesh-settings";
+import { LinkPreviewsPanel } from "./media/link-preview";
 import { readReadReceiptsPref, useMessenger, writeReadReceiptsPref } from "./messenger-provider";
 import { CallSettings } from "./calls/call-settings";
 import { UpMark } from "./up-mark";
+import { AppLockSettings } from "./safety/app-lock";
 import { BlockedPeopleList } from "./safety/blocking";
 import { ReportsQueue } from "./safety/reporting";
+import { ScreenSecuritySettings, hasScreenSecurity } from "./safety/screen-security";
 import { devicesKey, peopleKey, usePeople, useWorkspace } from "./workspace-context";
 
 const SECTION_ICON: Record<SettingsSection, React.ComponentType<{ className?: string }>> = {
@@ -91,6 +98,7 @@ const SECTION_ICON: Record<SettingsSection, React.ComponentType<{ className?: st
   workspace: Users,
   mesh: Waypoints,
   appearance: Palette,
+  shortcuts: Keyboard,
   about: Info,
 };
 
@@ -98,7 +106,7 @@ const SECTION_ICON: Record<SettingsSection, React.ComponentType<{ className?: st
 export const SETTINGS_GROUPS: readonly (readonly SettingsSection[])[] = [
   ["profile", "devices", "notifications", "privacy"],
   ["starred", "backup", "workspace"],
-  ["mesh", "appearance", "about"],
+  ["mesh", "appearance", "shortcuts", "about"],
 ];
 
 /** Each group's heading, in the same order (UP-24). */
@@ -118,6 +126,7 @@ const SECTION_TILE: Record<SettingsSection, string> = {
   workspace: "bg-orange-600",
   mesh: "bg-amber-600",
   appearance: "bg-fuchsia-600",
+  shortcuts: "bg-teal-600",
   about: "bg-slate-500",
 };
 
@@ -244,14 +253,31 @@ export function SettingsDetail({ section, backHref }: { section: SettingsSection
           {section === "devices" && <DevicesSection />}
           {section === "notifications" && <NotificationsSection />}
           {section === "privacy" && (
-            <Panel title="Blocked people" testid="blocked-panel">
-              <BlockedPeopleList />
-            </Panel>
+            <>
+              <Panel title="App lock" testid="app-lock-panel">
+                <AppLockSettings />
+              </Panel>
+              {hasScreenSecurity() && (
+                <Panel title="Screen security" testid="screen-security-panel">
+                  <ScreenSecuritySettings />
+                </Panel>
+              )}
+              <Panel title="Blocked people" testid="blocked-panel">
+                <BlockedPeopleList />
+              </Panel>
+              <LinkPreviewsPanel />
+            </>
           )}
           {section === "starred" && (
             <div className="overflow-hidden rounded-xl border bg-up-pane">
               <StarredList />
             </div>
+          )}
+          {section === "shortcuts" && (
+            <Panel title={FLOW_STRINGS.shortcutsTitle} testid="shortcuts-panel">
+              <p className="mb-1 text-sm text-muted-foreground">{FLOW_STRINGS.shortcutsBody}</p>
+              <ShortcutsList />
+            </Panel>
           )}
           {section === "backup" && (
             <>
@@ -1528,6 +1554,8 @@ function NotificationsSection() {
           </Button>
         </div>
       </Panel>
+
+      <AlertSettings userId={user.id} />
 
       <CallSettings userId={user.id} Panel={Panel} />
 

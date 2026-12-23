@@ -151,10 +151,28 @@ never replaces one. Without it, `POST …/devices/{dev}/mesh-credential` and
 `GET …/mesh/offline-pack` answer 503 `mesh_unavailable` and the app keeps
 working online.
 
-- Check by name: `pnpm exec wrangler secret list --config wrangler.jsonc --env prod`.
+- Check by name, per environment: `pnpm exec wrangler secret list --config wrangler.jsonc --env stage` (or `prod`).
 - **Do not rotate casually.** A new key makes every credential phones carry
   unverifiable until they are online again. To rotate on purpose: delete the
   secret and redeploy; phones pick up the new key with their next offline pack.
+
+## Which environment a key script writes to
+
+The key scripts take the environment from the lane that runs them
+(`ORUN_ENVIRONMENT`; `tooling/deploy/lane-env.mjs`), not from the command. A
+command that names a different environment is refused, so the stage lane
+cannot write a prod Worker's secret. Each prints the environment it acted on:
+`reports-key: REPORTS_KEY exists on stage`. If a deploy log says a key was
+"left alone; no environment", the lane did not say which it was and no key
+was checked or made: the features behind the keys answer 503 until a deploy
+does.
+
+Until 2026-12-23 the commands said `--env prod`, the stage lane ran them as
+written, and each new key went to the prod Worker: the stage Worker had no
+`MESH_SIGNING_KEY` from 2026-12-15 and no `REPORTS_KEY` on the day it
+shipped (bots-worker's `BOT_SECRETS_KEY` likewise, from 2026-12-16). Prod
+always had its keys: a key the stage lane wrote there is as good as one the
+prod lane would have made, and it is not replaced.
 
 ## Reports key (up-safety)
 
@@ -165,7 +183,7 @@ creates the key when the Worker has none (`tooling/deploy/reports-key.mjs`,
 in `preDeployCommand`) and never replaces one. Without it, `POST …/reports`
 answers 503 and nothing else is affected.
 
-- Check by name: `pnpm exec wrangler secret list --config wrangler.jsonc --env prod`.
+- Check by name, per environment: `pnpm exec wrangler secret list --config wrangler.jsonc --env stage` (or `prod`).
 - **Do not rotate.** A new key makes the text of every stored report
   unreadable (owners then see the report without its text, marked as such).
   Reports are swept after 90 days, so a key that must be replaced can be

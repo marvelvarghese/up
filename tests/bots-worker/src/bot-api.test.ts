@@ -504,6 +504,18 @@ describe("the Bot API (BT-4)", () => {
       for (const url of ["http://bot.example.com/h", "https://127.0.0.1/h", "https://localhost/h", "https://[::1]/h", "https://bot.example.com:9999/h", "https://user:pw@bot.example.com/h", "https://intranet/h"]) {
         expect([url, webhookProblem(url) !== null]).toEqual([url, true]);
       }
+      // The rule is the one shared with link previews (up-media MD-5): everything refused before it still is,
+      // and so are the spellings and local names the old check let through.
+      for (const url of [
+        "https://2130706433/h", "https://0x7f.0.0.1/h", "https://0177.0.0.1/h", "https://127.1/h", "https://10.0.0.5/h", "https://169.254.169.254/h",
+        "https://[::ffff:127.0.0.1]/h", "https://[fd00::1]/h", "https://app.localhost/h", "https://printer.local/h", "https://service.internal/h",
+        "https://localhost./h", "https://metadata.google.internal/h", "https://router.lan/h", "https://nas.home.arpa/h", "https://8.8.8.8/h",
+      ]) {
+        expect([url, webhookProblem(url) !== null]).toEqual([url, true]);
+      }
+      for (const url of ["https://bot.example.com/hook", "https://bot.example.com:443/hook", "https://bot.example.com:88/hook", "https://hooks.example.co.uk/a?b=c"]) {
+        expect([url, webhookProblem(url)]).toEqual([url, null]);
+      }
       expect(webhookProblem("https://bot.example.com:8443/hook")).toBeNull();
       const { token } = await setup();
       expect((await api(token, "setWebhook", { url: "http://bot.example.com/h" })).json.error_code).toBe(400);

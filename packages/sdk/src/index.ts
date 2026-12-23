@@ -20,6 +20,7 @@ import { EventsClient } from "./events.js";
 import { MembershipsClient } from "./memberships.js";
 import { MessagingClient } from "./messaging.js";
 import { BotsClient } from "./bots.js";
+import { LinksClient } from "./links.js";
 import { MeteringClient } from "./metering.js";
 import { NotificationsClient } from "./notifications.js";
 import { OrganizationsClient } from "./organizations.js";
@@ -48,6 +49,7 @@ export class Up {
   readonly integrations: IntegrationsClient;
   readonly messaging: MessagingClient;
   readonly bots: BotsClient;
+  readonly links: LinksClient;
   /** Underlying HTTP transport. Exposed for advanced extension. */
   readonly transport: Transport;
 
@@ -70,6 +72,7 @@ export class Up {
     this.integrations = new IntegrationsClient(this.transport);
     this.messaging = new MessagingClient(this.transport);
     this.bots = new BotsClient(this.transport);
+    this.links = new LinksClient(this.transport);
   }
 }
 
@@ -111,6 +114,7 @@ export { AuthClient } from "./auth.js";
 export { IntegrationsClient } from "./integrations.js";
 export { MessagingClient, socketPath, socketProtocols } from "./messaging.js";
 export { BotsClient } from "./bots.js";
+export { LinksClient } from "./links.js";
 
 // Transport surface.
 export {

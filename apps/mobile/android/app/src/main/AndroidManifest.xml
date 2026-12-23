@@ -82,6 +82,8 @@
          MODIFY_AUDIO_SETTINGS is what the web view needs to capture sound for a call. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- up-safety SF-3: app lock asks the system to confirm the phone's owner. Granted at install; shows no prompt of its own. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <!--
       The camera, for a photo, to scan a linking code (HD-10) or for video in a call (up-calls CL-3). Asked for the first time it is

@@ -391,6 +391,9 @@ importers:
       '@capacitor/status-bar':
         specifier: ^9.0.2
         version: 9.0.2(@capacitor/core@9.2.0)
+      '@capawesome/capacitor-badge':
+        specifier: ^9.0.0
+        version: 9.0.0(@capacitor/core@9.2.0)
     devDependencies:
       '@capacitor/cli':
         specifier: ^9.2.0
@@ -503,6 +506,9 @@ importers:
       '@capacitor/status-bar':
         specifier: ^9.0.2
         version: 9.0.2(@capacitor/core@9.2.0)
+      '@capawesome/capacitor-badge':
+        specifier: ^9.0.0
+        version: 9.0.0(@capacitor/core@9.2.0)
       '@hookform/resolvers':
         specifier: ^5.2.2
         version: 5.9.2(@sinclair/typebox@0.27.12)(react-hook-form@7.90.0(@types/react@19.3.4)(react@19.3.1))(zod@4.6.7)
@@ -2016,6 +2022,11 @@ packages:
 
   '@capacitor/status-bar@9.0.2':
     resolution: {integrity: sha512-hfk/eZ6B6BolsfbR6mtZmzf/5gNoCKsMb2Bn0gg8fDNLcCLoxETOFv5LcWH9VnptlkNQNrPcdGlYv+vdTc8eng==}
+    peerDependencies:
+      '@capacitor/core': '>=9.0.0'
+
+  '@capawesome/capacitor-badge@9.0.0':
+    resolution: {integrity: sha512-2svBGmMt962MNoQKMOYcevuRbfXZytMXw20HSpZ+VGr4I6B01NHGbm7Msl/Tb4tBFMBAraHkRUL6lCWNeIlWaw==}
     peerDependencies:
       '@capacitor/core': '>=9.0.0'
 
@@ -7816,6 +7827,10 @@ snapshots:
       '@capacitor/core': 9.2.0
 
   '@capacitor/status-bar@9.0.2(@capacitor/core@9.2.0)':
+    dependencies:
+      '@capacitor/core': 9.2.0
+
+  '@capawesome/capacitor-badge@9.0.0(@capacitor/core@9.2.0)':
     dependencies:
       '@capacitor/core': 9.2.0
 

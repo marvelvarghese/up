@@ -6,6 +6,7 @@ import android.os.Bundle;
 import androidx.activity.EdgeToEdge;
 import com.getcapacitor.BridgeActivity;
 import com.sourceplane.up.calls.UpCallsPlugin;
+import com.sourceplane.up.lock.UpLockPlugin;
 import com.sourceplane.up.mesh.UpMeshPlugin;
 
 public class MainActivity extends BridgeActivity {
@@ -15,6 +16,7 @@ public class MainActivity extends BridgeActivity {
         // Up's own plugins, before the bridge starts.
         registerPlugin(UpMeshPlugin.class);
         registerPlugin(UpCallsPlugin.class);
+        registerPlugin(UpLockPlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         forCall(getIntent());

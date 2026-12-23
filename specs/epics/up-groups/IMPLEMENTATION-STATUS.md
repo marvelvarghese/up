@@ -7,10 +7,10 @@ the code departed from the README and `design.md`.
 |---|---|---|
 | GR-1: Group description and more than one admin | Merged 2026-12-23 (`b25b21b`) | #91 |
 | GR-2: Groups where only admins post | Merged 2026-12-23 (`3e3de68`) | #103 |
-| GR-3: Join a group by link or QR code | Built; in review | this one |
-| GR-4: Answer a Status | Not started | |
-| GR-5: Choose who sees your Status | Not started | |
-| GR-6: Broadcast lists | Not started | |
+| GR-3: Join a group by link or QR code | Merged 2026-12-23 (`346e7fe`) | #106 |
+| GR-4: Answer a Status | Built; in review | this one |
+| GR-5: Choose who sees your Status | Built; in review | this one |
+| GR-6: Broadcast lists | Built; in review | this one |
 
 ## GR-1: group description and more than one admin
 
@@ -301,5 +301,196 @@ the code departed from the README and `design.md`.
 - Scanning the QR with a phone's camera (no phone here). The encoder is the
   one the device-link screen already uses, and the link stays within its
   byte limit (tested).
+- Firefox and WebKit locally; `orun validate` / `orun plan`.
+
+**After the merge (2026-12-23, #106 merged as `346e7fe`; recorded with GR-4)**
+
+- On the pull request every check was green except the five browser jobs,
+  each red on one test of another lane, `e2e/actions-star.spec.ts:17`,
+  which failed between 16:00 and 16:59 UTC whatever the change (fixed on
+  `main` by AC-8). They were not run again.
+- GR-2 on stage: `main`'s run for `3e3de68` is 15 of 15 green. Without
+  signing in, the console that stage serves carries GR-2's sentences ("…
+  only admins can send messages") and GR-1's events in its scripts.
+- GR-3 on stage and prod: `main`'s run for `346e7fe` is 36 of 36 green,
+  with migration 380 applied on stage and prod and the messaging Worker and
+  the edge deployed to both. Without signing in, on both: `GET`, `PUT` and
+  `DELETE …/invite` and `POST …/join` answer 401, `GET …/join` 405, a path
+  the edge does not know 404. Making a link and joining with it on stage
+  needs a signed-in test account and was not done.
+
+## GR-4: answer a Status
+
+**What shipped**
+
+- **`text.statusReply`** `{ statusId, kind, excerpt, reaction? }`
+  (`lib/up/groups/status-reply.ts`), read and copied through the text
+  extras the actions lane made (`actions/wire.ts`: three lines call in). A
+  client older than GR-4 shows the body.
+- **The viewer** of someone else's Status has six quick reactions and a
+  reply field under the item (`components/up/groups/status-answer.tsx`).
+  Either is sent as a message in the direct chat with the poster (opened if
+  need be). The clock holds while the member writes. A toast says it went.
+- **In the chat** the bubble carries a quote: "Status" on the answerer's
+  side, "Your status" on the poster's, with the item's text or caption (or
+  "Photo").
+- **The poster's viewer list** shows the emoji beside whoever reacted
+  (`StatusRecord.viewers[].reaction`); a newer reaction replaces the older.
+  A reaction from someone who had not been recorded as a viewer adds them.
+  Every device of the poster records it, since each gets the message.
+- **The server learns nothing new**: no route, table or field.
+
+**Departures**
+
+- None from `design.md` §6.
+
+**Known limits**
+
+- The quote does not open the Status (it may have expired; nothing marks
+  that either).
+- A written reply is not marked on the viewer list, only a reaction is.
+- A reaction is a message: it notifies the poster and counts as unread, as
+  on WhatsApp.
+
+**Verified**
+
+- `tests/web-console-next/src/up/groups-status-reply.test.ts` (7 tests): the
+  wire format and malformed ones; what is quoted; a reply arriving in the
+  direct chat on both sides, as an ordinary unread message; reactions on the
+  poster's viewer list on both her devices, replaced by a newer one; the
+  rule for when a reaction is recorded.
+- `tests/web-console-next/e2e/status-reply.spec.ts`: two browser contexts
+  (a desktop and a phone): reply and react from the viewer, both bubbles
+  with their quote on each side, the emoji on the viewer list, the fake
+  server holding no reply text. Three runs in a row on Chromium.
+- On `main` at `346e7fe`, before the last rebase: typecheck, lint, the unit
+  suites, and the whole browser suite on Chromium and mobile-chrome (180
+  passed, none failed).
+
+**Not verified**
+
+- On the pushed head (`main` at `d431cef`) only typecheck was run locally,
+  by the programme's rule since 18:31 UTC; CI runs the rest.
+- Firefox and WebKit locally; `orun validate` / `orun plan`.
+
+## GR-5: choose who sees your Status
+
+**What shipped**
+
+- **`statusAudience`** (`lib/up/groups/status-audience.ts`): the one
+  function that decides who gets a Status key, from the workspace's members,
+  the member's choice and a `blocked` list. The Status provider passes the
+  safety lane's `messenger.blockedPeople()` (SF-1), so there is one place a
+  blocked person is left out. A blocked person is sent nothing at all, not
+  even a skip, as SF-1's own test requires.
+- **Status privacy** under "My status": everyone, everyone except…, only
+  share with…, with a people picker and a count. "Only" with nobody cannot
+  be saved.
+- **Remembered** in a new sealed `settings` object store of the device's
+  message database. IndexedDB version 3 → 4; the upgrade only adds the
+  store. **Another lane that adds a store must raise the version again**
+  (the comment at `VERSION` in `message-backend.ts` says so): a database
+  already at 4 is never upgraded to 4.
+- **Keys only to the audience.** `Messenger.shareStatus(record, audience,
+  skipped)` sends the key to the audience and a `status-skip` of exactly the
+  same length to everyone else. A device that gets a skip keeps a keyless
+  record and leaves the item off its Status tab.
+- **The server learns nothing new**: no route, table or field; one envelope
+  of one length to every member, as before.
+
+**Departures**
+
+- The choice is not sent to the member's other devices yet (`design.md` §7
+  first said it would be, with an `own-sync` note). It is per device until
+  GR-6 builds that note.
+
+**Known limits**
+
+- As `design.md` §7 lists. Also, not new with GR-5: a member can send
+  another member a `status-key` with a made-up key for someone else's item
+  before the real one arrives, and that device then cannot open the item.
+  GR-5 made sure a forged *skip* cannot do the same; the key case needs the
+  device to know an item's author before it takes a key, which is a change
+  to UP7's receive path left for the security lane to weigh.
+
+**Verified**
+
+- `tests/web-console-next/src/up/groups-status-audience.test.ts` (12
+  tests): the audience for each choice, with blocked, departed and repeated
+  ids; the choice sealed at rest and read back on reopening; a store without
+  settings; the skip the same length as the key and carrying nothing of it;
+  a post to "only Ben" with real Status encryption: Ben and the poster's
+  other device open it, Chiara's device has no key, fetches the ciphertext
+  and cannot open it, nothing sent to her device contains the key, and the
+  server saw envelopes of the same length to both; a blocked person left
+  out; a forged skip hiding nothing and not blocking the key.
+- `tests/web-console-next/e2e/status-audience.spec.ts`: three browser
+  contexts; Asha's browser starts with a version 3 database, which the app
+  opens and upgrades; the three choices, the choice surviving a reload, an
+  update to Ben only (Ben opens it; Chiara sees no row, ring or dot), then
+  everyone again.
+
+**Not verified**
+
+- GR-4, GR-5 and GR-6 went up as one pull request, a commit each (the
+  owner's ask, to finish sooner). Each was verified on its own commit on
+  `main` at `346e7fe` (typecheck, lint, the unit suites, the whole browser
+  suite on Chromium and mobile-chrome: 182 passed for GR-5, 184 for GR-6,
+  none failed); on the pushed head only typecheck was run locally.
+- Firefox and WebKit locally; `orun validate` / `orun plan`.
+
+## GR-6: broadcast lists
+
+**What shipped**
+
+- **Lists on the device** (`lib/up/groups/broadcast.ts`): made, renamed,
+  changed and deleted in the sealed `settings` store GR-5 added. No server
+  route, table or field.
+- **One message to a list** is a separate ordinary direct message to each
+  person. The sending device keeps it once under the list with the ids of
+  its copies.
+- **`own-sync`** (`lib/up/groups/own-sync.ts`): a note to the member's own
+  other devices, sent with `ownDevicesOnly`, that carries a list (or its
+  deletion) and, from this task, the Status audience of GR-5. The actions
+  lane's `isOwnDevicesKind` names it (one line), so the send, the retry
+  limit and the device-list handling are the ones AC-4's stars use.
+- **Screens.** "Broadcast lists" in the chat list's menu
+  (`components/up/groups/broadcast-lists.tsx`).
+
+**Departures**
+
+- No new object store: lists live in GR-5's `settings` store.
+- The note rides in the member's most recently active conversation, since
+  the own-devices send needs a conversation.
+
+**Known limits**
+
+- As `design.md` §8 lists: text only; the record of what was sent is on the
+  sending device only; a list made before the device has any conversation
+  is not synced until it is next changed.
+
+**Verified**
+
+- `tests/web-console-next/src/up/groups-broadcast.test.ts` (8 tests): a
+  list sealed at rest and read back on reopening; the limits; a send
+  arriving in each person's direct chat with exactly the fields of a direct
+  message, on the wire and in the store, naming neither the list nor the
+  other recipient; someone who left skipped and counted; a list, a change
+  and a deletion reaching the member's other device with `ownDevicesOnly`
+  and nobody else; newer-wins and a deletion that stays deleted; a note
+  from another member acked and ignored; the Status audience carried both
+  ways between a member's devices.
+- `tests/web-console-next/e2e/broadcast.spec.ts`: three browser contexts:
+  make a list, send to it, the message in Ben's and Chiara's own chats with
+  Asha, nothing on Ben's screen naming Chiara or the list, a reply reaching
+  Asha alone, the list surviving a reload, deleting it.
+
+**Not verified**
+
+- GR-4, GR-5 and GR-6 went up as one pull request, a commit each (the
+  owner's ask, to finish sooner). Each was verified on its own commit on
+  `main` at `346e7fe` (typecheck, lint, the unit suites, the whole browser
+  suite on Chromium and mobile-chrome: 182 passed for GR-5, 184 for GR-6,
+  none failed); on the pushed head only typecheck was run locally.
 - Firefox and WebKit locally; `orun validate` / `orun plan`.
 

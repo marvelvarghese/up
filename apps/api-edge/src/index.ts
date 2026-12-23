@@ -22,6 +22,7 @@ import {
 import { isAccountRoute, handleAccountRoute } from "./account-facade";
 import { isMessagingRoute, handleMessagingRoute } from "./messaging-facade";
 import { isBotsRoute, handleBotsRoute, isBotApiRoute, handleBotApiRoute } from "./bots-facade";
+import { isLinkPreviewRoute, handleLinkPreviewRoute } from "./link-preview-facade";
 import { isSoloMode, isSoloSuppressed } from "./solo-mode";
 
 // Durable Object class backing the PERF5 Stage B rate-limit counters. Must be
@@ -80,6 +81,10 @@ export default {
     } else if (isBotsRoute(url.pathname)) {
       // Bots (up-bots): the registry and, later, bot chats.
       response = await handleBotsRoute(request, env, requestId, url.pathname);
+    } else if (isLinkPreviewRoute(url.pathname)) {
+      // Link previews (up-media MD-5): the edge fetches a page's title for a
+      // signed-in person, so their browser never contacts the linked site.
+      response = await handleLinkPreviewRoute(request, env, requestId, url.pathname);
     } else if (isMessagingRoute(url.pathname)) {
       // Devices, prekeys, bundles, conversations, sends and the device
       // socket. Matched before the org facade: the bundle route lives under

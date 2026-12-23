@@ -31,8 +31,11 @@
 
 import { AttachmentError, validateAttachmentRef, type AttachmentRef } from "./attachments";
 import { decodeChatSyncChange, type ChatSyncPayload } from "./flow/chat-sync";
+import { validateLinkPreview, type LinkPreview } from "./media/links";
 import { decodeAction, decodeTextExtras, type ActionPayload, type TextExtras } from "./actions/wire";
 import { decodeCall, type CallPayload } from "./calls/wire";
+import { decodeOwnSync, type OwnSyncPayload } from "./groups/own-sync";
+import { decodeStatusSkip, type StatusSkipPayload } from "./groups/status-audience";
 import { decodeGroupDescription, decodeGroupSettings, decodeGroupsEvent, type GroupSettings, type GroupsEvent } from "./groups/wire";
 
 export const WIRE_VERSION = 1;
@@ -104,6 +107,11 @@ export interface TextPayload extends Base, TextExtras {
    * or a label ("📷 Photo") so a client older than UP5 still shows something.
    */
   attachment?: AttachmentRef;
+  /**
+   * The preview of a link in `body` (up-media MD-5), made by the sender's
+   * device. A client that does not know it shows the text alone.
+   */
+  preview?: LinkPreview;
 }
 
 export interface DisappearingPayload extends Base {
@@ -195,6 +203,10 @@ export type WirePayload =
   | ReceiptPayload
   | StatusKeyPayload
   | StatusViewPayload
+  /** In place of a Status key, for a member left out of its audience (up-groups GR-5, groups/status-audience.ts). */
+  | StatusSkipPayload
+  /** A note between one member's own devices about their Status audience or a broadcast list (up-groups GR-6, groups/own-sync.ts). */
+  | OwnSyncPayload
   | SenderKeyPayload
   | GroupStatePayload
   /** A note between one member's own devices (up-flow FL-1, `flow/chat-sync.ts`). */
@@ -303,6 +315,8 @@ export function decodePayload(bytes: Uint8Array): DecodedPayload {
         throw error;
       }
     }
+    // A preview that is not one is dropped; it never costs the message.
+    const preview = validateLinkPreview(r.preview);
     return {
       ...base,
       kind: "text",
@@ -313,6 +327,7 @@ export function decodePayload(bytes: Uint8Array): DecodedPayload {
       ...decodeTextExtras(r, (message) => {
         throw new WireError(message);
       }),
+      ...(preview ? { preview } : {}),
     };
   }
   if (r.kind === "disappearing") {
@@ -402,6 +417,13 @@ export function decodePayload(bytes: Uint8Array): DecodedPayload {
       ...(event ? { event } : {}),
     };
   }
+  const skip = decodeStatusSkip(r, base, (message) => {
+    throw new WireError(message);
+  });
+  if (skip) return skip;
+  // A change this client does not know (a newer device's) falls through to "unknown".
+  const ownSync = decodeOwnSync(r, base);
+  if (ownSync) return ownSync;
   if (r.kind === "chat-sync") {
     // A change this client does not know (a newer device's) falls through to "unknown".
     const change = decodeChatSyncChange(r.change);

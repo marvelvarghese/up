@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowLeft, Ban, ChevronDown, Copy, LockKeyhole, Radio, Reply, RotateCw, SendHorizontal, ShieldAlert, Smile, Timer, Trash2, X } from "lucide-react";
+import { ArrowLeft, Ban, ChevronDown, Copy, Laptop, LockKeyhole, Radio, Reply, RotateCw, SendHorizontal, ShieldAlert, Smile, Timer, Trash2, X } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { tapFeedback } from "@/lib/up/native-shell";
@@ -32,12 +32,14 @@ import { GroupNoticeText } from "./groups/group-notice";
 import { useDraft } from "./flow/use-draft";
 import { useThreadWindow } from "./flow/use-thread-window";
 import { ChatSearchBar, ChatSearchButton } from "./flow/chat-search";
+import { COMPOSER_FIELD, useShortcut } from "./flow/shortcuts";
 import { JumpToLatestButton, UnreadDivider } from "./flow/thread-extras";
 import { useShownMessages } from "./flow/use-shown-messages";
 import { AWAY_FROM_END_PX, UNREAD_LOOKBACK, firstUnread, keyBefore, receiptsOwed, unreadAfter } from "@/lib/up/flow/unread";
 import { onJump, takeJump } from "@/lib/up/flow/jump";
 import { FLOW_STRINGS } from "@/lib/up/flow/strings";
 import { useToast } from "@/components/ui/toast";
+import { StatusReplyQuote } from "./groups/status-answer";
 import { mayPost } from "@/lib/up/groups/settings";
 import { GROUP_STRINGS } from "@/lib/up/groups/strings";
 import { AttachmentView, ImageLightbox, useAttachmentCache, useForgetRemovedAttachments } from "./attachments";
@@ -45,7 +47,9 @@ import { attachmentLabel, cleanMime } from "@/lib/up/attachments";
 import { albumCaptions, collapseAlbums, type AlbumThreadItem } from "@/lib/up/media/albums";
 import type { AttachInput } from "@/lib/up/media/prepare";
 import { pastedFiles } from "@/lib/up/media/incoming";
+import type { LinkPreview } from "@/lib/up/media/links";
 import { AlbumView } from "./media/album";
+import { LinkPreviewCard, LinkedText, useComposerLinkPreview } from "./media/link-preview";
 import { useFileDrop } from "./media/drop-zone";
 import { SendPreview } from "./media/send-preview";
 import { VoiceBar, VoiceButton, useVoiceNote } from "./media/voice-recorder";
@@ -138,6 +142,7 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
   const typingIds = useTyping(conversationId);
   const draft = useDraft(messenger, conversation);
   const [searching, setSearching] = React.useState(false);
+  useShortcut("searchInChat", () => (conversation ? setSearching(true) : false));
   React.useEffect(() => {
     setSearching(false);
   }, [conversationId]);
@@ -309,13 +314,16 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
             ? { disabledReason: GROUP_STRINGS.settings.composerClosed }
           : messenger && conversation
             ? {
-                onSend: (text: string) => {
+                linkPreviews: true,
+                onSend: (text: string, preview?: LinkPreview) => {
                   const quote = replyTo;
                   setReplyTo(null);
                   void messenger.sendTyping(conversation.id, "stopped");
                   const extras = findMentions(text, mentionable ?? []);
                   // The composer shows what went wrong and gives the text back (HD-10).
-                  return messenger.sendText(conversation.id, text, { ...(quote ? { replyTo: quote } : {}), extras }).then(() => undefined);
+                  return messenger
+                    .sendText(conversation.id, text, { ...(quote ? { replyTo: quote } : {}), ...(preview ? { preview } : {}), extras })
+                    .then(() => undefined);
                 },
                 onAttach: async (file: AttachInput, caption?: string) => {
                   const quote = replyTo;
@@ -838,6 +846,17 @@ function ThreadRow({
       </li>
     );
   }
+  if (message.kind === "device_added") {
+    // up-safety SF-5: worded here, from whose device it is.
+    const subject = person ?? personFor(message.subjectUserId ?? message.senderUserId);
+    return (
+      <li data-testid="device-notice">
+        <ThreadNotice tone="accent" icon={<Laptop className="h-3.5 w-3.5 shrink-0" aria-hidden />}>
+          {personName(subject)} linked a new device
+        </ThreadNotice>
+      </li>
+    );
+  }
   if (message.kind === "group_event") {
     return (
       <li data-testid="group-notice">
@@ -993,6 +1012,7 @@ function Bubble({
           </p>
         )}
         {actions.header}
+        {message.statusReply && <StatusReplyQuote reply={message.statusReply} mine={message.mine} />}
         {message.replyTo && (
           <button
             type="button"
@@ -1024,9 +1044,11 @@ function Bubble({
             ) : message.attachment && (
               <AttachmentView attachment={message.attachment} onOpenImage={(url) => setLightbox(url)} />
             )}
+            {message.preview && !message.attachment && <LinkPreviewCard preview={message.preview} body={message.body} />}
             {(albumText ?? (!message.attachment || (message.body && message.body !== attachmentLabel(message.attachment)))) ? (
               <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]" data-testid="bubble-text">
-                {albumText ?? actions.body ?? message.body}
+                {/* A message with mentions is drawn by the actions lane; its links are not made tappable yet. */}
+                {albumText === null && actions.body ? actions.body : <LinkedText text={albumText ?? message.body ?? ""} />}
                 <MetaSpacer time={actions.metaText + time} mine={message.mine} />
               </p>
             ) : (
@@ -1169,6 +1191,7 @@ export type { AttachInput };
 
 export function Composer({
   onSend,
+  linkPreviews,
   onAttach,
   onTyping,
   replyTo,
@@ -1186,7 +1209,9 @@ export function Composer({
   mentionable?: Mentionable[] | undefined;
   /** The chat this composer writes to: its attach menu then offers more than files (up-actions AC-7). */
   conversationId?: string | undefined;
-  onSend?: (text: string) => void | Promise<void>;
+  onSend?: (text: string, preview?: LinkPreview) => void | Promise<void>;
+  /** Make a preview of a link being typed (up-media MD-5). Only where messages are end-to-end encrypted. */
+  linkPreviews?: boolean;
   onAttach?: (file: AttachInput, caption?: string) => Promise<void>;
   onTyping?: (action: "started" | "stopped") => void;
   replyTo?: { quote: ReplyQuote; senderName: string } | null;
@@ -1229,6 +1254,7 @@ export function Composer({
   React.useEffect(() => {
     if (inCall && (voicePhase === "recording" || voicePhase === "paused")) void stopVoice();
   }, [inCall, voicePhase, stopVoice]);
+  const link = useComposerLinkPreview(text, Boolean(linkPreviews) && !disabled);
 
   const attach = async (input: AttachInput, caption?: string) => {
     if (!onAttach) return;
@@ -1308,8 +1334,9 @@ export function Composer({
       return;
     }
     setAttachError(null);
+    const preview = link.take();
     void Promise.resolve()
-      .then(() => onSend(value))
+      .then(() => onSend(value, preview))
       .catch((error: unknown) => {
         // Not stored, so not sent: the text goes back in the box unless something new was typed.
         setAttachError(error instanceof Error && error.message ? error.message : "Couldn't send that message.");
@@ -1369,6 +1396,7 @@ export function Composer({
           </button>
         </div>
       )}
+      {link.card}
       {attachError && (
         <p role="alert" className="border-b bg-destructive/10 px-3 py-1.5 text-xs text-destructive wide:px-4" data-testid="attach-error">
           {attachError}
@@ -1466,6 +1494,7 @@ export function Composer({
         }}
         placeholder={disabled ? (disabledReason ?? "Message") : "Message"}
         aria-label="Message"
+        {...COMPOSER_FIELD}
         data-testid="composer-input"
         className="max-h-[120px] min-h-11 flex-1 resize-none rounded-[1.375rem] border border-transparent bg-up-row px-4 py-3 text-[16px] wide:min-h-10 wide:px-3.5 wide:py-2.5 leading-5 wide:text-[14.5px] outline-none placeholder:text-muted-foreground focus-visible:border-up-accent disabled:cursor-not-allowed disabled:opacity-70"
       />

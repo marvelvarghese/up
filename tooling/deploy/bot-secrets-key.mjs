@@ -11,12 +11,14 @@
 // ahead without it, and AI bots answer "unavailable" until a later deploy
 // sets it.
 //
-//   node tooling/deploy/bot-secrets-key.mjs --config wrangler.jsonc --env prod [--dry-run]
+//   node tooling/deploy/bot-secrets-key.mjs --config wrangler.jsonc [--dry-run]      (in a deploy lane)
+//   … --config wrangler.jsonc --env stage|prod            (by hand, outside a lane)
 //
 // Prints the secret's NAME and an outcome only.
 
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { laneEnvironment } from "./lane-env.mjs";
 
 const NAME = "BOT_SECRETS_KEY";
 const args = process.argv.slice(2);
@@ -25,9 +27,9 @@ const arg = (name, fallback) => {
   return i >= 0 && args[i + 1] ? args[i + 1] : fallback;
 };
 const config = arg("--config", "wrangler.jsonc");
-const env = arg("--env", "");
 const dryRun = args.includes("--dry-run");
-const scope = ["--config", config, ...(env ? ["--env", env] : [])];
+// The lane's own environment, never a word in the command: see lane-env.mjs.
+let scope = ["--config", config];
 
 function wrangler(rest, input) {
   return execFileSync("pnpm", ["exec", "wrangler", ...rest, ...scope], {
@@ -52,8 +54,18 @@ export function newSigningKey() {
 }
 
 function main() {
+  const lane = laneEnvironment(args);
+  if ("refuse" in lane) {
+    console.error(`bot-secrets-key: refused; ${lane.refuse}`);
+    process.exit(1);
+  }
+  if ("skip" in lane) {
+    console.log(`bot-secrets-key: ${NAME} left alone; ${lane.skip}`);
+    return;
+  }
+  scope = ["--config", config, "--env", lane.env];
   if (dryRun) {
-    console.log(`bot-secrets-key: dry run; would ensure ${NAME} exists`);
+    console.log(`bot-secrets-key: dry run; would ensure ${NAME} exists on ${lane.env}`);
     return;
   }
   let listed;
@@ -64,12 +76,12 @@ function main() {
     return;
   }
   if (hasSecret(listed)) {
-    console.log(`bot-secrets-key: ${NAME} exists`);
+    console.log(`bot-secrets-key: ${NAME} exists on ${lane.env}`);
     return;
   }
   try {
     wrangler(["secret", "put", NAME], newSigningKey());
-    console.log(`bot-secrets-key: generated ${NAME}`);
+    console.log(`bot-secrets-key: generated ${NAME} on ${lane.env}`);
   } catch {
     console.log(`bot-secrets-key: could not set ${NAME}; AI bots answer unavailable until a later deploy sets it`);
   }
