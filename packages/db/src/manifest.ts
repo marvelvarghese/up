@@ -346,6 +346,24 @@ export const manifest: MigrationManifest = {
         "Sign-in codes that expire and lock (up-hardening HD-5) — a count of wrong tries on each emailed-code challenge, and an index for the daily budget of texted codes",
     },
     {
+      id: "341_messaging_attachment_index",
+      context: "messaging",
+      path: "341_messaging_attachment_index/up.sql",
+      checksum:
+        "9bd7927043c67a9f7453b4fbc6686fa097980cb9897c2d6270d76c16fff9012f",
+      description:
+        "Who uploaded which attachment (up-hardening HD-9) — one row per encrypted attachment in R2, so deleting an account finds its uploads without listing a workspace's whole bucket; and where the one-time backfill of older uploads has got to",
+    },
+    {
+      id: "342_retention_indexes",
+      context: "identity",
+      path: "342_retention_indexes/up.sql",
+      checksum:
+        "3b7c9ce519f9b6a4e302df9affc2ccd6b0d343a6d898dc04e056be8c6e1c6c0b",
+      description:
+        "Indexes for the retention sweep (up-hardening HD-9) — an index on the column each rule filters on, across identity, notifications, membership, messaging and events tables, and on texted sign-in codes, which join the sweep",
+    },
+    {
       id: "370_messaging_conversation_mutes",
       context: "messaging",
       path: "370_messaging_conversation_mutes/up.sql",

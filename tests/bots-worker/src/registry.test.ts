@@ -9,7 +9,8 @@ import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { route } from "@bots-worker/router";
 import type { Env } from "@bots-worker/env";
-import { d1, migrated } from "./harness";
+import { BotChat, BotInbox } from "@bots-worker/objects";
+import { FakeNamespace, d1, migrated } from "./harness";
 
 const ASHA = "usr_000000000000000000000000000000a1";
 const BEN = "usr_000000000000000000000000000000b2";
@@ -19,7 +20,13 @@ let env: Env;
 
 beforeEach(() => {
   db = migrated();
-  env = { PLATFORM_DB: d1(db) as unknown as D1Database, ENVIRONMENT: "test" };
+  env = {
+    PLATFORM_DB: d1(db) as unknown as D1Database,
+    // Deleting a bot erases its chats and its inbox (HD-9), which are these.
+    BOT_CHAT: new FakeNamespace((state) => new BotChat(state)) as unknown as DurableObjectNamespace,
+    BOT_INBOX: new FakeNamespace((state) => new BotInbox(state)) as unknown as DurableObjectNamespace,
+    ENVIRONMENT: "test",
+  };
 });
 
 async function call(

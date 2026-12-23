@@ -1,6 +1,6 @@
 import { deleteTransfersOf } from "./backup-transfers.js";
 import { createSqlExecutor } from "@saas/db/d1";
-import { createMessagingAccountRepository } from "@saas/db/messaging";
+import { createAttachmentIndexRepository, createMessagingAccountRepository } from "@saas/db/messaging";
 import type { Env } from "../env.js";
 import type { ActorContext } from "../router.js";
 import { errorResponse, successResponse } from "../http.js";
@@ -18,10 +18,11 @@ import { mailboxMissing, unavailable } from "./shared.js";
  *    every envelope waiting for it. A Mailbox that cannot be reached stops
  *    the deletion here (503) with nothing deleted from the database, so a
  *    retry finds the same devices and tries again. Revoking twice is fine.
- * 2. Every attachment the caller uploaded, in every workspace they had a
- *    device in, is deleted from R2 (UP-20). Where no bucket is bound there
- *    is nothing to delete. A failure stops here too, before the rows go,
- *    so a retry finds the same workspaces.
+ * 2. Every attachment the caller uploaded is deleted from R2 (UP-20), found
+ *    in pages from the index of uploads (HD-9) and at most ten pages a
+ *    call: with more than that it answers 503 and the next call carries on
+ *    where this one stopped. Where no bucket is bound there is nothing to
+ *    delete. A failure stops here too, before the rows go.
  * 3. The rows go in one atomic batch (packages/db/src/messaging/account.ts).
  *
  * Needs no membership: the caller may already have left every workspace,
@@ -40,9 +41,19 @@ export async function handleDeleteMyMessagingData(env: Env, requestId: string, a
       if (!(await revokeMailbox(env, device.orgId, device.id))) return unavailable(requestId);
     }
     if (env.ATTACHMENTS) await deleteTransfersOf(env.ATTACHMENTS, actor.subjectId);
-    const attachments = env.ATTACHMENTS
-      ? await deleteUploadsBy(env.ATTACHMENTS, actor.subjectId, devices.map((device) => device.orgId))
-      : 0;
+    let attachments = 0;
+    if (env.ATTACHMENTS) {
+      const uploads = await deleteUploadsBy(
+        env.ATTACHMENTS,
+        createAttachmentIndexRepository(executor),
+        actor.subjectId,
+        devices.map((device) => device.orgId),
+      );
+      // More than one call's worth: what went is gone for good, and the
+      // caller asks again (the edge answers "try again") until none is left.
+      if (uploads.more) return unavailable(requestId);
+      attachments = uploads.deleted;
+    }
     const deleted = await repository.purge(actor.subjectId);
     return successResponse({ deleted: { ...deleted, mailboxes: devices.length, attachments } }, requestId);
   } catch {

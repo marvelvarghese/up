@@ -12,7 +12,8 @@ the code departed from the epic's README.
 | HD-5 — sign-in codes and limits before sign-in | Merged | #72 |
 | HD-6 — CI runs the unit tests | Merged | #79 |
 | HD-7 — patched web framework and dependencies | Merged | #82 |
-| HD-8 — removal from a workspace ends messaging | In review | — |
+| HD-8 — removal from a workspace ends messaging | Merged | #89 |
+| HD-9a — retention that matches the published policy | In review | — |
 
 ## HD-1 — strict CSP, integrity and build provenance
 
@@ -573,6 +574,87 @@ in-memory repository.
 - On stage and prod: it needs a member to be removed, and the two test
   accounts are the only members of the only test workspace.
 - The first deploy of membership-worker with its new binding.
+- `orun validate` / `orun plan`: the CLI is not installed in the session
+  that built this.
+
+## HD-9a — data retention that matches the published policy
+
+HD-9 is two pull requests. This is the first: what is removed, and when
+(items a, b, h and i of the task). The caps and delivery changes are HD-9b.
+
+**What shipped**
+
+- **Deleting a bot erases it** (`DELETE /v1/bots/{id}`). One atomic batch
+  retires it: its commands, its AI persona, knowledge and wrapped key, its
+  tool connections and their wrapped tokens, who may use it, its limits,
+  blocks and reports are deleted, and its row is scrubbed to a number (the
+  username becomes `deleted`, the token can never match). Then its update
+  queue, webhook address and webhook secret are erased (a new `/erase` on
+  the BotInbox object, which also cancels its alarm), and its chats are
+  cleared: each chat's messages, then its `bots_chats` row. The response
+  gains `pending`. Before this, deleting freed the name and left the rest.
+- **Bounded and resumable.** A chat is a Durable Object, so clearing chats
+  is one call each. A deletion clears up to 200 before it answers; account
+  deletion makes at most 300 such calls a request and answers 503 ("try
+  again") with what it did kept. A chat's row goes only once its messages
+  have, so the rows left are exactly the work left, whoever does it next.
+- **A Cron Trigger on bots-worker** (every ten minutes) finishes deleted bots
+  that still have chats to clear, 400 calls a run. It also erases what a bot
+  deleted *before* this change left behind: such a bot still has its
+  username, which is how it is recognised.
+- **Account deletion** (`DELETE /v1/me/bots-data`) now includes the bots the
+  person had already deleted (the filter on `status <> 'deleted'` is gone;
+  fully erased ones are skipped).
+- **Texted sign-in codes** (`identity_phone_challenges`) have a retention
+  rule (a day after they expire, as the retention page already said) and go
+  with the account: the codes the account asked for and every code sent to a
+  number on it.
+- **An index of uploads** (migration `341_messaging_attachment_index`):
+  `messaging_attachments` has one row per attachment (workspace, id,
+  uploader, size), written before the object is stored and removed with it.
+  Account deletion reads a person's uploads from it in pages of 500, ten
+  pages a call, and answers 503 with more to do; it no longer lists every
+  object of every workspace the person was in. Uploads made before the index
+  are recorded by a one-time backfill on messaging-worker's Cron Trigger (a
+  few pages of the bucket a run, its cursor in
+  `messaging_attachment_backfill`); until it has finished, account deletion
+  also looks the old way.
+- **Indexes for the retention sweep** (migration `342_retention_indexes`):
+  one on each column a rule filters on (ten tables), on
+  `events_audit_entries.event_id` for "once no audit entry refers to it",
+  and on texted codes' `expires_at` and `user_id`.
+
+**Verified**
+
+- `tests/bots-worker/src/erasure.test.ts` (7 tests, SQLite and the real
+  objects): every table and the webhook after a deletion; no secret left in
+  any column; nothing delivered to the webhook afterwards; 330 chats over a
+  deletion and the sweep; a bot deleted the old way, by the sweep and by
+  account deletion; account deletion over several requests.
+- `tests/messaging-worker/src/attachment-index.test.ts` (12 tests): the row
+  on upload and its removal; account deletion from the index with no
+  workspace listed; more than a call's worth; the 503 and its repeat; the
+  backfill with and without metadata in the listing, cut short and resumed.
+- `tests/messaging-worker/src/account-deletion.test.ts` holds the retention
+  page to the rules and to every table the migrations create;
+  `no-plaintext.test.ts` knows what the two new tables may hold.
+- The whole unit suite, `pnpm typecheck` and `pnpm lint` pass.
+
+**Departures**
+
+- The uploads index is two tables, not one: the second holds only the
+  backfill's cursor. Both are on the retention page and in the policy.
+- A request that still has uploads or chats to erase answers 503, which the
+  edge's account deletion already treats as "try again"; nothing is lost
+  between tries, but a person with thousands of uploads presses Delete more
+  than once.
+- The retention rule for texted codes shipped here although HD-5 added the
+  index for the texts budget; this migration adds the one the sweep uses.
+
+**Not yet verified**
+
+- Migrations 341 and 342 on D1, the backfill against the real buckets, and
+  bots-worker's first Cron Trigger: they need the merge.
 - `orun validate` / `orun plan`: the CLI is not installed in the session
   that built this.
 

@@ -5,6 +5,12 @@
 //
 // The bots worker (up-bots): the bot registry, bot chats, the Bot API and the
 // AI runtime. Never public: api-edge is its only caller, over a service binding.
+//
+// The Cron Trigger (HD-9) finishes erasing deleted bots: a bot with more
+// chats than its deletion could clear in one request keeps its chat list
+// until each chat's messages are gone, and this clears them, a bounded number
+// every ten minutes. `triggers` is inherited by every environment, as in
+// messaging-worker.
 {
   "name": "up-bots-worker",
   "observability": { "enabled": true, "head_sampling_rate": 1 },
@@ -14,6 +20,9 @@
   "minify": false,
   "vars": {
     "ENVIRONMENT": "local"
+  },
+  "triggers": {
+    "crons": ["*/10 * * * *"]
   },
   "durable_objects": {
     "bindings": [
