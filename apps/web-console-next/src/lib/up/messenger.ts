@@ -55,7 +55,7 @@
  * them waits until the member has looked and acknowledged.
  */
 
-import { historyRecords, restoreHistory, type RestoreOutcome } from "./backup/history";
+import { attachmentTotals, historyRecords, restoreHistory, type HistoryOptions, type RestoreOutcome } from "./backup/history";
 import type { BackupRecord } from "./backup/format";
 import type {
   ConversationResponse,
@@ -1306,8 +1306,13 @@ export class Messenger {
   }
 
   /** The history to put in a backup (up-backup BK-2): conversations, then their messages. */
-  backupHistory(): AsyncGenerator<BackupRecord> {
-    return historyRecords(this.deps.store);
+  backupHistory(options?: HistoryOptions): AsyncGenerator<BackupRecord> {
+    return historyRecords(this.deps.store, options);
+  }
+
+  /** What "include photos and files" would add to a backup (up-media MD-7). */
+  backupAttachmentTotals(): Promise<{ count: number; bytes: number }> {
+    return attachmentTotals(this.deps.store);
   }
 
   /** Puts a backup's history in this device's store (up-backup BK-3): adds what is missing, never replaces. */

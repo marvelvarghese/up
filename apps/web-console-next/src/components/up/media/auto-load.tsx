@@ -1,9 +1,11 @@
 "use client";
 
 import * as React from "react";
+import { useSession } from "@/lib/session";
 import type { AttachmentRef } from "@/lib/up/attachments";
+import { toBase64 } from "@/lib/up/base64";
 import { autoDownloads, currentNetwork, mediaClassOf, readAutoDownload } from "@/lib/up/media/auto-download";
-import { indexedDbKeptMedia, type KeptMedia } from "@/lib/up/media/kept-media";
+import { indexedDbKeptMedia, verifiedKept, type KeptMedia } from "@/lib/up/media/kept-media";
 import { indexedDbPendingUploads, pendingUploadsDatabaseName } from "@/lib/up/media/pending-uploads";
 import { useAttachmentCache } from "../attachments";
 import { useWorkspace } from "../workspace-context";
@@ -60,4 +62,38 @@ export function usePrefetch(attachment: AttachmentRef): void {
     if (!cache || !autoDownloads(readAutoDownload(user.id)[mediaClassOf(attachment)], currentNetwork())) return;
     void cache.url(attachment).catch(() => undefined);
   }, [cache, digest, user.id]);
+}
+
+/**
+ * An attachment's ciphertext for a backup (up-media MD-7): from this device
+ * when it is here (waiting to upload, or kept), otherwise from the server,
+ * checked against the digest its message carries. Null when it cannot be had
+ * (expired, deleted, offline) or is not what the message says.
+ */
+export function useAttachmentCiphertext(): (ref: AttachmentRef) => Promise<Uint8Array | null> {
+  const { org, user } = useWorkspace();
+  const { client } = useSession();
+  const kept = useKeptMedia();
+  const clientRef = React.useRef(client);
+  clientRef.current = client;
+  return React.useCallback(
+    async (ref) => {
+      const pending = await indexedDbPendingUploads(pendingUploadsDatabaseName(org.id, user.id))
+        .get(ref.id)
+        .catch(() => undefined);
+      let bytes: Uint8Array | undefined = pending?.ciphertext ?? (await verifiedKept(kept, ref.id, ref.digest));
+      if (!bytes) {
+        try {
+          const response = await clientRef.current.messaging.getAttachment(org.id, ref.id);
+          bytes = response.bytes ? new Uint8Array(response.bytes) : undefined;
+        } catch {
+          bytes = undefined;
+        }
+      }
+      if (!bytes) return null;
+      const digest = toBase64(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes as BufferSource)));
+      return digest === ref.digest ? bytes : null;
+    },
+    [org.id, user.id, kept],
+  );
 }

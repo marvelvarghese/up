@@ -11,7 +11,7 @@ the code departed from the README and `design.md`.
 | MD-4: Voice notes with a shape and a speed | Live on stage 2026-12-23 | #90 |
 | MD-5: Links you can tap, with a preview | Built; not live until merged | this pull request |
 | MD-6: Media, links and files of a chat; storage and downloads | Built; not live until merged | this pull request |
-| MD-7: Photos and files inside a backup | Not started | |
+| MD-7: Photos and files inside a backup | Built; not live until merged | this pull request |
 | MD-8: A full emoji picker | Not started | |
 
 ## MD-1: see it before you send it
@@ -579,3 +579,71 @@ recorded or played on stage, and none has been on a phone.
   only by Chromium creating version 2 fresh.
 - Links are found by reading message text, so a link in a message that was
   deleted for me, or that disappeared, is not listed.
+
+## MD-7: photos and files inside a backup
+
+**What shipped**
+
+- **"Include photos and files"** in Settings → Chat backup, off unless
+  asked for. Turned on, it says how many there are and about how much they
+  add, and that any not on the device are downloaded first; while the
+  backup is written it counts them; the result says how many went in, how
+  many could not be fetched any more, and the file's size.
+- **In the file.** After each message's line come its attachment's lines:
+  `{"t":"attachment","v":{id, part, of, bytes}}`, pieces of at most 512 KiB
+  of the attachment's CIPHERTEXT, as the server and the device hold it. The
+  key is in the message's line, in the same encrypted backup, so nothing is
+  decrypted on the way. Bytes come from the device when it has them (kept
+  media, or still waiting to upload) and from the server otherwise, checked
+  against the message's digest. An attachment two messages share is written
+  once. The file's version is still 1: a reader that does not know the line
+  skips it.
+- **Streams, both ways.** Writing: every sealed unit (about a megabyte)
+  becomes a `Blob` as it is made, and the file is a `Blob` of those, which
+  the browser holds outside the page's memory; no unit is much over a
+  megabyte even for a 25 MB file. Reading: `readBackupStream` opens the file
+  a unit at a time with `Blob.slice`; the restore holds the history's text
+  and one attachment at a time.
+- **Restore.** Each attachment, once its pieces are together, goes into the
+  device's kept media (MD-6). The chat then opens every photo, video, voice
+  note and file from there, with no request to the server, whatever the
+  auto-download setting says. If the file turns out damaged or cut off
+  further on, what was placed is taken off again and no message is added.
+  Another account's backup is refused at the header, before anything is
+  placed.
+- `readBackup` (the whole-file reader the device-to-device transfer uses)
+  is now a thin wrapper over the streaming reader and passes attachment
+  lines over.
+
+**Touched in the shared files**
+
+- `messenger.ts`: `backupHistory` takes options, and `backupAttachmentTotals`.
+  `lib/up/backup/format.ts`, `history.ts` and
+  `components/up/backup-settings.tsx` are this lane's.
+
+**Checks**
+
+| Done when | Evidence |
+|---|---|
+| Chat backup offers "Include photos and files"; the writer streams, so a large backup does not have to fit in memory | `tests/web-console-next/e2e/media-backup.spec.ts`: the switch is off, then shows "3 photos and files, about …"; the backup reports 3 written, fetching only the one not on the device. `src/up/media-backup.test.ts`: a 1.6 MB file becomes four pieces and no unit handed to the writer's sink is over 1.8 MiB |
+| a restore from such a backup opens every photo with no request to the server; a backup without media restores as today | same e2e test: a second device signed in to a server that has never held the files restores "3 messages in 1 new chats, with 3 photos and files"; both photos show at full size, the viewer opens one, the file is ready, Storage counts 3 items, and that server saw no attachment request at all. Unit: every restored attachment opens with its message's key to the original bytes; a backup without media has the same lines as before and the existing backup tests pass unchanged |
+
+**Departures and gaps**
+
+- up-backup's design had an attachment line holding the decrypted file with
+  its type and name. It holds ciphertext pieces instead (less work, and the
+  type and name are already in the message); that page is corrected.
+- "Does not have to fit in memory" rests on the browser keeping `Blob`s off
+  the page's heap, which Chromium, Firefox and Safari do, on disk when
+  large. Up does not write to a file handle directly (that needs the File
+  System Access API, which only Chromium has). One attachment (at most
+  25 MB) is in memory while it is being written or restored.
+- The kept media is bounded at 512 MiB (MD-6): a restore that brings more
+  than that keeps the most recently placed and drops the rest, which then
+  fall back to the server's copy.
+- A message that was still waiting to upload when the backup was made is
+  written with its bytes, and shows on the new device, but is not sent from
+  there: the outbox is not part of a backup (up-backup's rule).
+- The device-to-device transfer (BK-4) still carries no photos.
+- Not tried on a phone (the share sheet with a large file), nor with a
+  backup of hundreds of megabytes.
