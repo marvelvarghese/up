@@ -304,6 +304,7 @@ describe("what the server holds after a conversation", () => {
     // If a table is added to the messaging context, this test must learn what may be in it.
     expect(messagingTables).toEqual([
       "messaging_conversation_members",
+      "messaging_conversation_mutes",
       "messaging_conversations",
       "messaging_device_links",
       "messaging_devices",
@@ -398,6 +399,14 @@ describe("what the server holds after a conversation", () => {
         expires_at: isTimestamp,
         approved_at: nullable(isTimestamp),
       },
+      // Muted conversations (up-flow FL-2): ids and an end time, nothing else.
+      messaging_conversation_mutes: {
+        conversation_id: isUuid,
+        user_id: isUser,
+        org_id: (v) => v === ORG_A,
+        muted_until: nullable(isTimestamp),
+        updated_at: isTimestamp,
+      },
       // Mesh credentials (up-mesh MS-4): ids, a Noise static PUBLIC key, the
       // signing key's id and two times. The signed bytes are never stored.
       messaging_mesh_credentials: {
@@ -435,7 +444,7 @@ describe("what the server holds after a conversation", () => {
 
     for (const table of messagingTables) {
       const rows = h.database.db.prepare(`SELECT * FROM ${table}`).all() as Array<Record<string, unknown>>;
-      if (!["messaging_device_links", "messaging_push_subscriptions", "messaging_mesh_credentials", "messaging_native_push"].includes(table)) {
+      if (!["messaging_device_links", "messaging_push_subscriptions", "messaging_mesh_credentials", "messaging_native_push", "messaging_conversation_mutes"].includes(table)) {
         expect(rows.length).toBeGreaterThan(0);
       }
       for (const row of rows) {

@@ -345,5 +345,14 @@ export const manifest: MigrationManifest = {
       description:
         "Sign-in codes that expire and lock (up-hardening HD-5) — a count of wrong tries on each emailed-code challenge, and an index for the daily budget of texted codes",
     },
+    {
+      id: "370_messaging_conversation_mutes",
+      context: "messaging",
+      path: "370_messaging_conversation_mutes/up.sql",
+      checksum:
+        "8488e738f9276ea93a43689858aac249e48f3448e887b7219a0bd1cd20b34232",
+      description:
+        "Muted conversations (up-flow FL-2) — which conversations a member has muted and until when, so the server leaves out the content-free push for a muted conversation",
+    },
   ],
 };

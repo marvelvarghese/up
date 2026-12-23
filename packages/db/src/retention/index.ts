@@ -88,6 +88,12 @@ export const RETENTION_RULES: readonly RetentionRule[] = [
     days: 0,
   },
   {
+    table: "messaging_conversation_mutes",
+    rule: "mutes, as soon as their time has passed",
+    where: "muted_until IS NOT NULL AND muted_until < $1",
+    days: 0,
+  },
+  {
     table: "events_audit_entries",
     rule: "workspace audit entries, after 365 days",
     where: "created_at < $1",

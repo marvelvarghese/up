@@ -184,8 +184,10 @@ test("FL-1 on an Android phone: long-press sheet, act-on-release swipes, mark as
   await expect(info).toBeVisible();
   await expect(info.locator("button")).toHaveText(["Pin chat", "Mute notifications", "Archive chat", "Mark as unread", "Delete chat"]);
   for (const size of await sizes(info.locator("button"))) expect(size.height).toBeGreaterThanOrEqual(MIN_TARGET);
+  // Muting asks for how long (FL-2).
   await info.getByTestId("info-action-mute").click();
-  await expect(info.getByTestId("info-action-mute")).toHaveText("Unmute");
+  await page.getByTestId("mute-always").click();
+  await expect(info.getByTestId("info-action-mute")).toContainText("Unmute");
 
   // Delete chat asks first, then empties the chat here; Ben keeps his.
   await info.getByTestId("info-action-delete").click();
@@ -257,6 +259,7 @@ test("FL-1 on an iPhone: a swipe reveals buttons that stay, and group info has t
   await expect(page.getByTestId("chat-swipe-leading").locator("button")).toHaveText(["Pin", "Mute"]);
   await page.getByTestId("chat-swipe-mute").click();
   await expect(wrap).toHaveAttribute("data-revealed", "none");
+  await page.getByTestId("mute-1w").click();
   await expect(row).toHaveAttribute("data-muted", "true");
   await expect(row.getByTestId("chat-muted")).toBeVisible();
 

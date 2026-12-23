@@ -130,6 +130,10 @@ export class FakeUpServer {
   /** Every send request, as received: for assertions about idempotency keys and device lists. */
   readonly sends: { userId: string; conversationId: string; idempotencyKey: string | null; body: { senderDeviceId: string; envelopes: { deviceId: string; type: number; ciphertext: string }[] } }[] = [];
   readonly bundleFetches: { userId: string; target: string; excludeDevice: string | null }[] = [];
+  /** up-flow FL-2: `${userId}:${conversationId}` -> when the mute ends (ISO 8601 or "forever"). */
+  readonly mutes = new Map<string, string>();
+  /** up-flow FL-2: every push the server would have sent: a stored envelope for a device with no open socket, less the muted. */
+  readonly pushes: { deviceId: string; userId: string; conversationId: string }[] = [];
   /** Answers already given per idempotency key (the edge's store: final answers only, not 5xx or 429). */
   private readonly idempotency = new Map<string, Result>();
   now: () => Date = () => new Date();
@@ -435,10 +439,47 @@ export class FakeUpServer {
         receivedAt: at,
       };
       this.mailboxes.get(envelope.deviceId)!.push(stored);
-      this.sockets.get(envelope.deviceId)?.send(JSON.stringify({ v: 1, type: "envelope", envelope: stored }));
+      const socket = this.sockets.get(envelope.deviceId);
+      socket?.send(JSON.stringify({ v: 1, type: "envelope", envelope: stored }));
+      // The push, as messaging-worker decides it (FL-1, FL-2): nobody with an open socket, no note between
+      // own devices, and nobody who muted the conversation unless their envelope is marked as a mention.
+      const owner = this.devices.get(envelope.deviceId)?.userId ?? "";
+      const mention = (envelope as { mention?: boolean }).mention === true;
+      if (!socket && !ownOnly && (mention || !this.isMuted(owner, conversationId))) {
+        this.pushes.push({ deviceId: envelope.deviceId, userId: owner, conversationId });
+      }
       return { deviceId: envelope.deviceId, id: stored.id };
     });
     return ok({ sentAt: at, envelopes: sent, dropped: [] }, 201);
+  }
+
+  // -- muted conversations (up-flow FL-2) ---------------------------------------------
+
+  isMuted(userId: string, conversationId: string): boolean {
+    const until = this.mutes.get(`${userId}:${conversationId}`);
+    return until === "forever" || (until !== undefined && Date.parse(until) > this.now().getTime());
+  }
+
+  private putMute(caller: string, conversationId: string, body: Record<string, unknown>): Result {
+    const conversation = this.conversations.get(conversationId);
+    if (!conversation || !conversation.members.includes(caller)) return fail(404, "not_found", "Not found");
+    const key = `${caller}:${conversationId}`;
+    if (body.until === null) {
+      this.mutes.delete(key);
+      return ok({ mute: null });
+    }
+    const until = body.until === "forever" ? "forever" : typeof body.until === "string" && Date.parse(body.until) > this.now().getTime() ? new Date(body.until).toISOString() : null;
+    if (!until) return fail(422, "validation_failed", "Bad until");
+    this.mutes.set(key, until);
+    return ok({ mute: { conversationId, until } });
+  }
+
+  private listMutes(caller: string): Result {
+    const mutes = [...this.mutes.entries()]
+      .filter(([key]) => key.startsWith(`${caller}:`))
+      .map(([key, until]) => ({ conversationId: key.slice(caller.length + 1), until }))
+      .filter((mute) => this.isMuted(caller, mute.conversationId));
+    return ok({ mutes });
   }
 
   // -- the mesh bridge (up-mesh MS-10) ---------------------------------------------
@@ -702,6 +743,9 @@ export class FakeUpServer {
     if (m && method === "PUT") return this.updateMembers(caller, m[1]!, b);
     m = /^\/conversations\/(cnv_[0-9a-f]{32})\/messages$/.exec(rest);
     if (m && method === "POST") return this.send(caller, m[1]!, b, idempotencyKey);
+    m = /^\/conversations\/(cnv_[0-9a-f]{32})\/mute$/.exec(rest);
+    if (m && method === "PUT") return this.putMute(caller, m[1]!, b);
+    if (rest === "/conversation-mutes" && method === "GET") return this.listMutes(caller);
     if (rest === "/mesh/bridge" && method === "POST") return this.bridge(caller, b);
     if (!this.isMember(caller)) return fail(404, "not_found", "Not found");
     if (rest === "/status") {
