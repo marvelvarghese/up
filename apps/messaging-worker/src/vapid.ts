@@ -1,7 +1,8 @@
-import { PUSH_LIMITS } from "@saas/contracts/messaging";
+import { CALL_PUSH_LIMITS, CALL_PUSH_PAYLOAD, PUSH_LIMITS } from "@saas/contracts/messaging";
 import { createSqlExecutor } from "@saas/db/d1";
 import { createPushSubscriptionRepository } from "@saas/db/messaging";
 import type { Env } from "./env.js";
+import { encryptWebPushPayload } from "./web-push-payload.js";
 
 const DEFAULT_VAPID_SUBJECT = "mailto:push@up.sourceplane.io";
 const VAPID_TOKEN_TTL_SECONDS = 43_200; // 12 hours
@@ -137,10 +138,47 @@ export async function sendWakeUpPush(env: Env, endpoint: string): Promise<PushSe
 }
 
 /**
+ * A call push to a browser (up-calls CL-4): the one Web Push with a body. The
+ * body says only `{"up":"call"}`, sealed to the browser's own subscription
+ * keys (./web-push-payload.ts), so the service worker can tell a call from a
+ * message and show "Incoming call" with Accept and Decline. It expires with
+ * the ring, and a newer one replaces an undelivered older one.
+ */
+export async function sendCallPush(env: Env, subscription: { endpoint: string; p256dh: string; auth: string }): Promise<PushSendOutcome> {
+  if (!isPushConfigured(env)) return "failed";
+  try {
+    const body = await encryptWebPushPayload(new TextEncoder().encode(JSON.stringify(CALL_PUSH_PAYLOAD)), subscription);
+    const response = await (env.PUSH_FETCH ?? fetch)(subscription.endpoint, {
+      method: "POST",
+      headers: {
+        Authorization: await buildVapidAuthorizationHeader(
+          subscription.endpoint,
+          env.VAPID_PUBLIC_KEY!,
+          env.VAPID_PRIVATE_KEY!,
+          env.VAPID_SUBJECT ?? DEFAULT_VAPID_SUBJECT,
+        ),
+        TTL: String(CALL_PUSH_LIMITS.ttlSeconds),
+        Urgency: "high",
+        Topic: "up-call",
+        "Content-Encoding": "aes128gcm",
+        "Content-Type": "application/octet-stream",
+        "Content-Length": String(body.length),
+      },
+      body,
+    });
+    if (response.status === 404 || response.status === 410) return "gone";
+    return response.ok ? "sent" : "failed";
+  } catch {
+    return "failed";
+  }
+}
+
+/**
  * Best-effort wake-up pushes for offline recipient devices after envelopes are
  * stored in their Mailboxes. Prunes expired (404/410) subscriptions.
+ * `calls`: the devices to ring with a call push instead (up-calls CL-4).
  */
-export async function notifyOfflineDevices(env: Env, orgId: string, offlineDeviceIds: readonly string[]): Promise<void> {
+export async function notifyOfflineDevices(env: Env, orgId: string, offlineDeviceIds: readonly string[], calls: ReadonlySet<string> = new Set()): Promise<void> {
   if (!isPushConfigured(env) || offlineDeviceIds.length === 0 || !env.PLATFORM_DB) return;
   const executor = createSqlExecutor(env.PLATFORM_DB);
   try {
@@ -150,7 +188,7 @@ export async function notifyOfflineDevices(env: Env, orgId: string, offlineDevic
 
     await Promise.all(
       listed.value.map(async (sub) => {
-        const outcome = await sendWakeUpPush(env, sub.endpoint);
+        const outcome = calls.has(sub.deviceId) ? await sendCallPush(env, sub) : await sendWakeUpPush(env, sub.endpoint);
         if (outcome === "gone") {
           await repo.deleteByDeviceId(sub.deviceId);
         }

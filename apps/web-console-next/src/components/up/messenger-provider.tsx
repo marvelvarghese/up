@@ -225,6 +225,8 @@ export function MessengerProvider({ children }: { children: React.ReactNode }) {
         if (!cancelled) {
           stopNativePush = await startNativePush({
             register: (body) => messaging().putNativePush(orgId, deviceId, body),
+            // up-calls CL-4: an iPhone's second token, the one a call push goes to.
+            ...(await (await import("@/lib/up/calls/voip-token")).nativeVoipSource()),
           });
         }
       }

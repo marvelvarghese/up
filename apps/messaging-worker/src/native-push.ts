@@ -14,6 +14,7 @@
 
 import { createSqlExecutor } from "@saas/db/d1";
 import { createNativePushRepository, type NativePushRecord } from "@saas/db/messaging";
+import { CALL_PUSH_LIMITS, CALL_PUSH_PAYLOAD } from "@saas/contracts/messaging";
 import type { Env } from "./env.js";
 
 export type NativePushOutcome = "sent" | "gone" | "failed" | "skipped";
@@ -59,6 +60,40 @@ export async function apnsProviderToken(env: Env, nowSec = Math.floor(Date.now()
   const value = `${signingInput}.${b64url(signature)}`;
   apnsToken = { value, madeAt: nowSec, key: cacheKey };
   return value;
+}
+
+/**
+ * A call push to an iPhone (up-calls CL-4): Apple delivers it through PushKit
+ * to the app even when it is not running, and the app must show the system's
+ * call screen for it. It says only that a call is ringing: the app learns who
+ * is calling from the encrypted offer in its Mailbox. It goes to the device's
+ * VoIP token, under the `.voip` topic, and expires with the ring.
+ */
+export async function sendApnsCall(env: Env, voipToken: string, nowSec = Math.floor(Date.now() / 1000)): Promise<NativePushOutcome> {
+  if (!isApnsConfigured(env)) return "skipped";
+  try {
+    const host = env.APNS_ENVIRONMENT === "sandbox" ? "api.sandbox.push.apple.com" : "api.push.apple.com";
+    const response = await (env.PUSH_FETCH ?? fetch)(`https://${host}/3/device/${encodeURIComponent(voipToken)}`, {
+      method: "POST",
+      headers: {
+        authorization: `bearer ${await apnsProviderToken(env)}`,
+        "apns-topic": `${env.APNS_TOPIC!.trim()}.voip`,
+        "apns-push-type": "voip",
+        "apns-priority": "10",
+        "apns-expiration": String(nowSec + CALL_PUSH_LIMITS.ttlSeconds),
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(CALL_PUSH_PAYLOAD),
+    });
+    if (response.status === 410) return "gone";
+    if (response.status === 400) {
+      const reason = ((await response.json().catch(() => ({}))) as { reason?: string }).reason;
+      if (reason === "BadDeviceToken" || reason === "DeviceTokenNotForTopic") return "gone";
+    }
+    return response.ok ? "sent" : "failed";
+  } catch {
+    return "failed";
+  }
 }
 
 export async function sendApns(env: Env, deviceToken: string): Promise<NativePushOutcome> {
@@ -138,25 +173,28 @@ export async function fcmAccessToken(env: Env, account: ServiceAccount, nowSec =
   return body.access_token;
 }
 
-export async function sendFcm(env: Env, deviceToken: string): Promise<NativePushOutcome> {
+/**
+ * `call`: a call push (up-calls CL-4): a data message with no notification
+ * part, delivered at once to the app's own service, which shows the call
+ * through the telecom framework. It says only that a call is ringing, and is
+ * dropped if it cannot be delivered while the call still rings.
+ */
+export async function sendFcm(env: Env, deviceToken: string, call = false): Promise<NativePushOutcome> {
   if (!isFcmConfigured(env)) return "skipped";
   const account = serviceAccount(env);
   if (!account) return "failed";
   try {
     const access = await fcmAccessToken(env, account);
     if (!access) return "failed";
+    const message = call
+      ? { token: deviceToken, data: CALL_PUSH_PAYLOAD, android: { priority: "HIGH", ttl: `${CALL_PUSH_LIMITS.ttlSeconds}s` } }
+      : { token: deviceToken, notification: WAKE_UP_TEXT, android: { priority: "HIGH", notification: { tag: "up-new-message" } } };
     const response = await (env.PUSH_FETCH ?? fetch)(
       `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(account.project_id)}/messages:send`,
       {
         method: "POST",
         headers: { authorization: `Bearer ${access}`, "content-type": "application/json" },
-        body: JSON.stringify({
-          message: {
-            token: deviceToken,
-            notification: WAKE_UP_TEXT,
-            android: { priority: "HIGH", notification: { tag: "up-new-message" } },
-          },
-        }),
+        body: JSON.stringify({ message }),
       },
     );
     if (response.status === 404) return "gone";
@@ -169,8 +207,9 @@ export async function sendFcm(env: Env, deviceToken: string): Promise<NativePush
 /**
  * Best-effort native wake-ups for recipient devices with no open socket,
  * after their envelopes are stored. Drops tokens the services say are gone.
+ * `calls`: the devices to ring with a call push instead (up-calls CL-4).
  */
-export async function notifyNativeDevices(env: Env, orgId: string, deviceIds: readonly string[]): Promise<void> {
+export async function notifyNativeDevices(env: Env, orgId: string, deviceIds: readonly string[], calls: ReadonlySet<string> = new Set()): Promise<void> {
   if ((!isApnsConfigured(env) && !isFcmConfigured(env)) || deviceIds.length === 0 || !env.PLATFORM_DB) return;
   const executor = createSqlExecutor(env.PLATFORM_DB);
   try {
@@ -179,7 +218,14 @@ export async function notifyNativeDevices(env: Env, orgId: string, deviceIds: re
     if (!listed.ok) return;
     await Promise.all(
       listed.value.map(async (record: NativePushRecord) => {
-        const outcome = record.platform === "apns" ? await sendApns(env, record.token) : await sendFcm(env, record.token);
+        const call = calls.has(record.deviceId);
+        // An iPhone that has sent no call token (an older app) gets the ordinary push for a call too.
+        const outcome =
+          record.platform === "fcm"
+            ? await sendFcm(env, record.token, call)
+            : call && record.voipToken
+              ? await sendApnsCall(env, record.voipToken)
+              : await sendApns(env, record.token);
         if (outcome === "gone") await repo.removeByDeviceId(record.deviceId);
       }),
     );

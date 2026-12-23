@@ -28,6 +28,7 @@
 	<array>
 		<string>bluetooth-central</string>
 		<string>bluetooth-peripheral</string>
+		<string>voip</string>
 	</array>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Up uses the microphone when you record a voice note or are on a call.</string>

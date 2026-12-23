@@ -324,25 +324,87 @@ says so while this server has none. The choice is kept on the device.
   gets the same content-free push as for a message. Today that shows the
   generic notification; opening it connects the socket, the offer arrives,
   and if it is still inside the ring time the device rings.
-- **Calls that ring a closed app** (CL-4): the sender marks the offer's send
-  as a call (`urgent: "call"` on the request, like `mention` today), so the
-  server can send a call push (PushKit on iOS, a high-priority data message
-  on Android, a Web Push notification with accept and decline). That is one
-  more thing the server is told (§7). CL-4 is inert without the owner's push
-  keys.
 - **No push at all** (today, on stage and prod): a call rings only devices
   that have Up open.
-- **Mute**: a muted chat's calls still ring an open device. Whether they
-  wake a closed one is CL-4's decision.
+
+### 6.1 Calls that ring a closed app (CL-4)
+
+**What the sender says.** The send that carries the offer has `call: true`
+on the request (`SendMessageRequest.call`), next to `ephemeral` and
+`ownDevicesOnly` and never with either. Nothing else about a call is marked:
+not the answer, the candidates or the hang-up. That is one more thing the
+server is told (§7).
+
+**What the server does with it.** Only for a device with no open socket, and
+only for the devices of the person called, never the caller's own:
+
+| Device | Push | Says |
+|---|---|---|
+| iPhone app | APNs, `apns-push-type: voip`, to the device's PushKit token (`voipToken` on its native-push record), topic `<APNS_TOPIC>.voip` | `{}` |
+| Android app | FCM data message, high priority | `up: "call"` |
+| Browser | Web Push with a payload encrypted to the subscription (RFC 8291, `web-push-payload.ts`) | `{"up":"call"}` |
+
+Each expires after 30 seconds (`CALL_PUSH_LIMITS.ttlSeconds`): a push that
+arrives later than that would ring for a call that is over. A call push
+names nobody and no conversation. A device with no call route (an iPhone
+with no PushKit token yet) gets the ordinary message push instead.
+
+**The limit.** The called device's Mailbox counts the call pushes each caller
+caused: 10 in 10 minutes (`CALL_PUSH_LIMITS`), the same numbers as the ring
+limit on the device (§8). Past it the offer is still stored and delivered,
+and the device gets the ordinary message push. The count holds the caller's
+account id and a time for 10 minutes and goes with the Mailbox.
+
+**Mute.** A muted chat's call does not wake a closed device (the same rule as
+its messages, FL-2); an open device still rings.
+
+**Blocked.** A call from someone the person blocked wakes nothing: the
+server hands a blocked sender's envelopes to nobody (SF-1), so there is no
+offer to push for, and the device would not ring for it anyway (§8).
+
+**What the device does.**
+
+- *Browser* (`public/sw.js`): shows "Incoming call" with Accept and Decline
+  (where the browser draws actions), under one tag, and takes it down when a
+  later push arrives or the page says the call is over. A press opens or
+  focuses Up with the wish (`/?call=accept`, or a message to an open page);
+  `calls/intent.ts` holds the wish for at most the ring time and applies it
+  to the call when the offer has been decrypted. Decline without a page open
+  only closes the notification; the caller's ring runs out.
+- *Android* (`apps/mobile/android/.../calls/`): `UpMessagingService` hands
+  the data message to `UpCallCenter`, which registers a self-managed
+  `ConnectionService` call with the telecom framework and shows a call
+  notification with a full-screen intent. Answer opens Up; decline is kept
+  for the page.
+- *iPhone* (`ios/App/App/UpCallsPlugin.swift`): `UpCallCenter` reports a
+  CallKit call the moment the push arrives, as iOS requires. Calls stay out
+  of the phone's Recents, so they are not copied to iCloud.
+- On both, the system's screen first says "Up": the push does not say who is
+  calling. The page (`calls/native.ts`) names the caller once it has
+  decrypted the offer, accepts or declines as the person pressed, and takes
+  the system's screen down if no ringing call turns up within a few seconds
+  of connecting. If no page ever reports, the native side ends the system
+  call itself after 45 seconds.
+
+**The rules stay in the page.** The native halves hold no key and no rule:
+verification (§4), timing and who may end a call are the manager's. The
+media is the web view's WebRTC, as on the web.
+
+**Inert without keys.** With no VAPID, APNs or FCM secrets the worker sends
+nothing (as for message pushes), the `call` flag changes nothing a client
+can see, and the plugins never receive a push. On stage and prod today that
+is the state.
 
 ## 7. What the server learns
 
 Exactly this, and nothing inside it:
 
 1. **That a device sent stored and ephemeral envelopes in a direct
-   conversation, when, and to which devices** — as for any message. A call's
-   envelopes are not marked as a call (until CL-4's `urgent`, on the offer
-   only). The server cannot read which are offers, answers or hang-ups.
+   conversation, when, and to which devices** — as for any message. The send
+   that carries an offer is marked `call: true` (CL-4, §6.1), so the server
+   knows that this member started a call to that member at that moment. No
+   other envelope of a call is marked, and the server cannot read which are
+   answers or hang-ups.
 2. **A recognisable shape.** A request for relay credentials, then a stored
    envelope of a few kilobytes, a burst of small ephemeral ones both ways, a
    stored reply, and later one more stored envelope. An operator who looks at
@@ -356,9 +418,15 @@ Exactly this, and nothing inside it:
    devices' IP addresses, the times and the byte counts (§5.5). On a direct
    path it sees none of that.
 
+5. **Through a call push (CL-4):** Apple, Google or the browser's push
+   service learns that Up asked to wake that device for a call, and when. Not
+   who called.
+
 What it never holds: a session description, a certificate fingerprint, a
 network candidate, a call id, the media or its keys. No table is added; no
 call log exists on the server. The notices in a thread are on the devices.
+For 10 minutes a Mailbox holds a count of the call pushes each caller caused
+(§6.1).
 
 ## 8. Limits and abuse
 
@@ -367,6 +435,8 @@ call log exists on the server. The notices in a thread are on the devices.
 | Calls at once | one per device; a second is answered busy | `call-manager.ts` |
 | Ring time | 60 s; connect 30 s; media lost 15 s | `CALL_TIMINGS` |
 | How often one person can make a device ring | 10 times in 10 minutes; further calls do not ring and are recorded as missed | `RING_LIMIT` |
+| How often one person's calls can wake a closed device | 10 call pushes in 10 minutes; further calls arrive with the ordinary message push | `CALL_PUSH_LIMITS`, the Mailbox |
+| A call push's life | 30 s | `CALL_PUSH_LIMITS` |
 | A description | 20 000 characters | `calls/wire.ts` |
 | Candidates | 32 a signal, 1 024 characters each, 200 held while unusable | `calls/wire.ts`, `call-manager.ts` |
 | Signals as sends | the send limits: 300 a minute per session, 600 per account, 6 000 per workspace; 64 KiB an envelope; 10 000 pending a mailbox | the edge and the worker, unchanged |

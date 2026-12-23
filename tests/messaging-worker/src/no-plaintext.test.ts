@@ -524,7 +524,15 @@ describe("what the server holds after a conversation", () => {
 
     for (const device of Object.values(devices)) {
       const dump = h.mailbox(device).dump();
-      expect(Object.keys(dump).sort()).toEqual(["envelopes", "mailbox_state", "send_keys", "tickets"]);
+      expect(Object.keys(dump).sort()).toEqual(["call_pushes", "envelopes", "mailbox_state", "send_keys", "tickets"]);
+
+      // up-calls CL-4: how often each caller's calls woke this device, for ten
+      // minutes. A member's id and a time: not the call, and no content.
+      for (const row of dump.call_pushes!) {
+        expect(Object.keys(row).sort()).toEqual(["at", "sender_user_id"]);
+        expect(users.has(row.sender_user_id as string)).toBe(true);
+        expect(Number.isInteger(row.at)).toBe(true);
+      }
 
       // UP-11: a send's key, remembered for a day so a repeat stores nothing.
       // The sending device, a random key, the envelope id and a time: no content.

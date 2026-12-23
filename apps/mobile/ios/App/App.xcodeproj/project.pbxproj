@@ -20,6 +20,7 @@
 		9575E849302683D7004C1ED7 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E848302683D5004C1ED7 /* SceneDelegate.swift */; };
 		A1E5000000000000000000B1 /* UpMeshPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1E5000000000000000000F1 /* UpMeshPlugin.swift */; };
 		A1E5000000000000000000B2 /* BleTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1E5000000000000000000F2 /* BleTransport.swift */; };
+		A1E5000000000000000000B4 /* UpCallsPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1E5000000000000000000F4 /* UpCallsPlugin.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -36,6 +37,7 @@
 		9575E848302683D5004C1ED7 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
 		A1E5000000000000000000F1 /* UpMeshPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpMeshPlugin.swift; sourceTree = "<group>"; };
 		A1E5000000000000000000F2 /* BleTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BleTransport.swift; sourceTree = "<group>"; };
+		A1E5000000000000000000F4 /* UpCallsPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpCallsPlugin.swift; sourceTree = "<group>"; };
 		A1E5000000000000000000F3 /* App.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = App.entitlements; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -78,6 +80,7 @@
 				9575E848302683D5004C1ED7 /* SceneDelegate.swift */,
 				A1E5000000000000000000F1 /* UpMeshPlugin.swift */,
 				A1E5000000000000000000F2 /* BleTransport.swift */,
+				A1E5000000000000000000F4 /* UpCallsPlugin.swift */,
 				A1E5000000000000000000F3 /* App.entitlements */,
 				504EC30E1FED79650016851F /* Assets.xcassets */,
 				504EC3101FED79650016851F /* LaunchScreen.storyboard */,
@@ -173,6 +176,7 @@
 				9575E845302683A8004C1ED7 /* App.swift in Sources */,
 				A1E5000000000000000000B1 /* UpMeshPlugin.swift in Sources */,
 				A1E5000000000000000000B2 /* BleTransport.swift in Sources */,
+				A1E5000000000000000000B4 /* UpCallsPlugin.swift in Sources */,
 				504EC3081FED79650016851F /* AppDelegate.swift in Sources */,
 				9575E847302683C1004C1ED7 /* CapacitorView.swift in Sources */,
 				9575E849302683D7004C1ED7 /* SceneDelegate.swift in Sources */,

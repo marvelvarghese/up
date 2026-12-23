@@ -11,6 +11,8 @@ export interface NativePushRecord {
   userId: string;
   platform: NativePushPlatform;
   token: string;
+  /** An iPhone's PushKit token for call pushes (up-calls CL-4); null when the device has sent none. */
+  voipToken: string | null;
   updatedAt: string;
 }
 
@@ -32,11 +34,12 @@ function map(row: SqlRow): NativePushRecord {
     userId: String(row.user_id),
     platform: String(row.platform) as NativePushPlatform,
     token: String(row.token),
+    voipToken: row.voip_token === null || row.voip_token === undefined ? null : String(row.voip_token),
     updatedAt: String(row.updated_at),
   };
 }
 
-const COLUMNS = "device_id, org_id, user_id, platform, token, updated_at";
+const COLUMNS = "device_id, org_id, user_id, platform, token, voip_token, updated_at";
 
 export function createNativePushRepository(executor: SqlExecutor): NativePushRepository {
   return {
@@ -44,12 +47,12 @@ export function createNativePushRepository(executor: SqlExecutor): NativePushRep
       try {
         const res = await executor.execute(
           `INSERT INTO messaging_native_push (${COLUMNS})
-           VALUES ($1, $2, $3, $4, $5, $6)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)
            ON CONFLICT (device_id) DO UPDATE SET
              org_id = excluded.org_id, user_id = excluded.user_id, platform = excluded.platform,
-             token = excluded.token, updated_at = excluded.updated_at
+             token = excluded.token, voip_token = excluded.voip_token, updated_at = excluded.updated_at
            RETURNING ${COLUMNS}`,
-          [input.deviceId, input.orgId, input.userId, input.platform, input.token, input.now.toISOString()],
+          [input.deviceId, input.orgId, input.userId, input.platform, input.token, input.voipToken, input.now.toISOString()],
         );
         const row = res.rows[0];
         return row ? { ok: true, value: map(row) } : fail("Could not save the push token");

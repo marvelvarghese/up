@@ -186,6 +186,7 @@ export function CallScreen({
   audio,
   remoteStream,
   localVideo,
+  speaker,
   onClose,
 }: {
   call: CallView;
@@ -195,6 +196,8 @@ export function CallScreen({
   remoteStream: MediaStream | null;
   /** This side's camera, while it is on. */
   localVideo: { stream: MediaStream; facing: CameraFacing } | null;
+  /** The native apps' loudspeaker switch; null on the web. */
+  speaker: { on: boolean; set(on: boolean): void } | null;
   onClose: () => void;
 }) {
   const { org } = useWorkspace();
@@ -349,7 +352,18 @@ export function CallScreen({
                   <PictureInPicture2 aria-hidden />
                 </RoundButton>
               )}
-              {outputs.length > 0 && (
+              {speaker && (
+                <RoundButton
+                  label={speaker.on ? S.speakerOn : S.speaker}
+                  testid="call-loudspeaker"
+                  tone={speaker.on ? "active" : "neutral"}
+                  pressed={speaker.on}
+                  onClick={() => speaker.set(!speaker.on)}
+                >
+                  <Volume2 aria-hidden />
+                </RoundButton>
+              )}
+              {!speaker && outputs.length > 0 && (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <button

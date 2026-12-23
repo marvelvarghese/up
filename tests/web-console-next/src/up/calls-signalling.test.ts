@@ -244,7 +244,7 @@ describe("CL-1: a call between two devices", () => {
     expect((await thread(ben.device, conversationId)).filter((message) => message.kind === "text")).toHaveLength(0);
   });
 
-  it("tells the server nothing about the call beyond who sends to whom: no fingerprint, description or candidate outside the ciphertext", async () => {
+  it("tells the server one thing beyond who sends to whom, that the first send starts a call: no fingerprint, description or candidate outside the ciphertext", async () => {
     const s = server();
     const { asha, ben, conversationId } = await pair(s);
     const callId = await connected(asha, ben, conversationId);
@@ -252,9 +252,14 @@ describe("CL-1: a call between two devices", () => {
     await until(phaseIs(ben, "ended"), "the hang-up");
     for (const send of s.sends) {
       const outside = JSON.stringify({ ...send.body, envelopes: send.body.envelopes.map((envelope) => ({ ...envelope, ciphertext: "" })) });
-      for (const secret of [callId, "fingerprint", "sha-256", "candidate", "sdp", "offer", "answer", "hangup", "call"]) expect(outside).not.toContain(secret);
-      expect(Object.keys(send.body).sort().filter((key) => key !== "ephemeral")).toEqual(["envelopes", "senderDeviceId"]);
+      for (const secret of [callId, "fingerprint", "sha-256", "candidate", "sdp", "offer", "answer", "hangup"]) expect(outside).not.toContain(secret);
+      expect(Object.keys(send.body).sort().filter((key) => key !== "ephemeral" && key !== "call")).toEqual(["envelopes", "senderDeviceId"]);
     }
+    // CL-4: the send that carries the offer says so (`call: true`), so the server can ring a phone whose
+    // app is closed. That one boolean, on that one send, is all the server is told about the call.
+    const told = s.sends.filter((send) => "call" in send.body);
+    expect(told.map((send) => [send.userId, (send.body as { call?: unknown }).call])).toEqual([[ASHA, true]]);
+    expect(JSON.stringify(s.sends.map((send) => ({ ...send.body, envelopes: [] }))).match(/call/g)).toHaveLength(1);
     // The relay route was asked by each side once, and told nothing: no body, no conversation, no callee.
     expect(s.relayRequests.sort()).toEqual([ASHA, BEN].sort());
   });

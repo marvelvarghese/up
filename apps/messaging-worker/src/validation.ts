@@ -405,6 +405,8 @@ export interface ValidSendMessage {
   ephemeral: boolean;
   /** up-flow FL-1: for the caller's own other devices only. */
   ownDevicesOnly: boolean;
+  /** up-calls CL-4: the send starts a call. */
+  call: boolean;
 }
 
 /**
@@ -427,6 +429,11 @@ export function validateSendMessage(body: unknown): Validated<ValidSendMessage> 
     c.add("ownDevicesOnly", "Must be a boolean");
   } else if (body.ownDevicesOnly === true && body.ephemeral === true) {
     c.add("ownDevicesOnly", "Cannot be combined with ephemeral");
+  }
+  if (body.call !== undefined && typeof body.call !== "boolean") {
+    c.add("call", "Must be a boolean");
+  } else if (body.call === true && (body.ephemeral === true || body.ownDevicesOnly === true)) {
+    c.add("call", "Cannot be combined with ephemeral or ownDevicesOnly");
   }
 
   const envelopes: ValidEnvelope[] = [];
@@ -474,7 +481,7 @@ export function validateSendMessage(body: unknown): Validated<ValidSendMessage> 
   }
 
   if (!c.empty || !senderDeviceId) return { ok: false, fields: c.fields };
-  return { ok: true, value: { senderDeviceId, envelopes, ephemeral: body.ephemeral === true, ownDevicesOnly: body.ownDevicesOnly === true } };
+  return { ok: true, value: { senderDeviceId, envelopes, ephemeral: body.ephemeral === true, ownDevicesOnly: body.ownDevicesOnly === true, call: body.call === true } };
 }
 
 export function validateAcks(body: unknown): Validated<{ ids: string[] }> {

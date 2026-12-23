@@ -72,6 +72,16 @@ not required so a phone without one can install Up. The page asks through
 `getUserMedia`; the system's prompt appears the first time the person
 records, calls or turns video on. Not checked on a phone.
 
+Calls that ring a closed app (up-calls CL-4): the `UpCalls` plugin. On iOS
+`UpCallCenter` (PushKit and CallKit, `UpCallsPlugin.swift`) is started by
+`AppDelegate`, because a call push can start the app with no page. On Android
+`UpMessagingService` replaces Capacitor's messaging service in the manifest
+(it passes everything but `up=call` on to it) and `UpCallCenter` holds the one
+self-managed telecom call. Both pass the person's presses to the page and
+hold no rule and no key; the page is `lib/up/calls/native.ts`. Android asks
+for `MANAGE_OWN_CALLS`, `USE_FULL_SCREEN_INTENT` and `POST_NOTIFICATIONS`;
+iOS has the `voip` background mode. Not run on a phone; see the runbook.
+
 Permissions: iOS `NSBluetoothAlwaysUsageDescription` and the
 `bluetooth-central` / `bluetooth-peripheral` background modes; Android 12+
 `BLUETOOTH_SCAN` (never for location), `BLUETOOTH_CONNECT`,
