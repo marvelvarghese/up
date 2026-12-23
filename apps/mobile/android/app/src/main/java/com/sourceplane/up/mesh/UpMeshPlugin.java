@@ -2,7 +2,11 @@ package com.sourceplane.up.mesh;
 
 import android.Manifest;
 import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.os.Build;
+import android.provider.Settings;
 import android.net.nsd.NsdManager;
 import android.net.nsd.NsdServiceInfo;
 import android.net.wifi.WifiManager;
@@ -188,6 +192,38 @@ public class UpMeshPlugin extends Plugin implements MeshHost {
         }
         p.write(bytes);
         call.resolve();
+    }
+
+    /**
+     * MS-14: what Android lets Up use, without asking for anything. Finding
+     * phones on the local network needs no runtime permission on Android.
+     */
+    @PluginMethod
+    public void permissions(PluginCall call) {
+        String bluetooth;
+        if (!getContext().getPackageManager().hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE)) {
+            bluetooth = "unsupported";
+        } else {
+            PermissionState state = getPermissionState(bluetoothAlias());
+            bluetooth = state == PermissionState.GRANTED ? "granted" : state == PermissionState.DENIED ? "denied" : "prompt";
+        }
+        JSObject result = new JSObject();
+        result.put("bluetooth", bluetooth);
+        result.put("localNetwork", "granted");
+        call.resolve(result);
+    }
+
+    /** MS-14: Up's page in the system's settings, where its permissions are changed. */
+    @PluginMethod
+    public void openSettings(PluginCall call) {
+        try {
+            Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", getContext().getPackageName(), null));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(intent);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("The settings could not be opened");
+        }
     }
 
     /** The page closed a link (a refused credential, a broken frame): drop the connection so the phones can try again. */

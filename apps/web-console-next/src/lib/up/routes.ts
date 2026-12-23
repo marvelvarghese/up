@@ -22,6 +22,7 @@ export const SETTINGS_SECTIONS = [
   { id: "notifications", label: "Notifications", hint: "Wake-up alerts and install" },
   { id: "backup", label: "Chat backup", hint: "Back up and restore your chats" },
   { id: "workspace", label: "Workspace", hint: "People and invitations" },
+  { id: "mesh", label: "Mesh", hint: "Nearby messaging with no internet" },
   { id: "appearance", label: "Appearance", hint: "Light, dark or system" },
   { id: "about", label: "About", hint: "Version, source and licence" },
 ] as const;

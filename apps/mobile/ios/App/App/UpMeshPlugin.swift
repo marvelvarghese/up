@@ -1,4 +1,5 @@
 import Capacitor
+import CoreBluetooth
 import Foundation
 import Network
 import UIKit
@@ -32,7 +33,7 @@ import UserNotifications
 ///
 /// JS API: start({ transports }), stop(), send({ peer, data }) with data in
 /// base64, disconnect({ peer }); configureRelay(kit), handoff({ held, seen }),
-/// takeBack(), clearRelay(); events peerUp { peer, initiator, mtu, transport },
+/// takeBack(), clearRelay(); permissions(), openSettings() (MS-14); events peerUp { peer, initiator, mtu, transport },
 /// peerDown { peer }, frame { peer, data }, relayEnded { delivered, held }.
 @objc(UpMeshPlugin)
 public class UpMeshPlugin: CAPPlugin, CAPBridgedPlugin {
@@ -47,6 +48,8 @@ public class UpMeshPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "handoff", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "takeBack", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "clearRelay", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "permissions", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "openSettings", returnType: CAPPluginReturnPromise),
     ]
 
     static let serviceType = "_up-mesh._tcp"
@@ -269,6 +272,34 @@ public class UpMeshPlugin: CAPPlugin, CAPBridgedPlugin {
             self.relayTimer?.cancel()
             self.relayTimer = nil
             call.resolve()
+        }
+    }
+
+    // MARK: - Permissions (MS-14)
+
+    /// What iOS lets Up use, without asking for anything. iOS has no way to
+    /// ask whether the local network is allowed, so that one is "unknown".
+    @objc func permissions(_ call: CAPPluginCall) {
+        let bluetooth: String
+        switch CBCentralManager.authorization {
+        case .allowedAlways: bluetooth = "granted"
+        case .denied, .restricted: bluetooth = "denied"
+        case .notDetermined: bluetooth = "prompt"
+        @unknown default: bluetooth = "unknown"
+        }
+        call.resolve(["bluetooth": bluetooth, "localNetwork": "unknown"])
+    }
+
+    /// Up's page in the Settings app, where Bluetooth and Local Network are switched.
+    @objc func openSettings(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            guard let url = URL(string: UIApplication.openSettingsURLString) else {
+                call.reject("The settings could not be opened")
+                return
+            }
+            UIApplication.shared.open(url, options: [:]) { opened in
+                if opened { call.resolve() } else { call.reject("The settings could not be opened") }
+            }
         }
     }
 

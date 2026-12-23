@@ -32,7 +32,7 @@ import {
   PacketKind,
   STORE_MAX_AGE_MS,
 } from "./constants";
-import { concat, equal, randomBytes } from "./bytes";
+import { concat, equal, hex, randomBytes } from "./bytes";
 import type { MeshTrust } from "./credential";
 import type { MeshCrypto } from "./crypto";
 import { Dedupe } from "./dedupe";
@@ -73,6 +73,12 @@ export interface MeshNodeOptions {
   store?: RelayStoreOptions;
   /** Packets one neighbour may send in a minute before its link is closed. Default 600. */
   peerPacketsPerMinute?: number;
+  /**
+   * Whether this phone relays and holds packets for others (MS-14). Default
+   * true. Off, it still sends its own, holds its own for phones not in range,
+   * and takes what is addressed to it; nothing else goes onward or is kept.
+   */
+  relay?: boolean;
 }
 
 export class MeshNode {
@@ -86,10 +92,51 @@ export class MeshNode {
   /** Packets per neighbour in the current minute. */
   private readonly rate = new Map<string, { windowStart: number; count: number }>();
   private hintsDay = Number.NaN;
+  private relaying: boolean;
+  /** Ids (hex) of this phone's own packets in the store; the rest it holds for others. */
+  private readonly mine = new Set<string>();
 
   constructor(private readonly o: MeshNodeOptions) {
     this.now = o.now ?? Date.now;
     this.store = new RelayStore(o.store);
+    this.relaying = o.relay ?? true;
+  }
+
+  /** Whether this phone relays and holds for others (MS-14). */
+  get relays(): boolean {
+    return this.relaying;
+  }
+
+  /** Turns relaying on or off. Off: what it held for others is dropped (other phones still hold their copies). */
+  setRelaying(on: boolean): void {
+    this.relaying = on;
+    if (on) return;
+    for (const e of this.store.entries(this.now())) if (!this.mine.has(hex(e.packet.id))) this.store.delete(e.packet.id);
+  }
+
+  /** Ends every link (the radios are about to restart, MS-14); the phones link again when they meet. */
+  closeLinks(): void {
+    for (const link of [...this.links.values()]) link.close("closed");
+  }
+
+  /**
+   * What this phone holds for other people (not its own waiting packets):
+   * how many of them are messages, and the bytes of all of it (MS-14).
+   */
+  get heldForOthers(): { messages: number; packets: number; bytes: number } {
+    const entries = this.store.entries(this.now());
+    const held = new Set(entries.map((e) => hex(e.packet.id)));
+    for (const id of this.mine) if (!held.has(id)) this.mine.delete(id);
+    let messages = 0;
+    let packets = 0;
+    let bytes = 0;
+    for (const e of entries) {
+      if (this.mine.has(hex(e.packet.id))) continue;
+      packets++;
+      bytes += HEADER_BYTES + e.packet.body.length;
+      if (e.packet.kind === PacketKind.envelope) messages++;
+    }
+    return { messages, packets, bytes };
   }
 
   /** Computes this phone's recipient hints; call before the first packet, and the node keeps them current. */
@@ -183,6 +230,7 @@ export class MeshNode {
     const now = this.now();
     if (now - storedAt > STORE_MAX_AGE_MS) return;
     this.dedupe.firstSighting(packet.id, now);
+    if (!this.relaying && !this.mine.has(hex(packet.id))) return;
     if (!this.acked.seen(packet.id, now)) this.store.put(packet, Math.min(storedAt, now));
   }
 
@@ -214,7 +262,10 @@ export class MeshNode {
     this.dedupe.firstSighting(packet.id, this.now());
     let links = 0;
     for (const link of this.links.values()) if (link.sendPacket(packet)) links++;
-    if (packet.ttl > 0 && (packet.kind === PacketKind.envelope || packet.kind === PacketKind.packGossip)) this.store.put(packet, this.now());
+    if (packet.ttl > 0 && (packet.kind === PacketKind.envelope || packet.kind === PacketKind.packGossip)) {
+      this.store.put(packet, this.now());
+      this.mine.add(hex(packet.id));
+    }
     return { packet, links };
   }
 
@@ -252,7 +303,7 @@ export class MeshNode {
         if (!this.dedupe.firstSighting(packet.id, now) || packet.body.length !== ID_BYTES) return;
         this.acked.firstSighting(packet.body, now);
         this.store.delete(packet.body);
-        this.relay(peer, packet);
+        if (this.relaying) this.relay(peer, packet);
         return;
       }
       default: {
@@ -265,7 +316,7 @@ export class MeshNode {
           if (packet.kind === PacketKind.envelope) this.flood({ kind: PacketKind.ack, to: BROADCAST_HINT, body: packet.id });
           return;
         }
-        if (this.acked.seen(packet.id, now)) return;
+        if (!this.relaying || this.acked.seen(packet.id, now)) return;
         const onward = this.relay(peer, packet);
         if (onward) this.store.put(onward, now, from.device);
       }

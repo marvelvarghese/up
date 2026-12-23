@@ -79,6 +79,16 @@ import type { ActionHost } from "./actions/host";
 import { receiveAction } from "./actions/receive";
 import { isActionKind, isActionPayload } from "./actions/wire";
 import {
+  CHAT_SYNC_MAX_TRIES,
+  applyChatChange,
+  clearedConversation,
+  mergeOwnDevices,
+  ownOtherDevices,
+  sortBoundThrough,
+  type ChatSyncChange,
+  type ChatSyncPayload,
+} from "./flow/chat-sync";
+import {
   ATTACHMENT_MAX_BYTES,
   attachmentLabel,
   sealAttachment,
@@ -339,6 +349,8 @@ export function conversationFromServer(conversation: PublicConversation, selfId:
     ...(existing?.pinnedAt !== undefined ? { pinnedAt: existing.pinnedAt } : {}),
     ...(existing?.mutedUntil !== undefined ? { mutedUntil: existing.mutedUntil } : {}),
     ...(existing?.archived !== undefined ? { archived: existing.archived } : {}),
+    ...(existing?.markedUnread !== undefined ? { markedUnread: existing.markedUnread } : {}),
+    ...(existing?.deletedAt !== undefined ? { deletedAt: existing.deletedAt } : {}),
     ...(existing?.disappearingSeconds !== undefined ? { disappearingSeconds: existing.disappearingSeconds } : {}),
     last: existing?.last ?? null,
     lastActivityAt: existing?.lastActivityAt ?? conversation.createdAt,
@@ -901,6 +913,7 @@ export class Messenger {
       });
     });
     this.emit({ type: "conversations" });
+    await this.noteOwnDevices(conversationId, { type: "pinned", value: pinned });
   }
 
   async setMuted(conversationId: string, muted: boolean): Promise<void> {
@@ -923,6 +936,97 @@ export class Messenger {
       });
     });
     this.emit({ type: "conversations" });
+    await this.noteOwnDevices(conversationId, { type: "archived", value: archived });
+  }
+
+  // -- up-flow FL-1: mark as unread, delete a chat, and tell this member's other devices ----
+
+  /** Flag a chat as unread, or clear the flag and its unread count. */
+  async setMarkedUnread(conversationId: string, unread: boolean): Promise<void> {
+    const changed = await this.serial(async () => {
+      const conversation = this.deps.store.conversation(conversationId);
+      if (!conversation) return false;
+      const next = applyChatChange(conversation, { type: "unread", value: unread }, this.iso());
+      if (next === conversation) return false;
+      await this.deps.store.commit({ conversations: [next] });
+      return true;
+    });
+    if (!changed) return;
+    this.emit({ type: "conversations" });
+    await this.noteOwnDevices(conversationId, { type: "unread", value: unread });
+  }
+
+  /**
+   * Delete a chat's messages from this device, and tell this member's other
+   * devices to do the same. The conversation itself stays (the server and the
+   * other people still have it): it leaves the list until something new arrives.
+   */
+  async deleteChat(conversationId: string): Promise<void> {
+    let through = this.iso();
+    const removed = await this.serial(async () => {
+      const conversation = this.deps.store.conversation(conversationId);
+      if (!conversation) return null;
+      // Everything here now goes, whatever this device's clock says: received messages sort by the server's time.
+      const [newest] = await this.deps.store.page(conversationId, null, 1);
+      if (newest && newest.sortAt > through) through = newest.sortAt;
+      const cleared = await this.clearChat(conversation, through);
+      await this.deps.store.commit({ ...cleared.changes, conversations: [cleared.conversation] });
+      return cleared.ids;
+    });
+    if (!removed) return;
+    this.emit({ type: "removed", conversationId, ids: removed });
+    this.emit({ type: "conversations" });
+    await this.noteOwnDevices(conversationId, { type: "deleted", through });
+  }
+
+  /** What deleting every message sorted at or before `through` changes. The caller commits it. */
+  private async clearChat(
+    conversation: ConversationRecord,
+    through: string,
+  ): Promise<{ changes: StoreChanges; conversation: ConversationRecord; ids: string[] }> {
+    const store = this.deps.store;
+    const ids = await store.messageIdsBefore(conversation.id, sortBoundThrough(through));
+    const [newest] = await store.page(conversation.id, null, 1);
+    // Something newer than the deletion (it arrived here first) stays, and so does the chat's place in the list.
+    const survives = Boolean(newest && newest.sortAt > through);
+    const unsent = store
+      .outbox()
+      .filter((entry) => entry.conversationId === conversation.id && ids.includes(entry.payload.kind === "reaction" ? entry.payload.targetId : entry.id) && (entry.payload.kind === "text" || entry.payload.kind === "reaction"))
+      .map((entry) => entry.id);
+    return {
+      ids,
+      conversation: survives ? { ...conversation, deletedAt: through } : clearedConversation(conversation, through),
+      changes: { deleteMessages: ids, ...(unsent.length > 0 ? { deleteOutbox: unsent } : {}) },
+    };
+  }
+
+  /** Queue a note about a chat for this member's other devices, when there are any. */
+  private async noteOwnDevices(conversationId: string, change: ChatSyncChange): Promise<void> {
+    if (this.stopped) return;
+    let conversation = this.deps.store.conversation(conversationId);
+    if (!conversation) return;
+    if (conversation.devices === null) {
+      await this.primeDevices(conversationId).catch(() => undefined);
+      conversation = this.deps.store.conversation(conversationId);
+      if (!conversation) return;
+    }
+    if (conversation.devices !== null && ownOtherDevices(conversation.devices, this.deps.userId, this.deps.deviceId).length === 0) return;
+    await this.enqueue(conversationId, (id, sentAt): ChatSyncPayload => ({ v: 1, kind: "chat-sync", id, conversationId, sentAt, change }));
+    this.pump();
+  }
+
+  /** Encrypt a note for this member's other devices only; the request says so, and the server holds it to that. */
+  private async prepareOwnDevices(conversation: ConversationRecord, payload: ChatSyncPayload): Promise<{ body: SendMessageRequest }> {
+    const targets = ownOtherDevices(conversation.devices, this.deps.userId, this.deps.deviceId);
+    await this.startSessionsFor(targets);
+    const plaintext = encodePayload(payload);
+    const envelopes: OutgoingEnvelope[] = [];
+    for (const device of targets) {
+      if (!(await this.deps.crypto.hasSession(address(device)))) continue;
+      const message = await this.deps.crypto.encrypt(address(device), plaintext);
+      envelopes.push({ deviceId: device.deviceId, type: message.messageType, ciphertext: toBase64(message.body) });
+    }
+    return { body: { senderDeviceId: this.deps.deviceId, envelopes, ownDevicesOnly: true } };
   }
 
   /** Set disappearing-message timer for a conversation (0 = off) and broadcast to all members/devices (UP6). */
@@ -1029,13 +1133,15 @@ export class Messenger {
   async markRead(conversationId: string): Promise<void> {
     let queuedReceipt = false;
     let changedConv = false;
+    let clearedMark = false;
     await this.serial(async () => {
       const conversation = this.deps.store.conversation(conversationId);
       if (!conversation) return;
       const changes: StoreChanges = {};
-      if (conversation.unread > 0) {
-        changes.conversations = [{ ...conversation, unread: 0 }];
+      if (conversation.unread > 0 || conversation.markedUnread) {
+        changes.conversations = [{ ...conversation, unread: 0, ...(conversation.markedUnread ? { markedUnread: false } : {}) }];
         changedConv = true;
+        clearedMark = Boolean(conversation.markedUnread);
       }
       if (this._readReceiptsEnabled && !conversation.left) {
         const recent = await this.deps.store.page(conversationId, null, 60);
@@ -1060,6 +1166,7 @@ export class Messenger {
     });
     if (changedConv) this.emit({ type: "conversations" });
     if (queuedReceipt) this.pump();
+    if (clearedMark) await this.noteOwnDevices(conversationId, { type: "unread", value: false });
   }
 
   // -- contacts and safety numbers ------------------------------------------------
@@ -1657,6 +1764,10 @@ export class Messenger {
         await this.setStatus(entry, "blocked");
         return "done";
       }
+      if (entry.payload.kind === "chat-sync" && entry.tries >= CHAT_SYNC_MAX_TRIES) {
+        await this.finish(merged, entry, "failed");
+        return "done";
+      }
 
       let attempt = entry.attempt;
       if (!attempt) {
@@ -1689,7 +1800,11 @@ export class Messenger {
         const code = codeOf(error);
         if (status === 409 && code === "device_list_mismatch") {
           const details = detailsOf<DeviceListMismatchDetails>(error);
-          if (details?.devices) await this.setDevices(conversation.id, details.devices);
+          if (details?.devices) {
+            // A note for own devices is answered with own devices only: everyone else's stay as known.
+            const own = entry.payload.kind === "chat-sync";
+            await this.setDevices(conversation.id, own ? mergeOwnDevices(conversation.devices, this.deps.userId, details.devices) : details.devices);
+          }
           entry = await this.clearAttempt(entry);
           continue;
         }
@@ -1810,6 +1925,7 @@ export class Messenger {
     conversation: ConversationRecord,
     payload: WirePayload,
   ): Promise<{ body: SendMessageRequest; senderKey?: PreparedSend["senderKey"] }> {
+    if (payload.kind === "chat-sync") return this.prepareOwnDevices(conversation, payload);
     if (conversation.kind === "group") {
       return this.prepareGroup(conversation, payload);
     }
@@ -2177,6 +2293,7 @@ export class Messenger {
     }
 
     let shouldSyncGroup = false;
+    let clearedIds: string[] = [];
     const emitted: StoredMessage[] = [...changes.messages!];
     if (payload.kind === "text") {
       if (!fromSelf) this.setTypingUser(current.id, envelope.senderUserId, false);
@@ -2364,6 +2481,17 @@ export class Messenger {
           emitted.push(notice);
         }
       }
+    } else if (payload.kind === "chat-sync" && fromSelf) {
+      // up-flow FL-1: how a chat is kept, from another of this member's devices. From anyone else it is ignored.
+      if (payload.change.type === "deleted") {
+        const cleared = await this.clearChat(current, payload.change.through);
+        current = cleared.conversation;
+        changes.deleteMessages = cleared.ids;
+        if (cleared.changes.deleteOutbox) changes.deleteOutbox = cleared.changes.deleteOutbox;
+        clearedIds = cleared.ids;
+      } else {
+        current = applyChatChange(current, payload.change, envelope.receivedAt);
+      }
     } else if (isActionPayload(payload)) {
       const outcome = await receiveAction(this.actions, payload, { envelope, fromSelf, conversation: current });
       current = outcome.conversation;
@@ -2375,6 +2503,7 @@ export class Messenger {
 
     changes.conversations!.unshift(current);
     await store.commit(changes);
+    if (clearedIds.length > 0) this.emit({ type: "removed", conversationId: current.id, ids: clearedIds });
     if (changes.contacts!.length) this.emit({ type: "contacts" });
     this.emitMessages(emitted);
     this.emit({ type: "conversations" });

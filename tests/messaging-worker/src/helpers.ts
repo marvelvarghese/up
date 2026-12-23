@@ -432,7 +432,7 @@ export function send(
   conversationId: string,
   from: RegisteredDevice,
   envelopes: OutgoingTestEnvelope[],
-  options: { ephemeral?: boolean; org?: string; idempotencyKey?: string } = {},
+  options: { ephemeral?: boolean; ownDevicesOnly?: boolean; org?: string; idempotencyKey?: string } = {},
 ): Promise<Response> {
   return harness.call(
     "POST",
@@ -442,6 +442,7 @@ export function send(
       senderDeviceId: from.id,
       envelopes: envelopes.map((e) => ({ deviceId: e.to.id, type: e.type ?? 1, ciphertext: ciphertext(e.text) })),
       ...(options.ephemeral !== undefined ? { ephemeral: options.ephemeral } : {}),
+      ...(options.ownDevicesOnly !== undefined ? { ownDevicesOnly: options.ownDevicesOnly } : {}),
     },
     "user",
     options.idempotencyKey ? { "idempotency-key": options.idempotencyKey } : {},

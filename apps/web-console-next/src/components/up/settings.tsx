@@ -24,6 +24,7 @@ import {
   UserPlus,
   Users,
   Trash2,
+  Waypoints,
 } from "lucide-react";
 import { cryptoModuleInfo } from "@saas/crypto";
 import type { PublicDevice } from "@saas/contracts/messaging";
@@ -69,6 +70,7 @@ import { useNavStyle } from "./nav";
 import { OnlyCopyWarning } from "./device-gate";
 import { useDevice } from "./device-provider";
 import { InviteDialog } from "./invite-dialog";
+import { MeshSection } from "./mesh-settings";
 import { readReadReceiptsPref, useMessenger, writeReadReceiptsPref } from "./messenger-provider";
 import { UpMark } from "./up-mark";
 import { devicesKey, peopleKey, usePeople, useWorkspace } from "./workspace-context";
@@ -79,6 +81,7 @@ const SECTION_ICON: Record<SettingsSection, React.ComponentType<{ className?: st
   notifications: Bell,
   backup: HardDriveDownload,
   workspace: Users,
+  mesh: Waypoints,
   appearance: Palette,
   about: Info,
 };
@@ -87,7 +90,7 @@ const SECTION_ICON: Record<SettingsSection, React.ComponentType<{ className?: st
 export const SETTINGS_GROUPS: readonly (readonly SettingsSection[])[] = [
   ["profile", "devices", "notifications"],
   ["backup", "workspace"],
-  ["appearance", "about"],
+  ["mesh", "appearance", "about"],
 ];
 
 /** Each group's heading, in the same order (UP-24). */
@@ -103,6 +106,7 @@ const SECTION_TILE: Record<SettingsSection, string> = {
   notifications: "bg-red-600",
   backup: "bg-emerald-600",
   workspace: "bg-orange-600",
+  mesh: "bg-amber-600",
   appearance: "bg-fuchsia-600",
   about: "bg-slate-500",
 };
@@ -246,6 +250,7 @@ export function SettingsDetail({ section, backHref }: { section: SettingsSection
             </>
           )}
           {section === "workspace" && <WorkspaceSection />}
+          {section === "mesh" && <MeshSection />}
           {section === "appearance" && <AppearanceSection />}
           {section === "about" && <AboutSection />}
         </div>
