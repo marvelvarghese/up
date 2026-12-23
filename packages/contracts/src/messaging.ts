@@ -348,6 +348,13 @@ export interface OutgoingEnvelope {
   type: number;
   /** Canonical padded base64, at most 64 KiB decoded, not empty. */
   ciphertext: string;
+  /**
+   * The sender's client says this message mentions the member this device
+   * belongs to (up-flow FL-2): its push is sent even if that member has the
+   * conversation muted. The server cannot check it and learns nothing else
+   * from it. Ignored on ephemeral and own-devices sends.
+   */
+  mention?: boolean;
 }
 
 /**
@@ -974,4 +981,43 @@ export interface PutNativePushRequest {
 export interface PutNativePushResponse {
   registered: true;
   updatedAt: string;
+}
+
+// ---------------------------------------------------------------------------
+// Muted conversations (up-flow FL-2)
+// ---------------------------------------------------------------------------
+
+export const MUTE_LIMITS = {
+  /** A mute with an end time ends within this many days. Longer is "forever". */
+  maxDays: 366,
+} as const;
+
+/** When a mute ends: an ISO 8601 time, or "forever" (until the member unmutes). */
+export type MuteUntil = string;
+
+/**
+ * PUT /v1/organizations/{org}/conversations/{cnv}/mute
+ *
+ * A member mutes a conversation for themselves, on all their devices: the
+ * server then sends no push for it, except to a device whose envelope the
+ * sender marked as a mention. `until: null` unmutes.
+ */
+export interface PutConversationMuteRequest {
+  until: MuteUntil | null;
+}
+
+export interface ConversationMute {
+  /** `cnv_<32 hex>`. */
+  conversationId: string;
+  until: MuteUntil;
+}
+
+export interface PutConversationMuteResponse {
+  /** The mute as stored, or null once unmuted. */
+  mute: ConversationMute | null;
+}
+
+/** GET /v1/organizations/{org}/conversation-mutes: the caller's own mutes that have not ended. */
+export interface ListConversationMutesResponse {
+  mutes: ConversationMute[];
 }

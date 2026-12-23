@@ -86,8 +86,10 @@ import {
   ownOtherDevices,
   sortBoundThrough,
   type ChatSyncChange,
+  normalizeMuteUntil,
   type ChatSyncPayload,
 } from "./flow/chat-sync";
+import { effectiveMute, mutesToApply, type ServerMute } from "./flow/mute";
 import {
   ATTACHMENT_MAX_BYTES,
   attachmentLabel,
@@ -194,6 +196,10 @@ export interface MessengerApi {
    * or not theirs) rejects with an error whose `status` is 404.
    */
   deleteAttachment?(attachmentId: string): Promise<void>;
+  /** up-flow FL-2: mute a conversation for this member until an ISO time or "forever"; null unmutes. */
+  setConversationMute?(conversationId: string, until: string | null): Promise<void>;
+  /** up-flow FL-2: this member's mutes, as the server holds them. */
+  listConversationMutes?(): Promise<ServerMute[]>;
 }
 
 export interface MessengerDeps {
@@ -349,6 +355,7 @@ export function conversationFromServer(conversation: PublicConversation, selfId:
     ...(existing?.pinnedAt !== undefined ? { pinnedAt: existing.pinnedAt } : {}),
     ...(existing?.mutedUntil !== undefined ? { mutedUntil: existing.mutedUntil } : {}),
     ...(existing?.archived !== undefined ? { archived: existing.archived } : {}),
+    ...(existing?.muteSynced !== undefined ? { muteSynced: existing.muteSynced } : {}),
     ...(existing?.markedUnread !== undefined ? { markedUnread: existing.markedUnread } : {}),
     ...(existing?.deletedAt !== undefined ? { deletedAt: existing.deletedAt } : {}),
     ...(existing?.disappearingSeconds !== undefined ? { disappearingSeconds: existing.disappearingSeconds } : {}),
@@ -478,6 +485,10 @@ export class Messenger {
       emit: (event) => this.emit(event),
       pump: () => this.pump(),
       lastOf: (message) => this.lastOf(message),
+      forgetAttachments: (ids) => {
+        for (const id of ids) this.attachmentsToDelete.add(id);
+        void this.deleteExpiredAttachments();
+      },
     };
   }
 
@@ -582,6 +593,9 @@ export class Messenger {
       if (merged.length > 0) await this.deps.store.commit({ conversations: merged });
       return merged;
     });
+    // up-flow FL-2: with the conversations known, the mutes. The server's list is read once (later
+    // changes arrive as chat-sync notes); what it has not confirmed is told again every time.
+    void (this.mutesRead ? this.pushMutes() : this.syncMutes()).catch(() => undefined);
     if (changed.length === 0) return;
     this.emit({ type: "conversations" });
   }
@@ -917,14 +931,77 @@ export class Messenger {
   }
 
   async setMuted(conversationId: string, muted: boolean): Promise<void> {
-    await this.serial(async () => {
+    await this.setMutedUntil(conversationId, muted ? "forever" : null);
+  }
+
+  /**
+   * Mute a chat until an ISO 8601 time or "forever", or unmute it (null), on
+   * every device of this member (up-flow FL-2): the server is told, so it
+   * leaves out the push, and so are this member's other devices.
+   */
+  async setMutedUntil(conversationId: string, until: string | null): Promise<void> {
+    const mutedUntil = normalizeMuteUntil(until);
+    if (mutedUntil === undefined) throw new Error("Invalid mute time.");
+    const changed = await this.serial(async () => {
       const conversation = this.deps.store.conversation(conversationId);
-      if (!conversation) return;
-      await this.deps.store.commit({
-        conversations: [{ ...conversation, mutedUntil: muted ? "forever" : null }],
-      });
+      if (!conversation) return false;
+      await this.deps.store.commit({ conversations: [{ ...conversation, mutedUntil, muteSynced: false }] });
+      return true;
     });
+    if (!changed) return;
     this.emit({ type: "conversations" });
+    void this.pushMutes().catch(() => undefined);
+    await this.noteOwnDevices(conversationId, { type: "muted", until: mutedUntil });
+  }
+
+  /** Tell the server every mute it has not confirmed, then take the mutes it holds (set on another device). */
+  async syncMutes(): Promise<void> {
+    await this.pushMutes();
+    const list = this.deps.api.listConversationMutes;
+    if (!list || this.stopped) return;
+    const server = await list.call(this.deps.api);
+    this.mutesRead = true;
+    const changed = await this.serial(async () => {
+      const next: ConversationRecord[] = [];
+      for (const { conversationId, until } of mutesToApply(this.deps.store.conversations(), server, this.deps.now())) {
+        const conversation = this.deps.store.conversation(conversationId);
+        if (conversation) next.push({ ...conversation, mutedUntil: until, muteSynced: true });
+      }
+      if (next.length > 0) await this.deps.store.commit({ conversations: next });
+      return next.length > 0;
+    });
+    if (changed) this.emit({ type: "conversations" });
+  }
+
+  /** The server's list of mutes has been read since this messenger started. */
+  private mutesRead = false;
+  /** One at a time: a second call waits for the first and then looks again. */
+  private pushingMutes: Promise<void> = Promise.resolve();
+  private pushMutes(): Promise<void> {
+    const run = this.pushingMutes.then(() => this.pushMutesNow());
+    this.pushingMutes = run.catch(() => undefined);
+    return run;
+  }
+
+  private async pushMutesNow(): Promise<void> {
+    const put = this.deps.api.setConversationMute;
+    if (!put) return;
+    for (const pending of this.deps.store.conversations().filter((conversation) => conversation.muteSynced === false)) {
+      if (this.stopped) return;
+      const until = effectiveMute(pending, this.deps.now());
+      try {
+        await put.call(this.deps.api, pending.id, until);
+      } catch (error) {
+        // Not in that conversation any more: nothing to tell. Anything else: the next sync tries again.
+        if (statusOf(error) !== 404) continue;
+      }
+      await this.serial(async () => {
+        const conversation = this.deps.store.conversation(pending.id);
+        // Changed again meanwhile: that change is still to be told.
+        if (!conversation || (conversation.mutedUntil ?? null) !== (pending.mutedUntil ?? null)) return;
+        await this.deps.store.commit({ conversations: [{ ...conversation, mutedUntil: until, muteSynced: true }] });
+      });
+    }
   }
 
   async setArchived(conversationId: string, archived: boolean): Promise<void> {
@@ -1120,15 +1197,22 @@ export class Messenger {
     const remove = this.deps.api.deleteAttachment;
     if (!remove) return;
     for (const id of [...this.attachmentsToDelete]) {
+      // Another sweep is already asking for this one (up-actions AC-2 starts a sweep per delete).
+      if (this.attachmentsBeingDeleted.has(id)) continue;
+      this.attachmentsBeingDeleted.add(id);
       try {
         await remove.call(this.deps.api, id);
         this.attachmentsToDelete.delete(id);
       } catch (error) {
         // 404: gone already, which is what was wanted. Anything else: next sweep.
         if ((error as { status?: unknown }).status === 404) this.attachmentsToDelete.delete(id);
+      } finally {
+        this.attachmentsBeingDeleted.delete(id);
       }
     }
   }
+
+  private readonly attachmentsBeingDeleted = new Set<string>();
 
   async markRead(conversationId: string): Promise<void> {
     let queuedReceipt = false;
@@ -1412,14 +1496,23 @@ export class Messenger {
       await this.finish([entry.id], entry, "failed");
       return "done";
     }
-    // Deleted since the read above (`deleteForMe` takes the entry out): checked with no await before the call.
-    if (!this.deps.store.outbox().some((other) => other.id === entry.id)) {
-      await this.uploads.delete(upload.localId).catch(() => undefined);
-      return "done";
-    }
     let id: string;
     try {
-      ({ id } = await this.deps.api.uploadAttachment(pending.ciphertext));
+      // Checked and started inside the queue deletes run in (up-actions AC-2): a
+      // message deleted, or a send cancelled, before this point is never uploaded.
+      const start = this.deps.api.uploadAttachment.bind(this.deps.api);
+      const started = await this.serial(async () => {
+        if (!this.queued(entry.id) || !(await this.deps.store.hasMessage(entry.id))) return null;
+        const result = start(pending.ciphertext);
+        result.catch(() => undefined);
+        return { result };
+      });
+      if (!started) {
+        await this.uploads.delete(upload.localId).catch(() => undefined);
+        await this.finish([entry.id], entry, "failed");
+        return "done";
+      }
+      ({ id } = await started.result);
     } catch (error) {
       const status = statusOf(error);
       if (status === 0 || status >= 500 || status === 429) return "later";
@@ -1429,23 +1522,25 @@ export class Messenger {
     }
     const next: OutboxRecord = { ...entry, payload: { ...payload, attachment: { ...payload.attachment, id } }, upload: { ...upload, id } };
     const changed = await this.serial(async () => {
+      // Deleted for everyone while it uploaded (up-actions AC-2): the send is cancelled and must not come back.
+      if (!this.queued(entry.id)) return "cancelled" as const;
       const stored = await this.deps.store.message(entry.id);
-      // Deleted while its bytes were on their way up: nothing is recorded, and nothing goes out.
-      if (!stored?.attachment || !this.deps.store.outbox().some((other) => other.id === entry.id)) return null;
+      // Deleted from this device while its bytes were on their way up (up-media MD-2): the same.
+      if (!stored?.attachment) {
+        await this.deps.store.commit({ deleteOutbox: [entry.id] });
+        return "cancelled" as const;
+      }
       const updated = { ...stored, attachment: { ...stored.attachment, id } };
       await this.deps.store.commit({ outbox: [next], messages: [updated] });
       return updated;
     });
-    if (!changed) {
-      // The upload is nobody's now: take it off the server (its uploader may) and drop this device's copy.
-      this.attachmentsToDelete.add(id);
-      await this.deleteExpiredAttachments();
-      await this.uploads.delete(upload.localId).catch(() => undefined);
-      await this.finish([entry.id], entry, "failed");
+    await this.uploads.delete(upload.localId).catch(() => undefined);
+    if (changed === "cancelled") {
+      // Nobody will be sent its key: take the ciphertext off the server again.
+      this.actions.forgetAttachments([id]);
       return "done";
     }
-    this.emitMessages([changed]);
-    await this.uploads.delete(upload.localId).catch(() => undefined);
+    if (changed) this.emitMessages([changed]);
     return next;
   }
 
@@ -1471,7 +1566,7 @@ export class Messenger {
       const conversation = this.deps.store.conversation(conversationId);
       if (!conversation || conversation.left) return null;
       const target = await this.deps.store.message(targetId);
-      if (!target || target.conversationId !== conversationId) return null;
+      if (!target || target.conversationId !== conversationId || target.deletedBy) return null;
       const prev = target.reactions?.[this.deps.userId];
       const nextEmoji = trimmed === "" || prev === trimmed ? "" : trimmed;
       const nextReactions: Record<string, string> = { ...(target.reactions ?? {}) };
@@ -1651,6 +1746,7 @@ export class Messenger {
       senderUserId: message.senderUserId,
       ...(message.status ? { status: message.status } : {}),
       at: message.sentAt,
+      ...(message.deletedBy ? { deleted: true } : {}),
     };
   }
 
@@ -1776,6 +1872,8 @@ export class Messenger {
 
     for (let tries = 0; tries < MAX_PREPARED_TRIES; tries++) {
       if (this.stopped) return "later";
+      // Cancelled while it waited or was being prepared (its message was deleted): nothing to send.
+      if (!this.queued(entry.id)) return "done";
       const conversation = this.deps.store.conversation(entry.conversationId);
       if (!conversation) {
         await this.finish(merged, entry, "failed");
@@ -1810,7 +1908,7 @@ export class Messenger {
         // Kept before it is sent: if the answer is lost, the same request goes again.
         entry = { ...entry, attempt, tries: entry.tries + 1 };
         const toWrite = entry;
-        await this.serial(() => this.deps.store.commit({ outbox: [toWrite] }));
+        if (!(await this.keepQueued(toWrite))) return "done";
       }
 
       let response: SendMessageResponse;
@@ -1839,7 +1937,7 @@ export class Messenger {
         if (status === 0 && code === MESH_CARRIED && !entry.meshCarried) {
           // The mesh took it to the phones nearby: one tick and the road mark now; the server road later.
           const carried = { ...entry, meshCarried: true };
-          await this.serial(() => this.deps.store.commit({ outbox: [carried] }));
+          await this.keepQueued(carried);
           if (entry.payload.kind === "text") await this.markCarried(entry);
           return "carried";
         }
@@ -1859,8 +1957,24 @@ export class Messenger {
 
   private async clearAttempt(entry: OutboxRecord): Promise<OutboxRecord> {
     const next = { ...entry, attempt: null };
-    await this.serial(() => this.deps.store.commit({ outbox: [next] }));
+    await this.keepQueued(next);
     return next;
+  }
+
+  private queued(id: string): boolean {
+    return this.deps.store.outbox().some((entry) => entry.id === id);
+  }
+
+  /**
+   * Write an outbox entry back, unless it was removed meanwhile (its message
+   * was deleted before it was sent): a cancelled send must not come back.
+   */
+  private keepQueued(entry: OutboxRecord): Promise<boolean> {
+    return this.serial(async () => {
+      if (!this.queued(entry.id)) return false;
+      await this.deps.store.commit({ outbox: [entry] });
+      return true;
+    });
   }
 
   private async setDevices(conversationId: string, devices: DeviceListEntry[]): Promise<void> {
@@ -2314,7 +2428,9 @@ export class Messenger {
     }
 
     let shouldSyncGroup = false;
+    let forget: string[] = [];
     let clearedIds: string[] = [];
+    let mutesToPush = false;
     const emitted: StoredMessage[] = [...changes.messages!];
     if (payload.kind === "text") {
       if (!fromSelf) this.setTypingUser(current.id, envelope.senderUserId, false);
@@ -2410,7 +2526,7 @@ export class Messenger {
       }
     } else if (payload.kind === "reaction") {
       const target = await store.message(payload.targetId);
-      if (target && target.conversationId === current.id) {
+      if (target && target.conversationId === current.id && !target.deletedBy) {
         const nextReactions: Record<string, string> = { ...(target.reactions ?? {}) };
         if (payload.emoji) nextReactions[envelope.senderUserId] = payload.emoji;
         else delete nextReactions[envelope.senderUserId];
@@ -2512,6 +2628,7 @@ export class Messenger {
         clearedIds = cleared.ids;
       } else {
         current = applyChatChange(current, payload.change, envelope.receivedAt);
+        mutesToPush = payload.change.type === "muted" && current.muteSynced === false;
       }
     } else if (isActionPayload(payload)) {
       const outcome = await receiveAction(this.actions, payload, { envelope, fromSelf, conversation: current });
@@ -2519,17 +2636,21 @@ export class Messenger {
       changes.messages!.push(...outcome.messages);
       emitted.push(...outcome.messages);
       if (outcome.outbox?.length) changes.outbox = [...(changes.outbox ?? []), ...outcome.outbox];
+      if (outcome.deleteOutbox?.length) changes.deleteOutbox = outcome.deleteOutbox;
+      forget = outcome.forgetAttachments ?? [];
     }
     // Other kinds (a newer client's, or bare sender-key): acked and ignored.
 
     changes.conversations!.unshift(current);
     await store.commit(changes);
     if (clearedIds.length > 0) this.emit({ type: "removed", conversationId: current.id, ids: clearedIds });
+    if (mutesToPush) void this.pushMutes().catch(() => undefined);
     if (changes.contacts!.length) this.emit({ type: "contacts" });
     this.emitMessages(emitted);
     this.emit({ type: "conversations" });
     if (changes.statuses) this.emit({ type: "status" });
     if (changes.outbox) this.pump();
+    if (forget.length) this.actions.forgetAttachments(forget);
     if (shouldSyncGroup) void this.syncConversations().catch(() => undefined);
   }
 

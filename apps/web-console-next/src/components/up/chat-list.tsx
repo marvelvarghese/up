@@ -35,6 +35,7 @@ import type { NavStyle } from "@/lib/up/platform";
 import { CHAT_FILTERS, personIsNamed, personName, roleLabel, visiblePeople, type ChatFilter, type Person } from "@/lib/up/people";
 import { listTime, unreadLabel, visibleConversations } from "@/lib/up/thread-layout";
 import { chatPath, settingsPath, workspacePath } from "@/lib/up/routes";
+import { actionPreview } from "./actions/message-actions";
 import { GroupAvatar, PersonAvatar } from "./avatar";
 import { InviteDialog } from "./invite-dialog";
 import { useConversations, useMessenger } from "./messenger-provider";
@@ -47,6 +48,7 @@ import { BotChatsSection } from "./bot-chat-list";
 import { ChatActionMenuItems, SwipeableChatRow, useChatActionHost } from "./flow/chat-row-actions";
 import { chatMuted, type ChatActionId } from "@/lib/up/flow/chat-actions";
 import { isChatUnread } from "@/lib/up/flow/chat-sync";
+import { muteDescription } from "@/lib/up/flow/mute";
 import { FLOW_STRINGS } from "@/lib/up/flow/strings";
 import { useNavStyle } from "./nav";
 
@@ -483,7 +485,8 @@ export function ConversationRow({
   const [menuOpen, setMenuOpen] = React.useState(false);
   const pointer = React.useRef("mouse");
   const title = isGroup ? (conversation.groupName || "Group") : person ? personName(person) : "Chat";
-  const preview = last ? (senderName ? `${senderName}: ${last.preview}` : last.preview) : "";
+  const lastText = last ? (actionPreview(last) ?? last.preview) : "";
+  const preview = last ? (senderName ? `${senderName}: ${lastText}` : lastText) : "";
   const row = (
     <div
       className="relative flex min-w-0 flex-1 items-center"
@@ -536,7 +539,7 @@ export function ConversationRow({
                 {preview}
               </span>
             </span>
-            {muted && <BellOff className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-label="Muted" data-testid="chat-muted" />}
+            {muted && <BellOff className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-label={muteDescription(conversation, now) ?? undefined} data-testid="chat-muted" />}
             {pinned && <Pin className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-label="Pinned" data-testid="chat-pinned" />}
             {unread && (
               <span

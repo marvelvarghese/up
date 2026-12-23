@@ -5,8 +5,8 @@ the code departed from the README and `design.md`.
 
 | Task | State | PR |
 |---|---|---|
-| AC-1: Edit a sent message | Built; in review | this pull request |
-| AC-2: Delete for everyone | Not started | |
+| AC-1: Edit a sent message | Merged | #73 |
+| AC-2: Delete for everyone | Built; in review | this pull request |
 | AC-3: Forward, and select several messages | Not started | |
 | AC-4: Starred messages | Not started | |
 | AC-5: Message info: who has it and who has read it | Not started | |
@@ -79,3 +79,86 @@ unchanged and passing.
   not by running an old build.
 - `orun validate` and `orun plan`: the CLI is not installed in these
   sessions.
+
+## AC-2: delete for everyone
+
+**What shipped.** A new encrypted wire kind, `delete` (`targetId`). "Delete
+for everyone" in the bubble menu: the sender for 48 hours, a group's admins
+for any message at any time. Every device that applies it keeps the bubble's
+place and sender and shows "This message was deleted" (or "You deleted this
+message", or "…by an admin"), worded when drawn from stored data. The text,
+the attachment and its key, the reactions and the quote in replies are
+removed; the chat list says the last message was deleted; the uploader's
+device deletes the attachment's ciphertext from the server. Deleting a
+message that has not been sent cancels the send. No server code, route,
+table or migration changed.
+
+**Where the code is.** `lib/up/actions/delete.ts` (rules, the sender's side,
+the receiver's side, the wording), `actions/wire.ts` (the kind),
+`components/up/actions/message-actions.tsx` (menu item, confirmation, the
+deleted line, `actionPreview` for the chat row). Shared files, call-ins only:
+`message-store.ts` (`deletedBy`, `deletedAt`, `quoteDeleted`,
+`LastMessage.deleted`; `previewOf` returns nothing for a deleted message),
+`messenger.ts` (the action outcome may drop outbox entries and name
+attachments to delete; reactions skip a deleted message; `keepQueued`),
+`conversation.tsx` (the deleted line, the reduced menu, the quote's wording),
+`chat-list.tsx` (one line: the row's preview asks `actionPreview` first).
+
+**Departures from the README and the design.**
+
+- **The outbox guard is implemented here**, because HD-10 had not landed it:
+  `Messenger.deliver` no longer writes an outbox entry back (after preparing
+  it, after a 409 or 502, or when the mesh carried it) once the entry has
+  been removed. HD-10 still owns making "Delete for me" remove the entry.
+- A message whose send was tried but not answered is shown as deleted (not
+  removed) and a `delete` is sent after it: the device cannot know whether
+  the first send landed.
+- The chat list words a deleted last message neutrally even when you deleted
+  it yourself: `last` does not record who deleted it.
+- The retry of a failed attachment delete is in memory only, as the expiry
+  sweep's already is (see design §4). Making both durable belongs with
+  HD-10's sweep work.
+- An admin's delete is judged against the roles the receiving device holds;
+  a device that has not yet learned of a promotion ignores it.
+
+**After `up-media` MD-1 merged** (attachments are stored and queued before
+they are uploaded): deleting such a message for everyone before its upload
+cancels the upload and the send, with nothing sent to the server at all;
+deleting it while the upload is in flight lets the upload finish and then
+takes the ciphertext off the server again. To make that hold, MD-1's
+`uploadFirst` now re-checks the message and starts the upload inside the
+queue deletes run in, and does not write the outbox entry back if it was
+removed meanwhile. This also closes a race that was on `main` (about 1 run
+in 24 of MD-1's "a photo deleted before it could be uploaded is never
+uploaded"; 0 in 24 after).
+
+An album of photos is one bubble (MD-1): "Delete for everyone" on it takes
+back every photo in it, and is offered only when every one may be deleted.
+
+**Tests.** `tests/web-console-next/src/up/actions-delete.test.ts` (11 tests:
+the wire kind; a direct chat with a second device of the sender, reactions,
+a reply and the preview; no reaction, edit or delete afterwards; the
+attachment leaves the server by its uploader; a delete from the other member
+and a late one are ignored; the menu's rule; an untried, an unanswered and a
+refused send; a photo deleted before and during its upload; a group with an admin, a forged delete by a member, and the
+uploader deleting the blob when an admin deleted). 
+`tests/web-console-next/e2e/actions-delete.spec.ts` (two browsers: text and
+photo, an album of two, reply quote, reactions, preview, the server's
+attachment store, reload; three browsers: a group, admin and member).
+
+**After AC-1's merge.** See "Live checks" at the end of this file.
+
+**Not verified.** A real phone. Stage with signed-in accounts. An old client
+receiving a `delete`. `orun validate` / `orun plan` (no CLI here).
+
+## Live checks
+
+What was looked at on the deployed environments after each merge, without
+signing in (only the two stage test accounts exist, and these sessions do
+not use them).
+
+| After | Run on `main` | Stage | Prod |
+|---|---|---|---|
+| AC-1 (#73, `57da03f`) | all 13 checks green, no re-run needed (plan; dev, stage and prod lanes; the tests lane; five browser engines; Android and iOS builds) | `/up-build.json` names commit `57da03f`; the app and the API's `/health` answer 200; the workspace bundle it serves contains the edit dialog ("Edit message", `menu-edit`) | `/up-build.json` names commit `57da03f` |
+
+Not checked live: an edit between two signed-in accounts.

@@ -144,6 +144,7 @@ describe("FL-1 the actions of a chat", () => {
     const target = {
       setPinned: async (...args: unknown[]) => void calls.push(["pin", ...args]),
       setMuted: async (...args: unknown[]) => void calls.push(["mute", ...args]),
+      setMutedUntil: async (...args: unknown[]) => void calls.push(["mute-until", ...args]),
       setArchived: async (...args: unknown[]) => void calls.push(["archive", ...args]),
       setMarkedUnread: async (...args: unknown[]) => void calls.push(["unread", ...args]),
       deleteChat: async (...args: unknown[]) => void calls.push(["delete", ...args]),
@@ -308,7 +309,7 @@ describe("FL-1 the chat-sync wire kind", () => {
   });
 
   it("a change this client does not know, or a malformed one, reads as an unknown kind: acked and ignored", () => {
-    expect(decodeChatSyncChange({ type: "muted", until: null })).toBeNull();
+    expect(decodeChatSyncChange({ type: "labelled", label: "work" })).toBeNull();
     expect(decodeChatSyncChange({ type: "pinned", value: "yes" })).toBeNull();
     expect(decodeChatSyncChange({ type: "deleted", through: "yesterday-ish" })).toBeNull();
     expect(decodeChatSyncChange(null)).toBeNull();

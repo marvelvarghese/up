@@ -136,15 +136,16 @@ as them, and sign-in codes are not to be read.
 
 - **A race from MD-1, fixed here.** A photo deleted while it waited to
   upload could still be uploaded: the outbox read the message, the delete
-  landed, and the upload went out. Now "Delete for me" takes a waiting
-  upload out of the outbox and drops its kept bytes; the outbox looks again,
-  with nothing awaited in between, before the upload starts; and if a delete
-  lands while the bytes are on the wire, the uploaded object is deleted from
-  the server and nothing is sent. `src/up/media-send.test.ts` holds an upload
-  on the wire to show the last case. The album test's stand-in server now
-  gives each send its own instant: two landing in one millisecond were
-  ordered by their random ids, which is what failed now and then. The file
-  ran 30 times over with every core busy: no failure.
+  landed, and the upload went out. AC-2, merged meanwhile, starts the upload
+  inside the queue deletes run in, which closes that gap. This adds the rest:
+  "Delete for me" takes a waiting upload out of the outbox and drops its kept
+  bytes, and a delete that lands while the bytes are on the wire is treated
+  as AC-2's cancelled send (the uploaded object is deleted from the server,
+  nothing is sent). `src/up/media-send.test.ts` holds an upload on the wire
+  to show that case. The album test's stand-in server now gives each send
+  its own instant: two landing in one millisecond were ordered by their
+  random ids, which is what failed now and then. The file ran 30 times over
+  with every core busy: no failure.
 
 **Checks**
 
