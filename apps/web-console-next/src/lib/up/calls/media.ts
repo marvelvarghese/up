@@ -52,12 +52,19 @@ export interface CallMediaSession {
   setMicrophone(on: boolean): void;
   /** Newer ICE servers for the connection as it runs: a relay credential renewed before the old one runs out. */
   setIceServers(iceServers: CallIceServer[]): void;
+  /** Whether this side's camera is on and its picture is being sent. */
+  camera(): boolean;
+  /** Turn this side's camera on or off. Rejects when the camera cannot be used; the call goes on without it. */
+  setCamera(on: boolean): Promise<void>;
+  /** Use the other camera (front or back). Does nothing while the camera is off. */
+  switchCamera(): Promise<void>;
   /** Stop everything and release the microphone and camera. Safe to call twice. */
   close(): void;
 }
 
 export interface CallMediaOptions {
   callId: string;
+  /** "video": open the camera with the microphone. A camera that cannot be used leaves a voice call, not a failed one. */
   media: CallMedia;
   iceServers: CallIceServer[];
   /** Use the relay only, so the other side never learns this device's address (design §5.6). */
