@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { useForm, type DefaultValues, type FieldValues, type SubmitHandler, type Path } from "react-hook-form";
+import { useForm, type DefaultValues, type FieldValues, type Resolver, type SubmitHandler, type Path } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import type { z, ZodType } from "zod";
 import { Label } from "./label";
@@ -59,7 +59,9 @@ export function ZodForm<S extends ZodType<FieldValues>>({
     setValue,
     formState: { errors, isSubmitting },
   } = useForm<Values>({
-    resolver: zodResolver(schema),
+    // The resolver's own types follow the schema's input and output apart;
+    // this helper's forms have one shape for both (plain text fields).
+    resolver: zodResolver(schema as never) as unknown as Resolver<Values>,
     defaultValues,
   });
 
@@ -72,7 +74,7 @@ export function ZodForm<S extends ZodType<FieldValues>>({
   }, [deriveSlug, source, setValue]);
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} className={cn("space-y-4", className)} noValidate>
+    <form onSubmit={handleSubmit(onSubmit as SubmitHandler<FieldValues> as never)} className={cn("space-y-4", className)} noValidate>
       {fields.map((f) => {
         const err = (errors as Record<string, { message?: string } | undefined>)[f.name as string];
         const slugField = deriveSlug && (f.name as string) === (deriveSlug.to as string);

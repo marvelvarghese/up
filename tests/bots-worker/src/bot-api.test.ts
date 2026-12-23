@@ -288,6 +288,92 @@ describe("the Bot API (BT-4)", () => {
     });
   });
 
+  describe("BT-10: a bot chat's place in the person's list", () => {
+    const BEN = "usr_000000000000000000000000000000c3";
+    const listed = async (who = ASHA) => (await person("GET", "/v1/bots/chats", who)).json.data.chats as any[];
+    const patch = (botId: string, body: unknown, who = ASHA) => person("PATCH", `/v1/bots/chats/${botId}`, who, body);
+
+    it("counts the bot's messages as unread until the person reads the chat or writes to the bot", async () => {
+      const { bot, token, chatId } = await setup();
+      expect((await listed())[0]).toMatchObject({ unread: 0, pinnedAt: null, mutedUntil: null, archived: false, lastFrom: "user" });
+
+      await api(token, "sendMessage", { chat_id: chatId, text: "One" });
+      await api(token, "sendMessage", { chat_id: chatId, text: "Two" });
+      expect((await listed())[0]).toMatchObject({ unread: 2, lastText: "Two", lastFrom: "bot" });
+
+      const read = await patch(bot.id, { read: true });
+      expect(read.status).toBe(200);
+      expect(read.json.data.chat).toMatchObject({ unread: 0, lastText: "Two" });
+      expect((await listed())[0].unread).toBe(0);
+
+      await api(token, "sendMessage", { chat_id: chatId, text: "Three" });
+      expect((await listed())[0].unread).toBe(1);
+      await patch(bot.id, { read: true });
+      // Marked unread by the person: it counts one, and a count that is there already is kept.
+      expect((await patch(bot.id, { read: false })).json.data.chat.unread).toBe(1);
+      await patch(bot.id, { read: true });
+      expect((await patch(bot.id, { read: false })).json.data.chat.unread).toBe(1);
+      await api(token, "sendMessage", { chat_id: chatId, text: "Four" });
+      expect((await patch(bot.id, { read: false })).json.data.chat.unread).toBe(2);
+      // Writing to the bot means the person is in the chat.
+      await person("POST", `/v1/bots/chats/${bot.id}/messages`, ASHA, { text: "Thanks" });
+      expect((await listed())[0]).toMatchObject({ unread: 0, lastFrom: "user" });
+    });
+
+    it("pins, mutes and archives, each on its own, and undoes them", async () => {
+      const { bot } = await setup();
+      const pinned = await patch(bot.id, { pinned: true });
+      expect(pinned.json.data.chat.pinnedAt).toEqual(expect.any(String));
+      expect(pinned.json.data.chat).toMatchObject({ mutedUntil: null, archived: false });
+
+      expect((await patch(bot.id, { mutedUntil: "forever" })).json.data.chat).toMatchObject({ mutedUntil: "forever", pinnedAt: expect.any(String) });
+      const until = new Date(Date.now() + 8 * 3_600_000).toISOString();
+      expect((await patch(bot.id, { mutedUntil: until })).json.data.chat.mutedUntil).toBe(until);
+      expect((await patch(bot.id, { archived: true })).json.data.chat).toMatchObject({ archived: true, mutedUntil: until });
+      expect((await listed())[0]).toMatchObject({ archived: true, mutedUntil: until, pinnedAt: expect.any(String) });
+
+      expect((await patch(bot.id, { pinned: false, mutedUntil: null, archived: false })).json.data.chat).toMatchObject({
+        pinnedAt: null,
+        mutedUntil: null,
+        archived: false,
+      });
+      // Nothing given: nothing changes.
+      expect((await patch(bot.id, {})).json.data.chat).toMatchObject({ pinnedAt: null, mutedUntil: null, archived: false });
+    });
+
+    it("refuses what is malformed, a mute that ends in the past, and a chat the person does not have", async () => {
+      const { bot } = await setup();
+      expect((await patch(bot.id, { pinned: "yes" })).status).toBe(422);
+      expect((await patch(bot.id, { archived: 1 })).status).toBe(422);
+      expect((await patch(bot.id, { mutedUntil: "tomorrow" })).status).toBe(422);
+      expect((await patch(bot.id, { mutedUntil: new Date(Date.now() - 1000).toISOString() })).status).toBe(422);
+      // Ben never started this bot; and his request changes nothing of Asha's.
+      expect((await patch(bot.id, { pinned: true }, BEN)).status).toBe(404);
+      expect((await listed())[0].pinnedAt).toBeNull();
+      expect((await patch(`bot_${"0".repeat(32)}`, { pinned: true })).status).toBe(404);
+      expect((await patch("nonsense", { pinned: true })).status).toBe(404);
+    });
+
+    it("the bot is told nothing, and a muted or archived chat still gets its messages", async () => {
+      const { bot, token, chatId } = await setup();
+      await api(token, "getUpdates", { offset: 2 }); // confirm /start
+      await patch(bot.id, { pinned: true, mutedUntil: "forever", archived: true, read: true });
+      expect((await api(token, "getUpdates", { offset: 2 })).json.result).toEqual([]);
+      expect((await api(token, "sendMessage", { chat_id: chatId, text: "Still here" })).json.ok).toBe(true);
+      expect((await listed())[0]).toMatchObject({ unread: 1, archived: true, mutedUntil: "forever", lastText: "Still here" });
+    });
+
+    it("clearing the chat clears its place in the list; starting again starts clean", async () => {
+      const { bot } = await setup();
+      await patch(bot.id, { pinned: true, mutedUntil: "forever", archived: true });
+      await person("DELETE", `/v1/bots/chats/${bot.id}`, ASHA);
+      expect(await listed()).toEqual([]);
+      expect((await patch(bot.id, { pinned: true })).status).toBe(404);
+      await person("POST", `/v1/bots/chats/${bot.id}/start`, ASHA, { name: "Asha" });
+      expect((await listed())[0]).toMatchObject({ unread: 0, pinnedAt: null, mutedUntil: null, archived: false });
+    });
+  });
+
   it("accepts form-encoded calls with a JSON reply_markup, as the libraries send them", async () => {
     const { token, chatId } = await setup();
     const sent = await api(token, "sendMessage", { chat_id: String(chatId), text: "Hi", reply_markup: { inline_keyboard: [[{ text: "OK", callback_data: "ok" }]] } }, "form");

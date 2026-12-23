@@ -354,5 +354,14 @@ export const manifest: MigrationManifest = {
       description:
         "Muted conversations (up-flow FL-2) — which conversations a member has muted and until when, so the server leaves out the content-free push for a muted conversation",
     },
+    {
+      id: "410_bots_chat_state",
+      context: "bots",
+      path: "410_bots_chat_state/up.sql",
+      checksum:
+        "b60f9dcd17ce2b66aff9b06025513b98c8c33fde97a675a0d58a7e4565e8c4af",
+      description:
+        "A bot chat's place in the chat list (up-bots BT-10) — its unread count, and whether the person pinned, muted or archived it",
+    },
   ],
 };

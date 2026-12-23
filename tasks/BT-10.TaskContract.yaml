@@ -10,6 +10,9 @@ spec:
     - "apps/bots-worker/**"
     - "packages/contracts/**"
     - "packages/sdk/**"
+    - "packages/db/**"
+    - "apps/api-edge/**"
+    - "specs/epics/up-launch/retention.md"
     - "tests/**"
     - "specs/epics/up-bots/**"
     - "pnpm-lock.yaml"
@@ -17,4 +20,5 @@ spec:
   doneWhen:
     - "bot chats are ordered with encrypted chats by their last message, carry unread counts, and take pin, mute and archive"
     - "a bot chat is still marked as not end-to-end encrypted, in the list and in the chat"
+    - "the unread count, pin, mute and archive of a bot chat are kept on the server with the chat, are the person's alone (the bot is told nothing), and go when the chat is cleared"
   gates: []

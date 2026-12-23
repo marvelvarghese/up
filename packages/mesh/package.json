@@ -24,6 +24,6 @@
     "@saas/tsconfig": "workspace:*",
     "@types/node": "^22.9.0",
     "typescript": "^5.8.3",
-    "vitest": "^2.1.9"
+    "vitest": "^3.2.7"
   }
 }
