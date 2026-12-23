@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowDown, ArrowLeft, ChevronDown, Copy, LockKeyhole, Mic, Paperclip, Radio, Reply, RotateCw, SendHorizontal, ShieldAlert, Smile, Timer, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, Ban, ChevronDown, Copy, LockKeyhole, Mic, Paperclip, Radio, Reply, RotateCw, SendHorizontal, ShieldAlert, Smile, Timer, Trash2, X } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { tapFeedback } from "@/lib/up/native-shell";
@@ -737,13 +737,19 @@ function Bubble({
             className="mb-1.5 block w-full rounded-md border-l-2 border-up-accent bg-black/5 px-2 py-1 text-left text-xs outline-none hover:bg-black/10 focus-visible:ring-2 focus-visible:ring-ring dark:bg-white/10 dark:hover:bg-white/15"
           >
             <span className="block truncate font-semibold text-up-accent">{quoteSenderName ?? "Reply"}</span>
-            <span className="block truncate text-muted-foreground">{message.replyTo.excerpt}</span>
+            <span className="block truncate text-muted-foreground">{actions.quote ?? message.replyTo.excerpt}</span>
           </button>
         )}
         {undecryptable ? (
           <p className="italic text-muted-foreground" data-testid="bubble-text">
             <LockKeyhole className="mr-1 inline h-3.5 w-3.5 align-[-2px]" aria-hidden />
             Couldn&apos;t decrypt this message
+            <MetaSpacer time={time} mine={false} />
+          </p>
+        ) : actions.deleted ? (
+          <p className="italic text-muted-foreground">
+            <Ban className="mr-1 inline h-3.5 w-3.5 align-[-2px]" aria-hidden />
+            <span data-testid="bubble-deleted">{actions.deleted}</span>
             <MetaSpacer time={time} mine={false} />
           </p>
         ) : (
@@ -762,9 +768,9 @@ function Bubble({
               </p>
             )}
             {lightbox && <ImageLightbox url={lightbox} onClose={() => setLightbox(null)} />}
-            {actions.overlays}
           </>
         )}
+        {actions.overlays}
         <span className="absolute bottom-1 right-2 flex items-center gap-0.5 text-[11px] leading-none text-muted-foreground">
           {message.road === "mesh" && (
             <span title="Carried over the offline mesh" aria-label="Over the mesh" data-testid="road-mesh">
@@ -777,6 +783,7 @@ function Bubble({
           </time>
           {message.mine &&
             message.status &&
+            !actions.deleted &&
             (message.status === "failed" ? (
               <button type="button" onClick={() => onRetry(message.id)} aria-label="Not sent. Try again" data-testid="retry" className="text-destructive">
                 <Ticks status="failed" />
@@ -801,7 +808,7 @@ function Bubble({
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align={message.mine ? "end" : "start"} className="min-w-[180px]">
-            {!undecryptable && (
+            {!undecryptable && !actions.deleted && (
               <>
                 <div className="flex items-center justify-between gap-0.5 px-1.5 py-1" data-testid="reaction-picker">
                   {QUICK_REACTIONS.map((emoji) => (
@@ -838,6 +845,7 @@ function Bubble({
             <DropdownMenuItem data-testid="menu-delete" onSelect={() => void messenger?.deleteForMe(conversationId, message.id)}>
               <Trash2 className="h-4 w-4 opacity-70" /> Delete for me
             </DropdownMenuItem>
+            {actions.menuEnd}
           </DropdownMenuContent>
         </DropdownMenu>
       </div>

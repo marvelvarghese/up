@@ -459,6 +459,10 @@ export class Messenger {
       emit: (event) => this.emit(event),
       pump: () => this.pump(),
       lastOf: (message) => this.lastOf(message),
+      forgetAttachments: (ids) => {
+        for (const id of ids) this.attachmentsToDelete.add(id);
+        void this.deleteExpiredAttachments();
+      },
     };
   }
 
@@ -1269,7 +1273,7 @@ export class Messenger {
       const conversation = this.deps.store.conversation(conversationId);
       if (!conversation || conversation.left) return null;
       const target = await this.deps.store.message(targetId);
-      if (!target || target.conversationId !== conversationId) return null;
+      if (!target || target.conversationId !== conversationId || target.deletedBy) return null;
       const prev = target.reactions?.[this.deps.userId];
       const nextEmoji = trimmed === "" || prev === trimmed ? "" : trimmed;
       const nextReactions: Record<string, string> = { ...(target.reactions ?? {}) };
@@ -1431,6 +1435,7 @@ export class Messenger {
       senderUserId: message.senderUserId,
       ...(message.status ? { status: message.status } : {}),
       at: message.sentAt,
+      ...(message.deletedBy ? { deleted: true } : {}),
     };
   }
 
@@ -1546,6 +1551,8 @@ export class Messenger {
 
     for (let tries = 0; tries < MAX_PREPARED_TRIES; tries++) {
       if (this.stopped) return "later";
+      // Cancelled while it waited or was being prepared (its message was deleted): nothing to send.
+      if (!this.queued(entry.id)) return "done";
       const conversation = this.deps.store.conversation(entry.conversationId);
       if (!conversation) {
         await this.finish(merged, entry, "failed");
@@ -1576,7 +1583,7 @@ export class Messenger {
         // Kept before it is sent: if the answer is lost, the same request goes again.
         entry = { ...entry, attempt, tries: entry.tries + 1 };
         const toWrite = entry;
-        await this.serial(() => this.deps.store.commit({ outbox: [toWrite] }));
+        if (!(await this.keepQueued(toWrite))) return "done";
       }
 
       let response: SendMessageResponse;
@@ -1601,7 +1608,7 @@ export class Messenger {
         if (status === 0 && code === MESH_CARRIED && !entry.meshCarried) {
           // The mesh took it to the phones nearby: one tick and the road mark now; the server road later.
           const carried = { ...entry, meshCarried: true };
-          await this.serial(() => this.deps.store.commit({ outbox: [carried] }));
+          await this.keepQueued(carried);
           if (entry.payload.kind === "text") await this.markCarried(entry);
           return "carried";
         }
@@ -1621,8 +1628,24 @@ export class Messenger {
 
   private async clearAttempt(entry: OutboxRecord): Promise<OutboxRecord> {
     const next = { ...entry, attempt: null };
-    await this.serial(() => this.deps.store.commit({ outbox: [next] }));
+    await this.keepQueued(next);
     return next;
+  }
+
+  private queued(id: string): boolean {
+    return this.deps.store.outbox().some((entry) => entry.id === id);
+  }
+
+  /**
+   * Write an outbox entry back, unless it was removed meanwhile (its message
+   * was deleted before it was sent): a cancelled send must not come back.
+   */
+  private keepQueued(entry: OutboxRecord): Promise<boolean> {
+    return this.serial(async () => {
+      if (!this.queued(entry.id)) return false;
+      await this.deps.store.commit({ outbox: [entry] });
+      return true;
+    });
   }
 
   private async setDevices(conversationId: string, devices: DeviceListEntry[]): Promise<void> {
@@ -2075,6 +2098,7 @@ export class Messenger {
     }
 
     let shouldSyncGroup = false;
+    let forget: string[] = [];
     const emitted: StoredMessage[] = [...changes.messages!];
     if (payload.kind === "text") {
       if (!fromSelf) this.setTypingUser(current.id, envelope.senderUserId, false);
@@ -2170,7 +2194,7 @@ export class Messenger {
       }
     } else if (payload.kind === "reaction") {
       const target = await store.message(payload.targetId);
-      if (target && target.conversationId === current.id) {
+      if (target && target.conversationId === current.id && !target.deletedBy) {
         const nextReactions: Record<string, string> = { ...(target.reactions ?? {}) };
         if (payload.emoji) nextReactions[envelope.senderUserId] = payload.emoji;
         else delete nextReactions[envelope.senderUserId];
@@ -2268,6 +2292,8 @@ export class Messenger {
       changes.messages!.push(...outcome.messages);
       emitted.push(...outcome.messages);
       if (outcome.outbox?.length) changes.outbox = [...(changes.outbox ?? []), ...outcome.outbox];
+      if (outcome.deleteOutbox?.length) changes.deleteOutbox = outcome.deleteOutbox;
+      forget = outcome.forgetAttachments ?? [];
     }
     // Other kinds (a newer client's, or bare sender-key): acked and ignored.
 
@@ -2278,6 +2304,7 @@ export class Messenger {
     this.emit({ type: "conversations" });
     if (changes.statuses) this.emit({ type: "status" });
     if (changes.outbox) this.pump();
+    if (forget.length) this.actions.forgetAttachments(forget);
     if (shouldSyncGroup) void this.syncConversations().catch(() => undefined);
   }
 

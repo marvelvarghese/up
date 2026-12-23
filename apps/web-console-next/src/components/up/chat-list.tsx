@@ -37,6 +37,7 @@ import type { ConversationRecord, StoredMessage } from "@/lib/up/message-store";
 import { CHAT_FILTERS, personIsNamed, personName, roleLabel, visiblePeople, type ChatFilter, type Person } from "@/lib/up/people";
 import { listTime, unreadLabel, visibleConversations } from "@/lib/up/thread-layout";
 import { chatPath, settingsPath } from "@/lib/up/routes";
+import { actionPreview } from "./actions/message-actions";
 import { GroupAvatar, PersonAvatar } from "./avatar";
 import { InviteDialog } from "./invite-dialog";
 import { useConversations, useMessenger } from "./messenger-provider";
@@ -464,7 +465,8 @@ export function ConversationRow({
   const muted = Boolean(conversation.mutedUntil);
   const archived = Boolean(conversation.archived);
   const title = isGroup ? (conversation.groupName || "Group") : person ? personName(person) : "Chat";
-  const preview = last ? (senderName ? `${senderName}: ${last.preview}` : last.preview) : "";
+  const lastText = last ? (actionPreview(last) ?? last.preview) : "";
+  const preview = last ? (senderName ? `${senderName}: ${lastText}` : lastText) : "";
   return (
     <div className="group relative flex items-center">
       <Link

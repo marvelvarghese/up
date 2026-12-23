@@ -4,42 +4,95 @@
  * What a bubble can do to its message beyond reply, copy and delete for me
  * (up-actions): the extra menu items, the dialogs they open, and the marks
  * they leave beside the time. conversation.tsx's bubble calls
- * `useMessageActions` and places the three parts; each action's own screen
- * lives in this folder.
+ * `useMessageActions` and places the parts; each action's own screen lives
+ * in this folder.
  */
 import * as React from "react";
-import { Pencil } from "lucide-react";
+import { Pencil, Trash } from "lucide-react";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { canDeleteForEveryone, deleteForEveryone, deletedLabel } from "@/lib/up/actions/delete";
 import { canEdit } from "@/lib/up/actions/edit";
-import type { StoredMessage } from "@/lib/up/message-store";
+import type { LastMessage, StoredMessage } from "@/lib/up/message-store";
+import { useConversations, useMessenger } from "../messenger-provider";
 import { EditMessageDialog } from "./edit-message";
 
 export interface MessageActions {
-  /** Items for the bubble's menu. */
+  /** Items for the bubble's menu, after Copy. */
   menu: React.ReactNode;
+  /** Items for the end of the bubble's menu, after "Delete for me". */
+  menuEnd: React.ReactNode;
   /** Dialogs, outside the menu. */
   overlays: React.ReactNode;
   /** Marks shown before the time ("edited"). */
   meta: React.ReactNode;
   /** The same marks as text, for the invisible spacer that keeps room for them. */
   metaText: string;
+  /** Deleted for everyone: the line the bubble shows in place of the message. Null otherwise. */
+  deleted: string | null;
+  /** The quote of a reply whose original was deleted for everyone. Null: show the stored excerpt. */
+  quote: string | null;
 }
 
 export function useMessageActions(message: StoredMessage, conversationId: string): MessageActions {
+  const { messenger } = useMessenger();
+  const conversation = useConversations()?.find((candidate) => candidate.id === conversationId) ?? null;
+  const selfId = messenger?.selfId ?? "";
   const [editing, setEditing] = React.useState(false);
-  const edited = message.kind === "text" && Boolean(message.editedAt);
+  const [deleting, setDeleting] = React.useState(false);
+  const deleted = message.kind === "text" && message.deletedBy ? deletedLabel(message, selfId) : null;
+  const edited = message.kind === "text" && !deleted && Boolean(message.editedAt);
+  const now = Date.now();
   return {
     menu: (
       <>
-        {canEdit(message, Date.now()) && (
+        {canEdit(message, now) && (
           <DropdownMenuItem data-testid="menu-edit" onSelect={() => setEditing(true)}>
             <Pencil className="h-4 w-4 opacity-70" /> Edit
           </DropdownMenuItem>
         )}
       </>
     ),
-    overlays: editing ? <EditMessageDialog message={message} conversationId={conversationId} onClose={() => setEditing(false)} /> : null,
+    menuEnd: (
+      <>
+        {canDeleteForEveryone(message, conversation, selfId, now) && (
+          <DropdownMenuItem data-testid="menu-delete-everyone" onSelect={() => setDeleting(true)}>
+            <Trash className="h-4 w-4 opacity-70" /> Delete for everyone
+          </DropdownMenuItem>
+        )}
+      </>
+    ),
+    overlays: (
+      <>
+        {editing && <EditMessageDialog message={message} conversationId={conversationId} onClose={() => setEditing(false)} />}
+        {deleting && (
+          <ConfirmDialog
+            open
+            onOpenChange={(open) => !open && setDeleting(false)}
+            title="Delete for everyone?"
+            description={
+              message.mine
+                ? "The message is removed from every device in this chat. People may have seen it already."
+                : "As an admin you can remove this message from every device in the group."
+            }
+            confirmLabel="Delete for everyone"
+            onConfirm={async () => {
+              if (messenger) await deleteForEveryone(messenger.actions, conversationId, message.id).catch(() => undefined);
+              setDeleting(false);
+            }}
+          />
+        )}
+      </>
+    ),
     meta: edited ? <span className="mr-0.5" data-testid="bubble-edited">edited</span> : null,
     metaText: edited ? "edited " : "",
+    deleted,
+    quote: message.quoteDeleted ? "Deleted message" : null,
   };
+}
+
+/** The chat list's preview of a conversation's last message, where an action changes how it reads. */
+export function actionPreview(last: LastMessage): string | null {
+  // The list knows who sent the message, not who deleted it: the neutral wording.
+  return last.deleted ? "This message was deleted" : null;
 }

@@ -22,6 +22,8 @@ export interface ActionHost {
   pump(): void;
   /** The chat list's record of a message. */
   lastOf(message: StoredMessage): ConversationRecord["last"];
+  /** Delete attachments this member uploaded from the server; what fails is tried again on the sweep. */
+  forgetAttachments(ids: string[]): void;
 }
 
 /** An action payload as it arrived: who sent it, when the server took it, and the conversation as it stands in this receive. */
@@ -38,6 +40,10 @@ export interface ActionOutcome {
   /** Messages to write and to tell the thread about. */
   messages: StoredMessage[];
   outbox?: OutboxRecord[];
+  /** Outbox entries to drop (a send that is cancelled). */
+  deleteOutbox?: string[];
+  /** Attachments this member uploaded, to delete from the server once the change is stored. */
+  forgetAttachments?: string[];
 }
 
 export const unchanged = (received: ReceivedAction): ActionOutcome => ({ conversation: received.conversation, messages: [] });

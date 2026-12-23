@@ -28,7 +28,7 @@ const MAX_REPLY_EXCERPT_LENGTH = 160;
 
 /** Whether this device's member may edit the message now (the menu shows "Edit" then). */
 export function canEdit(message: StoredMessage, now: number): boolean {
-  if (!message.mine || message.kind !== "text" || message.attachment) return false;
+  if (!message.mine || message.kind !== "text" || message.attachment || message.deletedBy) return false;
   if (message.status === "blocked") return false;
   return now - Date.parse(message.sentAt) <= EDIT_WINDOW_MS;
 }
@@ -105,7 +105,7 @@ export async function receiveEdit(host: ActionHost, payload: EditPayload, receiv
   const { envelope, conversation } = received;
   const target = await host.store.message(payload.targetId);
   if (!target || target.conversationId !== conversation.id) return unchanged(received);
-  if (target.kind !== "text" || target.attachment) return unchanged(received);
+  if (target.kind !== "text" || target.attachment || target.deletedBy) return unchanged(received);
   // Only the member who sent a message can correct it (their other devices included).
   if (target.senderUserId !== envelope.senderUserId) return unchanged(received);
   if (target.editedAt && Date.parse(payload.sentAt) <= Date.parse(target.editedAt)) return unchanged(received);
