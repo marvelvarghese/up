@@ -15,6 +15,8 @@ import { MAX_REPLY_EXCERPT_LENGTH, type ReplyQuote } from "@/lib/up/wire";
 import { GroupAvatar, PersonAvatar } from "./avatar";
 import { useMessageActions } from "./actions/message-actions";
 import { SelectableRow, SelectionProvider } from "./actions/selection";
+import { GroupDescriptionBanner } from "./groups/group-description";
+import { GroupNoticeText } from "./groups/group-notice";
 import { AttachmentView, ImageLightbox, useAttachmentCache, useVoiceRecorder } from "./attachments";
 import { attachmentLabel, cleanMime, formatDuration } from "@/lib/up/attachments";
 import { albumCaptions, collapseAlbums, type AlbumThreadItem } from "@/lib/up/media/albums";
@@ -202,6 +204,7 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
           typingText={typingText}
         />
       ) : null}
+      {isGroup && conversation && <GroupDescriptionBanner conversation={conversation} />}
       {waiting && person && (
         <div className="flex shrink-0 items-center gap-2 border-b bg-destructive/10 px-4 py-2 text-xs" role="alert" data-testid="verified-changed-banner">
           <ShieldAlert className="h-4 w-4 shrink-0 text-destructive" aria-hidden />
@@ -612,7 +615,9 @@ function ThreadRow({
   if (message.kind === "group_event") {
     return (
       <li data-testid="group-notice">
-        <ThreadNotice>{message.body ?? "Group updated"}</ThreadNotice>
+        <ThreadNotice>
+          <GroupNoticeText message={message} nameOf={(userId) => personName(personFor(userId))} />
+        </ThreadNotice>
       </li>
     );
   }

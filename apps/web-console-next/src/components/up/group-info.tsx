@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Camera, Check, LockKeyhole, LogOut, Pencil, Search, Timer, Trash2, UserMinus, UserPlus, X } from "lucide-react";
+import { Camera, Check, LockKeyhole, LogOut, Pencil, Search, Timer, Trash2, UserPlus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/cn";
@@ -15,6 +15,8 @@ import { chatPath, workspacePath } from "@/lib/up/routes";
 import { MAX_GROUP_NAME_LENGTH, MAX_GROUP_PHOTO_BYTES } from "@/lib/up/wire";
 import { GroupAvatar, PersonAvatar } from "./avatar";
 import { ChatActionsSection } from "./flow/chat-row-actions";
+import { GroupDescriptionSection } from "./groups/group-description";
+import { useGroupMemberActions } from "./groups/member-actions";
 import { useMessenger } from "./messenger-provider";
 import { PhotoCropDialog, usePicturePicker } from "./photo-crop";
 import { usePeople, useWorkspace } from "./workspace-context";
@@ -22,9 +24,10 @@ import { usePeople, useWorkspace } from "./workspace-context";
 const GROUP_PHOTO_SIZES = [320, 256, 192, 128, 96] as const;
 
 /**
- * Group info third pane (design §3.4, UP4): encrypted group name and photo
- * (editable by admins), member list with admin badges, add/remove for admins,
- * and leave group for any member.
+ * Group info third pane (design §3.4, UP4): encrypted group name, photo and
+ * description (editable by admins), member list with admin badges, and for
+ * admins adding, removing and making or unmaking admins (up-groups GR-1);
+ * leave group for any member. Removing and leaving ask first.
  */
 export function GroupInfo({ conversation }: { conversation: ConversationRecord }) {
   const { org, user } = useWorkspace();
@@ -92,32 +95,13 @@ export function GroupInfo({ conversation }: { conversation: ConversationRecord }
     }
   };
 
-  const removeMember = async (userId: string) => {
-    if (!messenger) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await messenger.removeGroupMember(conversation.id, userId);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not remove that member.");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const leave = async () => {
-    if (!messenger) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await messenger.leaveGroup(conversation.id);
-      router.push(workspacePath(org.slug));
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not leave the group.");
-    } finally {
-      setBusy(false);
-    }
-  };
+  const memberActions = useGroupMemberActions({
+    conversation,
+    selfId: user.id,
+    personFor,
+    onError: setError,
+    onLeft: () => router.push(workspacePath(org.slug)),
+  });
 
   const groupName = conversation.groupName || "Group";
 
@@ -208,6 +192,8 @@ export function GroupInfo({ conversation }: { conversation: ConversationRecord }
         </p>
       </div>
 
+      <GroupDescriptionSection conversation={conversation} canEdit={canManage} />
+
       {error && (
         <p className="mx-4 mb-3 rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive" role="alert" data-testid="group-info-error">
           {error}
@@ -219,7 +205,7 @@ export function GroupInfo({ conversation }: { conversation: ConversationRecord }
           <LockKeyhole className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
           <div className="text-xs text-muted-foreground">
             <p className="font-medium text-foreground">End-to-end encrypted</p>
-            <p className="mt-0.5">Messages, group name and photo are encrypted with sender keys. Only group members can read them.</p>
+            <p className="mt-0.5">Messages, group name, photo and description are encrypted with sender keys. Only group members can read them.</p>
           </div>
         </div>
         {!conversation.left && (
@@ -305,19 +291,7 @@ export function GroupInfo({ conversation }: { conversation: ConversationRecord }
                     Admin
                   </span>
                 )}
-                {canManage && !isSelf && (
-                  <button
-                    type="button"
-                    aria-label={`Remove ${personName(person)}`}
-                    data-testid="remove-member"
-                    data-user-id={memberId}
-                    disabled={busy}
-                    onClick={() => void removeMember(memberId)}
-                    className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-destructive/10 hover:text-destructive disabled:opacity-50"
-                  >
-                    <UserMinus className="h-4 w-4" />
-                  </button>
-                )}
+                {(!isSelf || memberIsAdmin) && memberActions.menuFor(memberId)}
               </li>
             );
           })}
@@ -332,13 +306,14 @@ export function GroupInfo({ conversation }: { conversation: ConversationRecord }
             variant="outline"
             className="w-full justify-center gap-2 border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive"
             data-testid="leave-group"
-            loading={busy}
-            onClick={() => void leave()}
+            onClick={memberActions.askLeave}
           >
             <LogOut className="h-4 w-4" /> Leave group
           </Button>
         </div>
       )}
+
+      {memberActions.dialogs}
 
       <AddMembersDialog
         open={addOpen}

@@ -42,6 +42,7 @@ describe("contracts: messaging", () => {
       SENDER_DEVICE_INVALID: "sender_device_invalid",
       DIRECT_CONVERSATION_IMMUTABLE: "direct_conversation_immutable",
       CONVERSATION_FULL: "conversation_full",
+      LAST_ADMIN: "last_admin",
       DELIVERY_INCOMPLETE: "delivery_incomplete",
     });
   });

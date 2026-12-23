@@ -88,6 +88,8 @@ export const MESSAGING_ERROR_CODES = {
   DIRECT_CONVERSATION_IMMUTABLE: "direct_conversation_immutable",
   /** 409: the change would take the conversation past `maxConversationMembers`. */
   CONVERSATION_FULL: "conversation_full",
+  /** 409: the role change would leave the group without an admin (up-groups GR-1). */
+  LAST_ADMIN: "last_admin",
   /** 502: some recipient mailboxes did not take their envelope; see `details`. */
   DELIVERY_INCOMPLETE: "delivery_incomplete",
 } as const;
@@ -334,6 +336,20 @@ export interface ListConversationsResponse {
 export interface UpdateConversationMembersRequest {
   add?: string[];
   remove?: string[];
+}
+
+/**
+ * PUT /v1/organizations/{org}/conversations/{cnv}/roles (up-groups GR-1)
+ *
+ * An admin of a group makes members admins (`promote`) and admins plain
+ * members again (`demote`, which may name the caller: stepping down). Every
+ * id must name a current member of the group. A change that would leave the
+ * group without an admin is refused with `409 last_admin`, so the last admin
+ * names another in the same call. Answers the conversation, as it is now.
+ */
+export interface UpdateConversationRolesRequest {
+  promote?: string[];
+  demote?: string[];
 }
 
 // ---------------------------------------------------------------------------
