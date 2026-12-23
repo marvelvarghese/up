@@ -2,7 +2,7 @@ import { deflateSync } from "node:zlib";
 import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
 import { ASHA, BEN, FakeUpNetwork } from "./fake-up-routes";
 import type { FakePerson } from "./fake-up-server";
-import { isCancelledByNavigation, isScreenshotNoise } from "./engine-noise";
+import { isCancelledModuleLoad, isCancelledByNavigation, isScreenshotNoise } from "./engine-noise";
 
 // up-media MD-2: a copied picture pasted into the composer, and files
 // dragged onto the chat, open the preview of MD-1. The clipboard and the
@@ -81,7 +81,7 @@ function watch(page: Page): string[] {
     if (!isCancelledByNavigation(error.message)) problems.push(`pageerror: ${error.message}`);
   });
   page.on("console", (message) => {
-    if (message.type() !== "error" || isScreenshotNoise(page, message.text())) return;
+    if (message.type() !== "error" || isScreenshotNoise(page, message.text()) || isCancelledModuleLoad(message.text())) return;
     if (/\/v1\/invitations\/mine$/.test(message.location().url)) return;
     if (/\/conversations\/cnv_[0-9a-f]{32}\/messages$/.test(message.location().url) && message.text().includes("409")) return;
     problems.push(`console: ${message.text()}`);

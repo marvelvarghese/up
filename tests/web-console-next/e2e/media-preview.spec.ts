@@ -3,7 +3,7 @@ import { deflateSync } from "node:zlib";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { ASHA, BEN, FakeUpNetwork } from "./fake-up-routes";
 import type { FakePerson } from "./fake-up-server";
-import { isCancelledByNavigation, isScreenshotNoise } from "./engine-noise";
+import { isCancelledModuleLoad, isCancelledByNavigation, isScreenshotNoise } from "./engine-noise";
 
 // up-media MD-1: what is picked opens in a preview (several at once, a
 // caption each, remove, rotate, crop) before anything is sent; photos go
@@ -96,7 +96,7 @@ function watch(page: Page, allow: (url: string, text: string) => boolean = () =>
     if (!isCancelledByNavigation(error.message)) problems.push(`pageerror: ${error.message}`);
   });
   page.on("console", (message) => {
-    if (message.type() !== "error" || isScreenshotNoise(page, message.text())) return;
+    if (message.type() !== "error" || isScreenshotNoise(page, message.text()) || isCancelledModuleLoad(message.text())) return;
     if (/\/v1\/invitations\/mine$/.test(message.location().url)) return;
     // A first send learns the device list from a 409, as in chat.spec.ts.
     if (/\/conversations\/cnv_[0-9a-f]{32}\/messages$/.test(message.location().url) && message.text().includes("409")) return;

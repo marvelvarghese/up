@@ -53,3 +53,35 @@ test("MS-14: both native halves of the mesh plugin report permissions and open t
   const javaPermissions = java.slice(java.indexOf("public void permissions("), java.indexOf("public void openSettings("));
   assert.doesNotMatch(javaPermissions, /requestPermission/);
 });
+
+test("HD-10: the camera can be asked for, with a reason, and is not needed to install", () => {
+  const manifest = read("android/app/src/main/AndroidManifest.xml");
+  for (const permission of ["CAMERA"]) {
+    assert.match(manifest, new RegExp(`<uses-permission android:name="android\\.permission\\.${permission}" />`));
+  }
+  for (const feature of ["camera", "camera.any"]) {
+    assert.match(manifest, new RegExp(`<uses-feature android:name="android\\.hardware\\.${feature.replace(".", "\\.")}" android:required="false" />`));
+  }
+  const plist = read("ios/App/App/Info.plist");
+  for (const key of ["NSCameraUsageDescription", "NSPhotoLibraryUsageDescription", "NSPhotoLibraryAddUsageDescription"]) {
+    const reason = plist.match(new RegExp(`<key>${key}</key>\\s*<string>([^<]+)</string>`))?.[1] ?? "";
+    assert.ok(reason.startsWith("Up ") && reason.length > 30, `${key} says why`);
+  }
+});
+
+test("HD-10: nothing of the app goes into a phone backup or a phone-to-phone transfer", () => {
+  const manifest = read("android/app/src/main/AndroidManifest.xml");
+  assert.match(manifest, /android:allowBackup="false"/);
+  assert.match(manifest, /android:fullBackupContent="@xml\/backup_rules"/);
+  assert.match(manifest, /android:dataExtractionRules="@xml\/data_extraction_rules"/);
+  const domains = ["root", "file", "database", "sharedpref", "external"];
+  const legacy = read("android/app/src/main/res/xml/backup_rules.xml");
+  assert.doesNotMatch(legacy, /<include/);
+  for (const domain of domains) assert.match(legacy, new RegExp(`<exclude domain="${domain}" path="\\." />`));
+  const rules = read("android/app/src/main/res/xml/data_extraction_rules.xml");
+  assert.doesNotMatch(rules, /<include/);
+  for (const section of ["cloud-backup", "device-transfer"]) {
+    const body = rules.slice(rules.indexOf(`<${section}>`), rules.indexOf(`</${section}>`));
+    for (const domain of domains) assert.match(body, new RegExp(`<exclude domain="${domain}" path="\\." />`));
+  }
+});
