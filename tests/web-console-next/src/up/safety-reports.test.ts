@@ -92,6 +92,20 @@ describe("what counts as something a person wrote", () => {
   });
 });
 
+describe("a place, a contact card and a voice note (AC-8, MD-4)", () => {
+  it("each is offered as the plain line its sender put in the body, and the report carries that line and nothing else", () => {
+    const place = msg(BEN, "📍 The quay (51.50000, -0.12000)", { location: { latitude: 51.5, longitude: -0.12, label: "The quay" } } as Partial<StoredMessage>);
+    const card = msg(BEN, "👤 Chiara Bianchi", { contact: { userId: CHIARA, name: "Chiara Bianchi" } } as Partial<StoredMessage>);
+    const voice = msg(BEN, "🎤 Voice message (0:12)", { attachment: { kind: "voice", durationMs: 12_000 } } as unknown as Partial<StoredMessage>);
+    const offered = offeredMessages([place, card, voice], BEN, null);
+    expect(offered.map((m) => m.id)).toEqual([place.id, card.id, voice.id]);
+    const sent = offered.map(asReportedMessage);
+    expect(sent.map((m) => m.text)).toEqual(["📍 The quay (51.50000, -0.12000)", "👤 Chiara Bianchi", "🎤 Voice message (0:12)"]);
+    // Only who, when and that line: no coordinates field, no member id, no recording or key.
+    for (const m of sent) expect(Object.keys(m).sort()).toEqual(["senderUserId", "sentAt", "text"]);
+  });
+});
+
 describe("what a report sends", () => {
   it("nothing from the chats unless ticked: a reason alone is a whole report", () => {
     const offered = [msg(BEN, "one"), msg(BEN, "two")];

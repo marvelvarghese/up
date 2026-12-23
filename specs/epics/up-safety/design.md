@@ -144,6 +144,12 @@ send from their own device.
 - **What can be reported and attached** is what a person wrote: a text, a
   caption (or a photo's, file's or voice note's label when it has none), and
   a poll, which is attached as its question and options in plain text. A
+  shared place (AC-8) is attached as the line it was sent with: the pin, its
+  label if it has one, and the coordinates to five places, which is what the
+  reporter was sent and what the card shows; the reporter ticks it knowing
+  that. A contact card is attached as the line with the name on it, without
+  the member's id. A voice note (MD-4) is attached as its label and length
+  only: never the recording, its shape or its key. A
   notice is nobody's message and has no Report in its menu and is never
   offered as an attachment: a call, a change to a group or its settings,
   disappearing messages, a security code or device notice, and a message
