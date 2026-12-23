@@ -300,29 +300,90 @@ and refuses to act if it names a different bot from the reported id.
 ## 3. App lock (SF-3)
 
 App lock protects the open app from someone holding the unlocked device
-(README decision 3). The stored data is already sealed; this adds no key.
+(README decision 3). The stored data is already sealed; the lock adds no key,
+and the settings page says so in one sentence.
 
-- **Native apps**: a small Capacitor plugin `UpLock` with one call,
-  `authenticate(reason)`. iOS: `LAContext` with
-  `.deviceOwnerAuthentication` (Face ID or Touch ID, falling back to the
-  device passcode). Android: `BiometricPrompt` allowing
-  `BIOMETRIC_STRONG | DEVICE_CREDENTIAL`. If the device has no screen lock,
-  the switch cannot be turned on and says why.
-- **Web**: a passcode of six digits or more, chosen when the lock is turned
-  on. Kept as a PBKDF2-SHA-256 verifier with its own salt in the device's
-  local storage; five wrong tries make the next try wait, doubling up to five
-  minutes. Forgetting it means signing this browser out (which the lock
-  screen offers) and linking it again.
-- **When it locks**: at once, or after 1, 5 or 30 minutes away (the page
-  hidden, or the app in the background). The time away is measured against a
-  timestamp written when the app leaves, so a killed and reopened app is
-  locked too.
-- **The lock screen** covers everything inside the device gate: no chat
-  list, no names. It is drawn before the store's contents are rendered. It
-  offers Unlock and the panic wipe (which needs no unlock, as now).
-  Notifications are already content-free and stay so.
-- **Kept**: on, the delay, and on the web the verifier: per device, in local
-  storage (the native apps' web view storage). Nothing goes to the server.
+### Proving it is the owner
+
+- **Native apps**: a Capacitor plugin `UpLock` with two calls. `available()`
+  says whether the phone has a screen lock and what it will offer first (never
+  shows a prompt). `authenticate({ reason })` shows the system's own prompt
+  and answers yes or no; Up never sees a face, a fingerprint or the passcode.
+  - iOS (`UpLockPlugin.swift`): `LAContext`, policy
+    `.deviceOwnerAuthentication`: Face ID or Touch ID, with the device
+    passcode as the fallback. `NSFaceIDUsageDescription` is in Info.plist.
+  - Android (`lock/UpLockPlugin.java`): on Android 11 and later the system's
+    `BiometricPrompt` allowing `BIOMETRIC_WEAK | DEVICE_CREDENTIAL`; on
+    Android 8 to 10 the system's "confirm your screen lock" screen. Framework
+    classes only, no new dependency; `USE_BIOMETRIC` is in the manifest.
+  - A phone with no screen lock cannot turn app lock on; the switch is
+    disabled and says why. A cancel, a failure and a prompt that could not be
+    shown are all "no".
+- **Web**: a passcode of 6 to 32 digits, chosen twice when the lock is turned
+  on; a single repeated digit and digits in a row are refused. Kept as a
+  PBKDF2-SHA-256 verifier (310,000 iterations, its own 16-byte salt) in this
+  browser's local storage; the passcode itself is never stored. Four wrong
+  tries are free; from the fifth the next try waits 30 seconds, doubling up
+  to five minutes, and the wait outlasts a reload. There is no recovery:
+  forgetting it means wiping this browser from the lock screen and linking it
+  again, and the page says so before the passcode is chosen.
+
+### When it locks
+
+"At once, when I leave Up", or after 1, 5 or 30 minutes away. Each time the
+page is hidden (and on `pagehide`) the time is noted; when it is shown again
+it locks if it has been away that long. "At once" locks as it leaves.
+
+A start is locked if the lock was held when Up was closed, if it has been
+away long enough, or if there is no note of when it was left (a first open
+after turning it on elsewhere, cleared storage, a crash): not knowing is not
+"just now". A clock that went backwards reads as away long enough. **A
+locked screen is remembered**, so reloading or restarting a locked Up never
+gets past it, whatever the delay.
+
+### The lock screen
+
+While locked, Up keeps running underneath: messages are still received and a
+call in progress is not cut off. Nothing of it can be seen or reached:
+`<body>` carries `data-up-locked`, and one rule in `globals.css` makes every
+child of it but the lock screen `visibility: hidden`, which covers the app's
+own tree and every pop-up, sheet and toast drawn beside it, and takes them
+out of focus order and the accessibility tree. On a cold start the mark is
+set before the first paint.
+
+The screen shows Up's mark, "Up is locked", Unlock (the system's prompt comes
+up by itself once in the native apps; the passcode field on the web), what
+went wrong, and **Wipe this device…**, which asks once, says it needs no
+unlock and cannot be undone, and then runs the panic wipe (MS-11) and leaves
+for the sign-in screen. After a wipe nothing of the lock is left on the
+device.
+
+Notifications are content-free already (up-messenger, `push.test.ts`) and
+this task changes nothing about them: a locked Up still shows "New message"
+and no more.
+
+### Settings → Privacy → App lock
+
+A switch, "Lock" (the four delays), "Lock now", and on the web "Change
+passcode". Turning it on, turning it off and changing the passcode each need
+the owner again: the system's prompt in the native apps, the current passcode
+on the web. Turning it off removes everything the lock kept.
+
+### What is kept, and where
+
+Per member, in the device's local storage (the native apps' web view
+storage), never sent anywhere: whether it is on, the delay, on the web the
+verifier, when Up was last left, whether it is locked now, and the count of
+wrong tries. Nothing goes to the server and no route or table is added.
+
+### Limits
+
+- The lock is the page's own. Someone who can run code in the page's origin,
+  or read the browser's storage directly, is not stopped by it; the sealed
+  stores are what protect the data.
+- In the native apps the app-switcher picture is not covered until SF-4.
+- A second tab of the same browser locks on its own schedule (each tab notes
+  its own hiding); unlocking one does not unlock another.
 
 ## 4. Screen security (SF-4)
 

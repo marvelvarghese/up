@@ -85,3 +85,31 @@ test("HD-10: nothing of the app goes into a phone backup or a phone-to-phone tra
     for (const domain of domains) assert.match(body, new RegExp(`<exclude domain="${domain}" path="\\." />`));
   }
 });
+
+test("SF-3: both native halves of the lock plugin exist, are registered, and ask the system (never Up) who is holding the phone", () => {
+  const swift = read("ios/App/App/UpLockPlugin.swift");
+  const java = read("android/app/src/main/java/com/sourceplane/up/lock/UpLockPlugin.java");
+  for (const method of ["available", "authenticate"]) {
+    assert.match(swift, new RegExp(`CAPPluginMethod\\(name: "${method}"`));
+    assert.match(swift, new RegExp(`@objc func ${method}\\(`));
+    assert.match(java, new RegExp(`@PluginMethod\\s+public void ${method}\\(`));
+  }
+  assert.match(swift, /jsName = "UpLock"/);
+  assert.match(java, /@CapacitorPlugin\(name = "UpLock"\)/);
+  // Biometrics with the device's own passcode as the fallback, on both.
+  assert.match(swift, /\.deviceOwnerAuthentication/);
+  assert.doesNotMatch(swift, /deviceOwnerAuthenticationWithBiometrics/);
+  assert.match(java, /DEVICE_CREDENTIAL/);
+  // Registered with the bridge, and in the Xcode project's sources.
+  assert.match(read("ios/App/App/UpMeshPlugin.swift"), /registerPluginInstance\(UpLockPlugin\(\)\)/);
+  assert.match(read("android/app/src/main/java/com/sourceplane/up/MainActivity.java"), /registerPlugin\(UpLockPlugin\.class\)/);
+  const project = read("ios/App/App.xcodeproj/project.pbxproj");
+  assert.match(project, /UpLockPlugin\.swift \*\/ = \{isa = PBXFileReference;/);
+  assert.match(project, /UpLockPlugin\.swift in Sources \*\/,/);
+  // iOS will not show Face ID without saying why; Android's permission is granted at install.
+  assert.match(read("ios/App/App/Info.plist"), /<key>NSFaceIDUsageDescription<\/key>\s*<string>[^<]{20,}<\/string>/);
+  assert.match(read("android/app/src/main/AndroidManifest.xml"), /<uses-permission android:name="android\.permission\.USE_BIOMETRIC" \/>/);
+  // Asking whether a lock exists must never raise a prompt.
+  const javaAvailable = java.slice(java.indexOf("public void available("), java.indexOf("public void authenticate("));
+  assert.doesNotMatch(javaAvailable, /BiometricPrompt|createConfirmDeviceCredentialIntent/);
+});

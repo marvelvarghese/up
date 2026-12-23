@@ -31,6 +31,7 @@ import { StatusDetail, StatusListPane } from "./status-pane";
 import { StatusProvider } from "./status-provider";
 import { SettingsDetail, SettingsMenuPane } from "./settings";
 import { UpMark } from "./up-mark";
+import { AppLockGate } from "./safety/app-lock";
 import { BlockListSync } from "./safety/blocking";
 import { ReportHost } from "./safety/reporting";
 import { WorkspaceProvider } from "./workspace-context";
@@ -114,6 +115,7 @@ export function WorkspaceShell({ orgSlug }: { orgSlug: string }) {
   // A phone-only account's email is a placeholder (up-phone): never shown.
   const user = isPhonePlaceholderEmail(profile.data.email) ? { ...profile.data, email: "" } : profile.data;
   return (
+    <AppLockGate key={profile.data.id} userId={profile.data.id}>
     <AddNumberGate phones={profile.data.phones} userId={profile.data.id} onAdded={() => profile.reload()}>
     <WorkspaceProvider value={{ org, user }}>
       <PhotoProvider key={org.id} orgId={org.id}>
@@ -139,6 +141,7 @@ export function WorkspaceShell({ orgSlug }: { orgSlug: string }) {
       </PhotoProvider>
     </WorkspaceProvider>
     </AddNumberGate>
+    </AppLockGate>
   );
 }
 

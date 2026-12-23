@@ -6,8 +6,8 @@ the code departed from the README and `design.md`.
 | Task | State | PR |
 |---|---|---|
 | SF-1: Block a person | Merged | #93 |
-| SF-2: Report a person, a message or a bot, and review reports | Built, in review | (this pull request) |
-| SF-3: App lock | Not started | |
+| SF-2: Report a person, a message or a bot, and review reports | Merged | #104 |
+| SF-3: App lock | Built, in review | (this pull request) |
 | SF-4: Screen security | Not started | |
 | SF-5: Know when a device changes | Not started | |
 
@@ -191,3 +191,76 @@ table now, and SF-1's behaviour is left as it is (reading a missing table as
 will read or write lands and deploys in its own pull request before the code
 that uses it (expand, then use). New tables read only by new routes may ship
 with those routes, as SF-2's do.
+
+## SF-3: App lock
+
+**What shipped**
+
+- Settings → Privacy → App lock: on or off, when it locks (at once, or after
+  1, 5 or 30 minutes away), Lock now, and on the web Change passcode.
+- Native apps: a new `UpLock` plugin on both platforms that shows the
+  system's own prompt (Face ID, Touch ID or fingerprint, with the device
+  passcode as fallback). Web: a passcode kept as a salted PBKDF2 verifier,
+  with waits after wrong tries.
+- A lock screen that hides everything else in the page, including pop-ups,
+  while Up keeps running underneath; the panic wipe works from it without
+  unlocking.
+- A locked screen is remembered across a reload or restart.
+- design.md section 3 rewritten as built.
+
+**Departures and sharpenings**
+
+- The plan said the web passcode would be "six digits or more"; it is 6 to
+  32 digits, and obvious ones (one digit repeated, digits in a row) are
+  refused.
+- Android uses the platform's own prompt classes rather than the AndroidX
+  biometric library, so no dependency is added; on Android 8 to 10 that means
+  the system's "confirm your screen lock" screen rather than a biometric
+  sheet.
+- Nothing was changed about notifications: they were content-free already.
+
+**Not verified**
+
+- **Nobody has real phones here, and the two native plugins have never run.**
+  They are written against the platform documentation and checked only by
+  the CI builds compiling them (`mobile.yml`) and by a test that reads the
+  sources. Whether Face ID, a fingerprint or the device passcode really
+  unlocks Up on an iPhone or an Android phone is untested. In the browser
+  tests the plugin is a stand-in that answers yes or no.
+- The lock was exercised in Chromium and the phone-sized Chromium project
+  only (`e2e/app-lock.spec.ts`), not in Safari or Firefox.
+- That a call survives the lock (the app keeps running underneath) follows
+  from how the lock hides the page; no test makes a call while locked.
+- Screenshots: `design/sf3-app-lock/`.
+
+**Also in this pull request: a mesh test that failed by chance**
+
+`packages/mesh/test/codec.test.ts` put 20 000 random ids through the seen-packet
+memory and required that none be taken for a repeat. Behind the exact set
+are two Bloom filters (2^18 bits, five hashes, 4 000 ids each), which answer
+"seen" for a fresh id about 4 times in a million when both are full: by
+design. So the test failed about one run in fourteen, on any lane. Its ids
+now come from a fixed seed and its bound from the filters' configured rate.
+No product code changed. What a false positive does: that one phone drops a
+real mesh packet as a repeat, at most about 4 in a million fresh packets
+once it has seen 8 000 ids; other phones in range relay it independently and
+delivery through the server is not affected.
+
+**Live check of the previous task (SF-2)**
+
+SF-2 merged as `0c5d1ba`. Main's run for it finished green on every lane.
+Stage and prod serve that commit (`/up-build.json`), the edge's `/health`
+answers 200, and `/reports` answers 401 without a session on both.
+`db-migrate` applied 391 and 392 on stage and on prod, and bots-worker
+deployed on both with its new bindings. Not checked signed in (see "Not
+checked with real accounts on stage" above), so no report has been made or
+reviewed on Cloudflare, and the bots-worker bindings have not been called.
+
+**Open: which environment got `REPORTS_KEY`.** The stage lane's pre-deploy
+printed that it generated the key; the prod lane's, on its first run,
+printed that the key already existed. The pre-deploy command names
+`--env prod` literally (as the mesh signing key's and the bots' key's do).
+If the stage lane therefore wrote the key to the prod Worker, stage has
+none and reports on stage answer 503 until that is fixed; prod is fine
+either way. Not settled: nothing in this session could list the stage
+Worker's secret names. Raised with the orchestrator.

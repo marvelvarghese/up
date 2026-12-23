@@ -77,6 +77,7 @@ import { MeshSection } from "./mesh-settings";
 import { readReadReceiptsPref, useMessenger, writeReadReceiptsPref } from "./messenger-provider";
 import { CallSettings } from "./calls/call-settings";
 import { UpMark } from "./up-mark";
+import { AppLockSettings } from "./safety/app-lock";
 import { BlockedPeopleList } from "./safety/blocking";
 import { ReportsQueue } from "./safety/reporting";
 import { devicesKey, peopleKey, usePeople, useWorkspace } from "./workspace-context";
@@ -244,9 +245,14 @@ export function SettingsDetail({ section, backHref }: { section: SettingsSection
           {section === "devices" && <DevicesSection />}
           {section === "notifications" && <NotificationsSection />}
           {section === "privacy" && (
-            <Panel title="Blocked people" testid="blocked-panel">
-              <BlockedPeopleList />
-            </Panel>
+            <>
+              <Panel title="App lock" testid="app-lock-panel">
+                <AppLockSettings />
+              </Panel>
+              <Panel title="Blocked people" testid="blocked-panel">
+                <BlockedPeopleList />
+              </Panel>
+            </>
           )}
           {section === "starred" && (
             <div className="overflow-hidden rounded-xl border bg-up-pane">
