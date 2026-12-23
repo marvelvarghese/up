@@ -78,7 +78,7 @@ import { fromBase64, toBase64 } from "./base64";
 import type { ActionHost } from "./actions/host";
 import type { CallHost, ReceivedCall } from "./calls/host";
 import { receiveAction } from "./actions/receive";
-import { isActionKind, isActionPayload } from "./actions/wire";
+import { isActionKind, isActionPayload, pickTextExtras, type TextExtras } from "./actions/wire";
 import {
   CHAT_SYNC_MAX_TRIES,
   applyChatChange,
@@ -1381,8 +1381,9 @@ export class Messenger {
   async sendText(
     conversationId: string,
     text: string,
-    options?: { replyTo?: ReplyQuote; attachment?: AttachmentRef; id?: string; upload?: string },
+    options?: { replyTo?: ReplyQuote; attachment?: AttachmentRef; id?: string; upload?: string; extras?: TextExtras },
   ): Promise<StoredMessage> {
+    const extras = pickTextExtras(options?.extras ?? {});
     const attachment = options?.attachment;
     const body = text.trim();
     if (!body) throw new Error("A message needs some text.");
@@ -1412,6 +1413,7 @@ export class Messenger {
         ...(replyTo ? { replyTo } : {}),
         ...(ttl ? { expiresInSeconds: ttl } : {}),
         ...(attachment ? { attachment } : {}),
+        ...extras,
       };
       const stored: StoredMessage = {
         id,
@@ -1426,6 +1428,7 @@ export class Messenger {
         ...(replyTo ? { replyTo } : {}),
         ...(expiresAt ? { expiresAt } : {}),
         ...(attachment ? { attachment } : {}),
+        ...extras,
       };
       await this.deps.store.commit({
         messages: [stored],
@@ -1551,8 +1554,13 @@ export class Messenger {
       // Deleted for everyone while it uploaded (up-actions AC-2): the send is cancelled and must not come back.
       if (!this.queued(entry.id)) return "cancelled" as const;
       const stored = await this.deps.store.message(entry.id);
-      const updated = stored?.attachment ? { ...stored, attachment: { ...stored.attachment, id } } : null;
-      await this.deps.store.commit({ outbox: [next], ...(updated ? { messages: [updated] } : {}) });
+      // Deleted from this device while its bytes were on their way up (up-media MD-2): the same.
+      if (!stored?.attachment) {
+        await this.deps.store.commit({ deleteOutbox: [entry.id] });
+        return "cancelled" as const;
+      }
+      const updated = { ...stored, attachment: { ...stored.attachment, id } };
+      await this.deps.store.commit({ outbox: [next], messages: [updated] });
       return updated;
     });
     await this.uploads.delete(upload.localId).catch(() => undefined);
@@ -1709,6 +1717,7 @@ export class Messenger {
         body: stored.body ?? "",
         ...(stored.replyTo ? { replyTo: stored.replyTo } : {}),
         ...(stored.attachment ? { attachment: stored.attachment } : {}),
+        ...pickTextExtras(stored),
       };
       // Its attachment never reached the server: upload it first (up-media MD-1).
       const pending = stored.attachment ? await this.uploads.get(stored.attachment.id).catch(() => undefined) : undefined;
@@ -1739,6 +1748,12 @@ export class Messenger {
     await this.serial(async () => {
       const conversation = this.deps.store.conversation(conversationId);
       const changes: StoreChanges = { deleteMessages: [messageId] };
+      // An attachment still waiting to upload goes with its message (up-media MD-1): nothing is uploaded for it.
+      const waiting = this.deps.store.outbox().find((entry) => entry.id === messageId && entry.upload && !entry.upload.id);
+      if (waiting?.upload) {
+        changes.deleteOutbox = [messageId];
+        void this.uploads.delete(waiting.upload.localId).catch(() => undefined);
+      }
       if (conversation?.last?.id === messageId) {
         const [previous] = await this.deps.store.page(conversationId, null, 2).then((page) =>
           page.filter((message) => message.id !== messageId).slice(-1),
@@ -2474,6 +2489,7 @@ export class Messenger {
           ...(payload.replyTo ? { replyTo: payload.replyTo } : {}),
           ...(expiresAt ? { expiresAt } : {}),
           ...(payload.attachment ? { attachment: payload.attachment } : {}),
+          ...pickTextExtras(payload),
           ...(fromSelf ? { status: "sent" as const } : {}),
           ...(sendReadNow ? { readReceiptSent: true } : {}),
           ...(this.incomingRoad ? { road: this.incomingRoad } : {}),

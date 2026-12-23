@@ -1,0 +1,25 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: HD-7
+  title: "Patched web framework and dependencies"
+spec:
+  goal: "The console and Bot Studio run on patched releases of Next.js, React and OpenNext, and no critical or high advisory remains in what is deployed."
+  affects:
+    - "apps/web-console-next/**"
+    - "apps/bot-studio/**"
+    - "apps/bots-worker/package.json"
+    - "apps/billing-worker/package.json"
+    - "packages/*/package.json"
+    - "tests/web-console-next/**"
+    - "pnpm-lock.yaml"
+    - "pnpm-workspace.yaml"
+    - ".github/workflows/dependency-audit.yml"
+    - "specs/epics/up-hardening/**"
+    - "tasks/HD-7.TaskContract.yaml"
+  doneWhen:
+    - "next is the latest patched 15.x, react and react-dom are stable 19, @opennextjs/cloudflare is a patched release"
+    - "`pnpm audit --prod` reports no critical or high advisory, and CI fails when it does"
+    - "the strict CSP with per-request nonces, /up-build.json, the mobile bundle and the Playwright suite on all five engines still work"
+    - "development-only advisories that remain are listed in the status file"
+  gates: []

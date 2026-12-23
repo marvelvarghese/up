@@ -51,7 +51,9 @@ the person's connected WebSocket, and the bot's pending updates.
   payload as Telegram's `?start=`), `GET /v1/bots/chats/{botId}/socket`
   (live updates), `DELETE /v1/bots/chats/{botId}` (clear and stop).
 - **In the messenger.** The chat list merges bot chats with encrypted ones by
-  last activity, with a "bot" badge. The conversation view is the same view
+  last activity, with a "bot" badge (built in BT-10, with unread counts, pin,
+  mute and archive: `PATCH /v1/bots/chats/{botId}`, and the list state kept
+  in `bots_chats`). The conversation view is the same view
   with a banner: "Messages with bots aren't end-to-end encrypted. The bot's
   owner can read them." A `/` in the composer opens the command menu.
   `/b/<name>` opens (or creates) the chat; search finds bots by name.

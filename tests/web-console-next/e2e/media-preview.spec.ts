@@ -194,9 +194,15 @@ test("MD-1: three photos with a caption, reviewed in the preview, arrive as one 
   await expect.poll(() => network.attachments.size, { timeout: 20_000 }).toBe(3);
   await expect(mine.locator('[data-loaded="full"]')).toHaveCount(3);
   expect(network.attachmentFetches).toEqual([]);
-  // The server holds ciphertext: none of the three starts like a picture.
+  // The server holds ciphertext: none of the three starts with a picture's signature. (Whole signatures:
+  // a ciphertext's first byte alone matches one of them once in 128.)
+  const PNG = "89504e470d0a1a0a";
+  const JPEG = "ffd8ff";
   for (const stored of network.attachments.values()) {
-    expect([0x89, 0xff]).not.toContain(stored.bytes[0]);
+    const head = Buffer.from(stored.bytes.subarray(0, 8)).toString("hex");
+    expect(stored.bytes.length).toBeGreaterThan(8);
+    expect(head).not.toBe(PNG);
+    expect(head.startsWith(JPEG)).toBe(false);
     expect(stored.uploader).toBe(ASHA.userId);
   }
 

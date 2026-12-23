@@ -14,11 +14,14 @@ import { bubbleTime, layoutThread } from "@/lib/up/thread-layout";
 import { MAX_REPLY_EXCERPT_LENGTH, type ReplyQuote } from "@/lib/up/wire";
 import { GroupAvatar, PersonAvatar } from "./avatar";
 import { useMessageActions } from "./actions/message-actions";
+import { SelectableRow, SelectionProvider } from "./actions/selection";
 import { AttachmentView, ImageLightbox, useAttachmentCache, useVoiceRecorder } from "./attachments";
 import { attachmentLabel, cleanMime, formatDuration } from "@/lib/up/attachments";
 import { albumCaptions, collapseAlbums, type AlbumThreadItem } from "@/lib/up/media/albums";
 import type { AttachInput } from "@/lib/up/media/prepare";
+import { pastedFiles } from "@/lib/up/media/incoming";
 import { AlbumView } from "./media/album";
+import { useFileDrop } from "./media/drop-zone";
 import { SendPreview } from "./media/send-preview";
 import { useContact, useConversations, useMessenger, useThread, useTyping } from "./messenger-provider";
 import { Ticks } from "./ticks";
@@ -518,6 +521,7 @@ function ThreadView({
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
+      <SelectionProvider conversationId={conversation.id} messages={thread.messages} nameOf={(userId) => personName(personFor(userId))}>
       <Thread ref={ref} onScroll={onScroll}>
         {!thread.hasMore && !thread.loading && (
           <div className="pb-2">
@@ -557,6 +561,7 @@ function ThreadView({
           {unseen === 1 ? "1 new message" : `${unseen} new messages`}
         </button>
       )}
+      </SelectionProvider>
     </div>
   );
 }
@@ -623,7 +628,7 @@ function ThreadRow({
   const sender = isGroup && !message.mine ? personFor(message.senderUserId) : null;
   const quoteSender = message.replyTo ? personName(personFor(message.replyTo.senderUserId)) : null;
   return (
-    <li className={cn("flex items-end gap-1.5", message.mine ? "justify-end pr-2" : "justify-start pl-2", item.firstOfRun ? "mt-2" : "mt-0.5")}>
+    <SelectableRow message={message} className={cn("flex items-end gap-1.5", message.mine ? "justify-end pr-2" : "justify-start pl-2", item.firstOfRun ? "mt-2" : "mt-0.5")}>
       {sender && (
         <span className="w-7 shrink-0" data-testid={item.lastOfRun ? "bubble-avatar" : undefined}>
           {item.lastOfRun && <PersonAvatar person={sender} size="sm" className="h-7 w-7 text-[10px]" />}
@@ -642,7 +647,7 @@ function ThreadRow({
         onReact={onReact}
         onJumpToMessage={onJumpToMessage}
       />
-    </li>
+    </SelectableRow>
   );
 }
 
@@ -737,6 +742,7 @@ function Bubble({
             {senderLabel.name}
           </p>
         )}
+        {actions.header}
         {message.replyTo && (
           <button
             type="button"
@@ -937,6 +943,14 @@ export function Composer({
   const [attachError, setAttachError] = React.useState<string | null>(null);
   /** What was picked, open in the preview until it is sent or closed (up-media MD-1). */
   const [picked, setPicked] = React.useState<File[] | null>(null);
+  // Files dragged onto the chat open the same preview (up-media MD-2).
+  const root = React.useRef<HTMLDivElement>(null);
+  const drop = useFileDrop({
+    enabled: Boolean(onAttach) && picked === null,
+    pane: () => root.current?.parentElement ?? null,
+    onFiles: setPicked,
+    label: "Drop files here to send them",
+  });
   const voice = useVoiceRecorder();
 
   const attach = async (input: AttachInput, caption?: string) => {
@@ -1040,7 +1054,8 @@ export function Composer({
   }, [text]);
 
   return (
-    <div className="shrink-0 border-t bg-up-pane">
+    <div ref={root} className="shrink-0 border-t bg-up-pane">
+      {drop.overlay}
       {replyTo && (
         <div
           className="flex items-center gap-2 border-b bg-up-row/60 px-3 py-1.5 text-xs wide:px-4"
@@ -1151,6 +1166,13 @@ export function Composer({
         onChange={(event) => {
           setText(event.target.value);
           notifyTyping(event.target.value);
+        }}
+        onPaste={(event) => {
+          // A copied picture or file opens the preview (up-media MD-2); copied text pastes as text.
+          const files = onAttach ? pastedFiles(event.clipboardData) : [];
+          if (files.length === 0) return;
+          event.preventDefault();
+          setPicked(files);
         }}
         onKeyDown={(event) => {
           // Enter sends on wide screens; a phone's Enter makes a new line.

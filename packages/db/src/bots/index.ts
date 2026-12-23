@@ -59,6 +59,21 @@ export interface BotChatRow {
   lastMessageAt: Date;
   lastText: string;
   lastFrom: "user" | "bot";
+  /** The bot's messages since the person last read the chat (BT-10). */
+  unread: number;
+  pinnedAt: Date | null;
+  /** `"forever"`, or when the mute ends. */
+  mutedUntil: "forever" | Date | null;
+  archived: boolean;
+}
+
+/** What a person may change about a bot chat's place in their list (BT-10). `undefined`: leave it. */
+export interface BotChatStatePatch {
+  pinned?: boolean;
+  mutedUntil?: "forever" | Date | null;
+  archived?: boolean;
+  /** `true`: the person has read the chat. `false`: they marked it unread (it counts at least one). */
+  read?: boolean;
 }
 
 export interface BotChatListEntry extends BotChatRow {
@@ -147,6 +162,8 @@ export interface BotsRepository {
   touchChat(botId: string, userId: string, lastText: string, lastFrom: "user" | "bot", now: Date): Promise<BotsResult<true>>;
   /** Clears the chat from the person's list; the row and its number stay. */
   hideChat(botId: string, userId: string): Promise<BotsResult<true>>;
+  /** BT-10: pin, mute, archive or mark read. Not found if the person has no (visible) chat with the bot. */
+  setChatState(botId: string, userId: string, patch: BotChatStatePatch, now: Date): Promise<BotsResult<BotChatRow>>;
   /** A person's bot chats, newest first, with their bots (deleted bots left out). */
   listChatsForUser(userId: string, limit: number): Promise<BotsResult<BotChatListEntry[]>>;
   createBot(input: CreateBotInput): Promise<BotsResult<Bot>>;
@@ -202,10 +219,14 @@ function mapChat(row: SqlRow): BotChatRow {
     lastMessageAt: new Date(row.last_message_at as string),
     lastText: (row.last_text as string) ?? "",
     lastFrom: row.last_from === "bot" ? "bot" : "user",
+    unread: Number(row.unread ?? 0),
+    pinnedAt: row.pinned_at ? new Date(row.pinned_at as string) : null,
+    mutedUntil: row.muted_until === "forever" ? "forever" : row.muted_until ? new Date(row.muted_until as string) : null,
+    archived: Number(row.archived ?? 0) === 1,
   };
 }
 
-const CHAT_COLUMNS = "bot_id, user_id, chat_number, started_at, last_message_at, last_text, last_from";
+const CHAT_COLUMNS = "bot_id, user_id, chat_number, started_at, last_message_at, last_text, last_from, unread, pinned_at, muted_until, archived";
 
 function internal(message: string): BotsResult<never> {
   return { ok: false, error: { kind: "internal", message } };
@@ -576,7 +597,10 @@ export function createBotsRepository(executor: SqlExecutor): BotsRepository {
     async touchChat(botId, userId, lastText, lastFrom, now) {
       try {
         await executor.execute(
-          `UPDATE bots_chats SET last_message_at = $3, last_text = $4, last_from = $5, hidden = 0 WHERE bot_id = $1 AND user_id = $2`,
+          // BT-10: the bot's message is one more unread; the person writing has read the chat.
+          `UPDATE bots_chats SET last_message_at = $3, last_text = $4, last_from = $5, hidden = 0,
+                  unread = CASE WHEN $5 = 'bot' THEN unread + 1 ELSE 0 END
+           WHERE bot_id = $1 AND user_id = $2`,
           [botId, userId, now.toISOString(), lastText.slice(0, 200), lastFrom],
         );
         return { ok: true, value: true };
@@ -588,7 +612,8 @@ export function createBotsRepository(executor: SqlExecutor): BotsRepository {
     async hideChat(botId, userId) {
       try {
         await executor.execute(
-          `UPDATE bots_chats SET hidden = 1, last_text = '' WHERE bot_id = $1 AND user_id = $2`,
+          // Cleared: its place in the list goes with it (BT-10).
+          `UPDATE bots_chats SET hidden = 1, last_text = '', unread = 0, pinned_at = NULL, muted_until = NULL, archived = 0 WHERE bot_id = $1 AND user_id = $2`,
           [botId, userId],
         );
         return { ok: true, value: true };
@@ -597,10 +622,33 @@ export function createBotsRepository(executor: SqlExecutor): BotsRepository {
       }
     },
 
+    async setChatState(botId, userId, patch, now) {
+      const sets: string[] = [];
+      const values: unknown[] = [botId, userId];
+      const set = (column: string, value: unknown) => {
+        values.push(value);
+        sets.push(`${column} = $${values.length}`);
+      };
+      if (patch.pinned !== undefined) set("pinned_at", patch.pinned ? now.toISOString() : null);
+      if (patch.mutedUntil !== undefined) set("muted_until", patch.mutedUntil instanceof Date ? patch.mutedUntil.toISOString() : patch.mutedUntil);
+      if (patch.archived !== undefined) set("archived", patch.archived ? 1 : 0);
+      if (patch.read === true) sets.push("unread = 0");
+      if (patch.read === false) sets.push("unread = MAX(unread, 1)");
+      try {
+        if (sets.length > 0) {
+          await executor.execute(`UPDATE bots_chats SET ${sets.join(", ")} WHERE bot_id = $1 AND user_id = $2 AND hidden = 0`, values);
+        }
+      } catch {
+        return internal("Failed to update bot chat");
+      }
+      return chat(`SELECT ${CHAT_COLUMNS} FROM bots_chats WHERE bot_id = $1 AND user_id = $2 AND hidden = 0`, [botId, userId]);
+    },
+
     async listChatsForUser(userId, limit) {
       try {
         const result = await executor.execute(
           `SELECT c.bot_id, c.user_id, c.chat_number, c.started_at, c.last_message_at, c.last_text, c.last_from,
+                  c.unread, c.pinned_at, c.muted_until, c.archived,
                   ${COLUMNS.split(", ").map((col) => `b.${col} AS b_${col}`).join(", ")}
            FROM bots_chats c INNER JOIN bots_bots b ON b.id = c.bot_id
            WHERE c.user_id = $1 AND c.hidden = 0 AND b.status <> 'deleted'

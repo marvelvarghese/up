@@ -6,8 +6,8 @@ the code departed from the README and `design.md`.
 | Task | State | PR |
 |---|---|---|
 | AC-1: Edit a sent message | Merged | #73 |
-| AC-2: Delete for everyone | Built; in review | this pull request |
-| AC-3: Forward, and select several messages | Not started | |
+| AC-2: Delete for everyone | Merged | #77 |
+| AC-3: Forward, and select several messages | Built; in review | this pull request |
 | AC-4: Starred messages | Not started | |
 | AC-5: Message info: who has it and who has read it | Not started | |
 | AC-6: Mentions in groups | Not started | |
@@ -151,6 +151,60 @@ attachment store, reload; three browsers: a group, admin and member).
 **Not verified.** A real phone. Stage with signed-in accounts. An old client
 receiving a `delete`. `orun validate` / `orun plan` (no CLI here).
 
+## AC-3: forward, and select several messages
+
+**What shipped.** The bubble menu gains "Forward" and "Select". Selection is
+a mode of the thread with a bar: Copy, Forward, Delete for me, Cancel. The
+forward picker takes one or more chats (or people with no chat yet). A
+forward is a new encrypted `text` with `forwarded: true`; the bubble says
+"Forwarded"; a photo, file or voice note is forwarded by its existing
+attachment reference, so nothing is uploaded again. No server code, route,
+table or migration changed.
+
+**Where the code is.** `lib/up/actions/forward.ts` (what can be forwarded,
+sending, the clipboard text), `actions/wire.ts` (`TextExtras`,
+`decodeTextExtras`, `pickTextExtras`), `components/up/actions/selection.tsx`
+(provider, bar, `SelectableRow`), `forward-dialog.tsx`, and two more items
+in `message-actions.tsx`. Shared files, call-ins only: `wire.ts`
+(`TextPayload extends TextExtras`; the text decoder calls
+`decodeTextExtras`), `message-store.ts` (`StoredMessage extends TextExtras`),
+`messenger.ts` (`sendText` takes `extras`; send, receive and retry copy
+them), `conversation.tsx` (the thread is wrapped in `SelectionProvider`, a
+message row is a `SelectableRow`, the bubble places `actions.header`).
+
+**Departures from the README and the design.**
+
+- "Long-press (or the menu) enters selection": the menu's "Select" does; a
+  long-press on a phone still opens that menu first (it also holds the
+  reactions), rather than selecting at once.
+- The design said the store would keep a count of forwards per attachment.
+  Instead, when one's own message with an attachment is deleted for
+  everyone, the device looks for another stored message with the same
+  attachment id and leaves the file on the server if there is one. No new
+  stored state.
+- A forward by someone else does not protect the file: see design §5a. The
+  expiry sweep (`pruneExpiredMessages`, owned by the security lane's HD-10)
+  does not check for forwards either; this lane did not change it.
+- The picker lists the chat the messages are in too (forwarding into the
+  same chat is allowed).
+- **After `up-media` MD-1.** A photo's reference changes when its upload
+  finishes, so a forward reads the message as it is stored at that moment;
+  one's own photo that has not left yet cannot be forwarded; and a forwarded
+  photo does not carry its place in an album. An album bubble forwards, or
+  selects, every photo in it.
+
+**Tests.** `tests/web-console-next/src/up/actions-forward.test.ts` (5 tests:
+the wire field; a text and a photo to a person with no chat and to a group,
+with one upload in all; what is skipped, a target that cannot be opened and
+a retried forward; the file's lifetime with a forward on the same device;
+the clipboard text). `tests/web-console-next/e2e/actions-forward.spec.ts`
+(three browsers: select two, forward to a third member, the photo loads from
+the one existing upload; one message to two chats; copy; delete two for me).
+
+**Not verified.** What lands on the clipboard in a real browser (browsers
+guard it; the text is unit-tested). A real phone. Stage with signed-in
+accounts. `orun validate` / `orun plan` (no CLI here).
+
 ## Live checks
 
 What was looked at on the deployed environments after each merge, without
@@ -160,5 +214,7 @@ not use them).
 | After | Run on `main` | Stage | Prod |
 |---|---|---|---|
 | AC-1 (#73, `57da03f`) | all 13 checks green, no re-run needed (plan; dev, stage and prod lanes; the tests lane; five browser engines; Android and iOS builds) | `/up-build.json` names commit `57da03f`; the app and the API's `/health` answer 200; the workspace bundle it serves contains the edit dialog ("Edit message", `menu-edit`) | `/up-build.json` names commit `57da03f` |
+| AC-2 (#77, `f35c9c2`) | all checks green (plan; dev, stage and prod lanes; the tests lane; unit tests; five browser engines; Android and iOS builds) | `/up-build.json` names commit `f35c9c2`; the app and the API's `/health` answer 200; the workspace bundle it serves contains "Delete for everyone", `menu-delete-everyone` and "This message was deleted by an admin" | `/up-build.json` names commit `f35c9c2`; the app answers 200 |
 
-Not checked live: an edit between two signed-in accounts.
+Not checked live: an edit or a delete for everyone between two signed-in
+accounts.

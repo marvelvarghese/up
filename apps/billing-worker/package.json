@@ -19,7 +19,7 @@
     "wrangler": "^4.14.4"
   },
   "dependencies": {
-    "@polar-sh/sdk": "^0.48.1",
+    "@polar-sh/sdk": "^0.49.0",
     "@saas/contracts": "workspace:*",
     "@saas/db": "workspace:*"
   }

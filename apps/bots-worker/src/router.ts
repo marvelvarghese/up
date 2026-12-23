@@ -17,7 +17,7 @@ import {
   updateBot,
   type Actor,
 } from "./handlers/registry.js";
-import { leaveChat, listChats, pressButton, readMessages, sendMessage, startChat } from "./handlers/chats.js";
+import { leaveChat, listChats, pressButton, readMessages, sendMessage, startChat, updateChat } from "./handlers/chats.js";
 import { handleBotApi, parseBotApiPath } from "./handlers/bot-api.js";
 import { getWebhook, putWebhook } from "./handlers/owner-webhook.js";
 import { deleteKey, getAi, playground, putAi, putKey } from "./handlers/ai.js";
@@ -185,6 +185,7 @@ export async function route(request: Request, env: Env, deps: RouteDeps = {}): P
         return method === "POST" ? await report(request, requestId, actor, cm[1]!, t) : methodNotAllowed(requestId);
       }
       if ((cm = CHAT_RE.exec(pathname))) {
+        if (method === "PATCH") return await updateChat(request, requestId, actor, cm[1]!, c);
         return method === "DELETE" ? await leaveChat(requestId, actor, cm[1]!, c) : methodNotAllowed(requestId);
       }
       return notFound(requestId, pathname);

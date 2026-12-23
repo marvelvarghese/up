@@ -51,6 +51,31 @@ export function tombstone(message: StoredMessage, deletedBy: string, deletedAt: 
   return { ...rest, deletedBy, deletedAt };
 }
 
+/**
+ * Whether another message on this device still points at an attachment: a
+ * forward (AC-3) reuses the original's upload, so deleting one of them must
+ * not take the file from the other.
+ */
+async function attachmentUsedElsewhere(host: ActionHost, attachmentId: string, exceptMessageId: string): Promise<boolean> {
+  for (const conversation of host.store.conversations()) {
+    let before: string | null = null;
+    for (;;) {
+      const page = await host.store.page(conversation.id, before, 500);
+      if (page.some((message) => message.attachment?.id === attachmentId && message.id !== exceptMessageId)) return true;
+      const first = page[0];
+      if (page.length < 500 || !first) break;
+      before = `${first.sortAt}|${first.id}`;
+    }
+  }
+  return false;
+}
+
+/** The attachment of one's own message to delete from the server with it, if nothing else here uses it. */
+async function ownAttachmentToForget(host: ActionHost, message: StoredMessage): Promise<string[]> {
+  if (!message.mine || !message.attachment) return [];
+  return (await attachmentUsedElsewhere(host, message.attachment.id, message.id)) ? [] : [message.attachment.id];
+}
+
 /** The replies that quote a deleted message, with the quote's text gone. */
 async function unquote(host: ActionHost, target: StoredMessage): Promise<StoredMessage[]> {
   const out: StoredMessage[] = [];
@@ -104,7 +129,7 @@ export async function deleteForEveryone(host: ActionHost, conversationId: string
       await host.store.commit({ deleteMessages: [messageId], deleteOutbox: [messageId], conversations: [next] });
       // An attachment still waiting to be uploaded (up-media MD-1) is not on the server: nothing to delete there.
       const uploaded = !(queued?.upload && !queued.upload.id);
-      return { kind: "cancelled" as const, forget: message.attachment && uploaded ? [message.attachment.id] : [] };
+      return { kind: "cancelled" as const, forget: uploaded ? await ownAttachmentToForget(host, message) : [] };
     }
     const id = host.newId();
     const next = tombstone(message, host.userId, now);
@@ -117,7 +142,7 @@ export async function deleteForEveryone(host: ActionHost, conversationId: string
       ...(queued ? { deleteOutbox: [messageId] } : {}),
       outbox: [{ id, conversationId, createdAt: now, payload, attempt: null, tries: 0 }],
     });
-    return { kind: "deleted" as const, changed: [next, ...replies], forget: message.mine && message.attachment ? [message.attachment.id] : [] };
+    return { kind: "deleted" as const, changed: [next, ...replies], forget: await ownAttachmentToForget(host, message) };
   });
   if (result.kind === "cancelled") {
     host.emit({ type: "removed", conversationId, ids: [messageId] });
@@ -144,11 +169,12 @@ export async function receiveDelete(host: ActionHost, payload: DeletePayload, re
   // This member's own message, deleted from another device of theirs or by an admin:
   // a copy still waiting to be sent from here is cancelled, and its attachment is theirs to delete.
   const queued = target.mine && host.store.outbox().some((entry) => entry.id === target.id);
+  const forget = await ownAttachmentToForget(host, target);
   return {
     conversation: withTombstone(conversation, next),
     messages: [next, ...replies],
     ...(queued ? { deleteOutbox: [target.id] } : {}),
-    ...(target.mine && target.attachment ? { forgetAttachments: [target.attachment.id] } : {}),
+    ...(forget.length ? { forgetAttachments: forget } : {}),
   };
 }
 
