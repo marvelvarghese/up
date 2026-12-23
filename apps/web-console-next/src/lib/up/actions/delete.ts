@@ -49,6 +49,8 @@ export function tombstone(message: StoredMessage, deletedBy: string, deletedAt: 
   delete rest.quoteDeleted;
   delete rest.editedAt;
   delete rest.starredAt;
+  delete rest.mentions;
+  delete rest.mentionSpans;
   return { ...rest, deletedBy, deletedAt };
 }
 

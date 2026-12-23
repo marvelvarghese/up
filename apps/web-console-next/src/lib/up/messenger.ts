@@ -78,6 +78,7 @@ import { fromBase64, toBase64 } from "./base64";
 import type { ActionHost } from "./actions/host";
 import type { CallHost, ReceivedCall } from "./calls/host";
 import { receiveAction } from "./actions/receive";
+import { markMentions, noteMention } from "./actions/mentions";
 import { applyReceipt, sentState } from "./actions/receipts";
 import { isActionKind, isActionPayload, isOwnDevicesKind, pickTextExtras, type TextExtras } from "./actions/wire";
 import {
@@ -362,6 +363,7 @@ export function conversationFromServer(conversation: PublicConversation, selfId:
     ...(existing?.draft ? { draft: existing.draft } : {}),
     ...(existing?.markedUnread !== undefined ? { markedUnread: existing.markedUnread } : {}),
     ...(existing?.deletedAt !== undefined ? { deletedAt: existing.deletedAt } : {}),
+    ...(existing?.mentioned ? { mentioned: true } : {}),
     ...(existing?.disappearingSeconds !== undefined ? { disappearingSeconds: existing.disappearingSeconds } : {}),
     last: existing?.last ?? null,
     lastActivityAt: existing?.lastActivityAt ?? conversation.createdAt,
@@ -1265,8 +1267,10 @@ export class Messenger {
       const conversation = this.deps.store.conversation(conversationId);
       if (!conversation) return;
       const changes: StoreChanges = {};
-      if (conversation.unread > 0 || conversation.markedUnread) {
-        changes.conversations = [{ ...conversation, unread: 0, ...(conversation.markedUnread ? { markedUnread: false } : {}) }];
+      if (conversation.unread > 0 || conversation.markedUnread || conversation.mentioned) {
+        changes.conversations = [
+          { ...conversation, unread: 0, ...(conversation.markedUnread ? { markedUnread: false } : {}), ...(conversation.mentioned ? { mentioned: false } : {}) },
+        ];
         changedConv = true;
         clearedMark = Boolean(conversation.markedUnread);
       }
@@ -2101,7 +2105,7 @@ export class Messenger {
       const message = await this.deps.crypto.encrypt(address(device), plaintext);
       envelopes.push({ deviceId: device.deviceId, type: message.messageType, ciphertext: toBase64(message.body) });
     }
-    return { body: { senderDeviceId: this.deps.deviceId, envelopes } };
+    return { body: { senderDeviceId: this.deps.deviceId, envelopes: markMentions(envelopes, targets, payload) } };
   }
 
   /**
@@ -2173,7 +2177,7 @@ export class Messenger {
     }
 
     return {
-      body: { senderDeviceId: this.deps.deviceId, envelopes },
+      body: { senderDeviceId: this.deps.deviceId, envelopes: markMentions(envelopes, targets, payload) },
       senderKey: { id: senderKeyId, distributedTo: [...distributedSet, ...newlyDistributed] },
     };
   }
@@ -2490,7 +2494,7 @@ export class Messenger {
           ...(this.incomingRoad ? { road: this.incomingRoad } : {}),
         };
         const unread = !fromSelf && !viewingNow ? 1 : 0;
-        current = this.withLast(current, message, unread);
+        current = noteMention(this.withLast(current, message, unread), payload, { selfId: this.deps.userId, fromSelf, viewing: viewingNow });
         changes.messages!.push(message);
         emitted.push(message);
         if (!fromSelf) {
