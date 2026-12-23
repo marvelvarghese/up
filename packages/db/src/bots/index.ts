@@ -493,7 +493,9 @@ export function createBotsRepository(executor: SqlExecutor): BotsRepository {
 
     async setAccess(botId, access, phones, limits, now) {
       try {
-        const keep = phones.map((_, i) => `$${i + 2}`).join(", ");
+        // The list travels as one JSON parameter, however long: D1 binds at
+        // most 100, and an access list can hold more numbers than that.
+        const list = JSON.stringify(phones);
         await executeBatch(executor, [
           { text: `UPDATE bots_bots SET access = $2, updated_at = $3 WHERE id = $1`, params: [botId, access, now.toISOString()] },
           {
@@ -501,13 +503,13 @@ export function createBotsRepository(executor: SqlExecutor): BotsRepository {
                    ON CONFLICT (bot_id) DO UPDATE SET per_minute = excluded.per_minute, per_day = excluded.per_day`,
             params: [botId, limits.perMinute, limits.perDay],
           },
-          phones.length === 0
-            ? { text: `${ERASE} bots_access WHERE bot_id = $1`, params: [botId] }
-            : { text: `${ERASE} bots_access WHERE bot_id = $1 AND phone_e164 NOT IN (${keep})`, params: [botId, ...phones] },
-          ...phones.map((phone) => ({
-            text: `INSERT INTO bots_access (bot_id, phone_e164, created_at) VALUES ($1, $2, $3) ON CONFLICT (bot_id, phone_e164) DO NOTHING`,
-            params: [botId, phone, now.toISOString()],
-          })),
+          { text: `${ERASE} bots_access WHERE bot_id = $1 AND phone_e164 NOT IN (SELECT value FROM json_each($2))`, params: [botId, list] },
+          {
+            text: `INSERT INTO bots_access (bot_id, phone_e164, created_at)
+                   SELECT $1, j.value, $3 FROM json_each($2) AS j WHERE true
+                   ON CONFLICT (bot_id, phone_e164) DO NOTHING`,
+            params: [botId, list, now.toISOString()],
+          },
         ]);
         return { ok: true, value: true };
       } catch {

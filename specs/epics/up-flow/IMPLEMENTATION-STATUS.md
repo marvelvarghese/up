@@ -7,8 +7,8 @@ the code departed from the README and `design.md`.
 |---|---|---|
 | FL-1: Chat actions by long-press and swipe | Merged | #76 |
 | FL-2: Mute that mutes | Merged | #80 |
-| FL-3: Drafts | Built; in review | (this pull request) |
-| FL-4: Search that lands on the message | Not started | |
+| FL-3: Drafts | Merged | #84 |
+| FL-4: Search that lands on the message | Built; in review | (this pull request) |
 | FL-5: Where the new messages start | Not started | |
 | FL-6: The web app opens with no network | Not started | |
 | FL-7: Badges and sounds | Not started | |
@@ -201,6 +201,19 @@ the code departed from the README and `design.md`.
 - Merged as `b6bc690` (#80) with every check green. The run on `main` for it
   was still going when FL-3's pull request was opened; the live check is
   recorded with FL-4.
+- The run on `main` for `b6bc690`: the migration (`db-migrate`, stage and
+  prod) and every deploy succeeded. Two test jobs on that run failed in other
+  lanes' suites (`media-send.test.ts`; `actions-edit.spec.ts` on WebKit);
+  both were green on the next commit on `main` (`9078d51`), and neither
+  touches anything FL-2 changed.
+- Live, 2026-12-23: stage and prod both serve the build of `ccdbb7b` (after
+  FL-2), all 118 script chunks match the hashes in `/up-build.json`, and the
+  mute choices are in the bundle. On both API edges `/health` answers 200,
+  and `PUT …/conversations/{id}/mute` and `GET …/conversation-mutes` answer
+  401 without a session where an unknown route answers 404: the routes are
+  deployed. Not exercised with a signed-in account (no account was created,
+  and no sign-in code is available to this lane), so that a muted chat sends
+  no push on stage is still shown only by the tests.
 
 ## FL-3: drafts
 
@@ -249,3 +262,115 @@ the code departed from the README and `design.md`.
   "page hidden" is best effort there as anywhere.
 - `orun validate` and `orun plan`: the orun CLI is not installed in these
   sessions.
+
+## FL-4: search that lands on the message
+
+**What shipped**
+
+- **The scan** (`flow/search.ts`): batched (a turn for the page every 200
+  messages), abortable, newest first across chats by merging a page of each,
+  stopping as soon as it has enough, with a cursor to continue. The list's
+  search uses it for thirty hits; a new keystroke aborts the scan before it.
+  `MessageStore.searchMessages` (which read and opened every message at
+  once) is no longer called by the app.
+- **Search inside a chat** (`flow/chat-search.tsx`): a button in the chat's
+  header opens a bar with the field, "2 of 7", older and newer, and close.
+  It opens on the newest match; each step goes to that message.
+- **The thread's window** (`flow/thread-window.ts`, `use-thread-window.ts`)
+  replaces `useThread` for the conversation screen: one unbroken run of the
+  history that can be extended either way and moved to any message.
+  `MessageBackend.pageAfter` and `MessageStore.pageAfter` read forwards.
+- **Landing on a message**: a result from the list, a search step and a
+  tapped quote all go through the same path. Near the window (within 600
+  messages) what lies between is loaded; further away the window moves there
+  and a "Latest messages" button returns to the end. The message is centred
+  and highlighted for two seconds. A quote whose original is gone says so.
+- A result asks for its message in memory (`flow/jump.ts`): no id in a URL.
+
+**Found and fixed on the way**
+
+- The paging fault the audit named: an update to a message older than the
+  loaded page joined the list and made "load older" start from it, skipping
+  everything between. The window ignores a change to a message it does not
+  hold. (`useThread` in `messenger-provider.tsx` still has the old behaviour
+  and is no longer used by the conversation screen.)
+- A stale "keep my place" marker: when "load older" found nothing, the
+  marker stayed and the next change (a message just sent) was treated as an
+  older page arriving, so the thread did not follow the new message. It now
+  applies only when something was added above.
+- `scrollIntoView` on a message near the top also scrolled a clipped
+  ancestor, pushing the end of the thread off screen. The thread now scrolls
+  itself only.
+
+**Departures from the design as first written (design.md §4 now says this)**
+
+- No `?m=<id>` on the route: the request is in memory, which keeps message
+  ids out of URLs and needs no change to routing.
+- "Loading what lies between" has a bound (600 messages). Beyond it the
+  window moves instead of loading thousands of bubbles; reading on from
+  there joins the end again page by page.
+- The match is highlighted as a whole message; the word itself is not
+  marked inside the bubble.
+- HD-10 was not on `main` when FL-4 was built, so FL-4 built the scan and
+  fixed the paging fault itself, as the brief allowed; the orchestrator was
+  told so HD-10 can leave both out. The five-second expiry sweep is still
+  HD-10's.
+
+**Verified**
+
+- Unit, `tests/web-console-next/src/up/flow-search.test.ts` (17). The scan:
+  newest first across chats and continuing from a cursor; only the chats it
+  is given; with 20,000 stored messages it finds a word that is only in the
+  oldest message while pausing after every batch (100 pauses), stops after a
+  fraction of the history for a common word, and reads nothing more once
+  aborted. The window: no gap when extended; a message 200 back is reached
+  by loading what lies between; one 960 back moves the window, which then
+  reads on both ways to rejoin the end; a missing message leaves it alone; a
+  change to a message older than the window does not join it.
+- Browser, `tests/web-console-next/e2e/search-jump.spec.ts`, with a chat of
+  92 messages so the first is not loaded after a reload: search inside the
+  chat with older and newer and "No matches"; every message between the
+  matches is on screen in order; a reply follows to the end; after another
+  reload a tapped quote goes to its unloaded original; a result from the
+  list opens the chat at the message (two panes, and 390 px); a message that
+  arrives meanwhile does not pull the thread away.
+
+**Not verified**
+
+- A real device with tens of thousands of messages: the scan's speed there
+  (the test's store is in memory; IndexedDB reads are slower, which is what
+  the batching and the early stop are for).
+- `orun validate` and `orun plan`: the orun CLI is not installed in these
+  sessions.
+
+**Also in FL-4's pull request (owed from FL-1 and FL-2)**
+
+- FL-2's `mutedMembers` asked the database about a group with one bound
+  parameter per member, and D1 takes at most 100: for a group with 97 or
+  more members to push to, the read failed, the send fell back to pushing
+  everyone, and a muted chat buzzed. It now reads the conversation's muted
+  members (bounded by its size) and filters in memory. A test asks about 150
+  members through an executor that refuses more than 100 parameters.
+- FL-1's "with a real finger" browser test failed about one run in three on
+  a busy machine, in CI too. Cause: its swipe lifted the finger while still
+  moving, which starts a fling, and Chromium does not turn a tap into a
+  click while a fling runs; on a slow machine the next tap (on "Archived")
+  landed inside it. The swipe's events now carry their own times and the
+  finger rests before lifting, and the test waits for the archived list
+  before tapping a row in it. 60 of 60 runs pass under six busy loops, where
+  the old test failed 4 of the first 5.
+- A possible polish, not done: a person who flicks a row to archive it and
+  taps "Archived" at once may have that tap taken by the browser the same
+  way (a tap during a fling stops the fling and is not a click). The row
+  already sets `touch-action: pan-y`, so the page does not scroll sideways
+  during the swipe; whether a phone's browser still counts the lift as a
+  fling there has only been seen with Chromium's synthetic touch, not with a
+  finger. Worth doing only after it is seen on a phone: the remedy
+  (cancelling the touch sequence when the swipe is taken) changes how every
+  row swipe ends and would need a phone to check as well.
+
+**After the merge (FL-3)**
+
+- Merged as `b638528` (#84), 14 of 14 checks green on its head. The live
+  check is recorded with FL-5.
+

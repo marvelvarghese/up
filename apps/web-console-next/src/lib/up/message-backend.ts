@@ -48,6 +48,8 @@ export interface MessageBackend {
   getAll(store: SealedStore): Promise<SealedRecord[]>;
   /** A conversation's messages with `sort` < `before` (all when null), newest first, at most `limit`. */
   page(conversationId: string, before: string | null, limit: number): Promise<SealedRecord[]>;
+  /** A conversation's messages with `sort` > `after`, oldest first, at most `limit` (up-flow FL-4). */
+  pageAfter(conversationId: string, after: string, limit: number): Promise<SealedRecord[]>;
   /** Everything in one transaction, committed durably, or nothing. */
   write(batch: WriteBatch): Promise<void>;
   hasEnvelope(id: string): Promise<boolean>;
@@ -131,6 +133,20 @@ export async function openIndexedDbBackend(name: string): Promise<MessageBackend
         };
         cursor.onerror = () => reject(cursor.error ?? new Error("IndexedDB cursor failed"));
       }),
+    pageAfter: (conversationId, after, limit) =>
+      new Promise((resolve, reject) => {
+        const index = read("messages").index("byConversation");
+        const range = IDBKeyRange.bound([conversationId, after], [conversationId, "\uffff"], true, false);
+        const out: SealedRecord[] = [];
+        const cursor = index.openCursor(range, "next");
+        cursor.onsuccess = () => {
+          const current = cursor.result;
+          if (!current || out.length >= limit) return resolve(out);
+          out.push(current.value as SealedRecord);
+          current.continue();
+        };
+        cursor.onerror = () => reject(cursor.error ?? new Error("IndexedDB cursor failed"));
+      }),
     write: async (batch) => {
       const transaction = database.transaction([...STORES, "envelopes"], "readwrite", { durability: "strict" });
       for (const { store, record } of batch.put ?? []) transaction.objectStore(store).put(record);
@@ -204,6 +220,11 @@ export function memoryBackend(): MemoryBackend {
       [...raw.messages.values()]
         .filter((record) => record.conversationId === conversationId && (before === null || (record.sort ?? "") < before))
         .sort((a, b) => ((a.sort ?? "") < (b.sort ?? "") ? 1 : -1))
+        .slice(0, limit),
+    pageAfter: async (conversationId, after, limit) =>
+      [...raw.messages.values()]
+        .filter((record) => record.conversationId === conversationId && (record.sort ?? "") > after)
+        .sort((a, b) => ((a.sort ?? "") < (b.sort ?? "") ? -1 : 1))
         .slice(0, limit),
     write: async (batch) => {
       if (backend.failNextWrite) {

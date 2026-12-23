@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { meshEnvelopeSigningText, type MeshBridgePacket, type MeshBridgeResponse } from "@saas/contracts/messaging";
+import { MESH_BRIDGE_LIMITS, meshEnvelopeSigningText, type MeshBridgePacket, type MeshBridgeResponse } from "@saas/contracts/messaging";
 import { ALICE, BOB, CAROL, ORG_A, ORG_A_PUBLIC, createHarness, json, registerDevice, type Harness, type RegisteredDevice } from "./helpers";
 
 // up-mesh MS-10: the bridge. A phone with signal hands the server envelopes
@@ -172,6 +172,58 @@ describe("MS-10: POST /mesh/bridge", () => {
     const stale = await packet(alice, ALICE, conversationId, bob, { created: Math.floor(Date.now() / 1000) - 14 * 3600 });
     expect((await bridge(DAVE, [notInIt, wrongConversation, stale])).body?.results).toEqual(["refused", "refused", "refused"]);
   });
+
+  it("HD-9: a packet's age is the time its sender signed, whatever the carrier writes as `created`", async () => {
+    const old = Math.floor(Date.now() / 1000) - 14 * 3600;
+    // Signed fourteen hours ago. The carrier rewrites the unsigned `created` to now.
+    const signedOld = await packet(alice, ALICE, conversationId, bob, { created: old });
+    const madeYoung = { ...signedOld, created: Math.floor(Date.now() / 1000) };
+    expect((await bridge(DAVE, [madeYoung])).body?.results).toEqual(["refused"]);
+    expect(h.mailbox(bob).count("envelopes")).toBe(0);
+
+    // And a fresh packet is not made stale by a wrong `created`.
+    const fresh = await packet(alice, ALICE, conversationId, bob);
+    expect((await bridge(DAVE, [{ ...fresh, created: old }])).body?.results).toEqual(["delivered"]);
+
+    // A signed time that is not a time is refused.
+    const garbled = await packet(alice, ALICE, conversationId, bob, { sentAt: "yesterday-ish" });
+    expect((await bridge(DAVE, [garbled])).body?.results).toEqual(["refused"]);
+  });
+
+  it("HD-9: counts bridged packets against the budget of the member who signed them, whoever carries them", async () => {
+    const realNow = Date.now;
+    const frozen = realNow();
+    Date.now = () => frozen;
+    try {
+      const limit = MESH_BRIDGE_LIMITS.perSenderPerMinute;
+      const made: MeshBridgePacket[] = [];
+      for (let i = 0; i < limit + 3; i++) {
+        made.push(await packet(alice, ALICE, conversationId, bob, { created: Math.floor(frozen / 1000) - i }));
+      }
+      const results: string[] = [];
+      // Two carriers, turn about: the budget is the sender's, not the carrier's.
+      for (let i = 0; i < made.length; i += MESH_BRIDGE_LIMITS.maxPackets) {
+        const res = await bridge((i / MESH_BRIDGE_LIMITS.maxPackets) % 2 === 0 ? DAVE : BOB, made.slice(i, i + MESH_BRIDGE_LIMITS.maxPackets));
+        expect(res.status).toBe(200);
+        results.push(...res.body!.results);
+      }
+      expect(results.filter((r) => r === "delivered")).toHaveLength(limit);
+      expect(results.slice(limit)).toEqual(["retry", "retry", "retry"]);
+      expect(h.mailbox(bob).count("envelopes")).toBe(limit);
+
+      // Packets the sender did not sign spend nothing of it…
+      const forger = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
+      const forged = await packet(alice, ALICE, conversationId, bob, { signWith: forger.privateKey });
+      expect((await bridge(DAVE, [forged])).body?.results).toEqual(["refused"]);
+
+      // …and it refills with time: a minute on, the ones told to retry go through.
+      Date.now = () => frozen + 60_000;
+      const again = await bridge(DAVE, made.slice(limit));
+      expect(again.body?.results).toEqual(["delivered", "delivered", "delivered"]);
+    } finally {
+      Date.now = realNow;
+    }
+  }, 60_000);
 
   it("HD-8: hands nothing to the device of someone who is no longer a member of the workspace", async () => {
     // Bob has been removed; messaging has not been told yet, so his device

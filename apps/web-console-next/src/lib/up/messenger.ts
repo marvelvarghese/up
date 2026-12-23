@@ -78,6 +78,7 @@ import { fromBase64, toBase64 } from "./base64";
 import type { ActionHost } from "./actions/host";
 import type { CallHost, ReceivedCall } from "./calls/host";
 import { receiveAction } from "./actions/receive";
+import { applyReceipt, sentState } from "./actions/receipts";
 import { isActionKind, isActionPayload, isOwnDevicesKind, pickTextExtras, type TextExtras } from "./actions/wire";
 import {
   CHAT_SYNC_MAX_TRIES,
@@ -1467,6 +1468,7 @@ export class Messenger {
         body,
         sentAt: now,
         status: this.blockedBy(conversation) ? "blocked" : "pending",
+        ...sentState(conversation, this.deps.userId),
         ...(replyTo ? { replyTo } : {}),
         ...(expiresAt ? { expiresAt } : {}),
         ...(attachment ? { attachment } : {}),
@@ -2540,7 +2542,7 @@ export class Messenger {
             id: deliveredId,
             conversationId: current.id,
             sentAt: this.iso(),
-            receipt: { type: "delivered", ids: [payload.id] },
+            receipt: { type: "delivered", ids: [payload.id], ...(this._readReceiptsEnabled ? {} : { reads: false as const }) },
           };
           outboxEntries.push({
             id: deliveredId,
@@ -2608,16 +2610,20 @@ export class Messenger {
       if (payload.receipt.type === "read" && !this._readReceiptsEnabled) {
         // Leave ticks at delivered (grey).
       } else {
-        const status: MessageStatus = payload.receipt.type === "read" ? "read" : "delivered";
         for (const id of payload.receipt.ids) {
           const message = await store.message(id);
           if (!message || !message.mine || message.conversationId !== current.id) continue;
-          if (statusRank(message.status) >= statusRank(status) && message.status !== "failed") continue;
-          if (message.status === "blocked") continue;
-          const next = { ...message, status };
+          // Per recipient (up-actions AC-5): the ticks move when everyone has it, not when the first one does.
+          const next = applyReceipt(message, current, {
+            from: envelope.senderUserId,
+            type: payload.receipt.type,
+            at: envelope.receivedAt,
+            ...(payload.receipt.reads === false ? { reads: false } : {}),
+          });
+          if (!next) continue;
           changes.messages!.push(next);
           emitted.push(next);
-          if (current.last?.id === id) current = { ...current, last: { ...current.last, status } };
+          if (current.last?.id === id && next.status) current = { ...current, last: { ...current.last, status: next.status } };
         }
       }
     } else if (payload.kind === "status-key") {

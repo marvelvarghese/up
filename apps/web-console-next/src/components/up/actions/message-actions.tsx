@@ -8,7 +8,7 @@
  * in this folder.
  */
 import * as React from "react";
-import { CheckCircle2, Forward, Pencil, Star, StarOff, Trash } from "lucide-react";
+import { CheckCircle2, Forward, Info, Pencil, Star, StarOff, Trash } from "lucide-react";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { canDeleteForEveryone, deleteForEveryone, deletedLabel } from "@/lib/up/actions/delete";
@@ -18,6 +18,7 @@ import { canStar, setStarred } from "@/lib/up/actions/star";
 import type { LastMessage, StoredMessage } from "@/lib/up/message-store";
 import { useConversations, useMessenger } from "../messenger-provider";
 import { EditMessageDialog } from "./edit-message";
+import { MessageInfoDialog } from "./message-info";
 import { isSelectable, useSelection } from "./selection";
 
 export interface MessageActions {
@@ -49,6 +50,7 @@ export function useMessageActions(message: StoredMessage, conversationId: string
   const selfId = messenger?.selfId ?? "";
   const [editing, setEditing] = React.useState(false);
   const [deleting, setDeleting] = React.useState(false);
+  const [showingInfo, setShowingInfo] = React.useState(false);
   const deleted = message.kind === "text" && message.deletedBy ? deletedLabel(message, selfId) : null;
   const edited = message.kind === "text" && !deleted && Boolean(message.editedAt);
   const starred = !deleted && Boolean(message.starredAt) && canStar(message);
@@ -81,6 +83,11 @@ export function useMessageActions(message: StoredMessage, conversationId: string
             <Forward className="h-4 w-4 opacity-70" /> Forward
           </DropdownMenuItem>
         )}
+        {message.mine && message.kind === "text" && conversation && (
+          <DropdownMenuItem data-testid="menu-info" onSelect={() => setShowingInfo(true)}>
+            <Info className="h-4 w-4 opacity-70" /> Info
+          </DropdownMenuItem>
+        )}
         {canEdit(message, now) && (
           <DropdownMenuItem data-testid="menu-edit" onSelect={() => setEditing(true)}>
             <Pencil className="h-4 w-4 opacity-70" /> Edit
@@ -105,6 +112,7 @@ export function useMessageActions(message: StoredMessage, conversationId: string
     overlays: (
       <>
         {editing && <EditMessageDialog message={message} conversationId={conversationId} onClose={() => setEditing(false)} />}
+        {showingInfo && conversation && <MessageInfoDialog message={message} conversation={conversation} onClose={() => setShowingInfo(false)} />}
         {deleting && (
           <ConfirmDialog
             open

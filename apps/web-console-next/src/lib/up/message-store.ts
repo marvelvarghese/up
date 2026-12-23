@@ -21,6 +21,7 @@
 import type { DeviceListEntry, OfflinePackResponse, SendMessageRequest } from "@saas/contracts/messaging";
 import type { MessageBackend, SealedRecord, SealedStore } from "./message-backend";
 import { attachmentLabel, type AttachmentRef } from "./attachments";
+import type { Receipts } from "./actions/receipts";
 import type { TextExtras } from "./actions/wire";
 import type { GroupPhoto, ReplyQuote, WirePayload } from "./wire";
 import type { MeshPreference } from "./mesh/mesh-preference";
@@ -51,8 +52,20 @@ export interface StoredMessage extends TextExtras {
   body?: string;
   /** The time shown in the bubble. ISO 8601. */
   sentAt: string;
-  /** Own messages only. */
+  /** Own messages only. From AC-5 it is worked out from `receipts` (actions/receipts.ts). */
   status?: MessageStatus;
+  /**
+   * Own messages only (up-actions AC-5): when each recipient said they have
+   * it and have read it. With `format: 2` there is a line for everyone it
+   * was sent to, from the start; without, only for receipts seen since.
+   */
+  receipts?: Receipts;
+  /**
+   * The stored format of an own message. 2 (AC-5): `receipts` lists every
+   * recipient and `status` is worked out from it. Absent: stored before
+   * AC-5, `status` follows the old rule (actions/receipts.ts).
+   */
+  format?: 2;
   /** identity_changed: whose code changed. */
   subjectUserId?: string;
   /** Reply quote metadata (UP6). */
@@ -394,6 +407,17 @@ export class MessageStore {
       if (value) out.push(value);
     }
     return out.reverse();
+  }
+
+  /** Up to `limit` messages of a conversation that sort after `after` (a sort key), oldest first (up-flow FL-4). */
+  async pageAfter(conversationId: string, after: string, limit: number): Promise<StoredMessage[]> {
+    const records = await this.backend.pageAfter(conversationId, after, limit);
+    const out: StoredMessage[] = [];
+    for (const record of records) {
+      const value = await this.open<StoredMessage>("messages", record);
+      if (value) out.push(value);
+    }
+    return out;
   }
 
   /**

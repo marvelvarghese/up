@@ -52,6 +52,8 @@ import { ChatActionMenuItems, SwipeableChatRow, useChatActionHost } from "./flow
 import { chatMuted, type ChatActionId } from "@/lib/up/flow/chat-actions";
 import { isChatUnread } from "@/lib/up/flow/chat-sync";
 import { draftPreview, hasDraft } from "@/lib/up/flow/drafts";
+import { requestJump } from "@/lib/up/flow/jump";
+import { SearchAborted, scanMessages } from "@/lib/up/flow/search";
 import { muteDescription } from "@/lib/up/flow/mute";
 import { FLOW_STRINGS } from "@/lib/up/flow/strings";
 import { useNavStyle } from "./nav";
@@ -134,14 +136,22 @@ export function ChatListPane({ activeChatId, activeBot = null }: { activeChatId:
       setMessageResults([]);
       return;
     }
-    let cancelled = false;
+    // Batched, and dropped the moment the text changes (up-flow FL-4).
+    const controller = new AbortController();
     const timer = window.setTimeout(() => {
-      void messenger.searchLocalMessages(trimmed, 30).then((hits) => {
-        if (!cancelled) setMessageResults(hits);
-      });
+      scanMessages(messenger.store, {
+        conversationIds: messenger.store.conversations().map((conversation) => conversation.id),
+        query: trimmed,
+        limit: 30,
+        signal: controller.signal,
+      })
+        .then((found) => setMessageResults(found.hits))
+        .catch((error) => {
+          if (!(error instanceof SearchAborted)) setMessageResults([]);
+        });
     }, 120);
     return () => {
-      cancelled = true;
+      controller.abort();
       window.clearTimeout(timer);
     };
   }, [query, messenger]);
@@ -406,6 +416,8 @@ export function ChatListPane({ activeChatId, activeBot = null }: { activeChatId:
                     <li key={msg.id}>
                       <Link
                         href={href}
+                        onClick={() => requestJump(conv.id, msg.id)}
+                        data-message-id={msg.id}
                         data-testid="search-message-hit"
                         className="block rounded-lg px-2.5 py-2 outline-none hover:bg-up-row focus-visible:ring-2 focus-visible:ring-ring"
                       >
