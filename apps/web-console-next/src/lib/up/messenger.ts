@@ -343,6 +343,8 @@ export function conversationFromServer(conversation: PublicConversation, selfId:
     ...(existing?.pinnedAt !== undefined ? { pinnedAt: existing.pinnedAt } : {}),
     ...(existing?.mutedUntil !== undefined ? { mutedUntil: existing.mutedUntil } : {}),
     ...(existing?.archived !== undefined ? { archived: existing.archived } : {}),
+    ...(existing?.markedUnread !== undefined ? { markedUnread: existing.markedUnread } : {}),
+    ...(existing?.deletedAt !== undefined ? { deletedAt: existing.deletedAt } : {}),
     ...(existing?.disappearingSeconds !== undefined ? { disappearingSeconds: existing.disappearingSeconds } : {}),
     last: existing?.last ?? null,
     lastActivityAt: existing?.lastActivityAt ?? conversation.createdAt,

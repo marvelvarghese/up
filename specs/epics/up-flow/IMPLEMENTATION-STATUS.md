@@ -53,6 +53,10 @@ the code departed from the README and `design.md`.
   list's note replaced the list), so the chat could not be reached again
   without a search. The entry now shows whenever there are archived chats.
 
+- A note for own devices is not handed to the offline mesh (`mesh-api.ts`,
+  one guard): the mesh checks a send against every device of the
+  conversation, which such a note never names, so it waits for the server.
+
 **Departures from the contract and the design**
 
 - Mute is still "always" only: the three durations and the server's part are
@@ -70,7 +74,7 @@ the code departed from the README and `design.md`.
 
 **Verified**
 
-- Unit, `tests/web-console-next/src/up/flow-chat-actions.test.ts` (21): the
+- Unit, `tests/web-console-next/src/up/flow-chat-actions.test.ts` (23): the
   gesture arithmetic for both platforms; the actions and their wording; the
   record changes; the wire kind round-trips and an unknown change is
   ignored; and, over the real Messenger with the in-process server and three

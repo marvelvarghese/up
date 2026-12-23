@@ -28,6 +28,8 @@ import {
 } from "@web-console-next/lib/up/flow/gestures";
 import { FLOW_STRINGS } from "@web-console-next/lib/up/flow/strings";
 import type { ConversationRecord } from "@web-console-next/lib/up/message-store";
+import { conversationFromServer } from "@web-console-next/lib/up/messenger";
+import { meshAwareApi } from "@web-console-next/lib/up/mesh/mesh-api";
 import { visibleConversations } from "@web-console-next/lib/up/thread-layout";
 import { decodePayload, encodePayload } from "@web-console-next/lib/up/wire";
 import { FakeUpServer } from "../../e2e/fake-up-server";
@@ -200,6 +202,28 @@ describe("FL-1 the record of a chat", () => {
     expect(visibleConversations([record(), other], { ...options, filter: "unread" }).map((c) => c.id)).toEqual([other.id]);
   });
 
+  it("a conversation merged again from the server keeps its mark and its deletion", () => {
+    const kept = record({ kind: "group", peerUserId: null, markedUnread: true, deletedAt: "2026-12-23T12:00:00.000Z", last: null });
+    const merged = conversationFromServer(
+      {
+        id: kept.id,
+        kind: "group",
+        createdBy: ASHA,
+        createdAt: kept.createdAt,
+        members: [
+          { userId: ASHA, role: "admin", joinedAt: kept.createdAt },
+          { userId: BEN, role: "member", joinedAt: kept.createdAt },
+          { userId: "usr_000000000000000000000000000000c2", role: "member", joinedAt: kept.createdAt },
+        ],
+      },
+      ASHA,
+      kept,
+    );
+    expect(merged.memberIds).toHaveLength(3);
+    expect(merged).toMatchObject({ markedUnread: true, deletedAt: "2026-12-23T12:00:00.000Z" });
+    expect(isChatHidden(merged)).toBe(true);
+  });
+
   it("the delete bound takes in every message at or before the time, and none after", () => {
     const bound = sortBoundThrough("2026-12-23T12:00:00.000Z");
     expect("2026-12-23T12:00:00.000Z|ffffffffffffffffffffffffffffffff" < bound).toBe(true);
@@ -219,6 +243,45 @@ describe("FL-1 the record of a chat", () => {
     expect(merged.map((d) => d.deviceId).sort()).toEqual(["dev_a3", "dev_b1"]);
     // An answer that named someone else's device would not be taken as the member's own.
     expect(mergeOwnDevices(devices, ASHA, [{ userId: BEN, deviceId: "dev_evil", deviceNumber: 9 }]).map((d) => d.deviceId)).toEqual(["dev_b1"]);
+  });
+});
+
+describe("FL-1 a note for own devices and the offline mesh", () => {
+  it("is not carried by the mesh: with no network it fails as unreachable and waits for the server", async () => {
+    const meshSends: unknown[] = [];
+    const mesh = {
+      running: true,
+      pack: () => ({ devices: [{ userId: BEN, deviceId: "dev_b1", deviceNumber: 1 }] }),
+      nearbyDevices: () => [],
+      send: async (...args: unknown[]) => {
+        meshSends.push(args);
+        return ["dev_b1"];
+      },
+    };
+    const offline = Object.assign(new TypeError("Failed to fetch"), {});
+    const api = meshAwareApi(
+      {
+        createConversation: async () => {
+          throw offline;
+        },
+        getConversation: async () => {
+          throw offline;
+        },
+        listConversations: async () => {
+          throw offline;
+        },
+        fetchPreKeyBundles: async () => {
+          throw offline;
+        },
+        sendMessage: async () => {
+          throw offline;
+        },
+      },
+      { mesh: () => mesh as never, store: () => ({ conversation: () => record() }) as never, userId: ASHA, deviceId: "dev_a1" },
+    );
+    const body = { senderDeviceId: "dev_a1", envelopes: [], ownDevicesOnly: true };
+    await expect(api.sendMessage(record().id, body, "key-1")).rejects.toBe(offline);
+    expect(meshSends).toEqual([]);
   });
 });
 
