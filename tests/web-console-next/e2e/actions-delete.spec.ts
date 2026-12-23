@@ -34,19 +34,19 @@ test("direct chat: a text and a photo are deleted for everyone; the reply's quot
   await expect.poll(() => network.server.sockets.size).toBe(2);
 
   await newChat(asha.page, "Ben Okafor");
-  await say(asha.page, "The gate code is 4417");
+  await say(asha.page, "The gate word is quayside");
   await expect(row(ben.page, "Asha Rao")).toBeVisible({ timeout: 15_000 });
   await row(ben.page, "Asha Rao").click();
-  await expect(bubble(ben.page, "The gate code is 4417")).toBeVisible();
+  await expect(bubble(ben.page, "The gate word is quayside")).toBeVisible();
 
   // Ben reacts to it and replies to it.
-  await openMenu(ben.page, "The gate code is 4417");
+  await openMenu(ben.page, "The gate word is quayside");
   await ben.page.getByTestId("reaction-option").first().click();
-  await expect(bubble(asha.page, "The gate code is 4417").locator("xpath=..").getByTestId("reaction-pill")).toHaveCount(1, { timeout: 15_000 });
-  await openMenu(ben.page, "The gate code is 4417");
+  await expect(bubble(asha.page, "The gate word is quayside").locator("xpath=..").getByTestId("reaction-pill")).toHaveCount(1, { timeout: 15_000 });
+  await openMenu(ben.page, "The gate word is quayside");
   await ben.page.getByTestId("menu-reply").click();
   await say(ben.page, "Thanks");
-  await expect(bubble(asha.page, "Thanks").getByTestId("bubble-quote")).toContainText("The gate code is 4417", { timeout: 15_000 });
+  await expect(bubble(asha.page, "Thanks").getByTestId("bubble-quote")).toContainText("The gate word is quayside", { timeout: 15_000 });
 
   // Ben has no "Delete for everyone" on Asha's message.
   await openMenu(ben.page, ben.page.locator('[data-testid="bubble"][data-mine="false"]').first());
@@ -59,7 +59,7 @@ test("direct chat: a text and a photo are deleted for everyone; the reply's quot
   await expect(deleted(asha.page)).toHaveText("You deleted this message");
   await expect(deleted(ben.page)).toHaveText("This message was deleted", { timeout: 15_000 });
   for (const page of [asha.page, ben.page]) {
-    await expect(page.getByTestId("thread")).not.toContainText("4417");
+    await expect(page.getByTestId("thread")).not.toContainText("quayside");
     await expect(page.getByTestId("reaction-pill")).toHaveCount(0);
     await expect(bubble(page, "Thanks").getByTestId("bubble-quote")).toContainText("Deleted message");
   }
@@ -73,10 +73,13 @@ test("direct chat: a text and a photo are deleted for everyone; the reply's quot
   // A photo with a caption: its ciphertext is on the server until it is deleted for everyone.
   await asha.page.getByTestId("composer-input").fill("Wrong harbour");
   await asha.page.getByTestId("attach-input").setInputFiles({ name: "harbour.png", mimeType: "image/png", buffer: PNG });
+  // The preview first (up-media MD-1), with the caption carried over; then it is sent.
+  await expect(asha.page.getByTestId("preview-caption")).toHaveValue("Wrong harbour");
+  await asha.page.getByTestId("preview-send").click();
   await expect(bubble(ben.page, "Wrong harbour")).toBeVisible({ timeout: 20_000 });
   // Ben's browser has the whole photo before it is taken back (a download cut short by the delete would log a 404).
   await expect(ben.page.getByTestId("bubble-image")).toHaveAttribute("data-loaded", "full", { timeout: 20_000 });
-  expect(network.attachments.size).toBe(1);
+  await expect.poll(() => network.attachments.size).toBe(1);
   // It is the last message: the list previews it, then says it was deleted.
   await deleteForEveryone(asha.page, ownBubble(asha.page, "Wrong harbour"));
   await expect(deleted(ben.page)).toHaveCount(2, { timeout: 15_000 });
@@ -88,9 +91,9 @@ test("direct chat: a text and a photo are deleted for everyone; the reply's quot
   // Stored, not only shown.
   await ben.page.reload();
   await expect(deleted(ben.page)).toHaveCount(2, { timeout: 30_000 });
-  await expect(ben.page.getByTestId("thread")).not.toContainText("4417");
+  await expect(ben.page.getByTestId("thread")).not.toContainText("quayside");
 
-  expectNoPlaintext(network, ["4417", "gate code", "Wrong harbour", "Thanks"]);
+  expectNoPlaintext(network, ["quayside", "gate word", "Wrong harbour", "Thanks"]);
   expect(asha.problems).toEqual([]);
   expect(ben.problems).toEqual([]);
   await asha.context.close();

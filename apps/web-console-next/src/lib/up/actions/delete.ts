@@ -102,7 +102,9 @@ export async function deleteForEveryone(host: ActionHost, conversationId: string
         next = { ...conversation, last: previous ? host.lastOf(previous) : null };
       }
       await host.store.commit({ deleteMessages: [messageId], deleteOutbox: [messageId], conversations: [next] });
-      return { kind: "cancelled" as const, forget: message.attachment ? [message.attachment.id] : [] };
+      // An attachment still waiting to be uploaded (up-media MD-1) is not on the server: nothing to delete there.
+      const uploaded = !(queued?.upload && !queued.upload.id);
+      return { kind: "cancelled" as const, forget: message.attachment && uploaded ? [message.attachment.id] : [] };
     }
     const id = host.newId();
     const next = tombstone(message, host.userId, now);

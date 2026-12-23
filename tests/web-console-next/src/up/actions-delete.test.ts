@@ -82,12 +82,12 @@ describe("AC-2: delete for everyone in a direct chat", () => {
     const all = [asha, ashaTwo, ben];
     await settle(all);
     const conv = await asha.messenger.openDirect(BEN);
-    const sent = await asha.messenger.sendText(conv.id, "The code is 4417");
+    const sent = await asha.messenger.sendText(conv.id, "The gate word is quayside");
     await settle(all);
     await ben.messenger.sendReaction(conv.id, sent.id, "👍");
     await ben.messenger.sendText(conv.id, "Got it", { replyTo: { messageId: sent.id, senderUserId: ASHA, excerpt: sent.body! } });
     await settle(all);
-    const secret = await asha.messenger.sendText(conv.id, "And the safe is 9920");
+    const secret = await asha.messenger.sendText(conv.id, "And the safe word is lantern");
     await settle(all);
 
     expect(await deleteForEveryone(asha.messenger.actions, conv.id, sent.id)).toBe("deleted");
@@ -104,15 +104,15 @@ describe("AC-2: delete for everyone in a direct chat", () => {
       expect(gone.senderUserId).toBe(ASHA);
       // Nothing of what it said is left anywhere in the thread or the list.
       const messages = await thread(device, conv.id);
-      expect(JSON.stringify(messages)).not.toContain("4417");
-      expect(JSON.stringify(messages)).not.toContain("9920");
-      expect(JSON.stringify(device.store.conversation(conv.id))).not.toContain("9920");
+      expect(JSON.stringify(messages)).not.toContain("quayside");
+      expect(JSON.stringify(messages)).not.toContain("lantern");
+      expect(JSON.stringify(device.store.conversation(conv.id))).not.toContain("lantern");
       const reply = messages.find((m) => m.body === "Got it")!;
       expect(reply.replyTo).toEqual({ messageId: sent.id, senderUserId: ASHA, excerpt: "" });
       expect(reply.quoteDeleted).toBe(true);
       // The last message is the deleted one: the list carries a marker, not a sentence.
       expect(device.store.conversation(conv.id)?.last).toMatchObject({ id: secret.id, preview: "", deleted: true });
-      expect(await device.store.searchMessages("4417")).toEqual([]);
+      expect(await device.store.searchMessages("quayside")).toEqual([]);
       expect(await device.store.searchMessages("safe")).toEqual([]);
     }
     expect(asha.store.outbox()).toEqual([]);
@@ -149,9 +149,11 @@ describe("AC-2: delete for everyone in a direct chat", () => {
     const { bucket, deletes } = bucketFor([asha, ben]);
     await settle([asha, ben]);
     const conv = await asha.messenger.openDirect(BEN);
-    const { message, attachment } = await asha.messenger.sendAttachment(conv.id, { bytes: new Uint8Array(64).fill(7), kind: "image", mime: "image/png" });
+    const { message } = await asha.messenger.sendAttachment(conv.id, { bytes: new Uint8Array(64).fill(7), kind: "image", mime: "image/png" });
     await settle([asha, ben]);
     expect(bucket.size).toBe(1);
+    // The id the server gave it when it was uploaded (up-media MD-1 uploads after the message is stored).
+    const attachment = (await asha.store.message(message.id))!.attachment!;
 
     await deleteForEveryone(asha.messenger.actions, conv.id, message.id);
     await settle([asha, ben]);
@@ -273,6 +275,56 @@ describe("AC-2: a message that has not been sent yet", () => {
     expect((await thread(ben, conv.id)).filter((m) => m.body === "Wrong chat, sorry")).toEqual([]);
   });
 
+  it("a photo deleted before it has been uploaded is never uploaded or sent, and one deleted mid-upload is taken off the server again", async () => {
+    const s = server();
+    const asha = await addDevice(s, ASHA);
+    const ben = await addDevice(s, BEN);
+    const { bucket, deletes } = bucketFor([asha, ben]);
+    await settle([asha, ben]);
+    const conv = await asha.messenger.openDirect(BEN);
+    await asha.messenger.sendText(conv.id, "Before");
+    await settle([asha, ben]);
+
+    // Offline: the photo waits, sealed, on Asha's device.
+    const upload = asha.api.uploadAttachment!;
+    let uploads = 0;
+    asha.api.uploadAttachment = async () => {
+      throw new TypeError("Failed to fetch");
+    };
+    const waiting = await asha.messenger.sendAttachment(conv.id, { bytes: new Uint8Array(64).fill(1), kind: "image", mime: "image/png" });
+    await settle([asha, ben]);
+    expect(await deleteForEveryone(asha.messenger.actions, conv.id, waiting.message.id)).toBe("cancelled");
+    asha.api.uploadAttachment = async (ciphertext) => {
+      uploads++;
+      return upload(ciphertext);
+    };
+    asha.messenger.pump();
+    await settle([asha, ben]);
+    expect(uploads).toBe(0);
+    expect(bucket.size).toBe(0);
+    expect(await asha.store.message(waiting.message.id)).toBeNull();
+    expect(asha.store.outbox()).toEqual([]);
+    expect((await thread(ben, conv.id)).map((m) => m.body)).toEqual(["Before"]);
+
+    // Online, but the upload is slow: deleted while the bytes are on their way.
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    asha.api.uploadAttachment = async (ciphertext) => {
+      await gate;
+      return upload(ciphertext);
+    };
+    const slow = await asha.messenger.sendAttachment(conv.id, { bytes: new Uint8Array(64).fill(2), kind: "image", mime: "image/png" });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(await deleteForEveryone(asha.messenger.actions, conv.id, slow.message.id)).toBe("cancelled");
+    release();
+    await settle([asha, ben]);
+    // The upload finished after the delete: its ciphertext is removed again, and nothing was sent.
+    expect(bucket.size).toBe(0);
+    expect(deletes).toEqual([{ by: ASHA, id: `att_${"1".padStart(32, "0")}` }]);
+    expect(asha.store.outbox()).toEqual([]);
+    expect((await thread(ben, conv.id)).map((m) => m.body)).toEqual(["Before"]);
+  });
+
   it("a message the server refused is simply removed", async () => {
     const s = server();
     const asha = await addDevice(s, ASHA);
@@ -307,6 +359,7 @@ describe("AC-2: delete for everyone in a group", () => {
     const bens = await ben.messenger.sendAttachment(group.id, { bytes: new Uint8Array(64).fill(3), kind: "image", mime: "image/png" }, { caption: "Wrong photo" });
     const chiaras = await chiara.messenger.sendText(group.id, "Chiara's note");
     await settle(all);
+    const uploadedId = (await ben.store.message(bens.message.id))!.attachment!.id;
 
     // Chiara is a member, not an admin: no offer, and a forged delete of Ben's message changes nothing anywhere.
     await expect(deleteForEveryone(chiara.messenger.actions, group.id, bens.message.id)).rejects.toThrow();
@@ -330,7 +383,7 @@ describe("AC-2: delete for everyone in a group", () => {
       expect((await device.store.message(chiaras.id))?.body).toBe("Chiara's note");
     }
     // Ben uploaded the photo: his device deletes it from the server when the delete reaches it.
-    expect(deletes).toEqual([{ by: BEN, id: bens.attachment.id }]);
+    expect(deletes).toEqual([{ by: BEN, id: uploadedId }]);
     expect(bucket.size).toBe(0);
     expect(deletedLabel((await ben.store.message(bens.message.id))!, BEN)).toBe("This message was deleted by an admin");
     expect(deletedLabel((await asha.store.message(bens.message.id))!, ASHA)).toBe("You deleted this message");

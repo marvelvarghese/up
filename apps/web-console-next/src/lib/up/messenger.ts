@@ -1311,7 +1311,21 @@ export class Messenger {
     }
     let id: string;
     try {
-      ({ id } = await this.deps.api.uploadAttachment(pending.ciphertext));
+      // Checked and started inside the queue deletes run in (up-actions AC-2): a
+      // message deleted, or a send cancelled, before this point is never uploaded.
+      const start = this.deps.api.uploadAttachment.bind(this.deps.api);
+      const started = await this.serial(async () => {
+        if (!this.queued(entry.id) || !(await this.deps.store.hasMessage(entry.id))) return null;
+        const result = start(pending.ciphertext);
+        result.catch(() => undefined);
+        return { result };
+      });
+      if (!started) {
+        await this.uploads.delete(upload.localId).catch(() => undefined);
+        await this.finish([entry.id], entry, "failed");
+        return "done";
+      }
+      ({ id } = await started.result);
     } catch (error) {
       const status = statusOf(error);
       if (status === 0 || status >= 500 || status === 429) return "later";
@@ -1321,13 +1335,20 @@ export class Messenger {
     }
     const next: OutboxRecord = { ...entry, payload: { ...payload, attachment: { ...payload.attachment, id } }, upload: { ...upload, id } };
     const changed = await this.serial(async () => {
+      // Deleted for everyone while it uploaded (up-actions AC-2): the send is cancelled and must not come back.
+      if (!this.queued(entry.id)) return "cancelled" as const;
       const stored = await this.deps.store.message(entry.id);
       const updated = stored?.attachment ? { ...stored, attachment: { ...stored.attachment, id } } : null;
       await this.deps.store.commit({ outbox: [next], ...(updated ? { messages: [updated] } : {}) });
       return updated;
     });
-    if (changed) this.emitMessages([changed]);
     await this.uploads.delete(upload.localId).catch(() => undefined);
+    if (changed === "cancelled") {
+      // Nobody will be sent its key: take the ciphertext off the server again.
+      this.actions.forgetAttachments([id]);
+      return "done";
+    }
+    if (changed) this.emitMessages([changed]);
     return next;
   }
 
