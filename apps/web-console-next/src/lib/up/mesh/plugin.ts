@@ -32,6 +32,17 @@ export interface RelayHeld {
   storedAt: number;
 }
 
+/**
+ * What the system lets Up use (MS-14). `prompt`: not asked yet. `unknown`:
+ * the system does not say (iOS has no way to ask about the local network).
+ */
+export type MeshPermissionState = "granted" | "denied" | "prompt" | "unsupported" | "unknown";
+
+export interface MeshPermissions {
+  bluetooth: MeshPermissionState;
+  localNetwork: MeshPermissionState;
+}
+
 export interface UpMeshPlugin {
   /** Default: every transport the phone has (`lan`, `ble`). Resolves with the ones that started. */
   start(options?: { transports?: Array<"lan" | "ble"> }): Promise<{ transports: string[] }>;
@@ -47,6 +58,10 @@ export interface UpMeshPlugin {
   takeBack?(): Promise<{ held: RelayHeld[]; delivered: string[] }>;
   /** iOS: the relay forgets everything (the panic wipe). */
   clearRelay?(): Promise<void>;
+  /** MS-14: what the system lets Up use, without asking for anything. */
+  permissions?(): Promise<MeshPermissions>;
+  /** MS-14: Up's page in the system's settings, where permissions are changed. */
+  openSettings?(): Promise<void>;
   addListener(event: "peerUp", listener: (e: PeerUpEvent) => void): Promise<{ remove(): Promise<void> }>;
   addListener(event: "peerDown", listener: (e: { peer: string }) => void): Promise<{ remove(): Promise<void> }>;
   addListener(event: "frame", listener: (e: { peer: string; data: string }) => void): Promise<{ remove(): Promise<void> }>;
@@ -61,19 +76,32 @@ export async function nativeMeshPlugin(): Promise<UpMeshPlugin | null> {
   if (!Capacitor.isNativePlatform()) return null;
   const plugin = registerPlugin<UpMeshPlugin>("UpMesh");
   // Only iOS has the background relay (MS-13); Android keeps the page running.
-  if (Capacitor.getPlatform() !== "ios") {
-    return withoutRelay(plugin);
-  }
-  return plugin;
+  return plain(plugin, Capacitor.getPlatform() === "ios");
 }
 
-/** The plugin without the relay's methods (they are optional: the runtime then skips the relay). */
-function withoutRelay(plugin: UpMeshPlugin): UpMeshPlugin {
+/**
+ * The plugin as a plain object. Capacitor's own is a Proxy that answers every
+ * property with a function, `then` included, so a promise that resolves with
+ * it (any `await` of it) takes it for a thenable and never settles. Without
+ * `relay`, the relay's methods are left out (they are optional: the runtime
+ * then skips the relay).
+ */
+export function plain(plugin: UpMeshPlugin, relay: boolean): UpMeshPlugin {
   return {
     start: (o) => plugin.start(o),
     stop: () => plugin.stop(),
     send: (o) => plugin.send(o),
     disconnect: (o) => plugin.disconnect(o),
+    permissions: () => plugin.permissions!(),
+    openSettings: () => plugin.openSettings!(),
+    ...(relay
+      ? {
+          configureRelay: (kit: RelayKit) => plugin.configureRelay!(kit),
+          handoff: (o: { held: RelayHeld[]; seen: string[] }) => plugin.handoff!(o),
+          takeBack: () => plugin.takeBack!(),
+          clearRelay: () => plugin.clearRelay!(),
+        }
+      : {}),
     addListener: ((event: string, listener: (e: never) => void) =>
       (plugin.addListener as (e: string, l: (e: never) => void) => Promise<{ remove(): Promise<void> }>)(event, listener)) as UpMeshPlugin["addListener"],
   };

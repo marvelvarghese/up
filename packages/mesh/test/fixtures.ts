@@ -89,7 +89,7 @@ export async function join(
   p: Phone,
   signer: Signer,
   org = ORG,
-  options: { clockOffsetMs?: number; peerPacketsPerMinute?: number } = {},
+  options: { clockOffsetMs?: number; peerPacketsPerMinute?: number; relay?: boolean } = {},
 ): Promise<Joined> {
   const trust = new MeshTrust(org, [signer.key], mc);
   const j: Joined = { node: undefined as unknown as MeshNode, trust, received: [], closed: [], opened: [] };
@@ -101,6 +101,7 @@ export async function join(
     transport: net.transport(p.name),
     now: options.clockOffsetMs ? () => net.now() + options.clockOffsetMs! : net.now,
     ...(options.peerPacketsPerMinute ? { peerPacketsPerMinute: options.peerPacketsPerMinute } : {}),
+    ...(options.relay === undefined ? {} : { relay: options.relay }),
     onPacket: (packet, from) => j.received.push({ body: packet.body, from: from.device }),
     onPeerOpen: (_peer, claims) => j.opened.push(claims.device),
     onPeerClosed: (_peer, reason) => j.closed.push(reason),

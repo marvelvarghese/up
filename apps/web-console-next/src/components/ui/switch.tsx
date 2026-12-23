@@ -16,6 +16,7 @@ export interface SwitchProps {
   id?: string;
   "aria-label"?: string;
   "aria-labelledby"?: string;
+  "data-testid"?: string;
   className?: string;
 }
 

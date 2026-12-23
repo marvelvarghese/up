@@ -43,6 +43,7 @@ import {
 import type { MessageStore, MeshStateRecord } from "../message-store";
 import { PREKEY_MESSAGE_TYPE, preKeyMessageIdentity } from "../messenger";
 import { decodeEnvelopeBody, encodeEnvelopeBody } from "./envelope-body";
+import { backgroundRelayWanted, meshTransports, normalizeMeshPreference, type MeshPreference } from "./mesh-preference";
 import { packDevice } from "./offline-pack";
 import type { UpMeshPlugin } from "./plugin";
 
@@ -85,6 +86,7 @@ export class MeshRuntime {
   private removers: Array<() => Promise<void>> = [];
   private current: MeshStatus = { state: "off", nearby: 0 };
   private tickTimer: ReturnType<typeof setInterval> | null = null;
+  private radios: string[] = [];
   private readonly now: () => number;
 
   constructor(private readonly d: MeshRuntimeDeps) {
@@ -115,43 +117,110 @@ export class MeshRuntime {
     return this.node?.openPeers().map((p) => p.claims.device) ?? [];
   }
 
-  /** While online: a link key if there is none, a fresh credential and pack when due. Never throws. */
-  async refresh(): Promise<void> {
+  /** How the person set the mesh on this phone (MS-14); the defaults until they choose. */
+  preference(): MeshPreference {
+    return normalizeMeshPreference(this.d.store.meshState()?.preference);
+  }
+
+  /**
+   * Keeps a changed preference (sealed, on this device) and applies what a
+   * running mesh can take at once: relaying, the radios, the iPhone's
+   * background relay. Whether the mesh runs at all is MeshControl's call.
+   */
+  async setPreference(patch: Partial<MeshPreference>): Promise<MeshPreference> {
+    const before = this.preference();
+    const next = normalizeMeshPreference({ ...before, ...patch });
+    await this.ensureKey();
+    await this.d.store.commit({ mesh: { ...this.d.store.meshState()!, preference: next } });
+    const node = this.node;
+    if (!node) return next;
+    if (next.relay !== before.relay) node.setRelaying(next.relay);
+    const radios = meshTransports(next);
+    if (radios.length > 0 && radios.join() !== meshTransports(before).join()) {
+      // The plugin starts again with the radios left on; the phones link again over those.
+      node.closeLinks();
+      this.set({ state: "on", nearby: 0 });
+      this.radios = await this.d.plugin.start({ transports: radios }).then((r) => r.transports, () => []);
+    }
+    if (backgroundRelayWanted(next) !== backgroundRelayWanted(before)) {
+      if (backgroundRelayWanted(next)) await this.configureRelay();
+      else await this.d.plugin.clearRelay?.().catch(() => undefined);
+    }
+    return next;
+  }
+
+  /** The radios the plugin started with (`lan`, `ble`); empty while the mesh is not running. */
+  activeTransports(): string[] {
+    return this.node ? this.radios : [];
+  }
+
+  /** What this phone holds for other people: messages, and the bytes of all of it. */
+  heldForOthers(): { messages: number; bytes: number } {
+    const held = this.node?.heldForOthers;
+    return { messages: held?.messages ?? 0, bytes: held?.bytes ?? 0 };
+  }
+
+  /** Until when this phone's credential is good and when its offline keys were last fetched (epoch ms), if it has them. */
+  readiness(): { credentialExpiresAt: number | null; packFetchedAt: number | null } {
+    const state = this.d.store.meshState();
+    return { credentialExpiresAt: state?.credential?.expiresAt ?? null, packFetchedAt: state?.pack ? state.packFetchedAt : null };
+  }
+
+  /** The devices in reach and whose they are, as the offline pack names them (null: not in the pack this phone holds). */
+  nearbyPeople(): Array<{ deviceId: string; userId: string | null }> {
+    const pack = this.pack();
+    return this.nearbyDevices().map((deviceId) => ({ deviceId, userId: (pack && packDevice(pack, deviceId)?.userId) ?? null }));
+  }
+
+  /**
+   * While online: a link key if there is none, a fresh credential and pack
+   * when due (`force`: now, whatever their age). Never throws; resolves false
+   * if a fetch failed.
+   */
+  async refresh(options: { force?: boolean } = {}): Promise<boolean> {
     let state = await this.ensureKey();
     const now = this.now();
+    let ok = true;
     try {
       const c = state.credential;
-      if (!c || !c.signed || c.expiresAt - now < CREDENTIAL_REFRESH_BEFORE_MS) {
+      if (options.force || !c || !c.signed || c.expiresAt - now < CREDENTIAL_REFRESH_BEFORE_MS) {
         const issued = await this.d.api.issueMeshCredential(this.d.deviceId, {
           linkKey: state.linkPublicKey,
           ...(state.signPublicKey ? { signKey: state.signPublicKey } : {}),
         });
+        // Re-read: a preference may have been saved while the server answered.
         state = {
-          ...state,
+          ...(this.d.store.meshState() ?? state),
           credential: { payload: issued.payload, signature: issued.signature, expiresAt: issued.claims.exp * 1000, signed: Boolean(state.signPublicKey) },
         };
         await this.d.store.commit({ mesh: state });
       }
     } catch {
       // offline, or the mesh is off in this environment: keep what we have
+      ok = false;
     }
     try {
-      if (!state.pack || state.packFetchedAt === null || now - state.packFetchedAt > PACK_REFRESH_MS) {
-        state = { ...state, pack: await this.d.api.getOfflinePack(), packFetchedAt: now };
+      if (options.force || !state.pack || state.packFetchedAt === null || now - state.packFetchedAt > PACK_REFRESH_MS) {
+        const pack = await this.d.api.getOfflinePack();
+        state = { ...(this.d.store.meshState() ?? state), pack, packFetchedAt: now };
         await this.d.store.commit({ mesh: state });
         if (this.trust && state.pack) this.trust.acceptRevocations(state.pack.revocations);
       }
     } catch {
       // keep the pack we have
+      ok = false;
     }
     // A fresh credential or pack: the native relay links with the same.
     if (this.node) await this.configureRelay();
+    return ok;
   }
 
   /** iOS: what the background relay links with. */
   private async configureRelay(): Promise<void> {
     const state = this.d.store.meshState();
     if (!this.d.plugin.configureRelay || !state?.credential || !state.pack) return;
+    // MS-14: the person turned relaying, or the background relay, off.
+    if (!backgroundRelayWanted(this.preference())) return;
     await this.d.plugin
       .configureRelay({
         org: state.pack.org,
@@ -232,9 +301,15 @@ export class MeshRuntime {
     return state;
   }
 
-  /** Joins the mesh if this phone has a credential and a pack. */
+  /** Joins the mesh if this phone has a credential and a pack, over the radios the person left on. */
   async start(): Promise<MeshStatus> {
     if (this.node) return this.current;
+    const preference = this.preference();
+    const transports = meshTransports(preference);
+    if (transports.length === 0) {
+      this.set({ state: "off", nearby: 0 });
+      return this.current;
+    }
     const state = this.d.store.meshState();
     if (!state?.credential || !state.pack || state.credential.expiresAt <= this.now()) {
       this.set({ state: "unavailable", nearby: 0 });
@@ -249,6 +324,7 @@ export class MeshRuntime {
       trust,
       crypto: this.d.crypto,
       now: this.now,
+      relay: preference.relay,
       transport: {
         send: (peer, chunk) => void plugin.send({ peer, data: bytesToBase64(chunk) }).catch(() => undefined),
         // A link the page closed (a refused credential, a broken frame): drop it so the phones link again.
@@ -268,7 +344,7 @@ export class MeshRuntime {
       plugin.addListener("peerDown", (e) => node.peerDown(e.peer)),
       plugin.addListener("frame", (e) => node.frame(e.peer, base64ToBytes(e.data))),
     ]).then((handles) => handles.map((h) => () => h.remove()));
-    await plugin.start();
+    this.radios = (await plugin.start({ transports })).transports;
     this.tickTimer = setInterval(() => node.tick(), 5_000);
     this.set({ state: "on", nearby: 0 });
     if (plugin.configureRelay) {
@@ -297,6 +373,7 @@ export class MeshRuntime {
     this.removers = [];
     this.node = null;
     this.trust = null;
+    this.radios = [];
     await this.d.plugin.stop().catch(() => undefined);
     if (options.forget) await this.d.plugin.clearRelay?.().catch(() => undefined);
     this.set({ state: "off", nearby: 0 });
@@ -357,8 +434,9 @@ export class MeshRuntime {
    * envelopes it has held for 30 s or more for phones that are not nearby.
    * Each one the server takes (or refuses for good) is dropped here, and an
    * ack tells the rest of the mesh. Returns how many were delivered.
+   * `minAgeMs: 0`: the mesh is about to stop here, so nothing waits its turn.
    */
-  async bridge(): Promise<number> {
+  async bridge(options: { minAgeMs?: number } = {}): Promise<number> {
     const node = this.node;
     const pack = this.pack();
     const send = this.d.api.bridge;
@@ -369,7 +447,7 @@ export class MeshRuntime {
       for (const d of [day - 1, day, day + 1]) nearby.add(hex(await recipientHint(pack.org, device, d)));
     }
     const candidates: Array<{ id: Uint8Array; packet: MeshBridgePacket }> = [];
-    for (const held of node.heldEnvelopes(BRIDGE_AFTER_MS)) {
+    for (const held of node.heldEnvelopes(options.minAgeMs ?? BRIDGE_AFTER_MS)) {
       if (nearby.has(hex(held.to))) continue; // its phone is in range: the mesh will get it there
       const e = decodeEnvelopeBody(held.body);
       if (!e?.signature || e.senderDeviceId === this.d.deviceId) continue; // our own go by the outbox
