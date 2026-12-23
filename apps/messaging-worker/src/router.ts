@@ -39,6 +39,7 @@ import { handleDeleteBlock, handleListBlocks, handlePutBlock } from "./handlers/
 import { handleCreateReport, handleListReports, handleResolveReport, parseReportPublicId } from "./handlers/reports.js";
 import { handleUpdateConversationRoles } from "./handlers/roles.js";
 import { handleCallRelayCredentials } from "./handlers/calls.js";
+import { handleDeleteConversationInvite, handleGetConversationInvite, handleJoinConversation, handlePutConversationInvite } from "./handlers/invites.js";
 import { errorResponse, notFound, methodNotAllowed } from "./http.js";
 import {
   generateRequestId,
@@ -105,6 +106,9 @@ const REPORT_RE = /^\/v1\/organizations\/([^/]+)\/reports\/([^/]+)$/;
 const CONVERSATION_ROLES_RE = /^\/v1\/organizations\/([^/]+)\/conversations\/([^/]+)\/roles$/;
 // Calls (up-calls CL-1): short-lived credentials for the media relay.
 const CALL_RELAY_RE = /^\/v1\/organizations\/([^/]+)\/calls\/relay-credentials$/;
+// Group invite links (up-groups GR-3): an admin's link, and joining with it.
+const CONVERSATION_INVITE_RE = /^\/v1\/organizations\/([^/]+)\/conversations\/([^/]+)\/invite$/;
+const CONVERSATION_JOIN_RE = /^\/v1\/organizations\/([^/]+)\/conversations\/([^/]+)\/join$/;
 // Status (UP7): updates that disappear after 24 hours.
 const STATUS_RE = /^\/v1\/organizations\/([^/]+)\/status$/;
 const STATUS_ITEM_RE = /^\/v1\/organizations\/([^/]+)\/status\/([^/]+)$/;
@@ -143,6 +147,7 @@ type Matched =
   | { route: "report"; orgId: string; reportId: string }
   | { route: "conversation-roles"; orgId: string; conversationId: string }
   | { route: "call-relay"; orgId: string }
+  | { route: "conversation-invite" | "conversation-join"; orgId: string; conversationId: string }
   | { route: "status"; orgId: string }
   | { route: "status-item"; orgId: string; statusId: string }
   | { route: "attachments"; orgId: string }
@@ -265,6 +270,14 @@ function matchRoute(pathname: string): Matched | null | undefined {
     const orgId = parseOrgPublicId(m[1]!);
     const conversationId = parseConversationPublicId(m[2]!);
     return orgId && conversationId ? { route: "conversation-roles", orgId, conversationId } : null;
+  }
+
+  m = pathname.match(CONVERSATION_INVITE_RE) ?? pathname.match(CONVERSATION_JOIN_RE);
+  if (m) {
+    const orgId = parseOrgPublicId(m[1]!);
+    const conversationId = parseConversationPublicId(m[2]!);
+    const route = pathname.endsWith("/invite") ? ("conversation-invite" as const) : ("conversation-join" as const);
+    return orgId && conversationId ? { route, orgId, conversationId } : null;
   }
 
   m = pathname.match(CONVERSATION_MUTES_RE);
@@ -514,6 +527,16 @@ export async function route(request: Request, env: Env, ctx?: ExecutionContext):
       case "conversation-roles":
         if (request.method === "PUT") {
           return handleUpdateConversationRoles(request, env, requestId, actor, matched.orgId, matched.conversationId);
+        }
+        return methodNotAllowed(requestId);
+      case "conversation-invite":
+        if (request.method === "GET") return handleGetConversationInvite(env, requestId, actor, matched.orgId, matched.conversationId);
+        if (request.method === "PUT") return handlePutConversationInvite(env, requestId, actor, matched.orgId, matched.conversationId);
+        if (request.method === "DELETE") return handleDeleteConversationInvite(env, requestId, actor, matched.orgId, matched.conversationId);
+        return methodNotAllowed(requestId);
+      case "conversation-join":
+        if (request.method === "POST") {
+          return handleJoinConversation(request, env, requestId, actor, matched.orgId, matched.conversationId);
         }
         return methodNotAllowed(requestId);
       case "conversation-mutes":

@@ -109,6 +109,11 @@ test("@ offers the group's members; the mentioned member's muted chat is marked 
   await expect(ben.page.getByTestId("mention-picker").getByTestId("mention-option")).toHaveText(["Asha Rao", "Chiara Bianchi"]);
   await ben.page.getByTestId("composer-input").press("Escape");
   await expect(ben.page.getByTestId("mention-picker")).toHaveCount(0);
+  // It stays closed while the chat goes on around it (a message arriving redraws the thread).
+  await say(asha.page, "Tide turns at four");
+  await expect(bubble(ben.page, "Tide turns at four")).toBeVisible({ timeout: 20_000 });
+  await expect(ben.page.getByTestId("composer-input")).toHaveValue("@");
+  await expect(ben.page.getByTestId("mention-picker")).toHaveCount(0);
   await ben.page.getByTestId("composer-input").fill("");
   await say(ben.page, "@Asha Rao on my way");
   await expect(bubble(asha.page, "on my way").getByTestId("mention")).toHaveText("@Asha Rao", { timeout: 20_000 });

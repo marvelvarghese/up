@@ -306,6 +306,7 @@ describe("what the server holds after a conversation", () => {
       "messaging_attachment_backfill",
       "messaging_attachments",
       "messaging_blocks",
+      "messaging_conversation_invites",
       "messaging_conversation_members",
       "messaging_conversation_mutes",
       "messaging_conversations",
@@ -448,6 +449,14 @@ describe("what the server holds after a conversation", () => {
         blocked_user_id: isUser,
         created_at: isTimestamp,
       },
+      // Group invite links (up-groups GR-3): ids, a random token and a time. No name: the link's fragment carries it.
+      messaging_conversation_invites: {
+        conversation_id: isUuid,
+        org_id: (v) => v === ORG_A,
+        token: (v) => typeof v === "string" && /^[A-Za-z0-9_-]{22}$/.test(v),
+        created_by: isUser,
+        created_at: isTimestamp,
+      },
       // Muted conversations (up-flow FL-2): ids and an end time, nothing else.
       messaging_conversation_mutes: {
         conversation_id: isUuid,
@@ -493,7 +502,7 @@ describe("what the server holds after a conversation", () => {
 
     for (const table of messagingTables) {
       const rows = h.database.db.prepare(`SELECT * FROM ${table}`).all() as Array<Record<string, unknown>>;
-      if (!["messaging_attachments", "messaging_attachment_backfill", "messaging_device_links", "messaging_push_subscriptions", "messaging_mesh_credentials", "messaging_native_push", "messaging_conversation_mutes", "messaging_blocks", "messaging_reports"].includes(table)) {
+      if (!["messaging_attachments", "messaging_attachment_backfill", "messaging_device_links", "messaging_push_subscriptions", "messaging_mesh_credentials", "messaging_native_push", "messaging_conversation_mutes", "messaging_blocks", "messaging_reports", "messaging_conversation_invites"].includes(table)) {
         expect(rows.length).toBeGreaterThan(0);
       }
       // A conversation alone puts nothing in the reports table.

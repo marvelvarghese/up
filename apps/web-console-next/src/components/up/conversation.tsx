@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowLeft, Ban, ChevronDown, Copy, LockKeyhole, Mic, Radio, Reply, RotateCw, SendHorizontal, ShieldAlert, Smile, Timer, Trash2, X } from "lucide-react";
+import { ArrowLeft, Ban, ChevronDown, Copy, LockKeyhole, Radio, Reply, RotateCw, SendHorizontal, ShieldAlert, Smile, Timer, Trash2, X } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { tapFeedback } from "@/lib/up/native-shell";
@@ -20,6 +20,7 @@ import { mentionablesOf, useMentionPicker } from "./actions/mention-picker";
 import { AttachMenu } from "./actions/attach-menu";
 import { useMessageActions } from "./actions/message-actions";
 import { CallButton } from "./calls/call-button";
+import { useCall } from "./calls/call-provider";
 import { CallNoticeIcon, callNoticeLabel } from "./calls/call-notice";
 import { useOpenAtMessage } from "./actions/open-at";
 import { SelectableRow, SelectionProvider } from "./actions/selection";
@@ -36,14 +37,15 @@ import { FLOW_STRINGS } from "@/lib/up/flow/strings";
 import { useToast } from "@/components/ui/toast";
 import { mayPost } from "@/lib/up/groups/settings";
 import { GROUP_STRINGS } from "@/lib/up/groups/strings";
-import { AttachmentView, ImageLightbox, useAttachmentCache, useForgetRemovedAttachments, useVoiceRecorder } from "./attachments";
-import { attachmentLabel, cleanMime, formatDuration } from "@/lib/up/attachments";
+import { AttachmentView, ImageLightbox, useAttachmentCache, useForgetRemovedAttachments } from "./attachments";
+import { attachmentLabel, cleanMime } from "@/lib/up/attachments";
 import { albumCaptions, collapseAlbums, type AlbumThreadItem } from "@/lib/up/media/albums";
 import type { AttachInput } from "@/lib/up/media/prepare";
 import { pastedFiles } from "@/lib/up/media/incoming";
 import { AlbumView } from "./media/album";
 import { useFileDrop } from "./media/drop-zone";
 import { SendPreview } from "./media/send-preview";
+import { VoiceBar, VoiceButton, useVoiceNote } from "./media/voice-recorder";
 import { useContact, useConversations, useMessenger, useTyping } from "./messenger-provider";
 import { Ticks } from "./ticks";
 import { UpMark } from "./up-mark";
@@ -1162,7 +1164,16 @@ export function Composer({
     onFiles: setPicked,
     label: "Drop files here to send them",
   });
-  const voice = useVoiceRecorder();
+  const voice = useVoiceNote();
+  // One microphone (up-calls): while a call rings or is up there is no voice-note button, and a note being
+  // recorded when a call begins stops there and waits to be listened to; nothing is sent and nothing is lost.
+  const { call } = useCall();
+  const inCall = call !== null && call.phase !== "ended";
+  const stopVoice = voice.stop;
+  const voicePhase = voice.phase;
+  React.useEffect(() => {
+    if (inCall && (voicePhase === "recording" || voicePhase === "paused")) void stopVoice();
+  }, [inCall, voicePhase, stopVoice]);
 
   const attach = async (input: AttachInput, caption?: string) => {
     if (!onAttach) return;
@@ -1186,13 +1197,14 @@ export function Composer({
   };
 
   const finishVoice = async () => {
-    const recorded = await voice.stop();
+    const recorded = await voice.take();
     if (!recorded) return;
     await attach({
       bytes: new Uint8Array(await recorded.blob.arrayBuffer()),
       kind: "voice",
       mime: cleanMime(recorded.blob.type, "voice"),
       durationMs: recorded.durationMs,
+      ...(recorded.waveform ? { waveform: recorded.waveform } : {}),
     });
   };
 
@@ -1337,6 +1349,8 @@ export function Composer({
         </>
       )}
       {mention.picker}
+      {/* While a voice note is being recorded the bar needs the room (up-media MD-4). */}
+      {voice.phase === "idle" && (
       <button
         ref={emojiButton}
         type="button"
@@ -1349,7 +1363,8 @@ export function Composer({
       >
         <Smile className="h-5 w-5" />
       </button>
-      {onAttach && (
+      )}
+      {onAttach && voice.phase === "idle" && (
         <>
           <input ref={fileInput} type="file" multiple className="hidden" onChange={onPicked} data-testid="attach-input" />
           {picked && (
@@ -1364,17 +1379,11 @@ export function Composer({
               }}
             />
           )}
-          <AttachMenu conversationId={conversationId} disabled={disabled || sending || voice.recording} onPickFile={() => fileInput.current?.click()} />
+          <AttachMenu conversationId={conversationId} disabled={disabled || sending} onPickFile={() => fileInput.current?.click()} />
         </>
       )}
-      {voice.recording ? (
-        <div className="flex min-h-11 flex-1 items-center gap-3 rounded-[1.375rem] bg-up-row px-4 text-sm wide:min-h-10 wide:px-3.5" data-testid="voice-recording">
-          <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-destructive" aria-hidden />
-          <span className="tabular-nums">{formatDuration(voice.elapsedMs)}</span>
-          <button type="button" onClick={voice.cancel} className="ml-auto text-muted-foreground hover:text-foreground" data-testid="voice-cancel">
-            Cancel
-          </button>
-        </div>
+      {voice.phase !== "idle" ? (
+        <VoiceBar voice={voice} />
       ) : (
       <textarea
         ref={ref}
@@ -1407,20 +1416,13 @@ export function Composer({
       />
       )}
       {sending && <span className="grid h-10 w-6 shrink-0 place-items-center text-xs text-muted-foreground" data-testid="attach-sending" aria-label="Sending file">…</span>}
-      {!hasText && !disabled && onAttach && voice.supported && (
-        <button
-          type="button"
-          aria-label={voice.recording ? "Send voice message" : "Record a voice message"}
-          data-testid={voice.recording ? "voice-send" : "voice-record"}
+      {!hasText && !disabled && onAttach && voice.supported && (!inCall || voice.phase !== "idle") && (
+        <VoiceButton
+          voice={voice}
           disabled={sending}
-          onClick={() => {
-            if (voice.recording) void finishVoice();
-            else void voice.start().catch((error: unknown) => setAttachError(captureProblem("microphone", error, upPlatform())));
-          }}
-          className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-up-accent text-up-accent-foreground wide:h-10 wide:w-10 outline-none transition-transform focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 active:scale-95 disabled:opacity-50"
-        >
-          {voice.recording ? <SendHorizontal className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
-        </button>
+          onSend={() => void finishVoice()}
+          onError={(error) => setAttachError(captureProblem("microphone", error, upPlatform()))}
+        />
       )}
       {hasText && !disabled && (
         <button

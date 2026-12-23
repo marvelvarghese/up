@@ -65,6 +65,9 @@ const REPORT_RE = new RegExp(`^${ORG}\\/reports\\/[^/]+$`);
 const CONVERSATION_ROLES_RE = new RegExp(`^${ORG}\\/conversations\\/[^/]+\\/roles$`);
 // up-calls CL-1: short-lived credentials for the calls' media relay.
 const CALL_RELAY_CREDENTIALS_RE = new RegExp(`^${ORG}\\/calls\\/relay-credentials$`);
+// up-groups GR-3: a group's invite link, and joining with it.
+const CONVERSATION_INVITE_RE = new RegExp(`^${ORG}\\/conversations\\/[^/]+\\/invite$`);
+const CONVERSATION_JOIN_RE = new RegExp(`^${ORG}\\/conversations\\/[^/]+\\/join$`);
 // Status (UP7): end-to-end encrypted updates that expire after 24 hours.
 const STATUS_RE = new RegExp(`^${ORG}\\/status$`);
 const STATUS_ITEM_RE = new RegExp(`^${ORG}\\/status\\/[^/]+$`);
@@ -107,6 +110,8 @@ function allowedMethods(pathname: string): readonly string[] | null {
   if (REPORT_RE.test(pathname)) return ["PATCH"];
   if (CONVERSATION_ROLES_RE.test(pathname)) return ["PUT"];
   if (CALL_RELAY_CREDENTIALS_RE.test(pathname)) return ["POST"];
+  if (CONVERSATION_INVITE_RE.test(pathname)) return ["GET", "PUT", "DELETE"];
+  if (CONVERSATION_JOIN_RE.test(pathname)) return ["POST"];
   if (CONVERSATION_RE.test(pathname)) return ["GET"];
   if (STATUS_RE.test(pathname)) return ["GET", "POST"];
   if (STATUS_ITEM_RE.test(pathname)) return ["GET", "DELETE"];

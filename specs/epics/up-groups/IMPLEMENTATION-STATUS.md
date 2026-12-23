@@ -6,8 +6,8 @@ the code departed from the README and `design.md`.
 | Task | State | PR |
 |---|---|---|
 | GR-1: Group description and more than one admin | Merged 2026-12-23 (`b25b21b`) | #91 |
-| GR-2: Groups where only admins post | Built; in review | this one |
-| GR-3: Join a group by link or QR code | Not started | |
+| GR-2: Groups where only admins post | Merged 2026-12-23 (`3e3de68`) | #103 |
+| GR-3: Join a group by link or QR code | Built; in review | this one |
 | GR-4: Answer a Status | Not started | |
 | GR-5: Choose who sees your Status | Not started | |
 | GR-6: Broadcast lists | Not started | |
@@ -132,6 +132,15 @@ the code departed from the README and `design.md`.
   (`groups/roles.ts#confirmMemberLeft`). A unit test holds the server's
   list back and shows the count following.
 
+**Looked at on stage (2026-12-23, recorded with GR-3)**
+
+- All 32 checks of `main`'s run for `b25b21b` passed, the deploy lanes
+  included. Without signing in: stage's edge answers `PUT
+  …/conversations/{cnv}/roles` with 401 and a `GET` there with 405, where a
+  path it does not know is 404; the console's `/login` answers 200. Nothing
+  further was looked at: that needs a signed-in test account, and this
+  session has none of their sign-in codes.
+
 ## GR-2: groups where only admins post
 
 **What shipped**
@@ -193,4 +202,104 @@ the code departed from the README and `design.md`.
 
 - Firefox and WebKit locally (CI runs them); `orun validate` / `orun plan`
   (the CLI is not installed in these sessions).
+
+**Fixed forward with GR-3: a unit test that failed about one run in six**
+
+- "GR-2 who can edit the name, photo and description" failed now and then
+  on `main`. It was the test, not the product. Ben renames the group and
+  writes a description back to back; the in-process fake server stamped
+  both envelopes with the same millisecond; a thread orders by that stamp
+  and then by the message's random id, so "the last notice" was either of
+  the two. No timer and no await was involved, and the state itself was
+  always right (the name and the description are asserted before it). The
+  real server stamps each request as it arrives, and one device's two sends
+  are two requests one after the other.
+- The fake server in the group tests now has a clock that never gives the
+  same time twice (`server.now = () => new Date(tick())`, as the actions
+  lane's tests have), in `groups-settings`, `groups-admins` and
+  `groups-invite`. The one assertion in `groups-admins` that had been
+  written to accept either order for this reason asserts the order again.
+- Run 50 times with every core busy: see GR-3's "Verified".
+- A live look at GR-2 on stage: `main`'s run for `3e3de68` was still going
+  when this was written; recorded with GR-4.
+
+## GR-3: join a group by link or QR code
+
+**What shipped**
+
+- **Migration 380** `messaging_conversation_invites`: a group's id, its
+  workspace, a random token, the admin who made it and when. In the
+  retention page, the privacy policy's list, the `no-plaintext` table list
+  and account deletion.
+- **Routes** `GET`/`PUT`/`DELETE …/conversations/{cnv}/invite` (an admin)
+  and `POST …/conversations/{cnv}/join` (any member of the workspace), in
+  the edge's route table, the authorization table, the SDK and the Worker's
+  docs. Everything wrong with a link is one 404.
+- **The link** `…/w/<workspace>#g=…&t=…&n=<name>` and its QR code, in group
+  info for admins: create, copy, show the QR, reset (asks first), turn off
+  (asks first).
+- **Opening it.** The fragment is put aside before sign-in can redirect,
+  and taken off the address bar; a dialog shows the group's name and joins.
+- **Telling the group.** `joined_by_link`, checked against the server's
+  member list by every device; an admin's device answers with the group's
+  state so the newcomer has the real name, photo, description and settings.
+
+- **A Worker that is live before its migration.** Deploy lanes are not
+  ordered against `db-migrate`. Only the four new routes and account
+  deletion touch `messaging_conversation_invites`; send, the conversation
+  list, the member routes, the retention sweep and the cron do not. Account
+  deletion is the one existing path, so it deletes the member's links in a
+  statement of its own after its batch and carries on if the table is not
+  there yet. Until the migration has applied the new routes fail and
+  nothing else does.
+
+**Departures from design.md as first written (GR-1)**
+
+- The link's address is the workspace's own (`/w/<workspace>#g=…`), not a
+  `/join/` page: the shell already draws from the URL, and a fragment on an
+  existing page needs no new route.
+- The token is 16 random bytes (22 characters), not 32, so that the link and
+  a name fit the QR encoder's 213 bytes. For the QR alone a long name is cut.
+- `GET …/invite` answers `invite: null` for a group without a link, not 404:
+  most groups have none, and a 404 on opening group info read as an error.
+- An admin's device answers a join in a fixed order (first admin by id at
+  once) and not after a random delay for all.
+
+**Known limits**
+
+- As `design.md` §5 lists: a removed member can come back with a link that
+  was not reset; the newcomer sees the link's name until an admin's device
+  answers; the name in a link can be changed by whoever passes it on.
+- "Anyone else is refused" is tested at the Worker (a stranger, a member
+  removed from the workspace, another workspace). In a browser, someone not
+  in the workspace sees the shell's "This workspace isn't yours to open";
+  the fake workspace of the browser tests has no such person.
+
+**Verified**
+
+- `tests/messaging-worker/src/invites.test.ts` (12 tests): make, read,
+  reset, turn off; who may; joining, joining twice, coming back; every wrong
+  link the same 404; strangers and other workspaces refused; the member
+  limit; the audit entries; account deletion, and account deletion with the
+  table dropped.
+- `tests/web-console-next/src/up/groups-invite.test.ts` (10 tests): the
+  link's format and what a server would see of it; fitting the QR; the
+  stash; a join reaching everyone, the newcomer's stand-in name taken by
+  nobody and replaced by the admin's answer, messages flowing both ways; a
+  reset or removed link refused; a modified client's state with "joined"
+  taken by nobody.
+- `groups-settings`, `groups-admins` and `groups-invite` together, 50 times
+  over with eight busy loops on four cores: 50 of 50 green (before the
+  clock: 2 of 12 and 2 of 14 red).
+- `tests/web-console-next/e2e/groups-invite.spec.ts`: three browser
+  contexts: create the link, the QR, a member opening it in a browser that
+  is not set up yet, the name in the dialog, joining, the notices, a reset,
+  the old link refused, the new one working.
+
+**Not verified**
+
+- Scanning the QR with a phone's camera (no phone here). The encoder is the
+  one the device-link screen already uses, and the link stays within its
+  byte limit (tested).
+- Firefox and WebKit locally; `orun validate` / `orun plan`.
 

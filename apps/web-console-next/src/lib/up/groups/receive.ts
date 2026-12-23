@@ -12,6 +12,7 @@
 import type { ConversationRecord, MessageStore } from "../message-store";
 import type { GroupEvent, GroupStatePayload, UnknownPayload, WirePayload } from "../wire";
 import type { GroupHost } from "./host";
+import { noteJoinAnswered } from "./invite";
 import { groupSettings, holdsAsAdmin, mayEditGroup, mayPost } from "./settings";
 
 /** How often one conversation's roles are read again to settle a doubt. */
@@ -59,19 +60,29 @@ export async function checkGroupState(
 
   if (event?.type === "admins_changed") {
     ({ conversation, fresh } = await refreshRoles(host, conversation, true));
+  } else if (event?.type === "joined_by_link") {
+    // The member list changed: the server's copy says whether the sender is in it.
+    ({ conversation, fresh } = await refreshRoles(host, conversation, true));
   } else if (!holdsAsAdmin(conversation, senderUserId) && event?.type !== "member_left") {
     // Its sender is not an admin as far as this device knows, and that may decide something.
     ({ conversation, fresh } = await refreshRoles(host, conversation));
   }
 
   const admin = holdsAsAdmin(conversation, senderUserId);
-  const apply: CheckedState["apply"] = admin ? "all" : mayEditGroup(conversation, senderUserId) ? "details" : "none";
-  if (!event) return { conversation, apply, event: null };
+  // Someone arriving or going says nothing about the group: their state is not taken (a newcomer's is the link's).
+  const coming = event?.type === "joined_by_link" || event?.type === "member_left";
+  const apply: CheckedState["apply"] = coming ? "none" : admin ? "all" : mayEditGroup(conversation, senderUserId) ? "details" : "none";
+  if (!event) {
+    if (admin) noteJoinAnswered(host, conversation.id);
+    return { conversation, apply, event: null };
+  }
 
   switch (event.type) {
     // What a member says of themselves.
     case "member_left":
       return { conversation, apply, event };
+    case "joined_by_link":
+      return { conversation, apply, event: conversation.memberIds.includes(senderUserId) ? event : null };
     // The details: whoever may edit.
     case "renamed":
     case "photo_changed":

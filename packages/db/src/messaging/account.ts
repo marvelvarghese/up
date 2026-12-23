@@ -17,6 +17,7 @@
 //   messaging_reports            the reports the member made, and the reports
 //                                made of them (up-safety SF-2); in a step of
 //                                its own just before the batch, see `purge`
+//   messaging_conversation_invites the group invite links the member made (up-groups GR-3)
 //   messaging_device_links       link requests the member started
 //   messaging_status_items       Status the member posted
 //   messaging_conversation_members  the member's place in every conversation;
@@ -118,6 +119,15 @@ RETURNING 1`,
         { text: "DELETE FROM messaging_conversation_mutes WHERE user_id = $1 RETURNING 1", params: [userId] },
         { text: "DELETE FROM messaging_blocks WHERE blocker_user_id = $1 OR blocked_user_id = $1 RETURNING 1", params: [userId] },
       ]);
+      // up-groups GR-3: the invite links the member made (a group's admin makes a new one).
+      // On its own and after the rest: a Worker can go live minutes before
+      // migration 380 has applied, and deleting an account must not wait for
+      // a table that, not existing yet, holds nothing of the member's.
+      try {
+        await executor.execute("DELETE FROM messaging_conversation_invites WHERE created_by = $1", [userId]);
+      } catch (error) {
+        if (!/no such table/i.test(error instanceof Error ? error.message : String(error))) throw error;
+      }
       return {
         deviceLinks: results[0]!.rowCount,
         statusItems: results[1]!.rowCount,

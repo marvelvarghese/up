@@ -129,6 +129,7 @@ describe("messaging migration", () => {
       "280_messaging_native_push",
       "341_messaging_attachment_index",
       "370_messaging_conversation_mutes",
+      "380_messaging_conversation_invites",
       "390_messaging_blocks",
       "391_messaging_reports",
     ]);
@@ -600,6 +601,7 @@ describe("messaging migration 201: conversations", () => {
       "messaging_attachment_backfill",
       "messaging_attachments",
       "messaging_blocks",
+      "messaging_conversation_invites",
       "messaging_conversation_members",
       "messaging_conversation_mutes",
       "messaging_conversations",

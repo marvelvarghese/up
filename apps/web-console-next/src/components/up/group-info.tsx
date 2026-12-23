@@ -19,6 +19,7 @@ import { GroupAvatar, PersonAvatar } from "./avatar";
 import { ChatActionsSection } from "./flow/chat-row-actions";
 import { GroupDescriptionSection } from "./groups/group-description";
 import { GroupSettingsSection } from "./groups/group-settings";
+import { GroupInviteSection } from "./groups/invite-link";
 import { useGroupMemberActions } from "./groups/member-actions";
 import { useMessenger } from "./messenger-provider";
 import { PhotoCropDialog, usePicturePicker } from "./photo-crop";
@@ -244,6 +245,7 @@ export function GroupInfo({ conversation }: { conversation: ConversationRecord }
 
       <StarredInChat conversationId={conversation.id} />
       <GroupSettingsSection conversation={conversation} isAdmin={canManage} />
+      {canManage && <GroupInviteSection conversation={conversation} />}
 
       <div className="border-y bg-up-pane">
         <div className="flex items-center justify-between px-5 pb-2 pt-3">

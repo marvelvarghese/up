@@ -32,6 +32,7 @@ import { BlockListSync } from "./safety/blocking";
 import { ReportHost } from "./safety/reporting";
 import { WorkspaceProvider } from "./workspace-context";
 import { BotConversationPane } from "./bot-conversation";
+import { GroupJoinGate } from "./groups/join-gate";
 
 /**
  * The signed-in home: Up, for one workspace (design §3.1).
@@ -121,6 +122,7 @@ export function WorkspaceShell({ orgSlug }: { orgSlug: string }) {
             <CallProvider>
             <StatusProvider>
               <Panes orgSlug={org.slug} />
+              <GroupJoinGate />
             </StatusProvider>
             </CallProvider>
             </ReportHost>

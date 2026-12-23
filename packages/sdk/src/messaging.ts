@@ -51,6 +51,9 @@ import {
   type PutConversationMuteRequest,
   type PutConversationMuteResponse,
   type UpdateConversationRolesRequest,
+  type ConversationInviteResponse,
+  type GetConversationInviteResponse,
+  type JoinConversationRequest,
   type MeshBridgeResponse,
 } from "@saas/contracts/messaging";
 
@@ -502,6 +505,38 @@ export class MessagingClient {
   updateConversationRoles(orgId: string, conversationId: string, body: UpdateConversationRolesRequest, opts: RequestOptions = {}): Promise<ConversationResponse> {
     return this.transport.request<ConversationResponse>(
       { method: "PUT", path: `${base(orgId)}/conversations/${encodeURIComponent(conversationId)}/roles`, body },
+      opts,
+    );
+  }
+
+  /** GET /v1/organizations/:orgId/conversations/:conversationId/invite (up-groups GR-3): the group's invite link, for an admin; `invite: null` when there is none. */
+  getConversationInvite(orgId: string, conversationId: string, opts: RequestOptions = {}): Promise<GetConversationInviteResponse> {
+    return this.transport.request<GetConversationInviteResponse>(
+      { method: "GET", path: `${base(orgId)}/conversations/${encodeURIComponent(conversationId)}/invite` },
+      opts,
+    );
+  }
+
+  /** PUT /v1/organizations/:orgId/conversations/:conversationId/invite (up-groups GR-3): make the link, or reset it (the old one stops working). */
+  resetConversationInvite(orgId: string, conversationId: string, opts: RequestOptions = {}): Promise<ConversationInviteResponse> {
+    return this.transport.request<ConversationInviteResponse>(
+      { method: "PUT", path: `${base(orgId)}/conversations/${encodeURIComponent(conversationId)}/invite`, body: {} },
+      opts,
+    );
+  }
+
+  /** DELETE /v1/organizations/:orgId/conversations/:conversationId/invite (up-groups GR-3): turn the link off. */
+  deleteConversationInvite(orgId: string, conversationId: string, opts: RequestOptions = {}): Promise<{ removed: boolean }> {
+    return this.transport.request<{ removed: boolean }>(
+      { method: "DELETE", path: `${base(orgId)}/conversations/${encodeURIComponent(conversationId)}/invite` },
+      opts,
+    );
+  }
+
+  /** POST /v1/organizations/:orgId/conversations/:conversationId/join (up-groups GR-3): join a group of your workspace with its invite link's token. */
+  joinConversation(orgId: string, conversationId: string, body: JoinConversationRequest, opts: RequestOptions = {}): Promise<ConversationResponse> {
+    return this.transport.request<ConversationResponse>(
+      { method: "POST", path: `${base(orgId)}/conversations/${encodeURIComponent(conversationId)}/join`, body },
       opts,
     );
   }
