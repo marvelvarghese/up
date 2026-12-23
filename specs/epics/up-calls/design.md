@@ -570,8 +570,11 @@ half of the runs of WebKit's Linux test build, on either side, for one's own
 picture as for the other's; the same camera plays in the other element
 meanwhile). `StreamVideo` in `call-screen.tsx` therefore watches each
 picture: a live, enabled track whose element has shown no new frame for
-3 seconds has its stream attached again. An engine that counts no frames
-(Firefox, for a live stream) is left alone.
+3 seconds has its stream attached again. Frames are counted by the browser's
+per-frame callback (`requestVideoFrameCallback`) where there is one, so a
+picture that never drew its first frame is caught too (CL-4: the first
+version read the element's frame count and took a count stuck at zero for an
+engine that keeps none); an engine with neither is left alone.
 
 ## 10. Tests
 
