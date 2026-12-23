@@ -1,0 +1,24 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: FL-2
+  title: "Mute that mutes"
+spec:
+  goal: "A muted chat does not notify, for 8 hours, a week or always, and each chat can choose its own notifications."
+  affects:
+    - "apps/web-console-next/**"
+    - "apps/mobile/**"
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "pnpm-lock.yaml"
+    - "apps/api-edge/**"
+    - "apps/messaging-worker/**"
+    - "packages/db/**"
+    - "specs/epics/up-flow/**"
+    - "tasks/FL-2.TaskContract.yaml"
+  doneWhen:
+    - "mute offers 8 hours, 1 week and always, and ends on its own"
+    - "a muted chat produces no push notification and no sound on any of the account's devices, except for a mention"
+    - "the server learns only muted conversation ids and their end time; the route is in the authorization and edge route tables and the retention page"
+  gates: []

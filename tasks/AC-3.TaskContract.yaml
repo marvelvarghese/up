@@ -1,0 +1,24 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: AC-3
+  title: "Forward, and select several messages"
+spec:
+  goal: "Messages can be selected, one or many, and forwarded, copied or deleted together."
+  affects:
+    - "apps/web-console-next/**"
+    - "apps/mobile/**"
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "pnpm-lock.yaml"
+    - "apps/api-edge/**"
+    - "apps/messaging-worker/**"
+    - "packages/db/**"
+    - "specs/epics/up-actions/**"
+    - "tasks/AC-3.TaskContract.yaml"
+  doneWhen:
+    - "long-press (or the menu) enters selection; several messages can be forwarded to one or more chats, copied as text, or deleted for me in one step"
+    - "a forwarded message is marked \"Forwarded\" and its attachment opens for the new recipients without a second upload"
+    - "an e2e test forwards a text and a photo from one chat to another"
+  gates: []

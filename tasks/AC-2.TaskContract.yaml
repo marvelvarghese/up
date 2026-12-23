@@ -1,0 +1,25 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: AC-2
+  title: "Delete for everyone"
+spec:
+  goal: "A sender can take a message back from every device, and a group's admins can remove any message in their group."
+  affects:
+    - "apps/web-console-next/**"
+    - "apps/mobile/**"
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "pnpm-lock.yaml"
+    - "apps/api-edge/**"
+    - "apps/messaging-worker/**"
+    - "packages/db/**"
+    - "specs/epics/up-actions/**"
+    - "tasks/AC-2.TaskContract.yaml"
+  doneWhen:
+    - "deleting for everyone within 48 hours replaces the bubble with \"This message was deleted\" on every device, and removes its reactions, its quote text in replies and its attachment (from the server too)"
+    - "a group admin can delete another member's message; a non-admin's attempt is ignored by every client"
+    - "deleting a message that has not been sent yet cancels the send"
+    - "an e2e test covers a direct chat and a group"
+  gates: []

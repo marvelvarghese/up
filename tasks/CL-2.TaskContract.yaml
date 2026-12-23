@@ -1,0 +1,24 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: CL-2
+  title: "Voice calls"
+spec:
+  goal: "A member can call another member and talk."
+  affects:
+    - "apps/web-console-next/**"
+    - "apps/mobile/**"
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "pnpm-lock.yaml"
+    - "apps/api-edge/**"
+    - "apps/messaging-worker/**"
+    - "packages/db/**"
+    - "specs/epics/up-calls/**"
+    - "tasks/CL-2.TaskContract.yaml"
+  doneWhen:
+    - "a call button in a direct chat rings the other person's open devices; accept, decline, mute, speaker, hang up; a missed call leaves a notice in the chat"
+    - "each side verifies the other's media fingerprint against the encrypted session before any audio is played"
+    - "an e2e test connects a call between two browsers with fake audio devices"
+  gates: []

@@ -1,0 +1,24 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: FL-5
+  title: "Where the new messages start"
+spec:
+  goal: "Opening a chat with unread messages shows a divider at the first of them, and a button returns to the latest."
+  affects:
+    - "apps/web-console-next/**"
+    - "apps/mobile/**"
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "pnpm-lock.yaml"
+    - "apps/api-edge/**"
+    - "apps/messaging-worker/**"
+    - "packages/db/**"
+    - "specs/epics/up-flow/**"
+    - "tasks/FL-5.TaskContract.yaml"
+  doneWhen:
+    - "an \"Unread messages\" divider marks the first unread message, and the chat opens there"
+    - "a jump-to-latest button with the unread count appears whenever the thread is scrolled up"
+    - "read receipts are sent for every message that was shown, not only the newest 60"
+  gates: []

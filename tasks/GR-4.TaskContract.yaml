@@ -1,0 +1,23 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: GR-4
+  title: "Answer a Status"
+spec:
+  goal: "A viewer can reply to a Status or react to it."
+  affects:
+    - "apps/web-console-next/**"
+    - "apps/mobile/**"
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "pnpm-lock.yaml"
+    - "apps/api-edge/**"
+    - "apps/messaging-worker/**"
+    - "packages/db/**"
+    - "specs/epics/up-groups/**"
+    - "tasks/GR-4.TaskContract.yaml"
+  doneWhen:
+    - "the Status viewer has a reply field and quick reactions; both arrive in the direct chat with the poster, quoting the Status"
+    - "the poster sees reactions on the Status's viewer list"
+  gates: []

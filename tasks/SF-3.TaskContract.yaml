@@ -1,0 +1,28 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: SF-3
+  title: "App lock"
+spec:
+  goal: "Up can ask for a face, a fingerprint or a passcode before it shows anything."
+  affects:
+    - "apps/web-console-next/**"
+    - "apps/mobile/**"
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "pnpm-lock.yaml"
+    - "apps/api-edge/**"
+    - "apps/messaging-worker/**"
+    - "packages/db/**"
+    - "apps/admin-worker/**"
+    - "apps/membership-worker/**"
+    - "apps/bots-worker/**"
+    - "apps/policy-worker/**"
+    - "packages/policy-engine/**"
+    - "specs/epics/up-safety/**"
+    - "tasks/SF-3.TaskContract.yaml"
+  doneWhen:
+    - "Settings \u2192 Privacy \u2192 App lock: in the native apps the platform's biometric prompt with the device passcode as fallback; on the web a passcode"
+    - "the lock engages at once or after 1, 5 or 30 minutes away; notifications stay content-free; the panic wipe works from the lock screen"
+  gates: []

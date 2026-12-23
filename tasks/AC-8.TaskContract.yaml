@@ -1,0 +1,23 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: AC-8
+  title: "Share a location or a contact"
+spec:
+  goal: "A person can send a place or another member's contact card."
+  affects:
+    - "apps/web-console-next/**"
+    - "apps/mobile/**"
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "pnpm-lock.yaml"
+    - "apps/api-edge/**"
+    - "apps/messaging-worker/**"
+    - "packages/db/**"
+    - "specs/epics/up-actions/**"
+    - "tasks/AC-8.TaskContract.yaml"
+  doneWhen:
+    - "the attach menu offers Location (with the device's permission, one point, shown as a card that opens the device's maps app) and Contact (a member of the workspace, opening their profile)"
+    - "Permissions-Policy allows geolocation for this origin only, and the native apps declare the location permission with honest wording"
+  gates: []

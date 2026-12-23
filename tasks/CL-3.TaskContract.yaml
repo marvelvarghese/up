@@ -1,0 +1,23 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: CL-3
+  title: "Video calls"
+spec:
+  goal: "A call can carry video, with camera switch and picture-in-picture."
+  affects:
+    - "apps/web-console-next/**"
+    - "apps/mobile/**"
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "pnpm-lock.yaml"
+    - "apps/api-edge/**"
+    - "apps/messaging-worker/**"
+    - "packages/db/**"
+    - "specs/epics/up-calls/**"
+    - "tasks/CL-3.TaskContract.yaml"
+  doneWhen:
+    - "a call can start with video or add it; switch camera; the other side's video fills the screen with one's own in a corner"
+    - "Permissions-Policy and the native apps' permissions allow the camera for this purpose only"
+  gates: []

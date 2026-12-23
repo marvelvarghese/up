@@ -1,0 +1,26 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: RC-3
+  title: "Right-to-left"
+spec:
+  goal: "In Arabic the whole app mirrors."
+  affects:
+    - "apps/web-console-next/**"
+    - "apps/mobile/**"
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "pnpm-lock.yaml"
+    - "apps/api-edge/**"
+    - "apps/messaging-worker/**"
+    - "packages/db/**"
+    - "apps/bot-studio/**"
+    - "apps/identity-worker/**"
+    - "apps/notifications-worker/**"
+    - "specs/epics/up-reach/**"
+    - "tasks/RC-3.TaskContract.yaml"
+  doneWhen:
+    - "layout uses logical properties; bubbles, lists, icons that point, swipe directions and the composer mirror in a right-to-left language"
+    - "mixed-direction text in a message renders correctly; screenshots of the main screens in Arabic are in the design folder"
+  gates: []

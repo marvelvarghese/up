@@ -1,0 +1,25 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: RC-5
+  title: "Text size and chat background"
+spec:
+  goal: "A person can choose how big the text is and what is behind their chats."
+  affects:
+    - "apps/web-console-next/**"
+    - "apps/mobile/**"
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "pnpm-lock.yaml"
+    - "apps/api-edge/**"
+    - "apps/messaging-worker/**"
+    - "packages/db/**"
+    - "apps/bot-studio/**"
+    - "apps/identity-worker/**"
+    - "apps/notifications-worker/**"
+    - "specs/epics/up-reach/**"
+    - "tasks/RC-5.TaskContract.yaml"
+  doneWhen:
+    - "Settings \u2192 Appearance: text size (following the system's setting by default) and a choice of chat backgrounds, per theme"
+  gates: []

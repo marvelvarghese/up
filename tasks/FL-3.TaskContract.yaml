@@ -1,0 +1,23 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: FL-3
+  title: "Drafts"
+spec:
+  goal: "A half-typed message waits in its chat."
+  affects:
+    - "apps/web-console-next/**"
+    - "apps/mobile/**"
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "pnpm-lock.yaml"
+    - "apps/api-edge/**"
+    - "apps/messaging-worker/**"
+    - "packages/db/**"
+    - "specs/epics/up-flow/**"
+    - "tasks/FL-3.TaskContract.yaml"
+  doneWhen:
+    - "text typed and not sent is kept per chat, survives a reload and a restart of the app, and the chat row shows \"Draft:\""
+    - "sending or clearing the text removes the draft; the panic wipe removes drafts"
+  gates: []

@@ -1,0 +1,23 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: GR-3
+  title: "Join a group by link or QR code"
+spec:
+  goal: "An admin can share a link or QR code that lets a workspace member join the group."
+  affects:
+    - "apps/web-console-next/**"
+    - "apps/mobile/**"
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "pnpm-lock.yaml"
+    - "apps/api-edge/**"
+    - "apps/messaging-worker/**"
+    - "packages/db/**"
+    - "specs/epics/up-groups/**"
+    - "tasks/GR-3.TaskContract.yaml"
+  doneWhen:
+    - "group info offers an invite link and its QR code; a workspace member who opens it sees the group's name and joins; anyone else is refused"
+    - "an admin can reset the link, which stops the old one"
+  gates: []

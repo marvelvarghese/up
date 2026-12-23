@@ -1,0 +1,23 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: MD-2
+  title: "Paste and drag-and-drop"
+spec:
+  goal: "A copied image or a dragged file lands in the same preview."
+  affects:
+    - "apps/web-console-next/**"
+    - "apps/mobile/**"
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "pnpm-lock.yaml"
+    - "apps/api-edge/**"
+    - "apps/messaging-worker/**"
+    - "packages/db/**"
+    - "specs/epics/up-media/**"
+    - "tasks/MD-2.TaskContract.yaml"
+  doneWhen:
+    - "pasting an image into the composer and dropping files onto the thread both open the preview of MD-1"
+    - "the drop target is announced to screen readers and visible while dragging"
+  gates: []

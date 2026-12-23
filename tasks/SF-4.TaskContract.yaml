@@ -1,0 +1,28 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: SF-4
+  title: "Screen security"
+spec:
+  goal: "Chats can be kept out of screenshots and the app switcher."
+  affects:
+    - "apps/web-console-next/**"
+    - "apps/mobile/**"
+    - "packages/contracts/**"
+    - "packages/sdk/**"
+    - "tests/**"
+    - "pnpm-lock.yaml"
+    - "apps/api-edge/**"
+    - "apps/messaging-worker/**"
+    - "packages/db/**"
+    - "apps/admin-worker/**"
+    - "apps/membership-worker/**"
+    - "apps/bots-worker/**"
+    - "apps/policy-worker/**"
+    - "packages/policy-engine/**"
+    - "specs/epics/up-safety/**"
+    - "tasks/SF-4.TaskContract.yaml"
+  doneWhen:
+    - "Settings \u2192 Privacy \u2192 Screen security: Android sets FLAG_SECURE; iOS covers the app in the switcher"
+    - "on by default in the native apps, with a switch"
+  gates: []
