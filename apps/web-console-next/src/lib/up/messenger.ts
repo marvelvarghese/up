@@ -84,6 +84,7 @@ import { applyReceipt, sentState } from "./actions/receipts";
 import { isActionKind, isActionPayload, isOwnDevicesKind, pickTextExtras, type TextExtras } from "./actions/wire";
 import type { GroupHost } from "./groups/host";
 import { groupNoticeFields } from "./groups/notices";
+import { confirmMemberLeft } from "./groups/roles";
 import { checkGroupState, checkPost, droppedPost } from "./groups/receive";
 import { mayEditGroup, mayPost } from "./groups/settings";
 import { keptGroupFields, receivedStateExtras, stateExtras } from "./groups/state";
@@ -527,6 +528,11 @@ export class Messenger {
       getConversation: (conversationId) => api.getConversation(conversationId),
       updateRoles: api.updateConversationRoles ? (conversationId, body) => api.updateConversationRoles!(conversationId, body) : undefined,
       leave: (conversationId) => this.leaveGroup(conversationId),
+      later: (work, ms) => {
+        (this.deps.setTimer ?? setTimeout)(() => {
+          if (!this.stopped) work();
+        }, ms);
+      },
     };
   }
 
@@ -2473,6 +2479,7 @@ export class Messenger {
     }
 
     let shouldSyncGroup = false;
+    let leaver: string | null = null;
     let forget: string[] = [];
     let clearedIds: string[] = [];
     let mutesToPush = false;
@@ -2657,6 +2664,8 @@ export class Messenger {
         } else if (event.type === "members_added" || event.type === "member_left") {
           current = { ...current, devices: null };
           shouldSyncGroup = true;
+          // up-groups: "left" is said before the leaver is off the server's list; look again until they are (groups/roles.ts).
+          if (event.type === "member_left" && !fromSelf) leaver = envelope.senderUserId;
         }
         const existingNotice = await store.message(payload.id);
         if (!existingNotice) {
@@ -2714,6 +2723,7 @@ export class Messenger {
     if (changes.outbox) this.pump();
     if (forget.length) this.actions.forgetAttachments(forget);
     if (shouldSyncGroup) void this.syncConversations().catch(() => undefined);
+    if (leaver) confirmMemberLeft(this.groups, current.id, leaver);
   }
 
   private async storeUndecryptable(

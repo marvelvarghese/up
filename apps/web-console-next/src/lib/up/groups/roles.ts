@@ -82,3 +82,41 @@ export async function leaveGroup(host: GroupHost, conversationId: string, option
   clearTimeout(timer);
   await host.leave(conversationId);
 }
+
+/** When a device looks at the server's list again after "Ben left the group", in ms after the notice. */
+export const LEFT_RECHECK_MS = [1500, 4000, 10_000];
+
+/**
+ * A member's "left the group" arrives BEFORE they are off the server's list:
+ * the leaving device announces first, because the server takes nothing from
+ * someone who has left. A sync made at once can therefore still show them.
+ * So the device reads the server's copy of the conversation again, a few
+ * times, until the leaver is gone from it (or it gives up: the next sync,
+ * or a 409 on the next send, settles it as before).
+ */
+export function confirmMemberLeft(host: GroupHost, conversationId: string, userId: string, attempt = 0): void {
+  const wait = LEFT_RECHECK_MS[attempt];
+  if (wait === undefined) return;
+  host.later(() => {
+    void (async () => {
+      let gone = false;
+      try {
+        const { conversation: fromServer } = await host.getConversation(conversationId);
+        gone = !fromServer.members.some((member) => member.userId === userId);
+        if (gone) {
+          const changed = await host.serial(async () => {
+            const existing = host.store.conversation(conversationId);
+            if (!existing || existing.left || !existing.memberIds.includes(userId)) return false;
+            await host.store.commit({ conversations: [host.merge(fromServer, existing)] });
+            return true;
+          });
+          if (changed) host.emit({ type: "conversations" });
+        }
+      } catch {
+        // Offline, or this member is no longer in the group either: nothing to learn here.
+        return;
+      }
+      if (!gone) confirmMemberLeft(host, conversationId, userId, attempt + 1);
+    })();
+  }, attempt === 0 ? wait : wait - LEFT_RECHECK_MS[attempt - 1]!);
+}

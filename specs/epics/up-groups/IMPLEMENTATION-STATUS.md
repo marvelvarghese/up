@@ -120,6 +120,18 @@ the code departed from the README and `design.md`.
   and API answered 200, with the build from before. The live look at GR-1
   is owed and is recorded with GR-3.
 
+**Fixed forward with GR-2: the member count after someone leaves**
+
+- GR-1's browser test failed once on mobile Safari in CI: Ben saw "Asha
+  left the group" and group info still said "2 members". The cause is in
+  GR-1, not the test. A leaving device announces before it calls the leave
+  route, and a device that receives the notice synced at once, which could
+  be before the server had taken the leaver off its list; nothing looked
+  again. Now the receiving device reads the server's copy of the
+  conversation again after 1.5, 4 and 10 seconds until the leaver is gone
+  (`groups/roles.ts#confirmMemberLeft`). A unit test holds the server's
+  list back and shows the count following.
+
 ## GR-2: groups where only admins post
 
 **What shipped**
