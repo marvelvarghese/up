@@ -30,10 +30,25 @@ interface BotMock {
   left: number;
   /** What the bot says on the next poll. */
   queue: unknown[];
+  /** BT-9: "typing…" (for `remainingMs`) or an answer to a button press, delivered with the next poll. */
+  signal(signal: { kind: "typing"; remainingMs: number } | { kind: "answer"; text: string; alert: boolean }): void;
+  /** The `signal` cursors the messenger polled with. */
+  cursors: number[];
 }
 
 async function botRoutes(context: BrowserContext): Promise<BotMock> {
-  const mock: BotMock = { blocked: false, reports: [], sent: [], pressed: [], started: [], left: 0, queue: [] };
+  const signals: Array<Record<string, unknown> & { id: number }> = [];
+  const mock: BotMock = {
+    blocked: false,
+    reports: [],
+    sent: [],
+    pressed: [],
+    started: [],
+    left: 0,
+    queue: [],
+    signal: (signal) => void signals.push({ ...signal, id: signals.length + 1 }),
+    cursors: [],
+  };
   let messages: any[] = [];
   const headers = {
     "access-control-allow-origin": "*",
@@ -81,11 +96,23 @@ async function botRoutes(context: BrowserContext): Promise<BotMock> {
         // A bot answers what was said to it: never before the person's message
         // has arrived (a poll can land between queueing the answer and the click).
         const next = (messages.at(-1)?.from === "user" ? mock.queue.shift() : undefined) as { text: string; buttons?: unknown } | undefined;
+        // Signals after the poll's cursor, as the bots worker sends them (BT-9).
+        const cursor = url.searchParams.get("signal");
+        if (cursor !== null) mock.cursors.push(Number(cursor));
+        const waiting = () => (cursor === null ? [] : signals.filter((s) => s.id > Number(cursor)));
         if (next) add("bot", next.text, next.buttons ? { buttons: next.buttons } : {});
-        else await new Promise((r) => setTimeout(r, 300));
-        return reply(route, 200, { messages: messages.filter((m) => m.id > after), latest: messages.length, rev: messages.length });
+        else if (waiting().length === 0) await new Promise((r) => setTimeout(r, 300));
+        // Read once, after the wait, so the cursor never passes a signal that was not sent.
+        const pending = waiting();
+        return reply(route, 200, {
+          messages: messages.filter((m) => m.id > after),
+          latest: messages.length,
+          rev: messages.length,
+          signal: pending.at(-1)?.id ?? (cursor === null ? signals.length : Number(cursor)),
+          signals: pending,
+        });
       }
-      return reply(route, 200, { messages, latest: messages.length, rev: messages.length, blocked: mock.blocked });
+      return reply(route, 200, { messages, latest: messages.length, rev: messages.length, blocked: mock.blocked, signal: signals.length, signals: [] });
     }
     if (path === `/v1/bots/chats/${BOT_ID}/block`) {
       mock.blocked = request.method() === "POST";
@@ -154,6 +181,60 @@ test.describe("bot chats (up-bots BT-3)", () => {
     await page.getByRole("button", { name: "Clear chat" }).click();
     await expect.poll(() => bot.left).toBe(1);
     await expect(page).toHaveURL(new RegExp(`${HOME}$`));
+  });
+
+  test("BT-9: the bot's typing shows until its message arrives or the time passes, and its answer to a press is a notice or a dialog", async ({ context, page }) => {
+    const api = new MockApi({ directory: true });
+    await api.install(context);
+    await api.signIn(context);
+    const bot = await botRoutes(context);
+    await page.goto("/");
+    await expect(page.getByTestId("first-run-notice")).toBeVisible({ timeout: 30_000 });
+    await page.getByTestId("first-run-continue").click();
+    await page.goto(`${HOME}/b/WeatherBot`);
+    await expect(page.getByTestId("bot-conversation")).toBeVisible({ timeout: 30_000 });
+    bot.queue.push({ text: "Hello! Pick a city.", buttons: [[{ text: "Paris", callbackData: "city:paris" }]] });
+    await page.getByTestId("bot-start").click();
+    await expect(page.getByTestId("bot-bubble").filter({ hasText: "Hello! Pick a city." })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByTestId("bot-typing")).toHaveCount(0);
+
+    // Typing, then the bot's message: the message ends it.
+    bot.signal({ kind: "typing", remainingMs: 5000 });
+    await expect(page.getByTestId("bot-typing")).toHaveText("typing…");
+    await expect(page.getByTestId("bot-typing-bubble")).toBeVisible();
+    await page.getByTestId("bot-composer").fill("Paris tomorrow?");
+    bot.queue.push({ text: "Sunny, 21°." });
+    await page.getByTestId("bot-send").click();
+    await expect(page.getByTestId("bot-bubble").filter({ hasText: "Sunny, 21°." })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByTestId("bot-typing")).toHaveCount(0);
+    await expect(page.getByTestId("bot-typing-bubble")).toHaveCount(0);
+    // Where the bot's name line was, it is back.
+    await expect(page.getByTestId("bot-conversation")).toContainText("@WeatherBot");
+
+    // Typing with no message after it: it ends by itself when its time is up.
+    bot.signal({ kind: "typing", remainingMs: 1500 });
+    await expect(page.getByTestId("bot-typing")).toBeVisible();
+    await expect(page.getByTestId("bot-typing")).toHaveCount(0, { timeout: 5_000 });
+
+    // A press, and the bot's answer as a brief notice that goes away.
+    await page.getByTestId("bot-button").filter({ hasText: "Paris" }).click();
+    await expect.poll(() => bot.pressed.length).toBe(1);
+    bot.signal({ kind: "answer", text: "Paris it is", alert: false });
+    await expect(page.getByTestId("bot-notice")).toHaveText("Paris it is");
+    await expect(page.getByTestId("bot-alert")).toHaveCount(0);
+    await expect(page.getByTestId("bot-notice")).toHaveCount(0, { timeout: 8_000 });
+
+    // With show_alert, a dialog that stays until dismissed.
+    bot.signal({ kind: "answer", text: "No trains to Paris today.", alert: true });
+    await expect(page.getByTestId("bot-alert")).toContainText("No trains to Paris today.");
+    await expect(page.getByTestId("bot-alert")).toContainText("Weather");
+    await page.waitForTimeout(600);
+    await expect(page.getByTestId("bot-alert")).toBeVisible();
+    await page.getByTestId("bot-alert-ok").click();
+    await expect(page.getByTestId("bot-alert")).toHaveCount(0);
+
+    // Each signal was shown once: the poll's cursor moved past all four.
+    await expect.poll(() => bot.cursors.at(-1)).toBe(4);
   });
 
   test("block, unblock and report a bot (BT-7)", async ({ context, page }) => {

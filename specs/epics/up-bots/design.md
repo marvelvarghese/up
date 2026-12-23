@@ -72,8 +72,8 @@ answering `{ ok: true, result }` or `{ ok: false, error_code, description }`.
 | `setWebhook {url, secret_token}` / `deleteWebhook` / `getWebhookInfo` | push delivery: `POST url` with `X-Up-Bot-Api-Secret-Token`, retried with backoff for 24 h; a bot with a webhook can't `getUpdates` |
 | `sendMessage {chat_id, text, reply_markup?, reply_to_message_id?}` | to a person who has started the bot (chat_id = that person's id for this bot) |
 | `editMessageText`, `deleteMessage` | the bot's own messages |
-| `answerCallbackQuery {callback_query_id, text?}` | toast on the person's screen |
-| `sendChatAction {action: "typing"}` | "typing…" for 5 s |
+| `answerCallbackQuery {callback_query_id, text?, show_alert?}` | a brief notice on the person's screen, or a dialog with `show_alert` (BT-9) |
+| `sendChatAction {action: "typing"}` | "typing…" until the bot's message arrives, or for 5 s (BT-9) |
 | `setMyCommands` / `getMyCommands` | the command menu |
 
 A bot can only message people who started it and haven't blocked it. 30

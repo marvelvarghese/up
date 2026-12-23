@@ -12,7 +12,7 @@
 // evicted between any two requests; the poll waiters are the one thing held
 // in memory, and losing them only ends a poll early.
 
-import { BOT_CHAT_LIMITS, type BotButton, type BotChatMessage } from "@saas/contracts/bots";
+import { BOT_CHAT_LIMITS, type BotButton, type BotChatMessage, type BotChatSignal } from "@saas/contracts/bots";
 
 interface SqlCursor {
   toArray(): Record<string, unknown>[];
@@ -71,6 +71,56 @@ export class BotChat {
         /* already there */
       }
     }
+  }
+
+  /**
+   * Signals (BT-9): "typing…" and answers to button presses, for the person's
+   * screen. Short-lived rows, numbered so a poll can ask for those after the
+   * last it saw; the newest row is always kept so the numbering never goes back.
+   */
+  private signalTable(): void {
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS signals (
+      seq INTEGER PRIMARY KEY AUTOINCREMENT,
+      kind TEXT NOT NULL,
+      text TEXT NOT NULL DEFAULT '',
+      alert INTEGER NOT NULL DEFAULT 0,
+      key TEXT UNIQUE,
+      until INTEGER NOT NULL
+    )`);
+  }
+
+  /** Drops signals whose time has passed. The newest row stays for its number only, emptied of its text. */
+  private pruneSignals(now: number, all = false): void {
+    this.signalTable();
+    if (all) this.sql.exec("UPDATE signals SET until = ? WHERE until > ?", now, now);
+    this.sql.exec("DELETE FROM signals WHERE until <= ? AND seq < (SELECT MAX(seq) FROM signals)", now);
+    this.sql.exec("UPDATE signals SET text = '', key = NULL WHERE until <= ?", now);
+  }
+
+  private addSignal(kind: "typing" | "answer", until: number, now: number, text = "", alert = false, key: string | null = null): boolean {
+    this.pruneSignals(now);
+    if (key !== null && this.sql.exec("SELECT 1 FROM signals WHERE key = ?", key).toArray().length > 0) return false;
+    this.sql.exec("INSERT INTO signals (kind, text, alert, key, until) VALUES (?, ?, ?, ?, ?)", kind, text, alert ? 1 : 0, key, until);
+    this.wakeAll();
+    return true;
+  }
+
+  /** `after` null: a first look, which gets only whether the bot is typing now (old answers are not replayed). */
+  private signals(after: number | null, now: number): { signal: number; signals: BotChatSignal[] } {
+    this.pruneSignals(now);
+    const signal = Number(this.sql.exec("SELECT COALESCE(MAX(seq), 0) AS latest FROM signals").toArray()[0]?.latest ?? 0);
+    const rows =
+      after === null
+        ? this.sql.exec("SELECT * FROM signals WHERE kind = 'typing' AND until > ? ORDER BY seq DESC LIMIT 1", now).toArray()
+        : this.sql.exec("SELECT * FROM signals WHERE seq > ? AND until > ? ORDER BY seq ASC LIMIT 20", after, now).toArray();
+    return {
+      signal,
+      signals: rows.map((row) =>
+        row.kind === "typing"
+          ? { id: Number(row.seq), kind: "typing" as const, remainingMs: Number(row.until) - now }
+          : { id: Number(row.seq), kind: "answer" as const, text: row.text as string, alert: Number(row.alert) === 1 },
+      ),
+    };
   }
 
   /** The chat's revision counter, kept apart from the rows so a clear doesn't reset it. */
@@ -163,6 +213,11 @@ export class BotChat {
         .toArray()[0]!;
       // The newest 1,000 only.
       this.sql.exec("DELETE FROM messages WHERE seq <= ?", Number(row.seq) - BOT_CHAT_LIMITS.keep);
+      // The bot's message has arrived: it is no longer "typing…" (BT-9).
+      if (body.sender === "bot") {
+        this.signalTable();
+        this.sql.exec("UPDATE signals SET until = ? WHERE kind = 'typing' AND until > ?", now, now);
+      }
       this.wakeAll();
       return json({ message: rowToMessage(row) });
     }
@@ -176,8 +231,11 @@ export class BotChat {
       const after = afterParam !== null ? Math.max(0, Number(afterParam) || 0) : null;
       const before = beforeParam !== null ? Number(beforeParam) || null : null;
       const wait = Math.min(Math.max(Number(url.searchParams.get("wait") ?? 0) || 0, 0), BOT_CHAT_LIMITS.waitMaxSeconds);
+      const signalParam = url.searchParams.get("signal");
+      const signalAfter = signalParam !== null ? Math.max(0, Number(signalParam) || 0) : null;
       let messages = this.page(after, before, limit, since);
-      if ((after !== null || since !== null) && messages.length === 0 && wait > 0) {
+      const nothingToShow = () => signalAfter === null || this.signals(signalAfter, Date.now()).signals.length === 0;
+      if ((after !== null || since !== null) && messages.length === 0 && wait > 0 && nothingToShow()) {
         await new Promise<void>((resolve) => {
           // The timer is cleared when a message wakes the wait: left pending,
           // it would hold the object (and a test's process) for the full wait.
@@ -196,7 +254,20 @@ export class BotChat {
         });
         messages = this.page(after, null, limit, since);
       }
-      return json({ messages, latest: this.latest(), rev: this.rev() });
+      return json({ messages, latest: this.latest(), rev: this.rev(), ...this.signals(signalAfter, Date.now()) });
+    }
+
+    // sendChatAction (BT-9): "typing…" until the bot's message arrives or the time passes.
+    if (url.pathname === "/typing" && request.method === "POST") {
+      this.addSignal("typing", now + BOT_CHAT_LIMITS.typingMs, now);
+      return json({ ok: true });
+    }
+
+    // answerCallbackQuery (BT-9): shown once, as a notice or (alert) a dialog. One answer a press.
+    if (url.pathname === "/answer" && request.method === "POST") {
+      const body = (await request.json()) as { callbackId: string; text: string; alert?: boolean };
+      const added = this.addSignal("answer", now + BOT_CHAT_LIMITS.answerKeepMs, now, body.text, body.alert === true, body.callbackId);
+      return json({ ok: true, added });
     }
 
     if (url.pathname === "/get" && request.method === "GET") {
@@ -238,6 +309,7 @@ export class BotChat {
       // The rows go; the numbering (AUTOINCREMENT) and the revision carry on.
       this.nextRev();
       this.sql.exec("DELETE FROM messages");
+      this.pruneSignals(now, true);
       this.wakeAll();
       return json({ cleared: true });
     }
