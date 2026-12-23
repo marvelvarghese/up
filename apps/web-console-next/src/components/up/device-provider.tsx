@@ -7,6 +7,7 @@ import { useSession } from "@/lib/session";
 import { DeviceSession, type DeviceState } from "@/lib/up/device-session";
 import { cryptoStoreName } from "@/lib/up/device-record";
 import { messageDatabaseName } from "@/lib/up/message-backend";
+import { closePendingUploads, pendingUploadsDatabaseName } from "@/lib/up/media/pending-uploads";
 import { thisDeviceName } from "@/lib/up/device-name";
 import { openTabChannel, probeIndexedDb } from "./browser-ports";
 
@@ -85,6 +86,10 @@ export function DeviceProvider({
     if (state.status !== "signed_out" || typeof indexedDB === "undefined") return;
     try {
       indexedDB.deleteDatabase(messageDatabaseName(orgId, userId));
+      // And what was still waiting to be uploaded (up-media MD-1).
+      void closePendingUploads(pendingUploadsDatabaseName(orgId, userId)).then(() =>
+        indexedDB.deleteDatabase(pendingUploadsDatabaseName(orgId, userId)),
+      );
     } catch {
       /* nothing to delete */
     }

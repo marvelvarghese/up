@@ -4,6 +4,8 @@ import * as React from "react";
 import { FileText, Download, Loader2, AlertTriangle } from "lucide-react";
 import { useSession } from "@/lib/session";
 import { AttachmentCache, formatBytes, formatDuration, thumbnailUrl, type AttachmentRef } from "@/lib/up/attachments";
+import { indexedDbPendingUploads, pendingUploadsDatabaseName } from "@/lib/up/media/pending-uploads";
+import { useWorkspace } from "./workspace-context";
 
 const Ctx = React.createContext<AttachmentCache | null>(null);
 
@@ -14,16 +16,22 @@ const Ctx = React.createContext<AttachmentCache | null>(null);
  */
 export function AttachmentProvider({ orgId, children }: { orgId: string; children: React.ReactNode }) {
   const { client } = useSession();
+  const { user } = useWorkspace();
   const clientRef = React.useRef(client);
   clientRef.current = client;
   const cache = React.useMemo(
     () =>
       new AttachmentCache(async (id) => {
+        // This member's own attachment, still waiting to be uploaded (up-media MD-1): it is on this device.
+        const pending = await indexedDbPendingUploads(pendingUploadsDatabaseName(orgId, user.id))
+          .get(id)
+          .catch(() => undefined);
+        if (pending) return pending.ciphertext;
         const response = await clientRef.current.messaging.getAttachment(orgId, id);
         if (!response.bytes) throw new Error("not found");
         return new Uint8Array(response.bytes);
       }),
-    [orgId],
+    [orgId, user.id],
   );
   return <Ctx.Provider value={cache}>{children}</Ctx.Provider>;
 }
@@ -34,7 +42,7 @@ export function useAttachmentCache(): AttachmentCache | null {
 
 type State = { url: string } | { error: true } | null;
 
-function useAttachmentUrl(ref: AttachmentRef, enabled = true): State {
+export function useAttachmentUrl(ref: AttachmentRef, enabled = true): State {
   const cache = React.useContext(Ctx);
   const [state, setState] = React.useState<State>(null);
   React.useEffect(() => {
@@ -78,8 +86,22 @@ function useSeen(element: React.RefObject<HTMLElement | null>): boolean {
   return seen;
 }
 
-/** A photo: its preview at once, the file once the bubble is near the screen. */
-function ImageAttachment({ attachment, onOpenImage }: { attachment: AttachmentRef; onOpenImage?: ((url: string) => void) | undefined }) {
+/**
+ * A photo: its preview at once, the file once the bubble is near the screen.
+ * `fill`: take the size of the box it is put in (an album's tile, MD-1) and
+ * open on a press whether or not the file has arrived.
+ */
+export function ImageAttachment({
+  attachment,
+  onOpenImage,
+  fill = false,
+  children,
+}: {
+  attachment: AttachmentRef;
+  onOpenImage?: ((url: string) => void) | undefined;
+  fill?: boolean;
+  children?: React.ReactNode;
+}) {
   const box = React.useRef<HTMLDivElement>(null);
   const seen = useSeen(box);
   const state = useAttachmentUrl(attachment, seen);
@@ -95,13 +117,13 @@ function ImageAttachment({ attachment, onOpenImage }: { attachment: AttachmentRe
   return (
     <div
       ref={box}
-      className="relative mb-1 overflow-hidden rounded-md bg-black/5 dark:bg-white/10"
-      style={size}
+      className={fill ? "relative h-full w-full overflow-hidden bg-black/5 dark:bg-white/10" : "relative mb-1 overflow-hidden rounded-md bg-black/5 dark:bg-white/10"}
+      style={fill ? undefined : size}
       data-testid="bubble-image"
       data-loaded={url ? "full" : preview ? "preview" : "none"}
     >
       {shown ? (
-        <button type="button" className="block h-full w-full" onClick={() => url && onOpenImage?.(url)} aria-label="Open photo" disabled={!url}>
+        <button type="button" className="block h-full w-full" onClick={() => (url || fill) && onOpenImage?.(url ?? "")} aria-label="Open photo" disabled={!url && !fill}>
           <img src={shown} alt="Photo" className="h-full w-full object-cover" />
         </button>
       ) : null}
@@ -114,6 +136,7 @@ function ImageAttachment({ attachment, onOpenImage }: { attachment: AttachmentRe
           )}
         </div>
       )}
+      {children}
     </div>
   );
 }
