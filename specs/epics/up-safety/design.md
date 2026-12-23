@@ -126,31 +126,176 @@ A report goes to the workspace's owners (README decision 2). The server holds
 no message content, so a report contains only what the reporter chooses to
 send from their own device.
 
-- **Making one**: "Report" in contact info, in a message's menu (other
-  people's messages only) and on a bot's page (which exists: `bots_reports`).
-  The sheet asks for a reason from a short list (spam, harassment, something
-  illegal, something else) and an optional note (500 characters). When opened
-  from a message, that message is attached and the reporter may add up to the
-  nine before it from the same sender; from contact info, attaching the last
-  five messages from that person is offered, off by default. The sheet shows
-  exactly what will be sent, and says that it leaves end-to-end encryption:
-  the owners, and the server, will be able to read what is attached. After
-  sending, it offers to block the person.
-- **Stored**: `messaging_reports` (migration 391): id, org, reporter, the
-  reported person, reason, note, the attached messages as the reporter's
-  device sent them (sender, time, text; no attachments' bytes), state (open,
-  dismissed, acted), who resolved it and when. Kept 90 days from creation,
-  then swept; listed on the retention page and in the policy. One member can
-  have at most 20 open reports.
-- **Reviewing**: Settings → Workspace → Reports, for owners only (the policy
-  engine gains `messaging.reports.review`). People's reports and bots'
-  reports in one list, newest first. An owner can dismiss a report, remove
-  the member from the workspace (the existing membership route, behind a
-  confirmation), or suspend the bot (a new owner-only route on bots-worker
-  that sets what an operator sets by SQL today). The reported person is not
-  told who reported them, and the reporter is not told the outcome.
-- **Routes**: `POST /reports` (any member), `GET /reports` and
-  `PATCH /reports/{id}` (owners), `POST /bots/{id}/suspension` (owners).
+### Making a report
+
+- **Where**: "Report" in a message's menu (other people's text messages
+  only), "Report Ben" in contact info under Block, and the existing Report on
+  a bot's chat.
+- **The dialog** asks for a reason (spam or a scam, harassment or threats,
+  something illegal, something else) and an optional note (500 characters).
+  It then offers the reported person's own text messages from the chat it was
+  opened from, each with a tick box:
+  - opened from a message: that message, ticked, and up to nine before it
+    from the same person, unticked;
+  - opened from contact info: their latest five, all unticked.
+  Nobody else's messages are ever offered, the reporter's own included.
+  Photos, files and voice notes are not attached; a captioned one offers its
+  caption.
+- **What can be reported and attached** is what a person wrote: a text, a
+  caption (or a photo's, file's or voice note's label when it has none), and
+  a poll, which is attached as its question and options in plain text. A
+  shared place (AC-8) is attached as the line it was sent with: the pin, its
+  label if it has one, and the coordinates to five places, which is what the
+  reporter was sent and what the card shows; the reporter ticks it knowing
+  that. A contact card is attached as the line with the name on it, without
+  the member's id. A voice note (MD-4) is attached as its label and length
+  only: never the recording, its shape or its key. A
+  notice is nobody's message and has no Report in its menu and is never
+  offered as an attachment: a call, a change to a group or its settings,
+  disappearing messages, a security code or device notice, and a message
+  that could not be decrypted. Nor is a message deleted for everyone. To
+  report a person over a call or what they did to a group, report them from
+  their contact info and say so in the note.
+- **What is said before sending**: that messages are end-to-end encrypted and
+  nobody outside the chat can read them unless attached; that a ticked
+  message leaves that protection, is sent to Up, kept encrypted with a key
+  used only for reports, shown only to the workspace's owners, and deleted
+  when an owner dismisses the report or after 90 days; and a line that counts
+  exactly what will go ("1 message from Ben will be sent for the owners to
+  read", or "Nothing from your chats will be sent"). Send is disabled until a
+  reason is chosen.
+- **After sending**: "Report sent. The owners can now see it. Ben is not
+  told. You will not hear what the owners decide", with "Block Ben too".
+- **A bot**: reporting a bot from its chat tells Up's team as before
+  (`bots_reports`) and now also files a report with the workspace's owners:
+  the bot's id and @username and a reason, no messages (a bot's chat is not
+  this context's to quote).
+
+### What is stored, and what the server learns
+
+`messaging_reports` (migration `391_messaging_reports`): id, workspace,
+reporter, the reported member **or** the reported bot's id and @username (a
+check constraint allows exactly one), reason, note, the attached messages
+(JSON: sender, time, text; only those three fields are kept, whatever was
+sent), state (`open`, `dismissed`, `acted`), who resolved it and when, and
+when it was made.
+
+**This is the first and only message content the server holds**, and only
+what a reporter chose to send it. It is never stored readable:
+
+- The note and the attached messages are sealed before they are written:
+  AES-256-GCM under `REPORTS_KEY`, a 32-byte secret messaging-worker holds
+  for nothing else, with the report's id and the field's name as associated
+  data (so one report's text does not open as another's). Stored form:
+  `rs1.<iv>.<ciphertext>`, or the empty string for "nothing".
+- `REPORTS_KEY` is generated at deploy when the environment has none
+  (`tooling/deploy/reports-key.mjs`, in messaging-worker's pre-deploy, as the
+  mesh signing key is) and is never replaced, printed or written to disk.
+  Without a usable key a report is refused (`503`) rather than stored
+  readable. With a different key, or a damaged row, the owners see the report
+  without its text and a line saying it could not be opened.
+- It is opened only to answer `GET` and `PATCH …/reports` for the workspace's
+  owners. No other route reads it, and nothing of it is logged.
+- **Dismissing a report deletes its note and attached messages at once**; who
+  reported whom, why and when stays until the row is swept.
+- The server cannot check that an attached message is what was really sent
+  (it never saw the original); the owners' screen says so on every report.
+- `no-plaintext.test.ts` names the table as the one exception, allows its two
+  text columns to be sealed or empty and nothing else, and checks a
+  conversation alone leaves the table empty; `reports.test.ts` checks no
+  readable word of a report is in the database.
+
+Also:
+
+- Kept 90 days from when it was made, whatever its state, then swept
+  (`RETENTION_RULES`). A report past 90 days is not listed even before the
+  sweep runs. Deleted earlier when the reporter's or the reported member's
+  account is deleted.
+- At most 20 open reports per reporter per workspace, 10 messages a report,
+  2,000 characters a message (the device cuts longer text and marks the cut).
+- Report routes never go through the edge's idempotency store, which would
+  keep a copy of an answer that can contain the attached text.
+- No audit event is written for making or resolving a report (an owner's
+  suspension of a bot is audited, below); nothing of a report is logged.
+
+### Deploying it: what reads the new tables
+
+A Worker can deploy minutes before its migration is applied (SF-1's
+incident, in IMPLEMENTATION-STATUS.md). So, for the minutes when
+`messaging_reports` (391) or `bots_workspace_suspensions` (392) does not
+exist yet:
+
+- **Nothing a person already does reads either table.** The send paths
+  (people's and bots') do not: a suspended bot is refused from
+  `bots_bots.status`, as before, and 392 is only the record of who suspended
+  it. A bot keeps sending and receiving whether or not 392 exists.
+- **Three existing operations gained a DELETE on a new table**: deleting an
+  account (reports made by and of the member), the retention sweep (reports
+  past 90 days), and deleting a bot (its suspension record). Each runs that
+  one DELETE in a step of its own and skips it when the error is exactly "no
+  such table" for that table (`isMissingTable`, packages/db): with no table
+  there is nothing to delete, and the operation carries on. Any other
+  failure fails as before. Tests rename each table away and run all three.
+- **The new routes** (reports, a workspace's bot suspension) answer 500
+  until their table exists, and change nothing.
+
+`isMissingTable` is for deletes only. It is never used to decide what
+someone may do or see.
+
+### Routes
+
+| Route | Who | Does |
+|---|---|---|
+| `POST /v1/organizations/{org}/reports` | any member | reports a current member of the workspace, or a bot. `422` for yourself or at the cap, `404` for someone not in the workspace |
+| `GET /v1/organizations/{org}/reports` | owners | the workspace's reports of the last 90 days, open ones first, then newest first |
+| `PATCH /v1/organizations/{org}/reports/{id}` | owners | `dismissed` or `acted`, once; `404` if it is not open |
+| `POST /v1/bots/{botId}/suspension` `{ orgId }` | owners of `orgId` | suspends the bot, if its owner is a member of that workspace |
+| `DELETE /v1/bots/{botId}/suspension?orgId=` | owners of `orgId` | lifts a suspension that workspace made |
+
+"Owners" is the policy action `organization.messaging.reports.review`, held
+by the owner role only. Another member gets `403`; someone outside the
+workspace the usual `404`.
+
+### Reviewing
+
+Settings → Workspace → **Reports**, rendered for owners only. Each report
+shows who was reported, the reason, who reported and when, the note, and the
+attached messages under "Attached by Chiara from their own device. Up cannot
+confirm these are the messages as sent." An owner can:
+
+- **Dismiss** it.
+- **Remove from workspace** (a person who is still a member): asks first,
+  uses membership's existing removal, then marks the report acted on. HD-8
+  already ends the removed member's messaging.
+- **Suspend bot** (a bot report): asks first, saying the bot stops for
+  everyone until an owner of this workspace lifts it, and that it goes in
+  the audit trail. On the resolved report, **Lift suspension**.
+
+Resolved reports stay listed below the open ones, marked, until they are 90
+days old. The reported person is never told who reported them, and the
+reporter is not told the outcome.
+
+### Suspending a bot: what an owner can and cannot do
+
+Bots belong to people, not to workspaces: a bot has an owner and no
+workspace, and a suspension is global. So a workspace's owner may suspend a
+bot only when **the bot's owner is a member of that workspace** (their own
+people's bot). bots-worker checks both halves with membership-worker and
+policy-worker and fails closed if either cannot be asked. Anyone else's bot
+is refused with `bot_owner_not_a_member`; the screen then says it belongs to
+someone outside the workspace and that Up's team, who have the report too,
+can suspend it.
+
+A suspension made this way is recorded in `bots_workspace_suspensions`
+(migration `392`: bot, workspace, who, when) in the same batch that suspends
+the bot, and written to that workspace's audit trail (`bot.suspended`,
+category `safety`, with the owner as actor). If the audit entry cannot be
+written the suspension is undone and the route answers `503`. An owner of the
+same workspace can lift it (`bot.suspension_lifted` in the trail). A
+suspension with no such record is an operator's, or another workspace's, and
+cannot be lifted this way; suspending an already suspended bot changes and
+records nothing. Before suspending, the owner's screen looks the reported @username up
+and refuses to act if it names a different bot from the reported id.
 
 ## 3. App lock (SF-3)
 

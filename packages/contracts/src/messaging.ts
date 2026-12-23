@@ -1193,3 +1193,101 @@ export interface CallRelayCredentialsResponse {
   /** The server's clock, ISO 8601: a device uses it to tell an old call from a new one whatever its own clock says. */
   serverTime: string;
 }
+
+// ---------------------------------------------------------------------------
+// Reports (up-safety SF-2)
+// ---------------------------------------------------------------------------
+
+export const REPORT_REASONS = ["spam", "harassment", "illegal", "other"] as const;
+export type ReportReason = (typeof REPORT_REASONS)[number];
+
+export const REPORT_LIMITS = {
+  /** The reporter's own words. */
+  noteMax: 500,
+  /** Messages a report can carry. */
+  evidenceMax: 10,
+  /** Characters of one attached message's text; longer text is cut by the device, and says so. */
+  evidenceTextMax: 2000,
+  /** Open reports one member can have in a workspace. */
+  openPerReporter: 20,
+  /** Days a report is kept. */
+  retentionDays: 90,
+  /** Reports one list call returns. */
+  listMax: 200,
+} as const;
+
+/**
+ * A message the reporter attached. It left end-to-end encryption on the
+ * reporter's device, by their choice. The server keeps it sealed at rest
+ * (a key it holds only for reports) and opens it only for the workspace's
+ * owners.
+ */
+export interface ReportedMessage {
+  /** `usr_<32 hex>`: who the reporter's device says sent it. */
+  senderUserId: string;
+  /** ISO 8601, as the reporter's device has it. */
+  sentAt: string;
+  text: string;
+}
+
+/**
+ * POST /v1/organizations/{org}/reports
+ *
+ * A member reports another member of the workspace, or a bot, to the
+ * workspace's owners. `201` with
+ * the report's id; `422` if there are too many open reports from the caller.
+ * The reported person is not told.
+ */
+export interface CreateReportRequest {
+  /** The member reported. Exactly one of this and `reportedBotId`. */
+  reportedUserId?: string;
+  /** The bot reported (`bot_<32 hex>`). A bot report carries no messages. */
+  reportedBotId?: string;
+  /** With `reportedBotId`: the bot's @username, so the owners can find it. */
+  reportedBotUsername?: string;
+  reason: ReportReason;
+  note?: string;
+  messages?: ReportedMessage[];
+}
+
+export interface CreateReportResponse {
+  report: { id: string; createdAt: string };
+}
+
+export type ReportState = "open" | "dismissed" | "acted";
+
+/** A report as a workspace's owners see it. */
+export interface MemberReport {
+  /** `rpt_<32 hex>`. */
+  id: string;
+  reporterUserId: string;
+  /** The member reported, or null when a bot was. */
+  reportedUserId: string | null;
+  /** The bot reported, or null when a person was. */
+  reportedBotId: string | null;
+  /** The bot's @username as the reporter's device gave it. The server did not check it against the id. */
+  reportedBotUsername: string | null;
+  reason: ReportReason;
+  note: string;
+  messages: ReportedMessage[];
+  /** True when the report's note or messages are stored but could not be opened (they are then given as empty). */
+  textUnavailable: boolean;
+  state: ReportState;
+  resolvedBy: string | null;
+  resolvedAt: string | null;
+  createdAt: string;
+}
+
+/** GET /v1/organizations/{org}/reports: owners only; open reports first, then newest first. */
+export interface ListReportsResponse {
+  reports: MemberReport[];
+}
+
+/** PATCH /v1/organizations/{org}/reports/{id}: owners only; resolves an open report. Dismissing deletes its note and attached messages. */
+export interface ResolveReportRequest {
+  state: "dismissed" | "acted";
+}
+
+export interface ResolveReportResponse {
+  report: MemberReport;
+}

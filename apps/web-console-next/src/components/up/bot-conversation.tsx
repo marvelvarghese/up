@@ -512,11 +512,18 @@ export function BotConversationPane({ username, backHref }: { username: string; 
         open={reporting}
         onOpenChange={setReporting}
         title={`Report @${bot.username}?`}
-        description="Up's team is told this bot is spam or abuse, with no messages. You can also block it."
+        description={`Up's team and the owners of ${org.name} are told this bot is spam or abuse, with no messages. You can also block it.`}
         confirmLabel="Report"
         destructive
         onConfirm={() =>
-          void client.bots.report(bot.id, "Reported from the messenger as spam or abuse").then(() => setReported(true), () => setProblem("Couldn't send the report. Try again."))
+          void client.bots.report(bot.id, "Reported from the messenger as spam or abuse").then(
+            () => {
+              setReported(true);
+              // up-safety SF-2: the workspace's owners see it in their queue too. Up's team has it either way.
+              void client.messaging.createReport(org.id, { reportedBotId: bot.id, reportedBotUsername: bot.username, reason: "spam" }).catch(() => undefined);
+            },
+            () => setProblem("Couldn't send the report. Try again."),
+          )
         }
       />
       <ConfirmDialog

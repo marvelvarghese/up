@@ -52,6 +52,8 @@ export class MockApi {
   readonly requests: RecordedRequest[] = [];
   readonly unhandled: string[] = [];
   readonly blocked: string[] = [];
+  /** up-safety SF-2: reports posted to the owners. */
+  readonly reports: unknown[] = [];
   user = {
     id: SELF_ID,
     email: "asha@example.com",
@@ -349,6 +351,12 @@ export class MockApi {
     if (rest === "/conversation-mutes" && method === "GET") return { data: { mutes: [] } };
     // up-safety SF-1: nobody is blocked.
     if (rest === "/blocks" && method === "GET") return { data: { blocks: [] } };
+    // up-safety SF-2: a report to the owners is taken and kept for the test to read.
+    if (rest === "/reports" && method === "GET") return { data: { reports: [] } };
+    if (rest === "/reports" && method === "POST") {
+      this.reports.push(body);
+      return { status: 201, data: { report: { id: `rpt_${String(this.reports.length).padStart(32, "0")}`, createdAt: new Date().toISOString() } } };
+    }
     const sendRoute = /^\/conversations\/(cnv_[0-9a-f]{32})\/messages$/.exec(rest);
     if (sendRoute && method === "POST") {
       if (!this.conversations.some((c) => c.id === sendRoute[1])) return notFound;

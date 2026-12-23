@@ -134,6 +134,22 @@ export class FakeUpServer {
   readonly mutes = new Map<string, string>();
   /** up-safety SF-1: `${blocker}:${blocked}` -> when it was blocked. */
   readonly blocks = new Map<string, string>();
+  /** up-safety SF-2: reports to the owners, as messaging-worker keeps them. */
+  readonly reports: Array<{
+    id: string;
+    reporterUserId: string;
+    reportedUserId: string | null;
+    reportedBotId: string | null;
+    reportedBotUsername: string | null;
+    reason: string;
+    note: string;
+    messages: Array<{ senderUserId: string; sentAt: string; text: string }>;
+    textUnavailable: boolean;
+    state: "open" | "dismissed" | "acted";
+    resolvedBy: string | null;
+    resolvedAt: string | null;
+    createdAt: string;
+  }> = [];
   /** up-safety SF-1: false stands for a road that never asks the server (the mesh): the device alone enforces. */
   blocksEnforced = true;
   /** up-flow FL-2: every push the server would have sent: a stored envelope for a device with no open socket, less the muted. */
@@ -564,6 +580,62 @@ export class FakeUpServer {
     return ok({ blocks });
   }
 
+  // -- reports (up-safety SF-2) ----------------------------------------------------------
+
+  private isOwner(userId: string): boolean {
+    return this.people.get(userId)?.role === "owner";
+  }
+
+  private createReport(caller: string, body: Record<string, unknown>): Result {
+    const reportedBotId = typeof body.reportedBotId === "string" ? body.reportedBotId : null;
+    const reportedUserId = reportedBotId ? null : String(body.reportedUserId ?? "");
+    const reason = String(body.reason ?? "");
+    if (!["spam", "harassment", "illegal", "other"].includes(reason)) return fail(422, "validation_failed", "Bad reason");
+    if (reportedUserId === caller) return fail(422, "validation_failed", "You can't report yourself");
+    if (reportedUserId !== null && !this.isMember(reportedUserId)) return fail(404, "not_found", "Not found");
+    const messages = (Array.isArray(body.messages) ? body.messages : []) as Array<{ senderUserId: string; sentAt: string; text: string }>;
+    const report = {
+      id: `rpt_${String(this.reports.length + 1).padStart(32, "0")}`,
+      reporterUserId: caller,
+      reportedUserId,
+      reportedBotId,
+      reportedBotUsername: reportedBotId ? String(body.reportedBotUsername ?? "") : null,
+      reason,
+      note: typeof body.note === "string" ? body.note : "",
+      messages: messages.map((m) => ({ senderUserId: m.senderUserId, sentAt: m.sentAt, text: m.text })),
+      textUnavailable: false,
+      state: "open" as const,
+      resolvedBy: null,
+      resolvedAt: null,
+      createdAt: this.iso(),
+    };
+    this.reports.push(report);
+    return ok({ report: { id: report.id, createdAt: report.createdAt } }, 201);
+  }
+
+  private listReports(caller: string): Result {
+    if (!this.isOwner(caller)) return fail(403, "forbidden", "Only the workspace's owners can review reports");
+    const open = this.reports.filter((r) => r.state === "open");
+    const closed = this.reports.filter((r) => r.state !== "open");
+    return ok({ reports: [...open.reverse(), ...closed.reverse()] });
+  }
+
+  private resolveReport(caller: string, id: string, body: Record<string, unknown>): Result {
+    if (!this.isOwner(caller)) return fail(403, "forbidden", "Only the workspace's owners can review reports");
+    const report = this.reports.find((r) => r.id === id && r.state === "open");
+    if (!report) return fail(404, "not_found", "Not found");
+    if (body.state !== "dismissed" && body.state !== "acted") return fail(422, "validation_failed", "Bad state");
+    report.state = body.state;
+    // As messaging-worker does: dismissing deletes what the reporter wrote and attached.
+    if (body.state === "dismissed") {
+      report.note = "";
+      report.messages = [];
+    }
+    report.resolvedBy = caller;
+    report.resolvedAt = this.iso();
+    return ok({ report });
+  }
+
   // -- muted conversations (up-flow FL-2) ---------------------------------------------
 
   isMuted(userId: string, conversationId: string): boolean {
@@ -870,6 +942,10 @@ export class FakeUpServer {
       return ok({ removed: true });
     }
     if (rest === "/blocks" && method === "GET") return this.listBlocks(caller);
+    if (rest === "/reports" && method === "POST") return this.createReport(caller, b);
+    if (rest === "/reports" && method === "GET") return this.listReports(caller);
+    m = /^\/reports\/(rpt_[0-9a-f]{32})$/.exec(rest);
+    if (m && method === "PATCH") return this.resolveReport(caller, m[1]!, b);
     if (rest === "/mesh/bridge" && method === "POST") return this.bridge(caller, b);
     if (!this.isMember(caller)) return fail(404, "not_found", "Not found");
     if (rest === "/calls/relay-credentials" && method === "POST") return this.relayCredentials(caller);

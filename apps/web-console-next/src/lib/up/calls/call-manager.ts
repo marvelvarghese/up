@@ -82,6 +82,10 @@ export interface CallView {
   ringing: boolean;
   /** This side's microphone is muted. */
   muted: boolean;
+  /** This side's camera is on. */
+  localVideo: boolean;
+  /** The other side says its camera is on. */
+  remoteVideo: boolean;
   /** This device's clock, ms. */
   startedAt: number;
   connectedAt: number | null;
@@ -279,14 +283,14 @@ export class CallManager {
     return { ...active.view };
   }
 
-  /** Answer the call that is ringing here. */
-  accept(callId: string): void {
+  /** Answer the call that is ringing here. A video call is answered with the camera on unless `video` is false. */
+  accept(callId: string, options: { video?: boolean } = {}): void {
     const active = this.active;
     if (!active || active.view.callId !== callId || active.view.phase !== "incoming") return;
     this.clear(active, "ringTimer");
     active.view.phase = "connecting";
     this.emitCall(active);
-    void this.answer(active);
+    void this.answer(active, options.video ?? active.view.media === "video");
   }
 
   /** Decline the call that is ringing here: it stops ringing on every device, and the caller is told. */
@@ -317,6 +321,40 @@ export class CallManager {
     this.emitCall(active);
   }
 
+  /**
+   * Turn this side's camera on or off during a call (CL-3). Resolves to
+   * whether the camera is on afterwards: false when it could not be used.
+   */
+  async setVideo(callId: string, on: boolean): Promise<boolean> {
+    const active = this.active;
+    if (!active || active.view.callId !== callId || !active.session) return false;
+    const session = active.session;
+    try {
+      await session.setCamera(on);
+    } catch {
+      // The camera was refused or is missing: the call goes on as it was.
+    }
+    if (!this.isCurrent(active)) return false;
+    const now = session.camera();
+    if (now !== active.view.localVideo) {
+      active.view.localVideo = now;
+      if (now) active.view.media = "video";
+      this.emitCall(active);
+      // Before an answer exists the other side learns it from the offer or the answer itself.
+      if (active.view.phase === "connecting" || active.view.phase === "connected") {
+        void this.send(active, { type: "media", video: now }).catch(() => undefined);
+      }
+    }
+    return now;
+  }
+
+  /** Use the other camera. */
+  async switchCamera(callId: string): Promise<void> {
+    const active = this.active;
+    if (!active || active.view.callId !== callId || !active.session || !active.view.localVideo) return;
+    await active.session.switchCamera().catch(() => undefined);
+  }
+
   /** Drop everything without telling anyone (the tab is going away). */
   stop(): void {
     this.stopped = true;
@@ -336,7 +374,7 @@ export class CallManager {
 
   private begin(view: Pick<CallView, "callId" | "conversationId" | "peerUserId" | "direction" | "media" | "phase" | "startedAt">, offeredAt: number): Active {
     const active: Active = {
-      view: { ...view, ringing: false, muted: false, connectedAt: null, endedAt: null, end: null, relay: null, verified: null },
+      view: { ...view, ringing: false, muted: false, localVideo: false, remoteVideo: false, connectedAt: null, endedAt: null, end: null, relay: null, verified: null },
       offeredAt,
       session: null,
       local: null,
@@ -363,7 +401,7 @@ export class CallManager {
     return this.active === active;
   }
 
-  private async open(active: Active): Promise<CallMediaSession | null> {
+  private async open(active: Active, wantCamera: boolean): Promise<CallMediaSession | null> {
     const relay = await this.deps.relay.get();
     if (!this.isCurrent(active)) return null;
     active.view.relay = relay.relay;
@@ -371,7 +409,7 @@ export class CallManager {
     try {
       session = await this.deps.media.open({
         callId: active.view.callId,
-        media: active.view.media,
+        media: wantCamera ? "video" : "audio",
         iceServers: relay.iceServers,
         relayOnly: this.deps.relayOnly?.() ?? false,
         events: {
@@ -388,6 +426,7 @@ export class CallManager {
       return null;
     }
     active.session = session;
+    active.view.localVideo = session.camera();
     // The person may have muted while the microphone was still being opened.
     if (active.view.muted) session.setMicrophone(false);
     this.scheduleRenewal(active, relay);
@@ -410,8 +449,11 @@ export class CallManager {
   }
 
   private async place(active: Active): Promise<void> {
-    const session = await this.open(active);
+    const session = await this.open(active, active.view.media === "video");
     if (!session) return;
+    // A video call whose camera could not be opened is placed as a voice call.
+    if (active.view.media === "video" && !session.camera()) active.view.media = "audio";
+    this.emitCall(active);
     let local: LocalDescription;
     try {
       local = await session.createOffer();
@@ -442,9 +484,10 @@ export class CallManager {
     }, this.timings.ringMs);
   }
 
-  private async answer(active: Active): Promise<void> {
-    const session = await this.open(active);
+  private async answer(active: Active, wantCamera: boolean): Promise<void> {
+    const session = await this.open(active, wantCamera);
     if (!session) return;
+    this.emitCall(active);
     let local: LocalDescription;
     try {
       local = await session.acceptOffer(active.offer!.sdp);
@@ -457,7 +500,7 @@ export class CallManager {
     active.local = local;
     this.remoteIsReady(active);
     try {
-      await this.send(active, { type: "answer", sdp: local.sdp, fingerprint: local.fingerprint, offerFingerprint: active.offer!.fingerprint });
+      await this.send(active, { type: "answer", sdp: local.sdp, fingerprint: local.fingerprint, offerFingerprint: active.offer!.fingerprint, video: session.camera() });
     } catch {
       if (this.isCurrent(active)) this.end(active, "unreachable", null);
       return;
@@ -572,6 +615,8 @@ export class CallManager {
         return this.onRinging(received);
       case "candidates":
         return this.onCandidates(received, signal.candidates);
+      case "media":
+        return this.onMedia(received, signal.video);
     }
   }
 
@@ -594,6 +639,12 @@ export class CallManager {
     if (received.fromSelf) {
       // Placed on another of this member's devices: watched, never rung.
       this.observe({ ...base, direction: "outgoing", offeredAt: this.at(received) }, this.timings.ringMs + this.timings.ringGraceMs);
+      return;
+    }
+    // A blocked person's call never rings, leaves no notice, and is answered with nothing: no busy and no
+    // decline, so from their side it is a call nobody picked up (up-safety SF-1, design §8).
+    if (this.deps.host.personBlocked(peerUserId)) {
+      this.finish(callId);
       return;
     }
     if (!sdpMatchesFingerprint(offer.sdp, offer.fingerprint)) {
@@ -619,9 +670,11 @@ export class CallManager {
         this.finish(callId);
         return;
       }
+      const wantedVideo = active.view.media === "video";
       this.end(active, "glare", "glare");
       this.ring(received, offer, base, offeredAt, remaining);
-      this.accept(callId);
+      // Answered the way this side meant to call: with its camera only if it had asked for video.
+      this.accept(callId, { video: wantedVideo });
       return;
     }
     if (active) {
@@ -647,6 +700,7 @@ export class CallManager {
   ): void {
     const active = this.begin({ ...base, direction: "incoming", phase: "incoming", startedAt: this.deps.host.now() }, offeredAt);
     active.offer = { sdp: offer.sdp, fingerprint: offer.fingerprint };
+    active.view.remoteVideo = offer.media === "video";
     active.remoteFingerprint = offer.fingerprint;
     active.peerDeviceId = received.senderDeviceId;
     this.emitCall(active);
@@ -713,6 +767,8 @@ export class CallManager {
     }
     active.peerDeviceId = received.senderDeviceId;
     active.remoteFingerprint = answer.fingerprint;
+    active.view.remoteVideo = answer.video === true;
+    if (answer.video) active.view.media = "video";
     this.clear(active, "ringTimer");
     active.view.phase = "connecting";
     this.emitCall(active);
@@ -749,6 +805,17 @@ export class CallManager {
     if (received.fromSelf || !active || active.view.callId !== received.payload.callId) return;
     if (active.view.direction !== "outgoing" || active.view.phase !== "outgoing" || active.view.ringing) return;
     active.view.ringing = true;
+    this.emitCall(active);
+  }
+
+  /** The other side's camera went on or off. Only the device this call is held to may say so. */
+  private onMedia(received: ReceivedCall, video: boolean): void {
+    const active = this.active;
+    if (received.fromSelf || !active || active.view.callId !== received.payload.callId) return;
+    if (!active.peerDeviceId || received.senderDeviceId !== active.peerDeviceId) return;
+    if (active.view.remoteVideo === video) return;
+    active.view.remoteVideo = video;
+    if (video) active.view.media = "video";
     this.emitCall(active);
   }
 

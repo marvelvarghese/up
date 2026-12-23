@@ -17,7 +17,9 @@ spec:
     - "packages/db/**"
     - "specs/epics/up-calls/**"
     - "tasks/CL-3.TaskContract.yaml"
+    - "specs/epics/up-hardening/threat-model.md"
   doneWhen:
     - "a call can start with video or add it; switch camera; the other side's video fills the screen with one's own in a corner"
-    - "Permissions-Policy and the native apps' permissions allow the camera for this purpose only"
+    - "Permissions-Policy allows the camera to Up's own pages only (the allowance HD-10 landed for photos and linking codes); the native apps' prompts say it is used in calls; in a call nothing but the calls' media layer opens it, and only on the person's press"
+    - "a call from a person the member blocked (SF-1) never rings, leaves no notice and gets no answer"
   gates: []

@@ -28,6 +28,9 @@ spec:
     # nothing, so nothing on one waits.
     # It resolves a bot owner's verified numbers through IDENTITY_WORKER (BT-7).
     - component: identity-worker
+    # A workspace owner suspending a member's bot asks MEMBERSHIP_WORKER who
+    # is in the workspace and POLICY_WORKER whether the caller may (up-safety SF-2).
+    - component: membership-worker
     # Its tables come from packages/db migration 300 onward. Advisory, like
     # every peer edge: until they have applied, its routes answer 503.
     - component: db-migrate

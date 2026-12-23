@@ -297,6 +297,9 @@ class StubStream {
   getAudioTracks() {
     return this.tracks.filter((track) => track.kind === "audio");
   }
+  getVideoTracks() {
+    return this.tracks.filter((track) => track.kind === "video");
+  }
   addTrack(track: StubTrack) {
     this.tracks.push(track);
   }

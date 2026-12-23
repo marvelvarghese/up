@@ -93,7 +93,9 @@ Caveats that matter:
   and no document in `ai/context/` may contain one.
 - **Generated at deploy**: `MESH_SIGNING_KEY` on messaging-worker (up-mesh),
   created by its pre-deploy when absent and never replaced; see the
-  messaging-worker runbook.
+  messaging-worker runbook. `REPORTS_KEY` on messaging-worker (up-safety),
+  the same way: it seals what members attach to reports, and replacing it
+  would make stored reports' text unreadable.
 - **Native push (optional, up-mesh MS-12)** on messaging-worker, set by the
   owner when the app ships: `APNS_KEY_P8`, `APNS_KEY_ID`, `APNS_TEAM_ID`,
   `APNS_TOPIC` (`com.sourceplane.up`), `APNS_ENVIRONMENT` (`sandbox` for

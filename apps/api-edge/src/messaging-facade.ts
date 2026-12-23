@@ -58,6 +58,9 @@ const CONVERSATION_MUTES_RE = new RegExp(`^${ORG}\\/conversation-mutes$`);
 // up-safety SF-1: a member's own block list.
 const BLOCK_RE = new RegExp(`^${ORG}\\/blocks\\/[^/]+$`);
 const BLOCKS_RE = new RegExp(`^${ORG}\\/blocks$`);
+// up-safety SF-2: reports to a workspace's owners, and the owners' review.
+const REPORTS_RE = new RegExp(`^${ORG}\\/reports$`);
+const REPORT_RE = new RegExp(`^${ORG}\\/reports\\/[^/]+$`);
 // up-groups GR-1: who a group's admins are.
 const CONVERSATION_ROLES_RE = new RegExp(`^${ORG}\\/conversations\\/[^/]+\\/roles$`);
 // up-calls CL-1: short-lived credentials for the calls' media relay.
@@ -103,6 +106,8 @@ function allowedMethods(pathname: string): readonly string[] | null {
   if (CONVERSATION_MUTES_RE.test(pathname)) return ["GET"];
   if (BLOCK_RE.test(pathname)) return ["PUT", "DELETE"];
   if (BLOCKS_RE.test(pathname)) return ["GET"];
+  if (REPORTS_RE.test(pathname)) return ["GET", "POST"];
+  if (REPORT_RE.test(pathname)) return ["PATCH"];
   if (CONVERSATION_ROLES_RE.test(pathname)) return ["PUT"];
   if (CALL_RELAY_CREDENTIALS_RE.test(pathname)) return ["POST"];
   if (CONVERSATION_INVITE_RE.test(pathname)) return ["GET", "PUT", "DELETE"];
@@ -189,6 +194,17 @@ export async function handleMessagingRoute(
         );
       }
     }
+    const gate = await enforceRateLimit(request, requestId, env, family);
+    if (gate.kind === "denied") return gate.response;
+    return mergeRateLimitHeaders(await forward(), gate.headers);
+  }
+
+  // up-safety SF-2: a report, and the owners' answers about one, carry text a
+  // member chose to disclose to the owners. They never go through the
+  // idempotency store, which would keep a copy of the answer. A repeated POST
+  // makes a second report (the owners see both); a repeated PATCH finds the
+  // report no longer open and is answered 404.
+  if (REPORTS_RE.test(pathname) || REPORT_RE.test(pathname)) {
     const gate = await enforceRateLimit(request, requestId, env, family);
     if (gate.kind === "denied") return gate.response;
     return mergeRateLimitHeaders(await forward(), gate.headers);

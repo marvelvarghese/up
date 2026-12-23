@@ -79,6 +79,7 @@ import { readReadReceiptsPref, useMessenger, writeReadReceiptsPref } from "./mes
 import { CallSettings } from "./calls/call-settings";
 import { UpMark } from "./up-mark";
 import { BlockedPeopleList } from "./safety/blocking";
+import { ReportsQueue } from "./safety/reporting";
 import { devicesKey, peopleKey, usePeople, useWorkspace } from "./workspace-context";
 
 const SECTION_ICON: Record<SettingsSection, React.ComponentType<{ className?: string }>> = {
@@ -1024,6 +1025,8 @@ function WorkspaceSection() {
           </ul>
         </Panel>
       )}
+
+      <ReportsQueue />
 
       <Panel title="Leave">
         <p className="mb-3 text-xs leading-relaxed text-muted-foreground">

@@ -257,6 +257,25 @@ export class BotsClient {
     return this.transport.request({ method: "PUT", path: `/v1/bots/${encodeURIComponent(botId)}/access`, body: input }, opts);
   }
 
+  /**
+   * POST /v1/bots/:botId/suspension (up-safety SF-2): a workspace's owner suspends a bot that one of
+   * the workspace's members owns. `403` with `reason: "bot_owner_not_a_member"` for anyone else's bot.
+   */
+  suspendForWorkspace(botId: string, orgId: string, opts: RequestOptions = {}): Promise<{ bot: { id: string; status: "suspended" } }> {
+    return this.transport.request<{ bot: { id: string; status: "suspended" } }>(
+      { method: "POST", path: `/v1/bots/${encodeURIComponent(botId)}/suspension`, body: { orgId } },
+      opts,
+    );
+  }
+
+  /** DELETE /v1/bots/:botId/suspension?orgId= (up-safety SF-2): an owner lifts a suspension their own workspace made. `403` for anyone else's. */
+  liftWorkspaceSuspension(botId: string, orgId: string, opts: RequestOptions = {}): Promise<{ bot: { id: string; status: "active" } }> {
+    return this.transport.request<{ bot: { id: string; status: "active" } }>(
+      { method: "DELETE", path: `/v1/bots/${encodeURIComponent(botId)}/suspension`, query: { orgId } },
+      opts,
+    );
+  }
+
   block(botId: string, opts: RequestOptions = {}): Promise<{ blocked: boolean }> {
     return this.transport.request({ method: "POST", path: `/v1/bots/chats/${encodeURIComponent(botId)}/block` }, opts);
   }

@@ -29,6 +29,7 @@ import { StatusProvider } from "./status-provider";
 import { SettingsDetail, SettingsMenuPane } from "./settings";
 import { UpMark } from "./up-mark";
 import { BlockListSync } from "./safety/blocking";
+import { ReportHost } from "./safety/reporting";
 import { WorkspaceProvider } from "./workspace-context";
 import { BotConversationPane } from "./bot-conversation";
 import { GroupJoinGate } from "./groups/join-gate";
@@ -117,12 +118,14 @@ export function WorkspaceShell({ orgSlug }: { orgSlug: string }) {
         <DeviceGate>
           <MessengerProvider>
             <BlockListSync />
+            <ReportHost>
             <CallProvider>
             <StatusProvider>
               <Panes orgSlug={org.slug} />
               <GroupJoinGate />
             </StatusProvider>
             </CallProvider>
+            </ReportHost>
           </MessengerProvider>
         </DeviceGate>
       </DeviceProvider>

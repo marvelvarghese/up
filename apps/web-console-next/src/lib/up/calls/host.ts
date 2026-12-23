@@ -32,6 +32,8 @@ export interface CallHost {
   conversation(conversationId: string): ConversationRecord | null;
   /** Sending to this conversation waits for the member to look at a changed security code. */
   blocked(conversation: ConversationRecord): boolean;
+  /** The member has blocked this person (up-safety SF-1): their calls never ring here. */
+  personBlocked(userId: string): boolean;
   /** Learn the conversation's device list if it is not known yet. */
   primeDevices(conversationId: string): Promise<void>;
   /** Encrypt a payload for every other device in the conversation's list, starting sessions as needed. */

@@ -103,7 +103,7 @@ export function BlockListSync() {
 }
 
 /** Contact info: Block, or Unblock once blocked. */
-export function BlockPersonSection({ person }: { person: Person }) {
+export function BlockPersonSection({ person, children }: { person: Person; children?: React.ReactNode }) {
   const blocked = useIsBlocked(person.userId);
   const actions = useBlockActions();
   const [asking, setAsking] = React.useState(false);
@@ -111,7 +111,7 @@ export function BlockPersonSection({ person }: { person: Person }) {
   const name = personName(person);
 
   return (
-    <section className="mt-4 border-y bg-up-pane" aria-label="Block" data-testid="block-section">
+    <section className="mt-4 border-y bg-up-pane" aria-label="Block and report" data-testid="block-section">
       <button
         type="button"
         data-testid={blocked ? "unblock-person" : "block-person"}
@@ -147,6 +147,7 @@ export function BlockPersonSection({ person }: { person: Person }) {
           await actions.block(person);
         }}
       />
+      {children}
     </section>
   );
 }

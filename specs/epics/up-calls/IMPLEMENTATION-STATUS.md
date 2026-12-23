@@ -6,8 +6,8 @@ the code departed from the README and `design.md`.
 | Task | State | PR |
 |---|---|---|
 | CL-1: The calls spec and signalling | Merged | #86 |
-| CL-2: Voice calls | Built | this pull request |
-| CL-3: Video calls | Not started | |
+| CL-2: Voice calls | Merged | |
+| CL-3: Video calls | Built | this pull request |
 | CL-4: Calls that ring when Up is closed | Not started | |
 
 ## CL-1: the calls spec and signalling
@@ -239,3 +239,118 @@ nothing a person can see.
   whether the web views grant the microphone to the page, how the call
   sounds, and where it is heard, are unknown until someone has a phone.
 - **Echo, quality, battery.**
+
+## CL-3: video calls
+
+### What shipped
+
+- **A video button** beside the voice one in a direct chat's header; an
+  incoming video call offers Accept, "Answer without video" and Decline.
+- **The camera** on the call's video line, which every call has negotiated
+  since CL-2: on, off and the other camera replace one track and negotiate
+  nothing again (`calls/webrtc.ts`: `setCamera`, `switchCamera`). A video
+  call whose camera cannot be opened is placed as a voice call; a camera
+  refused mid-call leaves the call as it was and says so.
+- **Two additive bits on the wire**: the ephemeral signal
+  `{ type: "media", video }` and an optional `video` on `answer`.
+- **The screen**: the other side's picture fills the call screen with their
+  name, the time and "End-to-end encrypted" over it; one's own sits in the
+  lower right corner, mirrored for the front camera; camera, switch camera
+  and (where the browser offers it) picture-in-picture buttons. The picture
+  is attached only after the call manager has admitted the other side.
+- **Permissions.** HD-10 landed first with `camera=(self)` and the native
+  camera entries. CL-3 adds to them: the iOS camera sentence now also says
+  "for video when you turn it on in a call", and Android marks the front
+  camera as not required.
+- **Blocked people** (SF-1 landed before this): a blocked person's call
+  never rings, leaves no notice and gets no answer of any kind; the call
+  buttons are gone from a chat with someone the member blocked.
+- **A call's notice** says "Video call" when the call was offered with video
+  or either camera was on at any point.
+- **Shared files touched**: `lib/csp.ts` (the one header). No migration, no
+  route, no table.
+
+### Departures from the contract and the design
+
+- **"Picture-in-picture"** is two things here: one's own picture in a corner
+  of the other side's (always, when both cameras are on), and a button for
+  the browser's own floating window where the browser has one. The button
+  is not exercised by a test: a headless browser has no floating window.
+- **Switch camera** asks for the camera facing the other way
+  (`facingMode`). On a device whose cameras do not say which way they face
+  (most computers) it may open the same camera again.
+- **No screen sharing, no group video** (out of scope for the epic).
+- **A client from before CL-3** in a call with a newer one receives the
+  picture and does not show it, and offers no camera button.
+
+### Verified
+
+- `tests/web-console-next/src/up/calls-video.test.ts` (13 tests).
+- `tests/web-console-next/e2e/calls-video.spec.ts`, Chromium, locally, with a
+  fake camera: a video call from the header's button; the other side's
+  picture plays on both sides (frames keep arriving) and fills the call
+  screen, one's own plays in its corner (the boxes are measured); sound
+  still arrives; camera off hides the picture on the other side and on
+  again shows it; a video call answered without video; video added to the
+  running call with one small ephemeral send and no new negotiation; the
+  camera switched; the notice says "Video call". The served
+  `Permissions-Policy` header is checked.
+- The whole Playwright suite on Chromium, and every unit suite.
+
+### CL-2 on the live app
+
+CL-2 merged as `6959935` on 2026-12-23 and is on stage: checked the same day
+at 16:30 UTC, the stage console's privacy page carries the "Calls" item this
+task added. Its run on main was green except one mobile-Safari test of
+another lane (`actions-mentions.spec.ts:13`). The call button itself is
+behind sign-in and was not looked at live (no account was created or used).
+
+### With what landed beside it
+
+- **Voice notes (MD-4)** hide their button while a call rings or is up, and a
+  recording stops for review when a call begins. That rests on the call's
+  phase alone, so a video call behaves as a voice call does, and turning the
+  camera on (which changes no phase) leaves a note in review as it was.
+- **Unread (FL-5)** counts a missed incoming call; a missed video call is
+  the same notice with `video` set.
+
+### WebKit
+
+- **Connecting.** WebKit hides a device's address behind a one-time `.local`
+  name unless a real microphone or camera is open; the tests' stand-in is
+  not one. Whether the other page could resolve that name depended on the
+  machine's mDNS: never in a container (the connecting tests skipped there),
+  usually on a CI runner, and once not within the 30 seconds a call has to
+  connect (`calls-voice.spec.ts:45` on another task's pull request ended
+  `failed`). The test harness now puts such a name back to the machine's own
+  address as it arrives (`e2e/calls-helpers.ts`), so WebKit's connecting
+  tests run everywhere and depend on no mDNS. The app is not involved: a
+  person's Safari with a real microphone open sends its address itself.
+  The measured gate (`canCarryMedia`) stays, and no test is skipped by
+  browser name.
+- **A picture that stops.** The first CI run found a picture frozen on its
+  first frame in WebKit: about half the runs, either side, one's own picture
+  or the other's, while the same camera played in the other element. Its
+  pixels were measured as constant, so it is a real freeze. Why WebKit's
+  media pipeline stalls that element is not known. The app now re-attaches a
+  live picture that has shown no new frame for 3 seconds (design §9.4). What
+  a person would see if a real Safari did the same: the first frame held
+  still for up to 3 seconds, a flicker as the picture is attached again,
+  then the live picture; sound is unaffected. Whether a real Safari freezes
+  this way at all is not known.
+- With both: the voice and video specs passed 36 of 36 on Firefox, WebKit
+  and the phone-sized WebKit locally (two repeats), none skipped.
+
+### Not verified
+
+- **Firefox, WebKit and the phone-sized projects**: CI only, with the same
+  per-engine skip as CL-2's connecting test.
+- **A real camera.** Every picture here came from a fake device. Rotation
+  when a phone is turned, low light, a camera in use by another app: not
+  seen.
+- **The native apps**: both build in CI; nobody has turned video on in one.
+  Whether the web views pass the camera to the page is unknown until someone
+  has a phone.
+- **Picture-in-picture** in any browser.
+- **Bandwidth.** No bitrate cap is set; a relayed video call's cost at
+  Cloudflare has not been measured (there is no TURN key).

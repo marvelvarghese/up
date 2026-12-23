@@ -259,6 +259,8 @@ test.describe("bot chats (up-bots BT-3)", () => {
     await page.getByRole("button", { name: "Report" }).click();
     await expect(page.getByTestId("bot-reported")).toContainText("Up's team will look at @WeatherBot");
     expect(bot.reports).toEqual([{ reason: "Reported from the messenger as spam or abuse" }]);
+    // up-safety SF-2: the workspace's owners are told too: which bot, a reason, no messages.
+    await expect.poll(() => api.reports).toEqual([{ reportedBotId: BOT_ID, reportedBotUsername: "WeatherBot", reason: "spam" }]);
   });
 
   test("a bot that doesn't exist says so", async ({ context, page }) => {
