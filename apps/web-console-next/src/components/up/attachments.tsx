@@ -7,6 +7,7 @@ import { AttachmentCache, formatBytes, formatDuration, isVideo, thumbnailUrl, ty
 import { indexedDbPendingUploads, pendingUploadsDatabaseName } from "@/lib/up/media/pending-uploads";
 import { VideoAttachment } from "./media/video";
 import { AttachmentGone, GONE_TEXT, asGone, isGone } from "@/lib/up/actions/gone";
+import { useMessenger } from "./messenger-provider";
 import { useWorkspace } from "./workspace-context";
 
 const Ctx = React.createContext<AttachmentCache | null>(null);
@@ -70,29 +71,36 @@ export function useAttachmentUrl(ref: AttachmentRef, enabled = true): State {
 }
 
 /**
- * Let go of the files of messages that have left the thread (deleted, or
- * their timer ran out) while it is on screen (HD-10).
+ * Let go of the files of messages that are gone (deleted, or their timer
+ * ran out) while their chat is on screen (HD-10). A message that only
+ * scrolled out of the part of the history being shown is not gone: this
+ * listens for the messenger saying so, not for the list getting shorter.
  */
-export function useForgetRemovedAttachments(
-  conversationId: string,
-  messages: readonly { id: string; attachment?: AttachmentRef }[],
-  loading: boolean,
-): void {
+export function useForgetRemovedAttachments(messages: readonly { id: string; attachment?: AttachmentRef }[]): void {
   const cache = React.useContext(Ctx);
-  const shown = React.useRef({ conversationId, attachments: new Map<string, string>() });
+  const { messenger } = useMessenger();
+  const shown = React.useRef(new Map<string, string>());
   React.useEffect(() => {
-    // Another chat, or this one being read from the store again: nothing was removed.
-    if (loading) return;
-    const now = new Map<string, string>();
-    for (const message of messages) if (message.attachment) now.set(message.id, message.attachment.digest);
-    if (shown.current.conversationId === conversationId) {
-      const kept = new Set(now.values());
-      for (const [id, digest] of shown.current.attachments) {
-        if (!now.has(id) && !kept.has(digest)) cache?.forget(digest);
+    for (const message of messages) if (message.attachment) shown.current.set(message.id, message.attachment.digest);
+  }, [messages]);
+  React.useEffect(() => {
+    if (!cache || !messenger) return;
+    const known = shown.current;
+    const off = messenger.subscribe((event) => {
+      if (event.type !== "removed") return;
+      for (const id of event.ids) {
+        const digest = known.get(id);
+        if (digest === undefined) continue;
+        known.delete(id);
+        // Still shown under another message (forwarded, or an album's copy): keep it.
+        if (![...known.values()].includes(digest)) cache.forget(digest);
       }
-    }
-    shown.current = { conversationId, attachments: now };
-  }, [cache, conversationId, messages, loading]);
+    });
+    return () => {
+      off();
+      known.clear();
+    };
+  }, [cache, messenger]);
 }
 
 /**

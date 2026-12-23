@@ -856,7 +856,8 @@ below is what this pull request changes.
   and decrypts again what it let go; the downloads are of ciphertext the
   browser's HTTP cache may still hold.
 - `components/up/attachments.tsx` gains two small pieces (the hook retains
-  what it shows; a hook that forgets what left the thread) and
+  what it shows; a hook that forgets the files of messages the messenger
+  reports removed) and
   `conversation.tsx` one line to call it. Nothing else there was reshaped.
 
 **Not verified**
