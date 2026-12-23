@@ -51,6 +51,9 @@ export function readIceServers(raw: unknown): CallIceServer[] {
   return servers;
 }
 
+/** How long the relay's API has to answer. Exported for the test, which does not wait this long. */
+export const RELAY_REQUEST_TIMEOUT_MS = 4_000;
+
 async function mintRelayCredentials(env: Env): Promise<CallIceServer[] | null> {
   const keyId = env.TURN_KEY_ID!.trim();
   try {
@@ -61,6 +64,8 @@ async function mintRelayCredentials(env: Env): Promise<CallIceServer[] | null> {
         headers: { authorization: `Bearer ${env.TURN_KEY_API_TOKEN!.trim()}`, "content-type": "application/json" },
         // No `customIdentifier`: the relay's analytics are not told which member or workspace a credential is for.
         body: JSON.stringify({ ttl: CALL_LIMITS.relayCredentialTtlSeconds }),
+        // A relay API that hangs must not hold a call's set-up: past this the answer is `unavailable`.
+        signal: AbortSignal.timeout(RELAY_REQUEST_TIMEOUT_MS),
       },
     );
     if (!response.ok) return null;

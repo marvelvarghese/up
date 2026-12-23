@@ -72,6 +72,7 @@ import { useDevice } from "./device-provider";
 import { InviteDialog } from "./invite-dialog";
 import { MeshSection } from "./mesh-settings";
 import { readReadReceiptsPref, useMessenger, writeReadReceiptsPref } from "./messenger-provider";
+import { CallSettings } from "./calls/call-settings";
 import { UpMark } from "./up-mark";
 import { devicesKey, peopleKey, usePeople, useWorkspace } from "./workspace-context";
 
@@ -1506,6 +1507,8 @@ function NotificationsSection() {
           </Button>
         </div>
       </Panel>
+
+      <CallSettings userId={user.id} Panel={Panel} />
 
       <Panel title="Install app" testid="install-app-panel">
         {standalone ? (

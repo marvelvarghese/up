@@ -13,7 +13,7 @@ WebRTC types outside the media layer) and `src/components/up/calls/`
 `calls/wire.ts#decodeCall` for the `call` kind, `messenger.ts` exposes
 `messenger.calls` (a `CallHost`) and hands every received `call` payload to
 whoever listens. Every sentence a screen shows will be whole, in
-`lib/up/calls/strings.ts` (CL-2), none built from pieces.
+`lib/up/calls/strings.ts`, none built from pieces.
 
 ## 1. The parts
 
@@ -112,9 +112,10 @@ ignores it (`wire.ts`'s rule for unknown kinds), so the caller sees "Calling…"
 called gets no missed-call notice on that device. A signal `type` a newer
 client added reads as an unknown kind in the same way.
 
-A build with no media layer behaves as an older client. That is CL-1's own
-deployed state: the signalling ships, no call manager is started
-(`calls/runtime.ts`), and a `call` payload is acked and ignored.
+A page that cannot make calls at all (no `RTCPeerConnection`, or no way to
+ask for a microphone) behaves as an older client: no call manager is started
+(`calls/runtime.ts`), a `call` payload is acked and ignored, and the chat
+shows no call button. Between CL-1 and CL-2 that was every deployed build.
 
 ## 3. The state machine
 
@@ -253,7 +254,9 @@ POST /v1/organizations/{org}/calls/relay-credentials        any active member; n
   `stun:`, `turn:` and `turns:` entries. `relay` is `ok`.
 - Without the key: `not_configured`, and `iceServers` holds STUN only. This
   is a 200, not an error: "no relay" is a state the app explains.
-- With a key but no answer from Cloudflare: `unavailable`, STUN only.
+- With a key but no answer from Cloudflare: `unavailable`, STUN only. The worker
+  gives Cloudflare 4 seconds (CL-2): a relay API that hangs answers
+  `unavailable` instead of holding a call's set-up.
 - Nothing is stored. No audit event, no log line, no `customIdentifier` to
   Cloudflare: its analytics cannot group relay use by member or workspace.
   The answer is `no-store` and never enters the edge's idempotency store.
@@ -293,8 +296,9 @@ handshake it is not party to, and §4 is what stops it from becoming one.
 
 On a direct path each device learns the other's public IP address: that is
 what a direct path is. Within a closed workspace that is accepted by default.
-CL-2 adds a setting, "Always relay calls", that hides it (relay candidates
-only); it needs the relay, and says so while there is none.
+Settings → Notifications has "Always relay calls", which hides it (relay
+candidates only, `iceTransportPolicy: "relay"`); it needs the relay, and
+says so while this server has none. The choice is kept on the device.
 
 ### 5.7 Content-Security-Policy and Permissions-Policy
 
@@ -380,18 +384,89 @@ call log exists on the server. The notices in a thread are on the devices.
   so every rule about who can message whom holds: members of the workspace,
   never a removed member or a revoked device.
 
-## 9. Tests
+## 9. Voice calls: the media and the screens (CL-2)
+
+### 9.1 The media layer
+
+`calls/webrtc.ts` implements the port over the platform's own
+`RTCPeerConnection` and `getUserMedia`: no library, nothing loaded.
+
+- **The microphone first.** `open()` asks for the microphone before it makes
+  anything; if the person refuses, nothing exists and (for a caller) nothing
+  was sent. A called device opens nothing until the person answers.
+- **A certificate per call** (`RTCPeerConnection.generateCertificate`, ECDSA
+  P-256), so a fingerprint links nothing across calls.
+- **One negotiation.** The caller adds the microphone's track and a video
+  transceiver with no track (§2.1); the called side sets both lines to
+  `sendrecv` and puts its microphone on the audio line.
+- **Nothing is heard before `admit()`.** Tracks from the other side are
+  collected with `enabled = false` in a stream attached to no element. The
+  manager calls `admit()` after §4's checks; only then are they enabled and
+  the stream given to the page's one `<audio>` element.
+- **The certificate presented** is read from the DTLS transport
+  (`RTCDtlsTransport.getRemoteCertificates()`, hashed with SHA-256 in the
+  page) or, where that is missing, from the connection's statistics
+  (`transport.remoteCertificateId` → the `certificate` report). Where an
+  engine has neither, the call is recorded as verified by "description".
+- **Mute** disables the microphone's track: the call goes on and carries
+  silence. The other side is not told.
+- **The relay credential** is renewed ten minutes before it runs out and
+  handed to the running connection (`setConfiguration`).
+
+### 9.2 The screens
+
+| Where | What |
+|---|---|
+| A direct chat's header | a phone button, "Voice call with <name>". Not in a group, not in a chat with oneself, not where the page cannot make calls. Disabled while a call is on. |
+| The call screen | over whatever is open: the whole screen on a phone, a card on a wide screen. The person's picture and name, one status line, and the buttons for this moment. |
+| Calling / ringing | "Calling…", then "Ringing…" once a device of theirs says so. Mute, Cancel. A quiet ring-back tone. |
+| Incoming | "Incoming voice call". Decline (red), Accept (green). A ringtone, where the browser lets a page that was not touched make sound. |
+| Connecting | "Connecting…". Mute, Hang up. |
+| Connected | the running time, "End-to-end encrypted", Mute, the sound output where the browser lets a page choose one, Hang up. |
+| Ended | "Call ended", "Declined", "No answer", "Busy on another call", "Missed call", "Answered on another device": shown for 2.5 s, then the screen goes. A call that failed says why (could not connect, and whether this server has a relay; microphone refused; encryption not verified; could not be sent) and stays until closed. |
+
+Tones are made with the Web Audio API (`calls/tones.ts`): no sound file.
+
+**Speaker.** A browser decides where a call is heard. Where it lets a page
+choose (`HTMLMediaElement.setSinkId`, with more than one output) the call
+screen lists the outputs. On a phone's browser and in the native apps' web
+views the system routes the sound, and there is no earpiece-or-speaker
+switch until the native call integration of CL-4, which owns the audio route
+on a phone.
+
+### 9.3 The notice in the thread
+
+`calls/notice.ts`: a stored message of kind `call` with id `call_<callId>`,
+sorted at the offer's time, carrying `{ callId, media, direction, outcome,
+elsewhere, durationSeconds }` and no text. The thread and the chat list word
+it when drawn (`callNoticeText`): "Missed voice call", "Voice call, 4:12",
+"Voice call, declined". A call the member did not take (incoming, missed)
+counts as unread unless its chat was open and visible; every other call does
+not. Written once per call per device (`CallHost.note`), from the manager's
+log entry, so a device that only watched the call, or was away, keeps the
+same notice. A stored history from before CL-2 has no such messages and
+needs no version step; a backup carries them like any stored message.
+
+## 10. Tests
 
 - `tests/web-console-next/src/up/calls-signalling.test.ts`: the real
   `CallManager`, `Messenger`, `MessageStore` and socket over the in-process
   fake server, with the media layer that has no media. Every row of §3.2,
   every check of §4, the relay source, the wire format.
-- `tests/web-console-next/e2e/calls-signalling.spec.ts`: two browser contexts
-  with the real WebAssembly crypto. A call's signalling crosses end to end,
-  and nothing the fake server was sent contains a fingerprint, a description,
-  a candidate or the call id.
+- `tests/web-console-next/src/up/calls-voice.test.ts`: mute, the notices and
+  what counts as unread, every sentence, the relay credential renewed during
+  a call, "always relay", and the media layer against a stand-in for
+  `RTCPeerConnection` (the microphone first, the lines offered and answered,
+  nothing attached before `admit()`, the certificate read three ways).
+- `tests/web-console-next/e2e/calls-voice.spec.ts`: two browser contexts with
+  the real WebAssembly crypto and real WebRTC. A call from the header's
+  button rings the other browser, connects, and each side hears the other's
+  fake microphone; mute; the sound output; hang up; cancel and decline; the
+  notices and the unread count; and nothing the fake server was sent
+  contains a fingerprint, a description or a candidate. Chromium and Firefox
+  play a fake microphone; WebKit's pages are given a tone in place of one.
+  Where an engine's test build cannot connect two WebRTC connections at all,
+  the connecting test skips with that reason; Chromium may never skip it.
 - `tests/messaging-worker/src/calls.test.ts`: the credential route with and
   without the TURN key, with a relay that refuses, and for callers who may
   not ask. The key is in no answer and no log line; no row is written.
-- CL-2 adds a Playwright spec that connects real audio between two browsers
-  with fake devices, per engine where the engine can fake one.

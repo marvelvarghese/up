@@ -509,6 +509,7 @@ export class Messenger {
       encrypt: async (conversation, payload) => (await this.exclusive(() => this.prepare(conversation, payload))).body,
       post: (id, body) => this.deps.api.sendMessage(id, body, (this.deps.newIdempotencyKey ?? randomUuid)()),
       setDevices: (id, devices) => this.setDevices(id, devices),
+      note: (message, unread) => this.noteCall(message, unread),
       listen: (listener) => {
         this.callListener = listener;
         return () => {
@@ -516,6 +517,18 @@ export class Messenger {
         };
       },
     };
+  }
+
+  /** Keep a call's notice in its thread, once (up-calls CL-2, calls/notice.ts). A chat that is open and visible takes it as read. */
+  private noteCall(message: StoredMessage, unread: boolean): Promise<void> {
+    return this.serial(async () => {
+      const conversation = this.deps.store.conversation(message.conversationId);
+      if (!conversation || (await this.deps.store.message(message.id))) return;
+      const counted = unread && this.viewing !== conversation.id ? 1 : 0;
+      await this.deps.store.commit({ messages: [message], conversations: [this.withLast(conversation, message, counted)] });
+      this.emitMessages([message]);
+      this.emit({ type: "conversations" });
+    });
   }
 
   private iso(): string {
@@ -1758,6 +1771,7 @@ export class Messenger {
       ...(message.status ? { status: message.status } : {}),
       at: message.sentAt,
       ...(message.deletedBy ? { deleted: true } : {}),
+      ...(message.call ? { call: message.call } : {}),
     };
   }
 

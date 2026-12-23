@@ -93,6 +93,15 @@ and deletes on its uploader's word (up-messenger UP-20):
 The buckets have been bound in stage and prod since 2026-12-15 (up-messenger
 UP-15, #42).
 
+**Calls (up-calls) add no table and keep nothing.** A call's set-up travels
+as envelopes (the Mailbox rows above: the offer, the answer and the hang-up
+wait like a message, at most 30 days, and are deleted on the device's ack);
+the rest is never stored. `POST …/calls/relay-credentials` stores nothing and
+writes no audit event. The note of a call in a thread lives only on the
+member's devices. A relayed call's packets pass through Cloudflare Realtime
+TURN, which is not Up's storage: Cloudflare sees the two IP addresses, the
+times and the byte counts, under its own retention.
+
 ### Bots (up-bots)
 
 | Table | What it holds | Kept | Removed by |

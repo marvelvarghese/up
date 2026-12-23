@@ -1,9 +1,9 @@
 // A media layer with no media (up-calls CL-1): the port of
 // apps/web-console-next/src/lib/up/calls/media.ts, played from the signals
 // alone, so the calls' signalling can be exercised with no microphone, no
-// network path and no WebRTC. The unit tests import it; the end-to-end test
-// injects the same function into each browser, where the two sides share no
-// memory, only what they send each other through the real messenger.
+// network path and no WebRTC. The unit tests use it; the two sides share no
+// memory, only what they send each other through the real messenger. (The
+// browser tests use the real media layer with a fake microphone instead.)
 //
 // What stands in for what:
 //   - a session description is a small, well-formed SDP with one
@@ -15,8 +15,7 @@
 //   - the session is "connected" once it has the other side's description
 //     and one of its candidates.
 //
-// SELF-CONTAINED ON PURPOSE: no imports and nothing from outside the
-// function, because its source text is what gets injected into the page.
+// Self-contained: no imports, nothing from outside the function.
 
 export interface FakeCallSession {
   callId: string;
@@ -32,6 +31,9 @@ export interface FakeCallSession {
   admitted: boolean;
   connected: boolean;
   closed: boolean;
+  /** The microphone is on (not muted). */
+  microphone: boolean;
+  relayOnly: boolean;
   /** Make the media drop or fail, as a lost network would. */
   lose(state: "disconnected" | "failed" | "connected"): void;
 }
@@ -48,6 +50,7 @@ export interface FakeCallMedia {
     callId: string;
     media: string;
     iceServers: { urls: string[]; username?: string; credential?: string }[];
+    relayOnly?: boolean;
     events: { candidates(batch: { candidate: string; sdpMid?: string | null; sdpMLineIndex?: number | null }[]): void; state(state: "connected" | "disconnected" | "failed"): void };
   }): Promise<{
     createOffer(): Promise<{ sdp: string; fingerprint: string }>;
@@ -56,6 +59,8 @@ export interface FakeCallMedia {
     addCandidates(batch: { candidate: string }[]): Promise<void>;
     remoteFingerprint(): Promise<string | null>;
     admit(): void;
+    setMicrophone(on: boolean): void;
+    setIceServers(iceServers: { urls: string[]; username?: string; credential?: string }[]): void;
     close(): void;
   }>;
 }
@@ -70,7 +75,7 @@ export function fakeCallMedia(): FakeCallMedia {
     refuse: false,
     presentAs: null,
     blind: false,
-    async open({ callId, media, iceServers, events }) {
+    async open({ callId, media, iceServers, relayOnly, events }) {
       if (layer.refuse) throw new Error("NotAllowedError");
       const session: FakeCallSession = {
         callId,
@@ -83,6 +88,8 @@ export function fakeCallMedia(): FakeCallMedia {
         admitted: false,
         connected: false,
         closed: false,
+        microphone: true,
+        relayOnly: Boolean(relayOnly),
         lose(state) {
           if (!session.closed) events.state(state);
         },
@@ -147,6 +154,12 @@ export function fakeCallMedia(): FakeCallMedia {
         },
         admit() {
           session.admitted = true;
+        },
+        setMicrophone(on) {
+          session.microphone = on;
+        },
+        setIceServers(next) {
+          session.iceServers = next;
         },
         close() {
           session.closed = true;

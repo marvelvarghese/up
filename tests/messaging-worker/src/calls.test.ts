@@ -1,6 +1,6 @@
 import type { CallRelayCredentialsResponse } from "@saas/contracts/messaging";
 import { CALL_LIMITS } from "@saas/contracts/messaging";
-import { PUBLIC_STUN, readIceServers } from "../../../apps/messaging-worker/src/handlers/calls.js";
+import { PUBLIC_STUN, RELAY_REQUEST_TIMEOUT_MS, readIceServers } from "../../../apps/messaging-worker/src/handlers/calls.js";
 import { ALICE, CAROL, ORG_A_PUBLIC, createHarness, json, type Harness } from "./helpers";
 
 // up-calls CL-1: the one thing the server adds for calls. With a TURN key set
@@ -174,6 +174,25 @@ describe("up-calls CL-1: relay credentials", () => {
     expect(data.relay).toBe("unavailable");
     expect(data.iceServers).toEqual([PUBLIC_STUN]);
     expect(data.expiresAt).toBeNull();
+  });
+
+  it("gives the relay's API a few seconds: one that hangs ends as unavailable instead of holding the call's set-up", async () => {
+    h.env.TURN_KEY_ID = "test-turn-key-id";
+    h.env.TURN_KEY_API_TOKEN = "test-turn-key-secret";
+    let signal: AbortSignal | null | undefined;
+    h.env.TURN_FETCH = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      signal = init?.signal;
+      // What fetch does when its time runs out.
+      throw new DOMException("The operation timed out.", "TimeoutError");
+    }) as typeof fetch;
+    const res = await h.call("POST", path(), ALICE);
+    expect(signal).toBeInstanceOf(AbortSignal);
+    expect(signal!.aborted).toBe(false);
+    expect(RELAY_REQUEST_TIMEOUT_MS).toBeGreaterThanOrEqual(1_000);
+    expect(RELAY_REQUEST_TIMEOUT_MS).toBeLessThanOrEqual(10_000);
+    expect(res.status).toBe(200);
+    const { data } = await json<Envelope<CallRelayCredentialsResponse>>(res);
+    expect(data.relay).toBe("unavailable");
   });
 
   it("refuses a caller who is not signed in, and one who is not a member, before the relay is asked", async () => {

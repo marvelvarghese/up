@@ -14,6 +14,8 @@ import { bubbleTime, layoutThread } from "@/lib/up/thread-layout";
 import { MAX_REPLY_EXCERPT_LENGTH, type ReplyQuote } from "@/lib/up/wire";
 import { GroupAvatar, PersonAvatar } from "./avatar";
 import { useMessageActions } from "./actions/message-actions";
+import { CallButton } from "./calls/call-button";
+import { CallNoticeIcon, callNoticeLabel } from "./calls/call-notice";
 import { SelectableRow, SelectionProvider } from "./actions/selection";
 import { AttachmentView, ImageLightbox, useAttachmentCache, useVoiceRecorder } from "./attachments";
 import { attachmentLabel, cleanMime, formatDuration } from "@/lib/up/attachments";
@@ -200,6 +202,7 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
           infoHref={infoHref}
           connection={connection}
           typingText={typingText}
+          actions={<CallButton conversation={conversation} name={personName(person)} />}
         />
       ) : null}
       {waiting && person && (
@@ -324,12 +327,15 @@ export function ConversationHeader({
   infoHref,
   connection,
   typingText,
+  actions,
 }: {
   person: Person;
   backHref: string;
   infoHref?: string;
   connection?: string;
   typingText?: string | null;
+  /** Buttons at the right of the header (up-calls: the call button). */
+  actions?: React.ReactNode;
 }) {
   const status =
     connection === "connecting" || connection === "offline"
@@ -369,6 +375,7 @@ export function ConversationHeader({
       ) : (
         body
       )}
+      {actions}
     </DetailHeader>
   );
 }
@@ -613,6 +620,13 @@ function ThreadRow({
     return (
       <li data-testid="group-notice">
         <ThreadNotice>{message.body ?? "Group updated"}</ThreadNotice>
+      </li>
+    );
+  }
+  if (message.kind === "call" && message.call) {
+    return (
+      <li data-testid="call-notice" data-outcome={message.call.outcome} data-direction={message.call.direction}>
+        <ThreadNotice icon={<CallNoticeIcon notice={message.call} className="h-3.5 w-3.5 shrink-0" />}>{callNoticeLabel(message.call)}</ThreadNotice>
       </li>
     );
   }

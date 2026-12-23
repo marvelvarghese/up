@@ -5,8 +5,8 @@ the code departed from the README and `design.md`.
 
 | Task | State | PR |
 |---|---|---|
-| CL-1: The calls spec and signalling | Built | this pull request |
-| CL-2: Voice calls | Not started | |
+| CL-1: The calls spec and signalling | Merged | #86 |
+| CL-2: Voice calls | Built | this pull request |
 | CL-3: Video calls | Not started | |
 | CL-4: Calls that ring when Up is closed | Not started | |
 
@@ -57,7 +57,7 @@ on an older client. The route is live and answers `not_configured`.
 
 ### Departures from the design, and things to know
 
-- **A test handle in the app, until CL-2.** The end-to-end test needs to
+- **A test handle in the app, until CL-2 (removed there).** The end-to-end test needs to
   place and answer a call and CL-1 has no screen. When a page sets
   `globalThis.__upTestCallMedia` before the app's scripts run (the test does,
   with the media layer that has no media), `runtime.ts` uses it as the media
@@ -118,3 +118,112 @@ on an older client. The route is live and answers `not_configured`.
   can show that certificate is CL-2's to find out and record.
 - **Firefox, WebKit and the phone-sized projects** ran in CI, not locally.
 - **Phones.** Nobody has run this on a real phone.
+
+## CL-2: voice calls
+
+### What shipped
+
+- **The media layer over the platform's WebRTC** (`lib/up/calls/webrtc.ts`):
+  the microphone asked for first; a certificate generated for each call; one
+  negotiation with an audio line and an empty video line; the other side's
+  tracks kept disabled and attached to nothing until `admit()`; the
+  certificate actually presented read from the DTLS transport or from the
+  connection's statistics; mute; a relay credential renewed in place.
+- **The screens** (`components/up/calls/`): a call button in a direct chat's
+  header; the call screen over whatever is open (calling, ringing, incoming
+  with Accept and Decline, connecting, connected with the running time, Mute,
+  the sound output where the browser lets a page choose, Hang up; ended, with
+  the reason); a ringtone and a ring-back tone made with the Web Audio API.
+- **A notice in the thread** for every call (`lib/up/calls/notice.ts`): a
+  stored message of kind `call` carrying data, worded when drawn in the
+  thread and the chat list. A missed call counts as unread.
+- **"Always relay calls"** in Settings → Notifications
+  (`components/up/calls/call-settings.tsx`), kept on the device; it says so
+  when this server has no relay.
+- **Every sentence** in `lib/up/calls/strings.ts`, whole.
+- **The call manager** gained mute, the relay credential's renewal, and the
+  "always relay" choice. The CL-1 test handle (`__upTestCallMedia`,
+  `__upTestCalls`) is gone: a page that can make calls starts the manager
+  with the real media layer, and the browser tests drive the real screens.
+- **The native apps** declare the microphone: `RECORD_AUDIO` and
+  `MODIFY_AUDIO_SETTINGS` in `AndroidManifest.xml`,
+  `NSMicrophoneUsageDescription` in `Info.plist` (also what voice notes
+  need). HD-10 was to add these and had not landed; it builds on them.
+- **The privacy policy** names calls under "Who else handles it" (the other
+  member sees an IP address on a direct call; Cloudflare's relay sees both on
+  a relayed one; no call record on the server). The retention page says that
+  calls add no table.
+- **Shared files touched**, each only to call in: `message-store.ts` (the
+  kind `call`, the optional `call` field on a message and on the list's last
+  message, one `case`), `messenger.ts` (`noteCall`, one line in `lastOf`),
+  `conversation.tsx` (the header's `actions` slot, one notice row),
+  `chat-list.tsx` (one preview call), `settings.tsx` (one panel),
+  `thread-layout.ts` (a call is never part of a run of bubbles).
+- **Playwright** gives Chromium and Firefox a fake microphone
+  (`playwright.config.ts`); nothing else in the suite asks for one.
+- **No migration, no table, no new route.**
+
+### Departures from the contract and the design
+
+- **Speaker.** The contract lists "speaker" among the call's controls. On
+  the web a page cannot switch between an earpiece and a loudspeaker: where
+  the browser lets a page choose an output (`setSinkId`, with more than one)
+  the call screen lists the outputs, and elsewhere the system routes the
+  sound and no control is shown. In the native apps a real speaker switch
+  needs the audio session, which the platform's call integration owns: it
+  comes with CL-4. Until then a call in the native app is heard wherever the
+  web view puts it.
+- **No ICE restart.** A call whose media drops has 15 seconds to recover on
+  the path it has, then ends as failed (design §3.2).
+- **A missed call from an older build's point of view.** A device running a
+  build from before CL-2 acks and ignores calls: it shows no missed call.
+- **The ringtone may be silent.** A browser can refuse sound on a page the
+  person has not touched; an incoming call then shows without ringing.
+  There is no notification for a call in a background tab until CL-4.
+
+### Verified
+
+- `tests/web-console-next/src/up/calls-voice.test.ts` (23 tests) and
+  `calls-signalling.test.ts` (42): all pass.
+- `tests/web-console-next/e2e/calls-voice.spec.ts`, Chromium, locally: two
+  browser contexts, real crypto, real WebRTC, fake microphones. The call
+  rings, connects with the certificate check reading the certificate
+  presented on both sides, each side hears the other's microphone (measured
+  on the page's audio element), mute sends silence and unmute restores it,
+  the sound output is changed, hang-up ends both; cancel and decline; the
+  notices in both threads, the chat list's preview and the unread count; the
+  notices survive a reload; "Always relay calls" is kept and warns of no
+  relay. Nothing the fake server was sent contains a fingerprint, a
+  description or a candidate.
+- The whole Playwright suite on Chromium (71 tests) and the unit suites of
+  what this touches (messaging-worker 581, console 762, edge 784), on main
+  as of CL-1's merge (the framework upgrade HD-7 included).
+- From review of CL-1: the worker's request to Cloudflare for relay
+  credentials now has a 4-second limit (`RELAY_REQUEST_TIMEOUT_MS`,
+  `calls.test.ts`: "gives the relay's API a few seconds…").
+
+### CL-1 on the live app
+
+CL-1 merged as `74d58c1` on 2026-12-23. When this pull request went up its
+run on main was still queued (the runners were 30 minutes behind), so
+nothing of CL-1 was deployed yet: `POST …/messaging/calls/relay-credentials`
+on the stage edge answered 404, as an unknown route does. Not checked live;
+CL-3's entry records the check once the deploy has happened. CL-1 changes
+nothing a person can see in any case.
+
+### Not verified
+
+- **Firefox, WebKit and the phone-sized projects** ran in CI only. The
+  connecting test skips, with the reason, on an engine whose test build
+  cannot connect two WebRTC connections; which engines ran it, and how each
+  verified the certificate, is in the CI log (`[calls] <project>: fingerprint
+  verified by …`) and is recorded with CL-3.
+- **A relayed call.** There is no TURN key: every call here was direct, on
+  one machine. "Always relay calls" with a relay present, and the renewal of
+  a credential on a live relayed call (`setConfiguration`), are tested
+  against stand-ins only.
+- **A call between two networks**, or through any NAT.
+- **The native apps.** Both build in CI. Nobody has made a call in them:
+  whether the web views grant the microphone to the page, how the call
+  sounds, and where it is heard, are unknown until someone has a phone.
+- **Echo, quality, battery.**

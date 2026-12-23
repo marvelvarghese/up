@@ -29,6 +29,8 @@
 		<string>bluetooth-central</string>
 		<string>bluetooth-peripheral</string>
 	</array>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Up uses the microphone when you record a voice note or are on a call.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Up finds members of your workspace on the same Wi-Fi or hotspot, so you can message them with no internet.</string>
 	<key>NSBonjourServices</key>

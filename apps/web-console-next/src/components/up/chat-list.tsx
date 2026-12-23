@@ -36,6 +36,7 @@ import { CHAT_FILTERS, personIsNamed, personName, roleLabel, visiblePeople, type
 import { listTime, unreadLabel, visibleConversations } from "@/lib/up/thread-layout";
 import { chatPath, settingsPath, workspacePath } from "@/lib/up/routes";
 import { actionPreview } from "./actions/message-actions";
+import { callPreview } from "./calls/call-notice";
 import { GroupAvatar, PersonAvatar } from "./avatar";
 import { InviteDialog } from "./invite-dialog";
 import { useConversations, useMessenger } from "./messenger-provider";
@@ -496,7 +497,7 @@ export function ConversationRow({
   const [menuOpen, setMenuOpen] = React.useState(false);
   const pointer = React.useRef("mouse");
   const title = isGroup ? (conversation.groupName || "Group") : person ? personName(person) : "Chat";
-  const lastText = last ? (actionPreview(last) ?? last.preview) : "";
+  const lastText = last ? (callPreview(last) ?? actionPreview(last) ?? last.preview) : "";
   const preview = last ? (senderName ? `${senderName}: ${lastText}` : lastText) : "";
   const row = (
     <div
