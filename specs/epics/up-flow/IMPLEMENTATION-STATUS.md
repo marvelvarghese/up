@@ -582,6 +582,26 @@ the code departed from the README and `design.md`.
   connection and try again." `/join` itself, with no network, is the
   browser's own offline page.
 
+**Fix after the merge: the worker never rejects (landed with FL-7 and FL-8)**
+
+- Seen on another pull request's Firefox job: `A ServiceWorker intercepted
+  the request and encountered an unexpected error` for an icon, at the
+  line that answers a static file. The worker answered with a promise that
+  could reject: when the network request failed or was dropped (the page
+  moved on while the file was still loading), or when the cache could not
+  be opened, read or written. Firefox reports that as an error of the page
+  and, for a navigation, shows "Corrupted Content" where it should say
+  there is no network.
+- Now: a cache that cannot be used is an empty one; a file or page is
+  handed on at once and kept in the background (`waitUntil`), so a slow
+  cache write no longer holds a response back; and when the network fails
+  with nothing kept the answer is a plain `504` with a sentence, never a
+  rejection. Page requests the same.
+- Covered in `flow-offline.test.ts` (cache `open`, `match` and `put` each
+  failing; no network on top; a held cache write not delaying the answer).
+  Not reproduced in Firefox itself: the offline browser test still does
+  not run there.
+
 ## FL-7: badges and sounds
 
 **What shipped**
