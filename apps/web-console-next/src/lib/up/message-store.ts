@@ -190,6 +190,8 @@ export interface ContactRecord {
   verified: boolean;
   /** An identity change the member has not acknowledged yet. */
   change: IdentityChange | null;
+  /** The member blocked this person (up-safety SF-1). Absent in older stores: not blocked. */
+  blocked?: boolean;
 }
 
 export interface PreparedSend {
@@ -212,6 +214,8 @@ export interface OutboxRecord {
    */
   attempt: PreparedSend | null;
   tries: number;
+  /** Times this entry was put off for a reason of its own, not the network (HD-10). */
+  stalls?: number;
   /**
    * The mesh carried this attempt to the phones nearby (up-mesh MS-9). The
    * entry stays until the server takes it too, for the devices not nearby.
@@ -389,6 +393,10 @@ export class MessageStore {
     return this.contactCache.get(userId) ?? null;
   }
 
+  contacts(): ContactRecord[] {
+    return [...this.contactCache.values()];
+  }
+
   statuses(): StatusRecord[] {
     return [...this.statusCache.values()];
   }
@@ -474,13 +482,35 @@ export class MessageStore {
   async pruneExpiredMessages(
     nowIso: string,
   ): Promise<{ conversationId: string; ids: string[]; ownAttachments: string[] }[]> {
+    return (await this.sweepExpiredMessages(nowIso)).removed;
+  }
+
+  /** `pruneExpiredMessages`, and when the soonest message still to expire is due (HD-10). */
+  async sweepExpiredMessages(
+    nowIso: string,
+  ): Promise<{ removed: { conversationId: string; ids: string[]; ownAttachments: string[] }[]; nextExpiresAt: string | null }> {
+    let nextExpiresAt: string | null = null;
+    const removed = await this.sweepExpired(nowIso, (expiresAt) => {
+      if (nextExpiresAt === null || expiresAt < nextExpiresAt) nextExpiresAt = expiresAt;
+    });
+    return { removed, nextExpiresAt };
+  }
+
+  private async sweepExpired(
+    nowIso: string,
+    later: (expiresAt: string) => void,
+  ): Promise<{ conversationId: string; ids: string[]; ownAttachments: string[] }[]> {
     const records = await this.backend.getAll("messages");
     const expiredByConv = new Map<string, string[]>();
     const ownAttachmentsByConv = new Map<string, string[]>();
     const allExpiredIds: string[] = [];
     for (const record of records) {
       const value = await this.open<StoredMessage>("messages", record);
-      if (!value || !value.expiresAt || value.expiresAt > nowIso) continue;
+      if (!value || !value.expiresAt) continue;
+      if (value.expiresAt > nowIso) {
+        later(value.expiresAt);
+        continue;
+      }
       allExpiredIds.push(value.id);
       // The attachments this device's member uploaded: theirs to delete (UP-20).
       if (value.mine && value.attachment) {

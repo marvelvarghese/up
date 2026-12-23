@@ -1027,6 +1027,46 @@ export interface PutNativePushResponse {
 }
 
 // ---------------------------------------------------------------------------
+// Blocked people (up-safety SF-1)
+// ---------------------------------------------------------------------------
+
+export const BLOCK_LIMITS = {
+  /** How many people one member can block in a workspace. */
+  max: 1000,
+} as const;
+
+/** Someone the caller has blocked. */
+export interface BlockedPerson {
+  /** `usr_<32 hex>`. */
+  userId: string;
+  /** ISO 8601. */
+  blockedAt: string;
+}
+
+/**
+ * PUT /v1/organizations/{org}/blocks/{userId}
+ *
+ * The caller blocks a member of the workspace, on all their devices. The
+ * server then leaves that person's direct messages (and with them their
+ * Status keys) out of the caller's Mailboxes, and answers the sender exactly
+ * as for a delivered message. The blocked person is not told.
+ */
+export interface PutBlockResponse {
+  block: BlockedPerson;
+}
+
+/** DELETE /v1/organizations/{org}/blocks/{userId}: unblock. */
+export interface DeleteBlockResponse {
+  /** False if the person was not blocked. */
+  removed: boolean;
+}
+
+/** GET /v1/organizations/{org}/blocks: the caller's own block list, newest first. Nobody else's is readable. */
+export interface ListBlocksResponse {
+  blocks: BlockedPerson[];
+}
+
+// ---------------------------------------------------------------------------
 // Muted conversations (up-flow FL-2)
 // ---------------------------------------------------------------------------
 

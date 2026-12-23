@@ -2,7 +2,7 @@ import { deflateSync } from "node:zlib";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { ASHA, BEN, FakeUpNetwork } from "./fake-up-routes";
 import type { FakePerson } from "./fake-up-server";
-import { isCancelledByNavigation, isScreenshotNoise } from "./engine-noise";
+import { isCancelledModuleLoad, isCancelledByNavigation, isScreenshotNoise } from "./engine-noise";
 
 // UP-20: a photo shows from the encrypted preview in its message at once,
 // and its file is downloaded (and decrypted) only once the bubble is on
@@ -51,7 +51,7 @@ function watch(page: Page): string[] {
     if (!isCancelledByNavigation(error.message)) problems.push(`pageerror: ${error.message}`);
   });
   page.on("console", (message) => {
-    if (message.type() !== "error" || isScreenshotNoise(page, message.text())) return;
+    if (message.type() !== "error" || isScreenshotNoise(page, message.text()) || isCancelledModuleLoad(message.text())) return;
     if (/\/v1\/invitations\/mine$/.test(message.location().url)) return;
     // A first send learns the device list from a 409, as in chat.spec.ts.
     if (/\/conversations\/cnv_[0-9a-f]{32}\/messages$/.test(message.location().url) && message.text().includes("409")) return;

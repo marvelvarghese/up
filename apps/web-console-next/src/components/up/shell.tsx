@@ -28,6 +28,7 @@ import { StatusDetail, StatusListPane } from "./status-pane";
 import { StatusProvider } from "./status-provider";
 import { SettingsDetail, SettingsMenuPane } from "./settings";
 import { UpMark } from "./up-mark";
+import { BlockListSync } from "./safety/blocking";
 import { WorkspaceProvider } from "./workspace-context";
 import { BotConversationPane } from "./bot-conversation";
 
@@ -114,6 +115,7 @@ export function WorkspaceShell({ orgSlug }: { orgSlug: string }) {
       <DeviceProvider key={`${org.id}:${profile.data.id}`} orgId={org.id} userId={profile.data.id}>
         <DeviceGate>
           <MessengerProvider>
+            <BlockListSync />
             <CallProvider>
             <StatusProvider>
               <Panes orgSlug={org.slug} />
