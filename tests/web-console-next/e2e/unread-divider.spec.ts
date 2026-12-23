@@ -75,7 +75,11 @@ test("FL-5: the unread divider, the way back to the latest with its count, and r
   // Ninety arrive while she is elsewhere: more than the page a chat opens with.
   for (let n = 1; n <= UNREAD; n++) await say(ben, `Unread ${n}.`);
   await expect(ticks(ben, `Unread ${UNREAD}.`)).toHaveAttribute("data-status", "delivered", { timeout: 30_000 });
-  await page.goBack();
+  // To the list with no chat open. (Going back in history would land on the chat itself, which opens it:
+  // whether the row still showed its count then depended on which happened first.)
+  await page.goto("/");
+  await expect(page.getByTestId("messenger-shell")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("conversation-name")).toHaveCount(0);
   await expect(row.getByTestId("chat-row-unread")).toHaveText(String(UNREAD), { timeout: 30_000 });
 
   // The chat opens at the divider, which sits above the first unread message, under the last one read.
