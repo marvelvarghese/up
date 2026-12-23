@@ -890,4 +890,6 @@ Checked on 23 December 2026, without signing in.
 - **Not checked**: that bots-worker's scheduled sweep fires and that the
   attachment backfill runs without errors. CI's deploy checks for
   bots-worker and messaging-worker passed on stage and prod; the session
-  that did this had no view of Worker logs or triggers.
+  that did this had no view of Worker logs or triggers. This is a check for
+  the owner in the Cloudflare dashboard: bots-worker's cron trigger (every
+  ten minutes) and its invocations, and messaging-worker's scheduled runs.
