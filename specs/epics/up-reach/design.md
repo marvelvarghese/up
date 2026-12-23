@@ -92,8 +92,11 @@ behaviour: what the live regions say, where focus is after each key.
 - **Text size** follows the system's setting by default: the app's type
   scale is in `rem`, and the root size is left to the browser. Settings →
   Appearance offers Default, Small, Large and Larger, stored on the device
-  as a scale on the root font size (0.9, 1, 1.15, 1.3). Bubbles, the
-  composer and lists scale; fixed-size controls keep their 44 px targets.
+  as a scale on the root font size (0.9, 1, 1.15, 1.3). Every font
+  size and line height written in pixels is turned into rem when the
+  stylesheet is built (`postcss-font-rem.cjs`), so all text scales together
+  and no component changes. Spacing and controls are in rem already and grow
+  with it; at Small they are a tenth smaller (a 44 px target becomes 40 px).
 - **Chat background**: a small set of plain backgrounds per theme (the
   default pattern, none, and a few tints), chosen in the same place and
   stored on the device. A custom photo is out of scope: it would have to be

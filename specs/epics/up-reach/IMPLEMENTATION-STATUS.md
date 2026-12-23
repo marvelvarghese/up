@@ -5,8 +5,8 @@ the code departed from the README and `design.md`.
 
 | Task | State | PR |
 |---|---|---|
-| RC-4: Accessible to everyone | Built; in review | (this pull request) |
-| RC-5: Text size and chat background | Not started | |
+| RC-4: Accessible to everyone | Merged | #108 |
+| RC-5: Text size and chat background | Built; in review | (this pull request) |
 | RC-1: A catalogue for every string | Not started | |
 | RC-2: Hindi, Malayalam, Spanish and Arabic | Not started | |
 | RC-3: Right-to-left | Not started | |
@@ -76,3 +76,50 @@ the code departed from the README and `design.md`.
 - axe does not measure text drawn by CSS (avatar initials: white on the
   person's colour at 42% saturation and 46% lightness) and those were not
   measured by hand.
+
+## RC-5: text size and chat background
+
+**What shipped**
+
+- **Text follows the reader's text size.** A build step
+  (`apps/web-console-next/postcss-font-rem.cjs`, in `postcss.config.mjs`
+  after Tailwind) turns every `font-size` and `line-height` written in
+  pixels into rem, so all of Up's text follows the root font size: the
+  browser's or system's own setting by default, with nothing stored.
+- **Settings → Appearance → Text size**: Small (90%), Default, Large (115%),
+  Larger (130%), a percentage on the root font size, so it multiplies the
+  system's setting instead of replacing it.
+- **Settings → Appearance → Chat background**, one choice for the light
+  theme and one for the dark, from six plain colours each
+  (`lib/up/appearance.ts`). A choice replaces the thread's colour for that
+  theme only.
+- **Kept on the device** (`localStorage`, key `up.appearance.v1`, absent at
+  the defaults), applied to `<html>` as data attributes that
+  `styles/globals.css` reads; another tab follows. Nothing is sent.
+- **Checks**: `src/up/reach-appearance.test.ts` (storage, unknown values,
+  the stylesheet's rules generated from the same lists, every background at
+  4.5:1 or better for secondary and accent text and 7:1 for body text, the
+  build step) and `e2e/appearance.spec.ts` (the sizes of a message and of
+  the small print before and after, the background per theme, a reload,
+  axe on the settings page, back to default).
+
+**Departures**
+
+- **No component was edited to change its sizes.** The contract's "text
+  size following the system setting" would otherwise have meant rewriting
+  pixel sizes in every lane's files while they were still changing.
+- **Controls grow and shrink with the text**, because spacing is in rem. At
+  Small a 44 px touch target becomes about 40 px.
+- **The choice appears a moment after the page**: the server's HTML is at
+  the defaults and the device's choice is applied when the app starts, so
+  a first paint at another size can be seen on a slow load.
+- **No custom photo as a background**, only the plain colours: a photo
+  would need checking against the text and bubbles on it.
+
+**Not verified**
+
+- iOS Dynamic Type and Android's font scale in the native apps: the web
+  view's root size was not measured on a phone with the system text size
+  changed.
+- Inline styles with pixel font sizes (none were found in the chat screens)
+  are not converted by the build step.

@@ -79,6 +79,7 @@ import { CallSettings } from "./calls/call-settings";
 import { UpMark } from "./up-mark";
 import { BlockedPeopleList } from "./safety/blocking";
 import { ReportsQueue } from "./safety/reporting";
+import { AppearanceChoices } from "./appearance-settings";
 import { devicesKey, peopleKey, usePeople, useWorkspace } from "./workspace-context";
 
 const SECTION_ICON: Record<SettingsSection, React.ComponentType<{ className?: string }>> = {
@@ -1086,6 +1087,8 @@ function AppearanceSection() {
         })}
       </div>
       <p className="mt-3 text-xs text-muted-foreground">System follows this device&apos;s own light or dark setting.</p>
+      {/* up-reach RC-5: text size and chat backgrounds. */}
+      <AppearanceChoices />
     </Panel>
   );
 }

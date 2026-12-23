@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { ThemeProvider as NextThemesProvider } from "next-themes";
+import { AppearanceEffect } from "@/components/up/appearance-settings";
 import { setNonce } from "get-nonce";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { SessionProvider, useSession } from "@/lib/session";
@@ -68,6 +69,7 @@ export function Providers({ config, nonce, children }: { config: AppConfig; nonc
         <QueryClientCtx.Provider value={queryClient}>
           <SessionProvider>
             <CacheResetOnAuthChange />
+            <AppearanceEffect />
             <ToastProvider>
               {/* The baseline console's command palette is not mounted: it
                   navigated to projects, API keys and the rest, which the

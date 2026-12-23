@@ -154,3 +154,25 @@
     background-color: hsl(var(--up-thread));
   }
 }
+
+/* up-reach RC-5: what a person chose in Settings → Appearance, put on <html>
+   as data attributes by lib/up/appearance.ts. Text size is a percentage on
+   the root font size, so it multiplies the system's own setting (every font
+   size is in rem: see postcss-font-rem.cjs). A chat background replaces the
+   thread's colour for one theme. These lines are generated from the lists in
+   lib/up/appearance.ts (appearanceCss); a test holds the two together. */
+/* appearance:begin */
+html[data-up-text="small"]{font-size:90%}
+html[data-up-text="large"]{font-size:115%}
+html[data-up-text="larger"]{font-size:130%}
+html:not(.dark)[data-up-bg-light="plain"]{--up-thread:0 0% 100%}
+html:not(.dark)[data-up-bg-light="sand"]{--up-thread:40 45% 93%}
+html:not(.dark)[data-up-bg-light="sky"]{--up-thread:205 50% 94%}
+html:not(.dark)[data-up-bg-light="rose"]{--up-thread:345 50% 95%}
+html:not(.dark)[data-up-bg-light="sage"]{--up-thread:110 22% 92%}
+html.dark[data-up-bg-dark="plain"]{--up-thread:0 0% 0%}
+html.dark[data-up-bg-dark="ink"]{--up-thread:225 30% 8%}
+html.dark[data-up-bg-dark="forest"]{--up-thread:150 25% 7%}
+html.dark[data-up-bg-dark="plum"]{--up-thread:290 20% 8%}
+html.dark[data-up-bg-dark="ember"]{--up-thread:20 25% 7%}
+/* appearance:end */
