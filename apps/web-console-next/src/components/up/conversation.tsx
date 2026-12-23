@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowLeft, Ban, ChevronDown, Copy, LockKeyhole, Mic, Paperclip, Radio, Reply, RotateCw, SendHorizontal, ShieldAlert, Smile, Timer, Trash2, X } from "lucide-react";
+import { ArrowLeft, Ban, ChevronDown, Copy, LockKeyhole, Mic, Radio, Reply, RotateCw, SendHorizontal, ShieldAlert, Smile, Timer, Trash2, X } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { tapFeedback } from "@/lib/up/native-shell";
@@ -17,6 +17,7 @@ import { MAX_REPLY_EXCERPT_LENGTH, MAX_TEXT_LENGTH, type ReplyQuote } from "@/li
 import { GroupAvatar, PersonAvatar } from "./avatar";
 import { findMentions, type Mentionable } from "@/lib/up/actions/mentions";
 import { mentionablesOf, useMentionPicker } from "./actions/mention-picker";
+import { AttachMenu } from "./actions/attach-menu";
 import { useMessageActions } from "./actions/message-actions";
 import { CallButton } from "./calls/call-button";
 import { CallNoticeIcon, callNoticeLabel } from "./calls/call-notice";
@@ -33,6 +34,8 @@ import { AWAY_FROM_END_PX, UNREAD_LOOKBACK, firstUnread, keyBefore, receiptsOwed
 import { onJump, takeJump } from "@/lib/up/flow/jump";
 import { FLOW_STRINGS } from "@/lib/up/flow/strings";
 import { useToast } from "@/components/ui/toast";
+import { mayPost } from "@/lib/up/groups/settings";
+import { GROUP_STRINGS } from "@/lib/up/groups/strings";
 import { AttachmentView, ImageLightbox, useAttachmentCache, useForgetRemovedAttachments, useVoiceRecorder } from "./attachments";
 import { attachmentLabel, cleanMime, formatDuration } from "@/lib/up/attachments";
 import { albumCaptions, collapseAlbums, type AlbumThreadItem } from "@/lib/up/media/albums";
@@ -111,7 +114,7 @@ export function useChatTarget(chatId: string): {
  * messages with date chips, bubbles and ticks, and the composer.
  */
 export function ConversationPane({ chatId, backHref }: { chatId: string; backHref: string }) {
-  const { org } = useWorkspace();
+  const { org, user } = useWorkspace();
   const people = usePeople(org.id);
   const { messenger, connection } = useMessenger();
   const attachmentCache = useAttachmentCache();
@@ -281,10 +284,13 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
         initialText={draft.initialText}
         onTextChange={draft.onTextChange}
         mentionable={mentionable}
+        conversationId={!leftGroup && messenger && conversation ? conversation.id : undefined}
         replyTo={replyTo ? { quote: replyTo, senderName: personName(personFor(replyTo.senderUserId)) } : null}
         onCancelReply={() => setReplyTo(null)}
         {...(leftGroup
           ? { disabledReason: "You are no longer a member of this group" }
+          : conversation && !mayPost(conversation, user.id)
+            ? { disabledReason: GROUP_STRINGS.settings.composerClosed }
           : messenger && conversation
             ? {
                 onSend: (text: string) => {
@@ -1114,12 +1120,15 @@ export function Composer({
   initialText = "",
   onTextChange,
   mentionable,
+  conversationId,
 }: {
   /** up-flow FL-3: the chat's draft, and where every change of the text goes. */
   initialText?: string;
   onTextChange?: (text: string) => void;
   /** The group's members, for the "@" picker (up-actions AC-6). */
   mentionable?: Mentionable[] | undefined;
+  /** The chat this composer writes to: its attach menu then offers more than files (up-actions AC-7). */
+  conversationId?: string | undefined;
   onSend?: (text: string) => void | Promise<void>;
   onAttach?: (file: AttachInput, caption?: string) => Promise<void>;
   onTyping?: (action: "started" | "stopped") => void;
@@ -1355,16 +1364,7 @@ export function Composer({
               }}
             />
           )}
-          <button
-            type="button"
-            aria-label="Attach a photo or file"
-            disabled={disabled || sending || voice.recording}
-            data-testid="attach-button"
-            onClick={() => fileInput.current?.click()}
-            className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-muted-foreground outline-none wide:h-10 wide:w-10 hover:bg-up-row hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-          >
-            <Paperclip className="h-5 w-5" />
-          </button>
+          <AttachMenu conversationId={conversationId} disabled={disabled || sending || voice.recording} onPickFile={() => fileInput.current?.click()} />
         </>
       )}
       {voice.recording ? (

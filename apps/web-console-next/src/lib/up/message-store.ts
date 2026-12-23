@@ -22,9 +22,10 @@ import type { DeviceListEntry, OfflinePackResponse, SendMessageRequest } from "@
 import type { MessageBackend, SealedRecord, SealedStore } from "./message-backend";
 import { attachmentLabel, type AttachmentRef } from "./attachments";
 import type { Receipts } from "./actions/receipts";
-import type { TextExtras } from "./actions/wire";
+import type { StoredExtras } from "./actions/wire";
 import type { GroupEvent, GroupPhoto, ReplyQuote, WirePayload } from "./wire";
 import { groupNoticePreview } from "./groups/notices";
+import type { GroupSettings } from "./groups/wire";
 import type { MeshPreference } from "./mesh/mesh-preference";
 import type { CallNotice } from "./calls/notice";
 
@@ -44,7 +45,7 @@ export type MessageKind =
   /** A call that was made, missed or declined (up-calls CL-2): a notice, worded from `call` when drawn. */
   | "call";
 
-export interface StoredMessage extends TextExtras {
+export interface StoredMessage extends StoredExtras {
   /** The client message id (text), or the envelope id (`env_…`) / a local id for notices. */
   id: string;
   conversationId: string;
@@ -145,6 +146,8 @@ export interface ConversationRecord {
   groupDescription?: string;
   /** The description is new to this member: it shows under the group's name until the chat is opened (GR-1). */
   groupDescriptionUnseen?: boolean;
+  /** Who may send and who may edit, from the encrypted group state (up-groups GR-2). Absent: everyone sends, admins edit. */
+  groupSettings?: GroupSettings;
   /** This device's current libsignal sender-key distribution UUID for this group (UP4). */
   senderKeyId?: string | null;
   /** Device ids (`dev_…`) that have received `senderKeyId` (UP4). */
