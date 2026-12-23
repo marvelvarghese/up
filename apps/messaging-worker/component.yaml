@@ -108,7 +108,7 @@ spec:
     # up-mesh MS-4: generate the environment's mesh signing key if it has none.
     # up-safety SF-2: generate the environment's REPORTS_KEY (which seals what
     # a member attaches to a report) if it has none. Never printed.
-    preDeployCommand: node ../../tooling/deploy/r2-attachments.mjs --config wrangler.jsonc && node ../../tooling/deploy/mesh-signing-key.mjs --config wrangler.jsonc --env prod && node ../../tooling/deploy/reports-key.mjs --config wrangler.jsonc --env prod
+    preDeployCommand: node ../../tooling/deploy/r2-attachments.mjs --config wrangler.jsonc && node ../../tooling/deploy/mesh-signing-key.mjs --config wrangler.jsonc && node ../../tooling/deploy/reports-key.mjs --config wrangler.jsonc
     migrationCommand: "echo 'No migrations configured.'"
     smokeCommand: "echo 'No smoke test configured.'"
   labels:
