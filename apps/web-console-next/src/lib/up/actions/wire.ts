@@ -8,6 +8,8 @@
  *   { v: 1, kind: "delete", id, conversationId, sentAt, targetId }         (AC-2)
  *   { v: 1, kind: "star",   id, conversationId, sentAt, targetId, starred }   (AC-4, own devices only)
  *   { v: 1, kind: "poll-vote", id, conversationId, sentAt, pollId, options }  (AC-7)
+ *   { v: 1, kind: "resend-request", id, conversationId, sentAt, to, at }      (AC-9)
+ *   { v: 1, kind: "resend-skip", id, conversationId, sentAt }                 (AC-9)
  *
  * and the optional fields they add to a `text` payload, for things that are
  * themselves messages (an older client shows the body):
@@ -17,6 +19,7 @@
  *   poll                 a question with 2 to 12 options                 (AC-7)
  *   location             one point, with an optional label               (AC-8)
  *   contact              a member of the workspace                       (AC-8)
+ *   resentFor            this is a message sent again, for the envelope the server took at that time   (AC-9)
  *
  * This file imports only types from ../wire.ts, which calls `decodeAction`
  * for the kinds it does not know itself and `decodeTextExtras` for a text.
@@ -45,6 +48,14 @@ export interface TextExtras {
   location?: SharedLocation;
   /** The message is a member's contact card (AC-8). */
   contact?: SharedContact;
+  /**
+   * On the wire only (AC-9): this is a message sent again because a device
+   * could not open it. The server's time for the envelope that would not
+   * open (ISO 8601), so that device can put it where its placeholder is.
+   */
+  resentFor?: string;
+  /** In the outbox only, never on the wire (AC-9): the one device the message is sent again for. */
+  resentTo?: string;
 }
 
 /** A point on the map, as the sender's device gave it (AC-8). */
@@ -134,6 +145,10 @@ export interface StoredExtras extends TextExtras {
    * when they made it, by their own clock.
    */
   pollVotes?: Record<string, { options: number[]; at: string }>;
+  /** Own messages: the server's time for the send that carried it (AC-9), which is what a device asking for it again can name. */
+  serverAt?: string;
+  /** A message that would not open: when this member asked its sender to send it again (AC-9). */
+  resendRequestedAt?: string;
 }
 
 /** Read the extras of a `text` payload; `fail` throws for a malformed one. */
@@ -175,6 +190,10 @@ export function decodeTextExtras(r: Record<string, unknown>, fail: (message: str
     const location = validLocation(r.location);
     if (!location) fail("bad location");
     extras.location = location as SharedLocation;
+  }
+  if (r.resentFor !== undefined && r.resentFor !== null) {
+    if (typeof r.resentFor !== "string" || r.resentFor.length > 40 || Number.isNaN(Date.parse(r.resentFor))) fail("bad resentFor");
+    extras.resentFor = r.resentFor as string;
   }
   if (r.contact !== undefined && r.contact !== null) {
     const contact = validContact(r.contact);
@@ -241,9 +260,31 @@ export interface PollVotePayload extends Base {
   options: number[];
 }
 
-export type ActionPayload = EditPayload | DeletePayload | StarPayload | PollVotePayload;
+/**
+ * "I could not open what you sent; send it again" (AC-9). The message is
+ * named by the one thing the asking device knows about it: the server's
+ * time for its envelope.
+ */
+export interface ResendRequestPayload extends Base {
+  kind: "resend-request";
+  /** The member whose message would not open: only their devices answer. */
+  to: string;
+  /** The server's time for the envelope that would not open. ISO 8601. */
+  at: string;
+}
 
-const ACTION_KINDS: ReadonlySet<string> = new Set<ActionPayload["kind"]>(["edit", "delete", "star", "poll-vote"]);
+/**
+ * What every device but the asking one gets when a message is sent again
+ * (AC-9): the send has to name every device, and only one of them is owed
+ * the message. It says nothing and changes nothing.
+ */
+export interface ResendSkipPayload extends Base {
+  kind: "resend-skip";
+}
+
+export type ActionPayload = EditPayload | DeletePayload | StarPayload | PollVotePayload | ResendRequestPayload | ResendSkipPayload;
+
+const ACTION_KINDS: ReadonlySet<string> = new Set<ActionPayload["kind"]>(["edit", "delete", "star", "poll-vote", "resend-request", "resend-skip"]);
 
 export function isActionKind(kind: string): kind is ActionPayload["kind"] {
   return ACTION_KINDS.has(kind);
@@ -277,6 +318,12 @@ export function decodeAction(r: Record<string, unknown>, base: Base, fail: (mess
     if (typeof r.targetId !== "string" || !ID.test(r.targetId)) fail("bad star targetId");
     if (typeof r.starred !== "boolean") fail("bad star state");
     return { ...base, kind: "star", targetId: r.targetId as string, starred: r.starred as boolean };
+  }
+  if (r.kind === "resend-skip") return { ...base, kind: "resend-skip" };
+  if (r.kind === "resend-request") {
+    if (typeof r.to !== "string" || r.to.length === 0 || r.to.length > 80) fail("bad resend target");
+    if (typeof r.at !== "string" || r.at.length > 40 || Number.isNaN(Date.parse(r.at))) fail("bad resend time");
+    return { ...base, kind: "resend-request", to: r.to as string, at: r.at as string };
   }
   if (r.kind === "poll-vote") {
     if (typeof r.pollId !== "string" || !ID.test(r.pollId)) fail("bad poll id");

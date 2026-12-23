@@ -2,7 +2,9 @@
 import type { ActionHost, ActionOutcome, ReceivedAction } from "./host";
 import { receiveDelete } from "./delete";
 import { receiveEdit } from "./edit";
+import { unchanged } from "./host";
 import { receivePollVote } from "./polls";
+import { receiveResendRequest } from "./resend";
 import { receiveStar } from "./star";
 import type { ActionPayload } from "./wire";
 
@@ -16,5 +18,9 @@ export function receiveAction(host: ActionHost, payload: ActionPayload, received
       return receiveStar(host, payload, received);
     case "poll-vote":
       return receivePollVote(host, payload, received);
+    case "resend-request":
+      return receiveResendRequest(host, payload, received);
+    case "resend-skip":
+      return Promise.resolve(unchanged(received));
   }
 }

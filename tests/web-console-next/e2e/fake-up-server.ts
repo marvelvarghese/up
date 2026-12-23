@@ -128,6 +128,11 @@ export class FakeUpServer {
   /** Faults the next sends answer with, in order (then normal service). */
   readonly sendFaults: SendFault[] = [];
   /** Every send request, as received: for assertions about idempotency keys and device lists. */
+  /**
+   * Members whose copies of the next stored send are damaged on the way, so
+   * they will not decrypt (up-actions AC-9). Emptied by that send.
+   */
+  readonly garbleNextFor: string[] = [];
   readonly sends: { userId: string; conversationId: string; idempotencyKey: string | null; body: { senderDeviceId: string; envelopes: { deviceId: string; type: number; ciphertext: string }[] } }[] = [];
   readonly bundleFetches: { userId: string; target: string; excludeDevice: string | null }[] = [];
   /** up-flow FL-2: `${userId}:${conversationId}` -> when the mute ends (ISO 8601 or "forever"). */
@@ -527,10 +532,17 @@ export class FakeUpServer {
       }
       return ok({ sentAt: at, envelopes: [], dropped: [] }, 201);
     }
+    const garbled = new Set(this.garbleNextFor.splice(0));
     const sent = request.envelopes.map((envelope) => {
       // SF-1: a direct message for someone who blocked the sender is answered as stored and goes nowhere.
       if (this.blockedAt(conversation, caller, envelope.deviceId)) {
         return { deviceId: envelope.deviceId, id: `env_${String(++this.envelopeSerial).padStart(32, "0")}` };
+      }
+      if (garbled.has(this.devices.get(envelope.deviceId)?.userId ?? "")) {
+        // The last bytes (the MAC, or the signature) no longer match.
+        const bytes = Buffer.from(envelope.ciphertext, "base64");
+        for (let i = Math.max(0, bytes.length - 8); i < bytes.length; i++) bytes[i] = bytes[i]! ^ 0xff;
+        envelope = { ...envelope, ciphertext: bytes.toString("base64") };
       }
       const stored: StoredEnvelope = {
         id: `env_${String(++this.envelopeSerial).padStart(32, "0")}`,
