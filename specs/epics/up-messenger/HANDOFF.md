@@ -22,7 +22,7 @@ Everything in the list this section used to hold (UP4 to UP7, HD-1 to HD-4, LN-3
 1. `task_get <KEY>` (Orunbase MCP) or `orun task show <KEY>`: read the contract and the rung.
 2. Branch: `orun/<KEY>-<slug>` from `origin/main`.
 3. Commit with the trailer: `git commit --trailer "Orun-Task: <KEY>" -m "<MILESTONE>: <one sentence>"`.
-4. Before pushing: `pnpm install`, `pnpm typecheck`, `pnpm lint`, the tests for what changed (`tests/integrations-worker` has 5 failures on `main` that predate Up), `orun validate --intent intent.yaml`, `orun task check <KEY> --base origin/main`.
+4. Before pushing: `pnpm install`, `pnpm typecheck`, `pnpm lint`, `pnpm test` (the whole suite passes on a fresh checkout, and CI's `Unit tests` job runs it on every pull request: HD-6), `orun validate --intent intent.yaml`, `orun task check <KEY> --base origin/main`.
 5. Pull request body: what changed, what was verified, then the manifest block:
    ```
    <!-- orun:manifest
