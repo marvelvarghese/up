@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowLeft, Ban, ChevronDown, Copy, LockKeyhole, Radio, Reply, RotateCw, SendHorizontal, ShieldAlert, Smile, Timer, Trash2, X } from "lucide-react";
+import { ArrowLeft, Ban, ChevronDown, Copy, Laptop, LockKeyhole, Radio, Reply, RotateCw, SendHorizontal, ShieldAlert, Smile, Timer, Trash2, X } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { tapFeedback } from "@/lib/up/native-shell";
@@ -842,6 +842,17 @@ function ThreadRow({
       <li data-testid="identity-notice">
         <ThreadNotice tone="accent" icon={<ShieldAlert className="h-3.5 w-3.5 shrink-0" aria-hidden />}>
           {personName(subject)}&apos;s security code changed
+        </ThreadNotice>
+      </li>
+    );
+  }
+  if (message.kind === "device_added") {
+    // up-safety SF-5: worded here, from whose device it is.
+    const subject = person ?? personFor(message.subjectUserId ?? message.senderUserId);
+    return (
+      <li data-testid="device-notice">
+        <ThreadNotice tone="accent" icon={<Laptop className="h-3.5 w-3.5 shrink-0" aria-hidden />}>
+          {personName(subject)} linked a new device
         </ThreadNotice>
       </li>
     );

@@ -82,8 +82,10 @@ import { LinkPreviewsPanel } from "./media/link-preview";
 import { readReadReceiptsPref, useMessenger, writeReadReceiptsPref } from "./messenger-provider";
 import { CallSettings } from "./calls/call-settings";
 import { UpMark } from "./up-mark";
+import { AppLockSettings } from "./safety/app-lock";
 import { BlockedPeopleList } from "./safety/blocking";
 import { ReportsQueue } from "./safety/reporting";
+import { ScreenSecuritySettings, hasScreenSecurity } from "./safety/screen-security";
 import { AppearanceChoices } from "./appearance-settings";
 import { devicesKey, peopleKey, usePeople, useWorkspace } from "./workspace-context";
 
@@ -253,6 +255,14 @@ export function SettingsDetail({ section, backHref }: { section: SettingsSection
           {section === "notifications" && <NotificationsSection />}
           {section === "privacy" && (
             <>
+              <Panel title="App lock" testid="app-lock-panel">
+                <AppLockSettings />
+              </Panel>
+              {hasScreenSecurity() && (
+                <Panel title="Screen security" testid="screen-security-panel">
+                  <ScreenSecuritySettings />
+                </Panel>
+              )}
               <Panel title="Blocked people" testid="blocked-panel">
                 <BlockedPeopleList />
               </Panel>

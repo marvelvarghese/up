@@ -155,6 +155,16 @@
   }
 }
 
+/*
+ * App lock (up-safety SF-3). While Up is locked, <body> carries this mark and
+ * nothing in the page but the lock screen is visible or reachable: the app's
+ * own tree, and every pop-up, sheet and toast drawn beside it. Hidden things
+ * take no focus and are not read out.
+ */
+body[data-up-locked="true"] > :not([data-up-lock-screen]) {
+  visibility: hidden !important;
+}
+
 /* up-reach RC-5: what a person chose in Settings → Appearance, put on <html>
    as data attributes by lib/up/appearance.ts. Text size is a percentage on
    the root font size, so it multiplies the system's own setting (every font
