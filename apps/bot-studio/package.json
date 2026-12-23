@@ -13,17 +13,17 @@
   "dependencies": {
     "@saas/contracts": "workspace:*",
     "@saas/sdk": "workspace:*",
-    "react": "19.0.0-rc-66855b96-20241106",
-    "react-dom": "19.0.0-rc-66855b96-20241106"
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20250508.0",
     "@saas/eslint-config": "workspace:*",
     "@saas/tsconfig": "workspace:*",
-    "@types/react": "npm:types-react@19.0.0-rc.1",
-    "@types/react-dom": "npm:types-react-dom@19.0.0-rc.1",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
     "typescript": "^5.8.3",
-    "vite": "5.4.21",
+    "vite": "6.4.6",
     "wrangler": "^4.14.4"
   }
 }
