@@ -303,6 +303,8 @@ describe("what the server holds after a conversation", () => {
     ).map((t) => t.name);
     // If a table is added to the messaging context, this test must learn what may be in it.
     expect(messagingTables).toEqual([
+      "messaging_attachment_backfill",
+      "messaging_attachments",
       "messaging_conversation_members",
       "messaging_conversation_mutes",
       "messaging_conversations",
@@ -337,6 +339,20 @@ describe("what the server holds after a conversation", () => {
     const nullable = (check: (v: unknown) => boolean) => (v: unknown) => v === null || check(v);
 
     const allowed: Record<string, Record<string, (v: unknown) => boolean>> = {
+      // HD-9: that an attachment exists and whose it is; and a bucket-listing cursor.
+      messaging_attachments: {
+        org_id: (v) => v === ORG_A,
+        id: (v) => typeof v === "string" && /^att_[0-9a-f]{32}$/.test(v),
+        uploader_user_id: isUser,
+        size: isInt,
+        created_at: isTimestamp,
+      },
+      messaging_attachment_backfill: {
+        bucket: (v) => v === "attachments",
+        cursor: nullable((v) => typeof v === "string"),
+        done_at: nullable(isTimestamp),
+        updated_at: isTimestamp,
+      },
       messaging_conversations: {
         id: isUuid,
         org_id: (v) => v === ORG_A,
@@ -444,7 +460,7 @@ describe("what the server holds after a conversation", () => {
 
     for (const table of messagingTables) {
       const rows = h.database.db.prepare(`SELECT * FROM ${table}`).all() as Array<Record<string, unknown>>;
-      if (!["messaging_device_links", "messaging_push_subscriptions", "messaging_mesh_credentials", "messaging_native_push", "messaging_conversation_mutes"].includes(table)) {
+      if (!["messaging_attachments", "messaging_attachment_backfill", "messaging_device_links", "messaging_push_subscriptions", "messaging_mesh_credentials", "messaging_native_push", "messaging_conversation_mutes"].includes(table)) {
         expect(rows.length).toBeGreaterThan(0);
       }
       for (const row of rows) {
@@ -488,6 +504,7 @@ describe("what the server holds after a conversation", () => {
           "sender_device_id",
           "sender_device_number",
           "sender_user_id",
+          "size",
           "type",
         ]);
         const match = expected.find((s) => s.id === `env_${String(row.id)}`)!;
@@ -495,6 +512,8 @@ describe("what the server holds after a conversation", () => {
         // THE message content: exactly the bytes that were sent. Not one more, not one changed.
         expect(Buffer.from(row.ciphertext as Uint8Array).equals(match.bytes)).toBe(true);
         expect(row.type).toBe(match.type);
+        // Its length, for the byte caps (HD-9): the server has always seen that.
+        expect(row.size).toBe(match.bytes.byteLength);
         // Everything else is an id, a number or a timestamp.
         expect(String(row.id)).toMatch(/^[0-9a-f]{32}$/);
         expect(conversations.has(row.conversation_id as string)).toBe(true);

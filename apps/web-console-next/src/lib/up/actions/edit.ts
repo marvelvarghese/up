@@ -57,6 +57,14 @@ export async function requote(host: ActionHost, target: StoredMessage, excerpt: 
   return out;
 }
 
+/** An edit replaces the text, so where its mentions were no longer holds (AC-6): the names stay as plain text. */
+function withoutMentions(message: StoredMessage): StoredMessage {
+  const next = { ...message };
+  delete next.mentions;
+  delete next.mentionSpans;
+  return next;
+}
+
 function withPreview(conversation: ConversationRecord, message: StoredMessage): ConversationRecord {
   if (conversation.last?.id !== message.id) return conversation;
   return { ...conversation, last: { ...conversation.last, preview: previewOf(message, () => "") } };
@@ -83,7 +91,7 @@ export async function editMessage(host: ActionHost, conversationId: string, mess
     // A message that never left (failed) is simply corrected: "Try again" sends the new text.
     const neverSent = message.status === "failed";
     const id = host.newId();
-    const next: StoredMessage = { ...message, body, ...(neverSent ? {} : { editedAt: now }) };
+    const next: StoredMessage = withoutMentions({ ...message, body, ...(neverSent ? {} : { editedAt: now }) });
     const replies = await requote(host, message, body.slice(0, MAX_REPLY_EXCERPT_LENGTH));
     const payload: EditPayload = { v: 1, kind: "edit", id, conversationId, sentAt: now, targetId: messageId, body };
     await host.store.commit({
@@ -110,7 +118,7 @@ export async function receiveEdit(host: ActionHost, payload: EditPayload, receiv
   if (target.senderUserId !== envelope.senderUserId) return unchanged(received);
   if (target.editedAt && Date.parse(payload.sentAt) <= Date.parse(target.editedAt)) return unchanged(received);
   if (Date.parse(envelope.receivedAt) - Date.parse(target.sortAt) > EDIT_WINDOW_MS + EDIT_GRACE_MS) return unchanged(received);
-  const next: StoredMessage = { ...target, body: payload.body, editedAt: payload.sentAt };
+  const next: StoredMessage = withoutMentions({ ...target, body: payload.body, editedAt: payload.sentAt });
   const replies = await requote(host, target, payload.body.slice(0, MAX_REPLY_EXCERPT_LENGTH));
   return { conversation: withPreview(conversation, next), messages: [next, ...replies] };
 }

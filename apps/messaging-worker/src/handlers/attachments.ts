@@ -3,6 +3,8 @@ import {
   ATTACHMENT_LIMITS,
   type CreateAttachmentResponse,
 } from "@saas/contracts/messaging";
+import { createSqlExecutor } from "@saas/db/d1";
+import { createAttachmentIndexRepository, type AttachmentIndexRepository, type AttachmentRecord } from "@saas/db/messaging";
 import type { Env } from "../env.js";
 import type { ActorContext } from "../router.js";
 import { authorizeMember } from "../authz.js";
@@ -29,8 +31,10 @@ import { bindingsMissing, unavailable } from "./shared.js";
 // ATTACHMENT_LIMITS.maxCiphertextBytes is refused with 413 before a byte is
 // read or stored. A body that turns out longer than it said is refused too.
 //
-// NOTHING ELSE IS KEPT. No audit event, no log line, no database row: the R2
-// object (keyed by workspace) and its uploader in custom metadata.
+// NOTHING ELSE IS KEPT. No audit event, no log line: the R2 object (keyed by
+// workspace) with its uploader in custom metadata, and one database row that
+// says the object exists and whose it is (messaging_attachments, HD-9), so
+// that deleting an account finds its uploads without listing the bucket.
 //
 // GOING AWAY (UP-20). The server cannot tell which message an attachment
 // belongs to, so it deletes on its uploader's word: the sender's client asks
@@ -95,6 +99,20 @@ export async function handleCreateAttachment(
   }
 
   const id = newAttachmentPublicId();
+  // The row first: an object nobody has on record could not be found again
+  // when its uploader's account is deleted. A row whose upload then fails
+  // names an object that is not there, and deleting that is a no-op.
+  const executor = createSqlExecutor(env.PLATFORM_DB!);
+  try {
+    await createAttachmentIndexRepository(executor).record(
+      { orgId, id, uploaderUserId: actor.subjectId, size: bytes.byteLength },
+      new Date(),
+    );
+  } catch {
+    return unavailable(requestId);
+  } finally {
+    await executor.dispose();
+  }
   await env.ATTACHMENTS.put(objectKey(orgId, id), bytes, {
     httpMetadata: { contentType: "application/octet-stream" },
     customMetadata: { uploader: actor.subjectId },
@@ -155,16 +173,109 @@ export async function handleDeleteAttachment(
     return errorResponse("not_found", "Not found", 404, requestId);
   }
   await env.ATTACHMENTS.delete(key);
+  const executor = createSqlExecutor(env.PLATFORM_DB!);
+  try {
+    await createAttachmentIndexRepository(executor).remove([{ orgId, id: attachmentId }]);
+  } catch {
+    // The object is gone; a row left behind names nothing and goes with the account.
+  } finally {
+    await executor.dispose();
+  }
   return successResponse({ deleted: true }, requestId);
 }
 
+/** Uploads read from the index and deleted per page, and pages per call. */
+const UPLOAD_PAGE = 500;
+const UPLOAD_PAGES_PER_CALL = 10;
+
 /**
- * Delete every attachment `userId` uploaded in these workspaces (account
- * deletion, up-launch LN-4). Lists each workspace's objects with their
- * custom metadata and deletes the uploader's, a page at a time. Resolves
- * with how many went.
+ * Delete what `userId` uploaded (account deletion, up-launch LN-4), from the
+ * index (HD-9): a page of their rows, those objects out of the bucket, those
+ * rows gone, and again. Bounded: at most UPLOAD_PAGES_PER_CALL pages a call.
+ * Resumable: what has been deleted is no longer listed, so the next call
+ * carries on. `more` says there is more to do.
+ *
+ * Until the one-time backfill of older uploads has finished, uploads made
+ * before the index existed are found the old way too, by listing the
+ * person's workspaces (`deleteUploadsByListing`).
  */
-export async function deleteUploadsBy(bucket: R2Bucket, userId: string, orgIds: Iterable<string>): Promise<number> {
+export async function deleteUploadsBy(
+  bucket: R2Bucket,
+  index: AttachmentIndexRepository,
+  userId: string,
+  orgIds: Iterable<string>,
+): Promise<{ deleted: number; more: boolean }> {
+  let deleted = 0;
+  let more = false;
+  for (let page = 0; ; page++) {
+    const refs = await index.listByUploader(userId, UPLOAD_PAGE);
+    if (refs.length === 0) break;
+    if (page === UPLOAD_PAGES_PER_CALL) {
+      more = true;
+      break;
+    }
+    await bucket.delete(refs.map((ref) => objectKey(ref.orgId, ref.id)));
+    await index.remove(refs);
+    deleted += refs.length;
+  }
+  if (!more && !(await index.backfillState()).done) {
+    deleted += await deleteUploadsByListing(bucket, userId, orgIds);
+  }
+  return { deleted, more };
+}
+
+const ATTACHMENT_KEY_RE = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/(att_[0-9a-f]{32})$/;
+/** Objects a backfill run reads, and how many of them it may have to ask about one by one. */
+const BACKFILL_PAGE = 40;
+const BACKFILL_PAGES_PER_RUN = 10;
+const BACKFILL_HEADS_PER_RUN = 40;
+
+/**
+ * One run of the one-time backfill (HD-9): read the next pages of the bucket
+ * and record every attachment found there with its uploader. The cursor is
+ * saved after each page, so a run that stops anywhere is carried on by the
+ * next; when the listing ends, the backfill is marked done and never runs
+ * again. Resolves with how many objects it recorded, or `null` when there
+ * was nothing to do.
+ */
+export async function backfillAttachmentIndex(
+  bucket: R2Bucket,
+  index: AttachmentIndexRepository,
+  now: Date = new Date(),
+): Promise<number | null> {
+  let state = await index.backfillState();
+  if (state.done) return null;
+  let recorded = 0;
+  let heads = 0;
+  for (let page = 0; page < BACKFILL_PAGES_PER_RUN && heads < BACKFILL_HEADS_PER_RUN; page++) {
+    const options = { limit: BACKFILL_PAGE, include: ["customMetadata"], ...(state.cursor ? { cursor: state.cursor } : {}) };
+    const listed = await bucket.list(options as R2ListOptions);
+    const found: AttachmentRecord[] = [];
+    for (const object of listed.objects) {
+      const key = ATTACHMENT_KEY_RE.exec(object.key);
+      if (!key) continue; // not an attachment (a backup transfer, say)
+      let uploader = object.customMetadata?.uploader;
+      if (!uploader) {
+        heads += 1;
+        uploader = (await bucket.head(object.key))?.customMetadata?.uploader;
+      }
+      if (uploader) found.push({ orgId: key[1]!, id: key[2]!, uploaderUserId: uploader, size: object.size });
+    }
+    await index.recordMany(found, now);
+    recorded += found.length;
+    state = listed.truncated ? { cursor: listed.cursor, done: false } : { cursor: null, done: true };
+    await index.saveBackfill(state, now);
+    if (state.done) break;
+  }
+  return recorded;
+}
+
+/**
+ * The way uploads were found before the index (HD-9), kept only until its
+ * backfill has finished: lists each workspace's objects with their custom
+ * metadata and deletes the uploader's. Resolves with how many went.
+ */
+export async function deleteUploadsByListing(bucket: R2Bucket, userId: string, orgIds: Iterable<string>): Promise<number> {
   // Every page is listed before anything is deleted, so deleting never
   // moves the listing under its own cursor.
   const mine: string[] = [];

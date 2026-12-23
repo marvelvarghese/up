@@ -74,7 +74,10 @@ published).
 | Threat | Actor | Mitigation | Held by |
 |---|---|---|---|
 | Drain a member's one-time prekeys | T2, T3 | Bundle fetches need membership, have their own family (120/min per caller, 1200/min per workspace) and a durable per-account cap (120/min); libsignal falls back to the signed and last-resort keys when one-time keys run out | §4 below; `tests/api-edge/src/hardening-limits.test.ts` |
-| Spam sends | T3 | 300/min per session, 6000/min per workspace, 600/min per account across sessions; ≤ 1000 envelopes and 4 MiB per send; ≤ 10 000 pending per mailbox | §4; `hardening-limits.test.ts`, `send.test.ts` |
+| Spam sends | T3 | 300/min per session, 6000/min per workspace, 600/min per account across sessions; ≤ 1000 envelopes and 4 MiB per send; ≤ 10 000 pending and 32 MiB per mailbox, of which one sender may hold a quarter (past a share that sender's own oldest go first); a reconnecting device is sent its backlog 500 at a time, the next as it acknowledges; envelopes the mesh carried count against the budget of the member who signed them (600/min per sending device, whoever hands them over) and are dated by the signed time | §4; `hardening-limits.test.ts`, `send.test.ts`; **HD-9:** `mailbox.test.ts` ("HD-9: the mailbox's shares"), `mesh-bridge.test.ts` ("HD-9: …") |
+| Fill the key store | T3 | A device keeps at most 500 unused one-time keys of each kind; an upload past that stores keys up to it and no further, in the one statement that inserts them | **HD-9:** `devices.test.ts` ("HD-9: …") |
+| Make the server call an address of someone's choosing | T3 | A Web Push subscription is accepted only for the push services' own hosts (FCM, Mozilla, Windows, Apple) over HTTPS on the default port; one stored earlier for any other host is never called and is dropped. A bot's webhook is called from the bot's own queue, one update at a time, each with 10 s to answer, and never inside the request that brought the update | **HD-9:** `push.test.ts`, `tests/bots-worker/src/bot-api.test.ts` ("HD-9: …") |
+| Run up a bot owner's AI bill | T3 | Per-person limits on a bot (10/min and 200/day unless the owner set others) are counted from when the person wrote, kept apart from the chat, so clearing the chat does not reset them; if a bot's own limits cannot be read the defaults apply | **HD-9:** `tests/bots-worker/src/tools-access.test.ts` ("HD-9: …") |
 | Fill storage with attachments | T3 | 25 MB per upload refused from `Content-Length` before storage, at the edge and the worker; 240/min per session | §4; `attachments.test.ts`, `messaging-facade-up5.test.ts` |
 | Fill storage with Status | T3 | 30 live items per author, 700 KiB each, 24 h life | §4; `status.test.ts` |
 | Register unlimited devices | T3 | 10 active per member per workspace; device numbers are never reused (127 ever) | `device-numbers.test.ts` |
@@ -102,11 +105,11 @@ code agree, and that each limit actually refuses.
 
 | What | Per caller / min | Per workspace / min | Per account / min | Other caps |
 |---|---|---|---|---|
-| Sends (`messaging_send`) | 300 | 6000 | 600 | 1000 envelopes and 4 MiB a request; 64 KiB an envelope; 10 000 pending a mailbox; 30-day retention |
+| Sends (`messaging_send`) | 300 | 6000 | 600 | 1000 envelopes and 4 MiB a request; 64 KiB an envelope; 10 000 pending and 32 MiB a mailbox, 2 500 and 8 MiB of it from one sender; backlog sent 500 at a time; 30-day retention |
 | Prekey bundles (`prekey_bundles`) | 120 | 1200 | 120 | — |
 | Status (`status`) | 240 | 2400 | — | 30 live items per author; 700 KiB an item; 24 h |
 | Attachments (`attachments`) | 240 | 2400 | — | 25 MB an upload (refused before storage) |
-| Other messaging (`messaging`) | 60 | 300 | — | 10 active devices per member; 200 keys an upload |
+| Other messaging (`messaging`) | 60 | 300 | — | 10 active devices per member; 200 keys an upload; 500 unused one-time keys of a kind per device |
 | Sign-in (`auth`) | 10 | 60 | — | Per target, per 10 min: 5 codes to one email, 5 to one number, 10 tries at one challenge; a code stops at 5 wrong tries; texts: 3 per number per 10 min, 10 a day, 20 per address an hour, `SMS_DAILY_BUDGET` a day in all |
 | Bot API (`bot_api`) | 1200 | 1200 | — | 1200/min per bot; 64 KiB a request |
 

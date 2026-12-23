@@ -130,10 +130,26 @@ export const DEFAULT_BOT_LIMITS: BotLimits = { perMinute: 10, perDay: 200 };
 
 export interface BotsRepository {
   // Account deletion (BT-8)
-  /** The bots a person has a chat with, and the bots they own (not deleted), each with who chats with it. */
-  personalFootprint(userId: string): Promise<BotsResult<{ chatsWith: string[]; owned: { botId: string; chatUsers: string[] }[] }>>;
-  /** Erases a bot the person owned: every row about it but its number, its names scrubbed, its token dead. */
-  eraseOwnedBot(botId: string, now: Date): Promise<BotsResult<true>>;
+  /**
+   * The bots a person has a chat with (a page), and the bots they own,
+   * with the deleted ones that are not fully erased yet (HD-9).
+   */
+  personalFootprint(userId: string, chatsLimit: number): Promise<BotsResult<{ chatsWith: string[]; owned: string[] }>>;
+  /**
+   * Retires a bot (HD-9): every row about it goes but its number and the
+   * list of who has a chat with it, which is the work list for clearing those
+   * chats; its names are scrubbed and its token is dead. What goes: its
+   * commands, its AI persona, knowledge and wrapped key, its tool
+   * connections and their wrapped tokens, who may use it, its limits, blocks
+   * and reports. Idempotent.
+   */
+  retireBot(botId: string, now: Date): Promise<BotsResult<true>>;
+  /** A page of the people who have a chat with a bot. */
+  chatUsers(botId: string, limit: number): Promise<BotsResult<string[]>>;
+  /** Forget chats whose messages have been cleared. */
+  forgetChats(botId: string, userIds: string[]): Promise<BotsResult<true>>;
+  /** Deleted bots not fully erased yet: chats still to clear, or deleted before deleting erased everything. */
+  pendingErasures(limit: number): Promise<BotsResult<string[]>>;
   /** Erases what is about the person on other people's bots: their chats, blocks, reports, and listings by account. */
   erasePersonRows(userId: string): Promise<BotsResult<true>>;
   // Tools and limits (BT-7)
@@ -318,27 +334,31 @@ export function createBotsRepository(executor: SqlExecutor): BotsRepository {
   }
 
   const ERASE = "DELETE FROM";
+  /**
+   * A deleted bot (`b`) that is not fully erased yet: it still has chats to
+   * clear, or it was deleted before HD-9, when deleting only freed the name
+   * and left the rest (a retired bot's username is the word 'deleted').
+   */
+  const STILL_TO_ERASE = `(b.username <> 'deleted' OR EXISTS (SELECT 1 FROM bots_chats c WHERE c.bot_id = b.id))`;
+  /** Every table about a bot but bots_bots (its number stays) and bots_chats (the work list for clearing chats). */
+  const RETIRED_WITH_THE_BOT = ["bots_commands", "bots_ai", "bots_mcp", "bots_access", "bots_limits", "bots_blocks", "bots_reports"];
 
   return {
-    async personalFootprint(userId) {
+    async personalFootprint(userId, chatsLimit) {
       try {
-        const chats = await executor.execute(`SELECT bot_id FROM bots_chats WHERE user_id = $1`, [userId]);
-        const owned = await executor.execute(`SELECT id FROM bots_bots WHERE owner_user_id = $1 AND status <> 'deleted'`, [userId]);
-        const result: { botId: string; chatUsers: string[] }[] = [];
-        for (const row of owned.rows) {
-          const users = await executor.execute(`SELECT user_id FROM bots_chats WHERE bot_id = $1`, [row.id]);
-          result.push({ botId: row.id as string, chatUsers: users.rows.map((u) => u.user_id as string) });
-        }
-        return { ok: true, value: { chatsWith: chats.rows.map((r) => r.bot_id as string), owned: result } };
+        const chats = await executor.execute(`SELECT bot_id FROM bots_chats WHERE user_id = $1 ORDER BY bot_id LIMIT $2`, [userId, chatsLimit]);
+        // Deleted ones too: a retired bot keeps its chat list until every chat is cleared.
+        const owned = await executor.execute(`SELECT b.id FROM bots_bots b WHERE b.owner_user_id = $1 AND (b.status <> 'deleted' OR ${STILL_TO_ERASE}) ORDER BY b.id`, [userId]);
+        return { ok: true, value: { chatsWith: chats.rows.map((r) => r.bot_id as string), owned: owned.rows.map((r) => r.id as string) } };
       } catch {
         return internal("Failed to read a person's bots");
       }
     },
 
-    async eraseOwnedBot(botId, now) {
+    async retireBot(botId, now) {
       try {
         await executeBatch(executor, [
-          ...["bots_commands", "bots_chats", "bots_ai", "bots_mcp", "bots_access", "bots_limits", "bots_blocks", "bots_reports"].map((table) => ({
+          ...RETIRED_WITH_THE_BOT.map((table) => ({
             text: `${ERASE} ${table} WHERE bot_id = $1`,
             params: [botId],
           })),
@@ -355,6 +375,40 @@ export function createBotsRepository(executor: SqlExecutor): BotsRepository {
         return { ok: true, value: true };
       } catch {
         return internal("Failed to erase a bot");
+      }
+    },
+
+    async chatUsers(botId, limit) {
+      try {
+        const users = await executor.execute(`SELECT user_id FROM bots_chats WHERE bot_id = $1 ORDER BY user_id LIMIT $2`, [botId, limit]);
+        return { ok: true, value: users.rows.map((u) => u.user_id as string) };
+      } catch {
+        return internal("Failed to read a bot's chats");
+      }
+    },
+
+    async forgetChats(botId, userIds) {
+      if (userIds.length === 0) return { ok: true, value: true };
+      try {
+        // One JSON parameter, however many people: D1 binds at most 100.
+        await executor.execute(`${ERASE} bots_chats WHERE bot_id = $1 AND user_id IN (SELECT value FROM json_each($2))`, [botId, JSON.stringify(userIds)]);
+        return { ok: true, value: true };
+      } catch {
+        return internal("Failed to forget a bot's chats");
+      }
+    },
+
+    async pendingErasures(limit) {
+      try {
+        const bots = await executor.execute(
+          `SELECT b.id FROM bots_bots b
+           WHERE b.status = 'deleted' AND ${STILL_TO_ERASE}
+           ORDER BY b.updated_at LIMIT $1`,
+          [limit],
+        );
+        return { ok: true, value: bots.rows.map((r) => r.id as string) };
+      } catch {
+        return internal("Failed to read retired bots");
       }
     },
 
@@ -439,7 +493,9 @@ export function createBotsRepository(executor: SqlExecutor): BotsRepository {
 
     async setAccess(botId, access, phones, limits, now) {
       try {
-        const keep = phones.map((_, i) => `$${i + 2}`).join(", ");
+        // The list travels as one JSON parameter, however long: D1 binds at
+        // most 100, and an access list can hold more numbers than that.
+        const list = JSON.stringify(phones);
         await executeBatch(executor, [
           { text: `UPDATE bots_bots SET access = $2, updated_at = $3 WHERE id = $1`, params: [botId, access, now.toISOString()] },
           {
@@ -447,13 +503,13 @@ export function createBotsRepository(executor: SqlExecutor): BotsRepository {
                    ON CONFLICT (bot_id) DO UPDATE SET per_minute = excluded.per_minute, per_day = excluded.per_day`,
             params: [botId, limits.perMinute, limits.perDay],
           },
-          phones.length === 0
-            ? { text: `${ERASE} bots_access WHERE bot_id = $1`, params: [botId] }
-            : { text: `${ERASE} bots_access WHERE bot_id = $1 AND phone_e164 NOT IN (${keep})`, params: [botId, ...phones] },
-          ...phones.map((phone) => ({
-            text: `INSERT INTO bots_access (bot_id, phone_e164, created_at) VALUES ($1, $2, $3) ON CONFLICT (bot_id, phone_e164) DO NOTHING`,
-            params: [botId, phone, now.toISOString()],
-          })),
+          { text: `${ERASE} bots_access WHERE bot_id = $1 AND phone_e164 NOT IN (SELECT value FROM json_each($2))`, params: [botId, list] },
+          {
+            text: `INSERT INTO bots_access (bot_id, phone_e164, created_at)
+                   SELECT $1, j.value, $3 FROM json_each($2) AS j WHERE true
+                   ON CONFLICT (bot_id, phone_e164) DO NOTHING`,
+            params: [botId, list, now.toISOString()],
+          },
         ]);
         return { ok: true, value: true };
       } catch {
@@ -772,21 +828,33 @@ export function createBotsRepository(executor: SqlExecutor): BotsRepository {
 
     async deleteBot(id, now) {
       try {
-        // The name is freed and the token can never match again; the row
-        // stays so a bot's number is never reused.
+        // The bot is retired in the same batch that marks it deleted: its
+        // commands, persona, knowledge, wrapped keys and tokens, access list,
+        // limits, blocks and reports go with it, the name is freed and the
+        // token can never match again. The row stays so a bot's number is
+        // never reused, and its chat list stays until each chat is cleared.
         const results = await executeBatch(executor, [
-          { text: `DELETE FROM bots_commands WHERE bot_id = $1`, params: [id] },
+          {
+            text: `SELECT ${COLUMNS} FROM bots_bots WHERE id = $1 AND status <> 'deleted'`,
+            params: [id],
+          },
+          ...RETIRED_WITH_THE_BOT.map((table) => ({
+            text: `${ERASE} ${table} WHERE bot_id = $1 AND EXISTS (SELECT 1 FROM bots_bots b WHERE b.id = $1 AND b.status <> 'deleted')`,
+            params: [id],
+          })),
           {
             text: `UPDATE bots_bots
-                   SET status = 'deleted', username_lower = 'deleted:' || id, token_hash = 'deleted:' || id,
+                   SET status = 'deleted', username = 'deleted', username_lower = 'deleted:' || id, display_name = 'Deleted bot',
+                       about = '', description = '', token_hash = 'deleted:' || id,
                        photo_type = NULL, photo_data = NULL, photo_version = NULL, updated_at = $2
                    WHERE id = $1 AND status <> 'deleted'
-                   RETURNING ${COLUMNS}`,
+                   RETURNING id`,
             params: [id, now.toISOString()],
           },
         ]);
-        const row = results[1]?.rows[0];
-        return row ? { ok: true, value: mapBot(row) } : notFound;
+        const before = results[0]?.rows[0];
+        const marked = results[results.length - 1]?.rows[0];
+        return before && marked ? { ok: true, value: mapBot(before) } : notFound;
       } catch {
         return internal("Failed to delete bot");
       }

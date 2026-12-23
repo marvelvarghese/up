@@ -32,6 +32,12 @@ export const MESSAGING_LIMITS = {
   maxKeyId: 2147483647,
   /** Keys of one kind in a single upload. */
   maxKeysPerUpload: 200,
+  /**
+   * Unused one-time keys of one kind (EC, Kyber) a device may have stored. An
+   * upload that would pass it stores keys up to it and no further; the app
+   * tops up to a hundred, so an honest device is never near it.
+   */
+  maxStoredOneTimePreKeys: 500,
   maxDeviceNameLength: 64,
   /** Active devices one member may hold in one workspace. */
   maxActiveDevicesPerMember: 10,
@@ -64,6 +70,21 @@ export const MESSAGING_LIMITS = {
   envelopeRetentionDays: 30,
   /** Stored envelopes per mailbox; past it the oldest are dropped first. */
   maxPendingEnvelopesPerMailbox: 10_000,
+  /** Stored ciphertext per mailbox, in bytes (32 MiB); past it the oldest are dropped first. */
+  maxPendingBytesPerMailbox: 33_554_432,
+  /**
+   * One sender's share of a mailbox: a quarter of each cap. Past it that
+   * sender's own oldest envelopes are dropped first, so one member cannot
+   * push out what the others have waiting.
+   */
+  maxPendingEnvelopesPerSender: 2_500,
+  maxPendingBytesPerSender: 8_388_608,
+  /**
+   * Envelopes a mailbox has sent down a socket and not yet seen acknowledged.
+   * A backlog longer than this goes out in pages, the next as the device
+   * acknowledges the last.
+   */
+  backlogPageSize: 500,
   /** A socket ticket is good for one connection within this many seconds. */
   socketTicketTtlSeconds: 30,
   /** A frame a client sends down the socket, in UTF-16 code units. */
@@ -88,6 +109,8 @@ export const MESSAGING_ERROR_CODES = {
   DIRECT_CONVERSATION_IMMUTABLE: "direct_conversation_immutable",
   /** 409: the change would take the conversation past `maxConversationMembers`. */
   CONVERSATION_FULL: "conversation_full",
+  /** 409: the role change would leave the group without an admin (up-groups GR-1). */
+  LAST_ADMIN: "last_admin",
   /** 502: some recipient mailboxes did not take their envelope; see `details`. */
   DELIVERY_INCOMPLETE: "delivery_incomplete",
 } as const;
@@ -334,6 +357,20 @@ export interface ListConversationsResponse {
 export interface UpdateConversationMembersRequest {
   add?: string[];
   remove?: string[];
+}
+
+/**
+ * PUT /v1/organizations/{org}/conversations/{cnv}/roles (up-groups GR-1)
+ *
+ * An admin of a group makes members admins (`promote`) and admins plain
+ * members again (`demote`, which may name the caller: stepping down). Every
+ * id must name a current member of the group. A change that would leave the
+ * group without an admin is refused with `409 last_admin`, so the last admin
+ * names another in the same call. Answers the conversation, as it is now.
+ */
+export interface UpdateConversationRolesRequest {
+  promote?: string[];
+  demote?: string[];
 }
 
 // ---------------------------------------------------------------------------
@@ -892,6 +929,12 @@ export interface OfflinePackResponse {
 export const MESH_BRIDGE_LIMITS = {
   /** Packets in one bridge request. */
   maxPackets: 50,
+  /**
+   * Bridged packets accepted from one sending device a minute, whoever
+   * carries them: what its account may send through the server (the
+   * `messaging_send` account cap). Past it the answer is `retry`.
+   */
+  perSenderPerMinute: 600,
   /** An Ed25519 public key, raw. */
   signKeyBytes: 32,
 } as const;

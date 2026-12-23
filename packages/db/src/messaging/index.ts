@@ -56,6 +56,8 @@ export type {
 } from "./links.js";
 export { createPushSubscriptionRepository } from "./push.js";
 export { createMessagingAccountRepository } from "./account.js";
+export { createAttachmentIndexRepository } from "./attachments.js";
+export type { AttachmentBackfillState, AttachmentIndexRepository, AttachmentRecord, AttachmentRef } from "./attachments.js";
 export { createMemberRemovalRepository, promoteWhereNoAdminLeft } from "./removal.js";
 export type { MemberRemovalCounts, MemberRemovalRepository, StaleMember } from "./removal.js";
 export type { MemberDevice, MessagingAccountRepository, MessagingPurgeCounts } from "./account.js";
@@ -78,3 +80,4 @@ export type {
 } from "./mesh.js";
 export * from "./native-push.js";
 export * from "./mutes.js";
+export * from "./roles.js";

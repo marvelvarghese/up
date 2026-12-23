@@ -1,0 +1,301 @@
+# up-groups (GR): design
+
+What each task sends, what a device does when it arrives, what is stored,
+what the screens are, and exactly what the server learns. Written with GR-1;
+each later task sharpens its own section in its own pull request and records
+every departure in `IMPLEMENTATION-STATUS.md`. The decisions the README took
+are not argued again here.
+
+Code lives in `apps/web-console-next/src/lib/up/groups/` (logic, no DOM) and
+`src/components/up/groups/` (screens). The shared files (`messenger.ts`,
+`wire.ts`, `message-store.ts`, `conversation.tsx`) only call into it, at the
+points §1 names. Every sentence a screen shows is in
+`lib/up/groups/strings.ts`, whole: a sentence with a name in it is a function
+of the name, never pieces joined together, so the "reach" lane can translate
+each one.
+
+## 1. The rules every task follows
+
+1. **The group's state is encrypted; the server holds members and roles.**
+   Name, photo, description and settings travel in the `group-state` payload
+   (`lib/up/wire.ts`), encrypted with the group's sender keys like a message.
+   The server keeps who is in a group and who its admins are, as it did, and
+   from GR-3 a join token. Nothing else.
+2. **A state is whole.** Every `group-state` carries the whole state its
+   sender holds (name, photo, description, settings), a revision one higher
+   than the sender's, and at most one `event` saying what changed. A device
+   takes the state if it may (rule 4) and its revision is not older than the
+   one it holds. A field that is absent was not said: an older client's state
+   has no `description` and leaves the description as it is.
+3. **Additive on the wire.** A new field on `group-state` is ignored by a
+   client that does not know it. A new `event.type` is dropped by such a
+   client (`decodeGroupEvent` returns nothing): it applies the name and photo
+   and shows no notice. New kinds are acked and ignored. The table in §2 says
+   what an older client shows for each.
+4. **Who may do what is checked by every receiving client** against the
+   envelope's `senderUserId` (which the server sets from the session and the
+   device) and the roles the server holds. The server cannot check anything
+   inside the ciphertext. A change that fails the check is acked, changes
+   nothing and shows nothing.
+5. **Roles come from the server and from nowhere else** (§3.2). No message
+   can make anyone an admin on any device.
+6. **Notices are data.** "Asha made Ben an admin" is stored as
+   `StoredMessage.groupEvent` (the event) and worded when drawn
+   (`groups/notices.ts#groupNoticeLines`), for the member reading: their own
+   name is "you", their own action "You …". No sentence is stored. From GR-1
+   this holds for every group notice, the ones UP4 made included; a notice
+   stored before GR-1 still has its sentence in `body` and is drawn from it.
+   The chat list's preview is the one exception it always was: `last.preview`
+   is a string worded when the message is stored, as for every other preview.
+7. **Where the code is called from.**
+   - `wire.ts`: `GroupEvent` includes `groups/wire.ts#GroupsEvent`;
+     `decodeGroupEvent` asks `decodeGroupsEvent` before dropping a type; the
+     `group-state` branch reads `description` with `decodeGroupDescription`.
+   - `messenger.ts`: `messenger.groups` (a `GroupHost`: the store, the serial
+     queue, emit, pump, the server's conversation routes); every state it
+     sends spreads `stateExtras(conversation)`; on receive it calls
+     `checkGroupEvent` before the state is applied and
+     `receivedStateExtras` when it is; `conversationFromServer` keeps
+     `keptGroupFields`; notices are built with `groupNoticeFields`.
+   - `message-store.ts`: the optional fields below, and `previewOf` words a
+     group notice through `groupNoticePreview`.
+   - `conversation.tsx`: `<GroupDescriptionBanner>` under the header and
+     `<GroupNoticeText>` inside the notice.
+
+## 2. What travels
+
+| Kind / field | Task | Shape | An older client shows |
+|---|---|---|---|
+| `group-state.description` | GR-1 | string, 0 to 512 code units; `""` is none; absent is "unchanged" | nothing; it keeps sending states without it, which change nothing |
+| event `description_changed`, `description_removed` | GR-1 | no fields (the text is the state's) | no notice |
+| event `admins_changed` | GR-1 | `promoted: string[]`, `demoted: string[]` (member ids, at most 100, not both empty) | no notice; its roles change at its next sync |
+| event `member_left` (UP4's type, now sent) | GR-1 | no fields | "Ben left the group", as UP4 already drew it |
+| `group-state.settings` | GR-2 | `{ send: "everyone" \| "admins", edit: "everyone" \| "admins" }`; absent is "unchanged" | nothing: an older client does not hold others to the settings (§4) |
+| event `settings_changed` | GR-2 | `send?`, `edit?`: the values that changed | no notice |
+| event `joined_by_link` | GR-3 | no fields | no notice; the new member appears at its next sync |
+| `text.statusReply` | GR-4 | `{ statusId, kind: "text" \| "image", excerpt, reaction?: true }` | the body: the reply's text, or the emoji |
+| `status-skip` | GR-5 | `statusId`, `filler` (32 random bytes, so it is as long as a `status-key`) | nothing (acked and ignored); the item shows "Waiting for this update" until it expires |
+| `own-sync` | GR-5, GR-6 | `{ type: "status-audience", … }` or `{ type: "broadcast-list", … }`, sent with `ownDevicesOnly` | nothing |
+
+## 3. GR-1: description and more than one admin
+
+### 3.1 The description
+
+- **State.** `description` in the group state, at most 512 UTF-16 code units
+  (`MAX_GROUP_DESCRIPTION_LENGTH`), trimmed by the sender. Stored as
+  `ConversationRecord.groupDescription`.
+- **Who.** A group admin (from GR-2: whoever the "edit" setting allows).
+  `groups/state.ts#setGroupDescription` refuses anyone else on their own
+  device; a state from a member who may not edit is ignored by every device,
+  as for the name and photo.
+- **Events.** `description_changed`, or `description_removed` when the text
+  is cleared. Saving the same text sends nothing.
+- **A member added later** gets it: the state sent with `members_added`
+  carries it, like the name and the photo.
+- **Screens.** Group info has a "Description" section under the name: the
+  text, a pencil for those who may edit, "Add group description" when there
+  is none (for those who may edit; hidden from everyone else). The editor is
+  a dialog with a five-line field, the limit enforced by the field, and
+  "N characters left".
+- **Under the name on first open.** When a description reaches a device from
+  someone else (or changes), the record gets `groupDescriptionUnseen`. The
+  next time the member opens the chat, the description is drawn in a strip
+  under the header (three lines at most, with a button to hide it) and the
+  flag is cleared at once; the strip stays while that chat stays open. It is
+  not shown again until the description changes. A member's own edit, and an
+  edit made on another of their devices, never raises it.
+
+### 3.2 Roles
+
+- **The server's part.** `PUT /v1/organizations/{org}/conversations/{cnv}/roles`
+  with `{ promote?: string[], demote?: string[] }`, by a current admin of the
+  group; ids must be current members; `demote` may name the caller. A change
+  that would leave the group without an admin is refused with
+  `409 last_admin`, so the last admin names another in the same call
+  (`{ promote: [next], demote: [me] }`). It answers the conversation as it
+  is now. One audit event, `conversation.roles_changed`, with the ids whose
+  role changed. No new table or column: `messaging_conversation_members.role`
+  has been there since migration 201. The repository is
+  `packages/db/src/messaging/roles.ts`, beside `conversations.ts`, which it
+  does not touch.
+- **Leaving stays as it was on the server.** `PUT …/members` with one's own
+  id still works for a last admin, and the server still promotes the
+  longest-standing member when no admin is left: that is the net under an
+  older client, a deleted account and a member removed from the workspace
+  (the security lane's HD-8 owns that code). The rule that the last admin
+  names another before leaving is held by the client: it will not send the
+  leave until the hand-over is done.
+- **How a role change travels.** The device that made it takes the roles
+  from the route's answer, then sends a `group-state` with
+  `admins_changed`, listing only what the answer bears out (someone who was
+  an admin already is not "made" one).
+- **How it is verified** (`groups/roles.ts#checkGroupsEvent`). A device that
+  receives `admins_changed` reads the server's copy of the conversation
+  (`GET …/conversations/{cnv}`) and takes the roles from that. It then words
+  the notice only as far as the server's list bears it out: the sender must
+  be an admin there, or be in `demoted` and no longer an admin there (they
+  stepped down, or handed over and left); `promoted` is cut to those who are
+  admins there, `demoted` to those who are not; nothing left means no notice.
+  If the server cannot be reached, the device keeps its own roles and shows
+  the notice only if it already holds the sender as an admin; its roles
+  follow at the next sync. So a plain member's claim to be an admin changes
+  nothing and shows nothing anywhere, and an admin's claim to have done more
+  than they did is cut down to what they did.
+- **A limit, on purpose.** A member who is not and never was an admin can
+  send `admins_changed` with themselves under `demoted`; devices would draw
+  "Chiara is no longer an admin", which is true of the roles and false as
+  news. No role changes. Recorded in the status file.
+- **The description's events** are held to the same roles: if this device
+  does not hold the sender as an admin it reads the server's copy once
+  before deciding.
+- **Screens.** In group info, each member's row has a menu (⋮) for admins:
+  "Make group admin" or "Dismiss as admin", and "Remove from group". An
+  admin's own row has "Stop being an admin". The only admin choosing that
+  gets a dialog to pick who takes over.
+
+### 3.3 Removing and leaving ask first
+
+- "Remove from group" opens a confirmation naming the person and the group;
+  Cancel is the default button.
+- "Leave group" opens a confirmation. For the only admin of a group that has
+  other members, it is a dialog that lists the members and will not go on
+  until one is chosen.
+- **Leaving is announced.** The leaving device first hands over if it must
+  (`PUT …/roles`, then `admins_changed`), then sends a `group-state` with
+  `member_left`, waits up to five seconds for the outbox to empty (the server
+  takes nothing from someone who has left), and then calls the leave route.
+  If the announcement could not be sent in that time the member leaves
+  anyway; the others learn it at their next sync, as before.
+
+### 3.4 What the server learns (GR-1)
+
+That an admin changed which members of a group are admins, when, and who:
+roles it already held and could already see change through the leave route.
+Nothing of the description, which is ciphertext like the name.
+
+## 4. GR-2: groups where only admins post
+
+- **State.** `settings: { send, edit }`, each `"everyone"` or `"admins"`.
+  A group without the field is `{ send: "everyone", edit: "admins" }`, which
+  is how every group behaves today. Only an admin changes settings; a state
+  from anyone else never changes them, whatever `edit` says. Event
+  `settings_changed` carries the values that changed.
+- **`edit`.** With `"everyone"`, any member's state may change the name,
+  photo and description (never the settings). With `"admins"`, only an
+  admin's. From GR-2 a notice is shown only for a change the device applied:
+  until then a plain member's `renamed` event was drawn although the name was
+  not taken.
+- **`send: "admins"`.** A `text` (which is every message that says
+  something: text, attachment, poll, location, contact, forward) from a
+  member who is not an admin is acked and dropped by every device: not
+  stored, not shown, not counted, no notification. Before dropping, a device
+  that does not hold the sender as an admin reads the server's copy of the
+  conversation, at most once a minute per conversation, in case its roles are
+  stale. Reactions, poll votes, receipts, edits and deletes of one's own
+  earlier messages, and `member_left` stay open to everyone: they are not new
+  posts. The sender's own client closes the composer and says why ("Only
+  admins can send messages"), and refuses in `sendText` too.
+- **Is it also enforced by the server? No, and this is why.** The server
+  knows who is an admin, so it could refuse a non-admin's `POST …/messages`
+  in a group with a flag set. But it cannot tell a post from the other things
+  the same member's device must keep sending through that route as opaque
+  ciphertext: receipts, reactions, poll votes, its sender-key distribution,
+  its own leaving. Refusing everything breaks those. Refusing only what the
+  client labels as a post would rest on a label a modified client simply
+  leaves off, so it stops nobody the receiving clients do not already stop,
+  and it would have the server learn, per envelope, whether it is a post, and
+  per conversation, the setting. The check that cannot be skipped is the one
+  every recipient makes, against roles the server vouches for; that is where
+  it is.
+- **What the server learns:** nothing. No flag, no column, no route.
+- **A limit.** A modified client's refused post still reaches the devices
+  (and is dropped there), and may cause a content-free push.
+
+## 5. GR-3: join by link or QR code
+
+- **The link.** `https://<app>/w/<workspace>/join/<cnv>#t=<token>&n=<name>`.
+  `token` is 32 random bytes (base64url) made by the server; `n` is the
+  group's name as the admin's device held it when it drew the link. Both are
+  in the fragment, which browsers do not send: the server never sees the name
+  and the token is not in any URL the edge logs. The QR code is the same URL.
+- **Table** `messaging_conversation_invites` (migration 380):
+  `conversation_id` (primary key), `org_id`, `token`, `created_by`,
+  `created_at`. One live link per group. The token is stored as it is,
+  because any admin's device must be able to draw the link, and because it
+  grants nothing the server could not already do (it decides who is a
+  member). Rows go when the conversation's last member leaves, when the
+  workspace is deleted, and with the creator's account only in that the group
+  keeps its link (it is the group's, not theirs).
+- **Routes**, all for members of the workspace:
+  `GET …/conversations/{cnv}/invite` (an admin reads the link's token, 404
+  when there is none); `PUT …/conversations/{cnv}/invite` (an admin makes
+  one, or resets it: a new token replaces the old, which stops working at
+  once); `DELETE` (an admin turns the link off);
+  `POST …/conversations/{cnv}/join` `{ token }` (any active member of the
+  workspace: added as a plain member if the token matches and the group is
+  not full; a wrong token, an unknown group and a group in another workspace
+  are the same 404; already a member is a 200). Someone who is not a member
+  of the workspace is refused by the Worker's usual gate before any of that.
+- **Opening a link.** The join page shows the name from the link and a Join
+  button; a visitor who is not signed in signs in first and comes back to it;
+  one who is not in the workspace is told so. After joining, the device
+  sends a `group-state` with `joined_by_link` (and the name from the link,
+  which nobody takes from it: the joiner is not an admin).
+- **Telling the group.** Devices that receive `joined_by_link` read the
+  server's copy of the conversation; if the sender is a member there, they
+  draw "Ben joined with the invite link", learn the new device list, and the
+  admins' devices answer with the group's current state (after a random
+  delay of up to three seconds, skipped if another admin's state arrived
+  first), so the newcomer gets the real name, photo, description and
+  settings.
+- **What the server learns:** that a group has an invite link, which admin
+  made it and when, and that a member joined with it (it already sees every
+  membership change). Not the group's name.
+
+## 6. GR-4: answer a Status
+
+- A reply is a `text` in the direct conversation with the poster, with
+  `statusReply: { statusId, kind, excerpt }` (the Status's text or caption,
+  cut to 160 code units; empty for a picture without one). A quick reaction
+  is the same with the emoji as the body and `reaction: true`. The bubble
+  draws the quote as "Status" with the excerpt. An older client shows the
+  body.
+- The poster's device, on a `statusReply` with `reaction` for one of its own
+  live items, also records the emoji against that viewer in the item's
+  viewer list. Nothing is recorded for an item that has expired or is not
+  its own.
+- **What the server learns:** nothing new: a direct message.
+
+## 7. GR-5: choose who sees a Status
+
+- **The setting**: everyone, everyone except some people, or only some
+  people. Kept in the device's sealed store and sent to the member's other
+  devices with an `own-sync` note (`ownDevicesOnly`).
+- **One function decides the audience**, for this lane and for the safety
+  lane's block list (SF-1):
+  `lib/up/groups/status-audience.ts#statusAudience({ members, selfId, setting, blocked })`
+  returns the member ids that get the key. A blocked person is never in it,
+  whatever the setting says.
+- **Sending.** The members in the audience get the `status-key`; every other
+  member gets a `status-skip` for the same item, the same length, through
+  the same direct conversations. So the server, which sees an envelope go to
+  every member either way, cannot tell who was chosen. A device that gets a
+  `status-skip` hides that item; it holds no key for it and cannot open the
+  ciphertext (a test shows it).
+- **What the server learns:** nothing new. What a left-out member can learn,
+  with a modified client: that an item exists that they were not given (the
+  list of items is the same for every member; hiding it is their own
+  client's courtesy).
+
+## 8. GR-6: broadcast lists
+
+- A list is a name and a set of member ids, kept in the device's sealed
+  store (a new object store, with a version step that opens older stores)
+  and sent to the member's other devices with `own-sync` notes.
+- Sending to a list queues one ordinary `text` per person in that person's
+  direct conversation, each with its own id. Nothing in it says it came from
+  a list. The sender's device keeps the message once under the list, with
+  the ids of its copies, so the list's own thread shows what was sent.
+- **What the server learns:** that a member sent direct messages to several
+  people close together. Not that there is a list, its name or who is on it.
+  Recipients see a direct message and nothing else.

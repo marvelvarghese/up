@@ -8,16 +8,20 @@
  * in this folder.
  */
 import * as React from "react";
-import { CheckCircle2, Forward, Pencil, Star, StarOff, Trash } from "lucide-react";
+import { AtSign, CheckCircle2, Forward, Info, Pencil, Star, StarOff, Trash } from "lucide-react";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { canDeleteForEveryone, deleteForEveryone, deletedLabel } from "@/lib/up/actions/delete";
 import { canEdit } from "@/lib/up/actions/edit";
 import { canForward } from "@/lib/up/actions/forward";
+import { bodyParts } from "@/lib/up/actions/mentions";
 import { canStar, setStarred } from "@/lib/up/actions/star";
-import type { LastMessage, StoredMessage } from "@/lib/up/message-store";
+import type { ConversationRecord, LastMessage, StoredMessage } from "@/lib/up/message-store";
+import { personName } from "@/lib/up/people";
 import { useConversations, useMessenger } from "../messenger-provider";
+import { usePeople, useWorkspace } from "../workspace-context";
 import { EditMessageDialog } from "./edit-message";
+import { MessageInfoDialog } from "./message-info";
 import { isSelectable, useSelection } from "./selection";
 
 export interface MessageActions {
@@ -37,6 +41,8 @@ export interface MessageActions {
   deleted: string | null;
   /** The quote of a reply whose original was deleted for everyone. Null: show the stored excerpt. */
   quote: string | null;
+  /** The text with its mentions marked and named as the members are named now. Null: show the stored body. */
+  body: React.ReactNode | null;
 }
 
 /**
@@ -49,13 +55,37 @@ export function useMessageActions(message: StoredMessage, conversationId: string
   const selfId = messenger?.selfId ?? "";
   const [editing, setEditing] = React.useState(false);
   const [deleting, setDeleting] = React.useState(false);
+  const [showingInfo, setShowingInfo] = React.useState(false);
   const deleted = message.kind === "text" && message.deletedBy ? deletedLabel(message, selfId) : null;
   const edited = message.kind === "text" && !deleted && Boolean(message.editedAt);
   const starred = !deleted && Boolean(message.starredAt) && canStar(message);
   const now = Date.now();
   const whole = album?.length ? album : [message];
   const selection = useSelection();
+  const { org } = useWorkspace();
+  const people = usePeople(org.id);
+  const body =
+    message.kind === "text" && !deleted && message.body && message.mentionSpans?.length
+      ? bodyParts(message.body, message, (userId) => {
+          const person = people.data?.people.find((candidate) => candidate.userId === userId);
+          return person ? personName(person) : null;
+        }).map((part, index) =>
+          "userId" in part ? (
+            <span
+              key={index}
+              className={part.userId === selfId ? "rounded bg-up-accent/15 px-0.5 font-semibold text-up-accent" : "font-medium text-up-accent"}
+              data-testid="mention"
+              data-user-id={part.userId}
+            >
+              {part.text}
+            </span>
+          ) : (
+            <React.Fragment key={index}>{part.text}</React.Fragment>
+          ),
+        )
+      : null;
   return {
+    body,
     header:
       message.forwarded && !deleted ? (
         <p className="mb-0.5 flex items-center gap-1 text-xs italic leading-4 text-muted-foreground" data-testid="bubble-forwarded">
@@ -79,6 +109,11 @@ export function useMessageActions(message: StoredMessage, conversationId: string
         {selection && whole.some(canForward) && (
           <DropdownMenuItem data-testid="menu-forward" onSelect={() => selection.forward(whole.filter(canForward))}>
             <Forward className="h-4 w-4 opacity-70" /> Forward
+          </DropdownMenuItem>
+        )}
+        {message.mine && message.kind === "text" && conversation && (
+          <DropdownMenuItem data-testid="menu-info" onSelect={() => setShowingInfo(true)}>
+            <Info className="h-4 w-4 opacity-70" /> Info
           </DropdownMenuItem>
         )}
         {canEdit(message, now) && (
@@ -105,6 +140,7 @@ export function useMessageActions(message: StoredMessage, conversationId: string
     overlays: (
       <>
         {editing && <EditMessageDialog message={message} conversationId={conversationId} onClose={() => setEditing(false)} />}
+        {showingInfo && conversation && <MessageInfoDialog message={message} conversation={conversation} onClose={() => setShowingInfo(false)} />}
         {deleting && (
           <ConfirmDialog
             open
@@ -145,4 +181,20 @@ export function useMessageActions(message: StoredMessage, conversationId: string
 export function actionPreview(last: LastMessage): string | null {
   // The list knows who sent the message, not who deleted it: the neutral wording.
   return last.deleted ? "This message was deleted" : null;
+}
+
+/** The chat row's mark for a chat where a message mentioning this member has not been read. */
+export function MentionMark({ conversation }: { conversation: ConversationRecord }) {
+  if (!conversation.mentioned) return null;
+  return (
+    <span
+      className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-up-accent text-up-accent-foreground"
+      title="You were mentioned"
+      aria-label="You were mentioned"
+      role="img"
+      data-testid="chat-row-mention"
+    >
+      <AtSign className="h-3 w-3" aria-hidden />
+    </span>
+  );
 }

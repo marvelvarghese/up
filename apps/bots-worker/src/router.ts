@@ -74,6 +74,18 @@ export interface RouteDeps {
   mcpFetch?: typeof fetch;
 }
 
+/** The two calls erasing makes on a bot's Durable Objects. */
+export function objectCalls(chats: DurableObjectNamespace, inboxes: DurableObjectNamespace) {
+  return {
+    clearChat: async (botId: string, userId: string): Promise<void> => {
+      await chatStub(chats, botId, userId).fetch(`${CHAT_ORIGIN}/clear?all=1`, { method: "POST" });
+    },
+    eraseInbox: async (botId: string): Promise<void> => {
+      await inboxStub(inboxes, botId).fetch(`${INBOX_ORIGIN}/erase`, { method: "POST" });
+    },
+  };
+}
+
 export async function route(request: Request, env: Env, deps: RouteDeps = {}): Promise<Response> {
   const url = new URL(request.url);
   const requestId = request.headers.get("x-request-id") ?? `req_${crypto.randomUUID().replace(/-/g, "").slice(0, 24)}`;
@@ -116,10 +128,10 @@ export async function route(request: Request, env: Env, deps: RouteDeps = {}): P
         repo: deps.repo ?? createBotsRepository(executor!),
         now: deps.now ?? (() => new Date()),
         clearChat: async (botId, userId) => {
-          await chatStub(chats, botId, userId).fetch(`${CHAT_ORIGIN}/clear`, { method: "POST" });
+          await chatStub(chats, botId, userId).fetch(`${CHAT_ORIGIN}/clear?all=1`, { method: "POST" });
         },
-        clearInbox: async (botId) => {
-          await inboxStub(inboxes, botId).fetch(`${INBOX_ORIGIN}/clear`, { method: "POST" });
+        eraseInbox: async (botId) => {
+          await inboxStub(inboxes, botId).fetch(`${INBOX_ORIGIN}/erase`, { method: "POST" });
         },
       });
     } finally {
@@ -199,7 +211,11 @@ export async function route(request: Request, env: Env, deps: RouteDeps = {}): P
     if ((m = BOT_RE.exec(pathname))) {
       if (method === "GET") return await getMyBot(requestId, actor, m[1]!, d);
       if (method === "PATCH") return await updateBot(request, requestId, actor, m[1]!, d);
-      if (method === "DELETE") return await deleteBot(requestId, actor, m[1]!, d);
+      if (method === "DELETE") {
+        const chats = deps.chats ?? env.BOT_CHAT;
+        const inboxes = deps.inboxes ?? env.BOT_INBOX;
+        return await deleteBot(requestId, actor, m[1]!, { ...d, objects: chats && inboxes ? objectCalls(chats, inboxes) : null });
+      }
       return methodNotAllowed(requestId);
     }
     if ((m = TOKEN_RE.exec(pathname))) {

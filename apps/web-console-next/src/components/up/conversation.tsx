@@ -13,10 +13,19 @@ import { chatPanelPath } from "@/lib/up/routes";
 import { bubbleTime, layoutThread } from "@/lib/up/thread-layout";
 import { MAX_REPLY_EXCERPT_LENGTH, type ReplyQuote } from "@/lib/up/wire";
 import { GroupAvatar, PersonAvatar } from "./avatar";
+import { findMentions, type Mentionable } from "@/lib/up/actions/mentions";
+import { mentionablesOf, useMentionPicker } from "./actions/mention-picker";
 import { useMessageActions } from "./actions/message-actions";
 import { useOpenAtMessage } from "./actions/open-at";
 import { SelectableRow, SelectionProvider } from "./actions/selection";
+import { GroupDescriptionBanner } from "./groups/group-description";
+import { GroupNoticeText } from "./groups/group-notice";
 import { useDraft } from "./flow/use-draft";
+import { useThreadWindow } from "./flow/use-thread-window";
+import { ChatSearchBar, ChatSearchButton } from "./flow/chat-search";
+import { onJump, takeJump } from "@/lib/up/flow/jump";
+import { FLOW_STRINGS } from "@/lib/up/flow/strings";
+import { useToast } from "@/components/ui/toast";
 import { AttachmentView, ImageLightbox, useAttachmentCache } from "./attachments";
 import { attachmentLabel, cleanMime } from "@/lib/up/attachments";
 import { albumCaptions, collapseAlbums, type AlbumThreadItem } from "@/lib/up/media/albums";
@@ -26,7 +35,7 @@ import { AlbumView } from "./media/album";
 import { useFileDrop } from "./media/drop-zone";
 import { SendPreview } from "./media/send-preview";
 import { VoiceBar, VoiceButton, useVoiceNote } from "./media/voice-recorder";
-import { useContact, useConversations, useMessenger, useThread, useTyping } from "./messenger-provider";
+import { useContact, useConversations, useMessenger, useTyping } from "./messenger-provider";
 import { Ticks } from "./ticks";
 import { UpMark } from "./up-mark";
 import { usePeople, useWorkspace } from "./workspace-context";
@@ -107,6 +116,10 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
   const conversationId = conversation?.id ?? null;
   const typingIds = useTyping(conversationId);
   const draft = useDraft(messenger, conversation);
+  const [searching, setSearching] = React.useState(false);
+  React.useEffect(() => {
+    setSearching(false);
+  }, [conversationId]);
 
   React.useEffect(() => {
     setReplyTo(null);
@@ -174,8 +187,11 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
     );
   }
 
+  const mentionable = mentionablesOf(conversation, messenger?.selfId ?? "", (userId) => personName(personFor(userId)));
   const infoHref = chatPanelPath(org.slug, chatId, "info");
   const safetyHref = isGroup ? infoHref : chatPanelPath(org.slug, chatId, "safety");
+  // up-flow FL-4: search inside this chat.
+  const searchButton = conversation ? <ChatSearchButton pressed={searching} onClick={() => setSearching((open) => !open)} /> : null;
   const waiting = !isGroup && (contact?.change?.wasVerified ?? false);
   const leftGroup = Boolean(conversation?.left);
   const typingText =
@@ -196,6 +212,7 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
           infoHref={infoHref}
           connection={connection}
           typingText={typingText}
+          actions={searchButton}
         />
       ) : person ? (
         <ConversationHeader
@@ -204,8 +221,11 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
           infoHref={infoHref}
           connection={connection}
           typingText={typingText}
+          actions={searchButton}
         />
       ) : null}
+      {isGroup && conversation && <GroupDescriptionBanner conversation={conversation} />}
+      {searching && conversation && <ChatSearchBar conversationId={conversation.id} onClose={() => setSearching(false)} />}
       {waiting && person && (
         <div className="flex shrink-0 items-center gap-2 border-b bg-destructive/10 px-4 py-2 text-xs" role="alert" data-testid="verified-changed-banner">
           <ShieldAlert className="h-4 w-4 shrink-0 text-destructive" aria-hidden />
@@ -245,6 +265,7 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
         key={draft.key}
         initialText={draft.initialText}
         onTextChange={draft.onTextChange}
+        mentionable={mentionable}
         replyTo={replyTo ? { quote: replyTo, senderName: personName(personFor(replyTo.senderUserId)) } : null}
         onCancelReply={() => setReplyTo(null)}
         {...(leftGroup
@@ -255,7 +276,8 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
                   const quote = replyTo;
                   setReplyTo(null);
                   void messenger.sendTyping(conversation.id, "stopped");
-                  void messenger.sendText(conversation.id, text, quote ? { replyTo: quote } : undefined).catch(() => undefined);
+                  const extras = findMentions(text, mentionable ?? []);
+                  void messenger.sendText(conversation.id, text, { ...(quote ? { replyTo: quote } : {}), extras }).catch(() => undefined);
                 },
                 onAttach: async (file: AttachInput, caption?: string) => {
                   const quote = replyTo;
@@ -284,12 +306,15 @@ function GroupConversationHeader({
   infoHref,
   connection,
   typingText,
+  actions,
 }: {
   conversation: ConversationRecord;
   backHref: string;
   infoHref: string;
   connection?: string;
   typingText?: string | null;
+  /** Buttons at the header's end (up-flow FL-4: search in this chat). */
+  actions?: React.ReactNode;
 }) {
   const subtitle =
     connection === "connecting" || connection === "offline"
@@ -321,6 +346,7 @@ function GroupConversationHeader({
           </p>
         </div>
       </Link>
+      {actions}
     </DetailHeader>
   );
 }
@@ -331,12 +357,15 @@ export function ConversationHeader({
   infoHref,
   connection,
   typingText,
+  actions,
 }: {
   person: Person;
   backHref: string;
   infoHref?: string;
   connection?: string;
   typingText?: string | null;
+  /** Buttons at the header's end (up-flow FL-4: search in this chat). */
+  actions?: React.ReactNode;
 }) {
   const status =
     connection === "connecting" || connection === "offline"
@@ -376,6 +405,7 @@ export function ConversationHeader({
       ) : (
         body
       )}
+      {actions}
     </DetailHeader>
   );
 }
@@ -454,7 +484,12 @@ function ThreadView({
   onReply: (message: StoredMessage) => void;
 }) {
   const { messenger } = useMessenger();
-  const thread = useThread(conversation.id);
+  // up-flow FL-4: a window on the history that can be moved to any message.
+  const thread = useThreadWindow(conversation.id);
+  const { toast } = useToast();
+  /** The message to bring to the middle of the screen once it is rendered. */
+  const pendingScroll = React.useRef<string | null>(null);
+  const [scrollRequest, setScrollRequest] = React.useState(0);
   const isGroup = conversation.kind === "group";
   const ref = React.useRef<HTMLDivElement>(null);
   const atBottom = React.useRef(true);
@@ -462,7 +497,8 @@ function ThreadView({
   const [highlightedId, setHighlightedId] = React.useState<string | null>(null);
   const highlightTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastId = React.useRef<string | null>(null);
-  const restore = React.useRef<number | null>(null);
+  /** Set when an older page was asked for: how far from the end the member was, and what was first then. */
+  const restore = React.useRef<{ fromEnd: number; firstId: string | null } | null>(null);
   const [now, setNow] = React.useState(() => new Date());
   React.useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 60_000);
@@ -474,16 +510,35 @@ function ThreadView({
     };
   }, []);
 
-  const jumpToMessage = React.useCallback((messageId: string) => {
-    const el = ref.current?.querySelector(`[data-message-id="${messageId}"]`) as HTMLElement | null;
-    if (!el) return;
-    el.scrollIntoView({ behavior: "smooth", block: "center" });
-    setHighlightedId(messageId);
-    if (highlightTimer.current) clearTimeout(highlightTimer.current);
-    highlightTimer.current = setTimeout(() => setHighlightedId(null), 1500);
-  }, []);
+  const goTo = thread.goTo;
+  const jumpToMessage = React.useCallback(
+    (messageId: string) => {
+      // Loaded or not: the window is extended or moved until the message is in it (FL-4).
+      void goTo(messageId).then((found) => {
+        if (!found) return toast({ kind: "default", title: FLOW_STRINGS.messageNotOnDevice });
+        pendingScroll.current = messageId;
+        setScrollRequest((count) => count + 1);
+      });
+    },
+    [goTo, toast],
+  );
+  // A search result, or the search inside this chat, asks for a message.
+  React.useEffect(() => {
+    const asked = takeJump(conversation.id);
+    if (asked) jumpToMessage(asked);
+    return onJump((request) => {
+      if (request.conversationId !== conversation.id) return;
+      const messageId = takeJump(conversation.id);
+      if (messageId) jumpToMessage(messageId);
+    });
+  }, [conversation.id, jumpToMessage]);
 
-  useOpenAtMessage(conversation.id, thread, jumpToMessage);
+  // A starred message (up-actions AC-4) opens the chat at it through the same window: older pages until it is loaded.
+  const pageable = React.useMemo(
+    () => ({ messages: thread.messages, loading: thread.loading, hasMore: thread.hasOlder, loadOlder: thread.loadOlder }),
+    [thread.messages, thread.loading, thread.hasOlder, thread.loadOlder],
+  );
+  useOpenAtMessage(conversation.id, pageable, jumpToMessage);
 
   const items = React.useMemo(() => collapseAlbums(layoutThread(thread.messages, now)), [thread.messages, now]);
 
@@ -492,14 +547,34 @@ function ThreadView({
     const element = ref.current;
     if (!element) return;
     if (restore.current !== null) {
-      // An older page was put above: keep what the member was looking at where it was.
-      element.scrollTop = element.scrollHeight - restore.current;
+      const asked = restore.current;
       restore.current = null;
-      return;
+      // An older page was put above: keep what the member was looking at where it was. If nothing
+      // was added above (there was nothing older after all), this change is something else.
+      if ((thread.messages[0]?.id ?? null) !== asked.firstId) {
+        element.scrollTop = element.scrollHeight - asked.fromEnd;
+        return;
+      }
     }
     const last = thread.messages[thread.messages.length - 1];
     const previous = lastId.current;
     lastId.current = last?.id ?? null;
+    if (pendingScroll.current) {
+      const target = element.querySelector(`[data-message-id="${pendingScroll.current}"]`) as HTMLElement | null;
+      if (target) {
+        // Scroll the thread itself, not `scrollIntoView`: that also moves any clipped ancestor it can.
+        const box = target.getBoundingClientRect();
+        element.scrollTop += box.top - element.getBoundingClientRect().top - (element.clientHeight - box.height) / 2;
+        setHighlightedId(pendingScroll.current);
+        if (highlightTimer.current) clearTimeout(highlightTimer.current);
+        highlightTimer.current = setTimeout(() => setHighlightedId(null), 2000);
+        pendingScroll.current = null;
+        atBottom.current = element.scrollHeight - element.scrollTop - element.clientHeight < NEAR_BOTTOM_PX;
+        return;
+      }
+    }
+    // A window that was moved back grows at its end as it is read, not because a message arrived.
+    if (thread.hasNewer) return;
     if (!last || last.id === previous) return;
     if (previous === null || atBottom.current || last.mine) {
       element.scrollTop = element.scrollHeight;
@@ -508,31 +583,40 @@ function ThreadView({
     } else {
       setUnseen((count) => count + 1);
     }
-  }, [thread.messages]);
+  }, [thread.messages, thread.hasNewer, scrollRequest]);
 
   const onScroll = () => {
     const element = ref.current;
     if (!element) return;
-    atBottom.current = element.scrollHeight - element.scrollTop - element.clientHeight < NEAR_BOTTOM_PX;
+    const nearEnd = element.scrollHeight - element.scrollTop - element.clientHeight < NEAR_BOTTOM_PX;
+    atBottom.current = nearEnd && !thread.hasNewer;
     if (atBottom.current) setUnseen(0);
-    if (element.scrollTop < 200 && thread.hasMore && restore.current === null) {
-      restore.current = element.scrollHeight - element.scrollTop;
+    if (element.scrollTop < 200 && thread.hasOlder && restore.current === null) {
+      restore.current = { fromEnd: element.scrollHeight - element.scrollTop, firstId: thread.messages[0]?.id ?? null };
       void thread.loadOlder();
     }
+    // Reading on from a window that was moved back: the next page joins at the end.
+    if (nearEnd && thread.hasNewer) void thread.loadNewer();
   };
 
   const toBottom = () => {
     const element = ref.current;
     if (!element) return;
-    element.scrollTo({ top: element.scrollHeight, behavior: "smooth" });
     setUnseen(0);
+    if (thread.hasNewer) {
+      // Back to the newest page; the effect above follows it to the end.
+      atBottom.current = true;
+      void thread.toLatest();
+      return;
+    }
+    element.scrollTo({ top: element.scrollHeight, behavior: "smooth" });
   };
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       <SelectionProvider conversationId={conversation.id} messages={thread.messages} nameOf={(userId) => personName(personFor(userId))}>
       <Thread ref={ref} onScroll={onScroll}>
-        {!thread.hasMore && !thread.loading && (
+        {!thread.hasOlder && !thread.loading && (
           <div className="pb-2">
             <EncryptionNotice href={safetyHref} />
           </div>
@@ -559,7 +643,7 @@ function ThreadView({
           ))}
         </ol>
       </Thread>
-      {unseen > 0 && (
+      {(unseen > 0 || thread.hasNewer) && (
         <button
           type="button"
           onClick={toBottom}
@@ -567,7 +651,7 @@ function ThreadView({
           className="absolute bottom-3 left-1/2 inline-flex -translate-x-1/2 items-center gap-1 rounded-full bg-up-accent px-3 py-1.5 text-xs font-medium text-up-accent-foreground shadow-lg outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <ArrowDown className="h-3.5 w-3.5" aria-hidden />
-          {unseen === 1 ? "1 new message" : `${unseen} new messages`}
+          {thread.hasNewer ? FLOW_STRINGS.latestMessages : unseen === 1 ? "1 new message" : `${unseen} new messages`}
         </button>
       )}
       </SelectionProvider>
@@ -621,7 +705,9 @@ function ThreadRow({
   if (message.kind === "group_event") {
     return (
       <li data-testid="group-notice">
-        <ThreadNotice>{message.body ?? "Group updated"}</ThreadNotice>
+        <ThreadNotice>
+          <GroupNoticeText message={message} nameOf={(userId) => personName(personFor(userId))} />
+        </ThreadNotice>
       </li>
     );
   }
@@ -734,6 +820,7 @@ function Bubble({
         data-mine={message.mine ? "true" : "false"}
         data-message-id={message.id}
         data-kind={message.kind}
+        data-highlighted={highlighted ? "true" : undefined}
         onPointerDown={startPress}
         onPointerUp={endPress}
         onPointerLeave={endPress}
@@ -784,7 +871,7 @@ function Bubble({
             )}
             {(albumText ?? (!message.attachment || (message.body && message.body !== attachmentLabel(message.attachment)))) ? (
               <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]" data-testid="bubble-text">
-                {albumText ?? message.body}
+                {albumText ?? actions.body ?? message.body}
                 <MetaSpacer time={actions.metaText + time} mine={message.mine} />
               </p>
             ) : (
@@ -934,10 +1021,13 @@ export function Composer({
   disabledReason,
   initialText = "",
   onTextChange,
+  mentionable,
 }: {
   /** up-flow FL-3: the chat's draft, and where every change of the text goes. */
   initialText?: string;
   onTextChange?: (text: string) => void;
+  /** The group's members, for the "@" picker (up-actions AC-6). */
+  mentionable?: Mentionable[] | undefined;
   onSend?: (text: string) => void;
   onAttach?: (file: AttachInput, caption?: string) => Promise<void>;
   onTyping?: (action: "started" | "stopped") => void;
@@ -1037,6 +1127,7 @@ export function Composer({
     return () => document.removeEventListener("pointerdown", onDown);
   }, [picker]);
   const ref = React.useRef<HTMLTextAreaElement>(null);
+  const mention = useMentionPicker({ text, setText, field: ref, caret, people: mentionable });
   const hasText = text.trim() !== "";
 
   const send = () => {
@@ -1131,6 +1222,7 @@ export function Composer({
           </div>
         </>
       )}
+      {mention.picker}
       {/* While a voice note is being recorded the bar needs the room (up-media MD-4). */}
       {voice.phase === "idle" && (
       <button
@@ -1193,6 +1285,7 @@ export function Composer({
           setPicked(files);
         }}
         onKeyDown={(event) => {
+          if (mention.onKeyDown(event)) return;
           // Enter sends on wide screens; a phone's Enter makes a new line.
           if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && window.matchMedia("(min-width: 641px)").matches) {
             event.preventDefault();

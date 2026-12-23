@@ -72,7 +72,7 @@ export const SERVER_STORES: readonly StoredSection[] = [
       { what: "Which chats you have muted and until when, so we do not send you a notification for them", kept: "Until the mute ends or you unmute", tables: ["messaging_conversation_mutes"] },
       { what: "Your Status updates, encrypted", kept: "24 hours", tables: ["messaging_status_items"] },
       { what: "Encrypted messages waiting for one of your devices to collect them", kept: "Until the device collects them, at most 30 days", tables: ["mailbox:envelopes"] },
-      { what: "Encrypted photos, files and voice notes you send, with a note of who uploaded each", kept: "While the message is kept; deleted when your disappearing message expires or you delete your account", tables: ["r2:attachments"] },
+      { what: "Encrypted photos, files and voice notes you send, with a note of who uploaded each", kept: "While the message is kept; deleted when your disappearing message expires or you delete your account", tables: ["r2:attachments", "messaging_attachments", "messaging_attachment_backfill"] },
       { what: "A chat backup on its way from your old device to your new one, encrypted with a key only those two devices have", kept: "Until your new device collects it, at most 15 minutes", tables: ["r2:transfers"] },
     ],
   },

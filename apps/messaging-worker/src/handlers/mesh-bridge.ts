@@ -9,7 +9,7 @@ import { activeMembersAmong, authorizeMember } from "../authz.js";
 import { emitMetric } from "../metrics.js";
 import { successResponse, validationError } from "../http.js";
 import { conversationPublicId, devicePublicId, directConversationId, orgPublicId, parseConversationPublicId, parseDevicePublicId } from "../ids.js";
-import { deliverEnvelope } from "../mailbox-client.js";
+import { deliverEnvelope, spendBridgeBudget } from "../mailbox-client.js";
 import { base64ToBytes, base64UrlToBytes } from "../mesh-signing.js";
 import { readJsonBody } from "../validation.js";
 import { bindingsMissing, bodyError, mailboxMissing, unavailable } from "./shared.js";
@@ -222,7 +222,13 @@ export async function handleMeshBridge(
 
   async function bridgeOne(c: Checked): Promise<MeshBridgeOutcome> {
     const now = Date.now();
-    const madeAt = c.packet.created * 1000;
+    // How old the packet is comes from `sentAt`, which the sender's signature
+    // covers (HD-9), and so does the day its recipient hint is looked up
+    // under. `created` is the carrier's to write and decides nothing here: a
+    // carrier cannot make an old packet young. (The app signs the moment it
+    // puts the packet on the mesh, so the two agree on an honest phone.)
+    const madeAt = Date.parse(c.packet.sentAt);
+    if (!Number.isFinite(madeAt)) return "refused";
     if (madeAt > now + SKEW_MS || now - madeAt > MAX_CARRY_MS) return "refused";
 
     // The sender's credential, and its signature.
@@ -278,6 +284,13 @@ export async function handleMeshBridge(
     const recipientActive = await isActiveMember(recipient.userId);
     if (recipientActive === null) return "retry";
     if (!recipientActive) return "refused";
+
+    // The sender's budget for bridged packets (HD-9): what its account could
+    // send through the server in a minute, whoever carries them. Taken only
+    // now, for a packet its signature has proven is the sender's, so nobody
+    // can spend another member's budget with packets they did not sign.
+    const within = await spendBridgeBudget(env, orgId, sender.id, 1, MESH_BRIDGE_LIMITS.perSenderPerMinute, 60);
+    if (!within) return "retry";
 
     const outcome = await deliverEnvelope(env, orgId, recipient.id, {
       conversationId: conversationPublicId(c.conversationId),
