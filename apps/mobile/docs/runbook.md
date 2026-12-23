@@ -49,6 +49,16 @@ What the owner needs first:
 3. Push: an APNs auth key (.p8) and the FCM service account set on
    messaging-worker (see `ai/context/operations.md`).
 
+**Before a store submission: location.** Since up-actions AC-8 the app
+declares location on every Android version (`ACCESS_COARSE_LOCATION`,
+`ACCESS_FINE_LOCATION`; no background location) and "when in use" on iOS.
+It is asked for only when someone presses "Location" in a chat's attach
+menu and then "Use my location", and one point is read and sent, end-to-end
+encrypted. The listings must say so: Play Console → App content → Data
+safety (location: approximate and precise, collected only when the person
+shares it, not shared with third parties, not used for tracking) and App
+Store Connect → App Privacy (the same). Up's server never sees the point.
+
 **Push.** The app asks for notification permission after sign-in, and
 sends the token to `PUT …/devices/{dev}/native-push`. When a message is
 stored for a device with no open socket, messaging-worker sends APNs or FCM

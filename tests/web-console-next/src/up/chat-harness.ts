@@ -45,6 +45,10 @@ interface Session {
   /** Still sending prekey messages: nothing received on this session yet. */
   prekey: boolean;
   sent: number;
+  /** Which of this side's sessions its messages come from: a new prekey bundle starts a new one. */
+  sid?: number;
+  /** The peer's session the `seen` counters belong to. */
+  peerSid?: number;
   seen: Set<number>;
 }
 
@@ -57,6 +61,7 @@ export class FakeCrypto implements MessengerCrypto {
   readonly ownSenderKeys = new Map<string, number>();
   /** Received sender keys by `${sender.name}.${sender.deviceId}:${distributionId}`: seen iterations. */
   readonly peerSenderKeys = new Map<string, Set<number>>();
+  private sessionSerial = 0;
   decryptCalls = 0;
   groupEncryptCalls = 0;
   /** Make the next decrypts throw this code. */
@@ -77,7 +82,7 @@ export class FakeCrypto implements MessengerCrypto {
     const trusted = this.trusted.get(key(bundle.address));
     if (trusted && toBase64(trusted) !== toBase64(bundle.identityKey)) throw new CryptoFailure("untrusted_identity");
     this.trusted.set(key(bundle.address), bundle.identityKey);
-    this.sessions.set(key(bundle.address), { identity: bundle.identityKey, prekey: true, sent: 0, seen: new Set() });
+    this.sessions.set(key(bundle.address), { identity: bundle.identityKey, prekey: true, sent: 0, seen: new Set(), sid: ++this.sessionSerial });
   }
 
   async hasSession(remote: Address): Promise<boolean> {
@@ -88,7 +93,7 @@ export class FakeCrypto implements MessengerCrypto {
     const session = this.sessions.get(key(remote));
     if (!session) throw new CryptoFailure("session_not_found");
     const body = new TextEncoder().encode(
-      JSON.stringify({ from: this.name, device: this.deviceId, identity: toBase64(this.info.identityKey), n: ++session.sent, pt: toBase64(plaintext) }),
+      JSON.stringify({ from: this.name, device: this.deviceId, identity: toBase64(this.info.identityKey), n: ++session.sent, ...(session.sid ? { sid: session.sid } : {}), pt: toBase64(plaintext) }),
     );
     return { messageType: session.prekey ? 3 : 2, body };
   }
@@ -119,7 +124,7 @@ export class FakeCrypto implements MessengerCrypto {
     this.decryptCalls++;
     const forced = this.failDecrypt.shift();
     if (forced) throw new CryptoFailure(forced);
-    let parsed: { identity: string; n: number; pt: string };
+    let parsed: { identity: string; n: number; sid?: number; pt: string };
     try {
       parsed = JSON.parse(new TextDecoder().decode(message.body)) as typeof parsed;
     } catch {
@@ -137,6 +142,10 @@ export class FakeCrypto implements MessengerCrypto {
       }
     }
     if (!session) throw new CryptoFailure("session_not_found");
+    // A message from a session the peer started afresh (a new prekey bundle) begins a new one here too, as
+    // libsignal does: its counters start again. (This fake drops `prekey` on any receipt, so not only type 3.)
+    if (parsed.sid !== undefined && session.peerSid !== undefined && session.peerSid !== parsed.sid) session.seen = new Set();
+    if (parsed.sid !== undefined) session.peerSid = parsed.sid;
     if (session.seen.has(parsed.n)) throw new CryptoFailure("duplicate_message");
     session.seen.add(parsed.n);
     session.prekey = false;

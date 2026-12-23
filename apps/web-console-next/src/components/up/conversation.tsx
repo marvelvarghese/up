@@ -1009,6 +1009,7 @@ function Bubble({
             <LockKeyhole className="mr-1 inline h-3.5 w-3.5 align-[-2px]" aria-hidden />
             Couldn&apos;t decrypt this message
             <MetaSpacer time={time} mine={false} />
+            {actions.undecryptable}
           </p>
         ) : actions.deleted ? (
           <p className="italic text-muted-foreground">

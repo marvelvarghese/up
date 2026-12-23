@@ -78,6 +78,14 @@ Permissions: iOS `NSBluetoothAlwaysUsageDescription` and the
 `BLUETOOTH_ADVERTISE`, asked for when the mesh starts; Android 11 and older,
 location.
 
+Location (up-actions AC-8): Android declares `ACCESS_COARSE_LOCATION` and
+`ACCESS_FINE_LOCATION` on every version (the second used to stop at Android
+11, where the mesh's scan needs it) and no background location; iOS
+declares `NSLocationWhenInUseUsageDescription`. The system asks the first
+time the person presses "Use my location" in a chat's attach menu, and Up
+reads one point then: there is no live or background location. Not checked
+on a phone.
+
 Settings → Mesh (up-mesh MS-14) reads what the system allows through the
 plugin's `permissions()` (`{ bluetooth, localNetwork }`, each `granted`,
 `denied`, `prompt`, `unsupported` or `unknown`; it never raises a prompt) and

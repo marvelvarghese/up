@@ -80,7 +80,8 @@ export const GROUP_STRINGS = {
   settings: {
     heading: "Group settings",
     send: "Send messages",
-    sendHelp: "Who can send messages to this group.",
+    // Reactions and poll votes are answers, not posts: they stay open to every member (up-actions AC-7, AC-8).
+    sendHelp: "Who can send messages to this group. Everyone can still react and vote in polls.",
     edit: "Edit group info",
     editHelp: "Who can change the name, photo and description.",
     everyone: "Everyone",
