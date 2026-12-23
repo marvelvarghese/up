@@ -141,12 +141,12 @@ no version step.
   thumbnail of at most 16 KiB, and carried inline. Settings has "Link
   previews" beside read receipts (on by default): off means this device
   never asks.
-- **Emoji.** The full Unicode set as a data file generated at build time
-  from the Unicode data files (no runtime dependency, no network), loaded
-  when the picker first opens so it costs the first paint nothing: categories,
-  search by name and keyword, recent ones, skin tones, and "any emoji" for
-  reactions behind a plus after the quick six. Grapheme-aware where it
-  counts (`Intl.Segmenter`).
+- **Emoji.** The full Unicode set as a data file generated from Unicode's
+  `emoji-test.txt` by a script and committed (no runtime dependency, no
+  network), loaded when the picker first opens so it costs the first paint
+  nothing: categories, search by name, recent ones, skin tones, and "any
+  emoji" for reactions behind a plus after the quick six. A reaction stays
+  within its existing length limit, so the wire does not change.
 
 ## 6. The one new route: `POST /v1/link-preview` (MD-5)
 

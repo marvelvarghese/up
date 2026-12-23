@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowLeft, Ban, ChevronDown, Copy, Laptop, LockKeyhole, Radio, Reply, RotateCw, SendHorizontal, ShieldAlert, Smile, Timer, Trash2, X } from "lucide-react";
+import { ArrowLeft, Ban, ChevronDown, Copy, Laptop, LockKeyhole, Plus, Radio, Reply, RotateCw, SendHorizontal, ShieldAlert, Smile, Timer, Trash2, X } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { tapFeedback } from "@/lib/up/native-shell";
@@ -49,6 +49,8 @@ import type { AttachInput } from "@/lib/up/media/prepare";
 import { pastedFiles } from "@/lib/up/media/incoming";
 import type { LinkPreview } from "@/lib/up/media/links";
 import { AlbumView } from "./media/album";
+import { QUICK_REACTIONS } from "@/lib/up/media/emoji";
+import { EmojiDialog, EmojiPicker } from "./media/emoji-picker";
 import { LinkPreviewCard, LinkedText, useComposerLinkPreview } from "./media/link-preview";
 import { useFileDrop } from "./media/drop-zone";
 import { SendPreview } from "./media/send-preview";
@@ -803,8 +805,6 @@ function ThreadView({
   );
 }
 
-const QUICK_REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🙏"] as const;
-
 function ThreadRow({
   item,
   isGroup,
@@ -939,6 +939,7 @@ function Bubble({
   const [lightbox, setLightbox] = React.useState<string | null>(null);
   const { messenger } = useMessenger();
   const [menuOpen, setMenuOpen] = React.useState(false);
+  const [reacting, setReacting] = React.useState(false);
   const press = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const undecryptable = message.kind === "undecryptable";
   const actions = useMessageActions(message, conversationId, album);
@@ -1115,6 +1116,19 @@ function Bubble({
                       {emoji}
                     </button>
                   ))}
+                  {/* Any other emoji (up-media MD-8). */}
+                  <button
+                    type="button"
+                    data-testid="reaction-more"
+                    aria-label="React with another emoji"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setReacting(true);
+                    }}
+                    className="grid h-7 w-7 place-items-center rounded-full text-muted-foreground transition-transform hover:scale-110 hover:bg-up-row"
+                  >
+                    <Plus className="h-4 w-4" />
+                  </button>
                 </div>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem data-testid="menu-reply" onSelect={() => onReply(message)}>
@@ -1138,6 +1152,7 @@ function Bubble({
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
+      {reacting && <EmojiDialog open onOpenChange={setReacting} title="React with an emoji" onPick={(emoji) => onReact(message.id, emoji)} />}
       {reactionSummary.length > 0 && (
         <div className="mt-0.5 flex flex-wrap gap-1 px-1" data-testid="bubble-reactions">
           {reactionSummary.map((r) => (
@@ -1175,12 +1190,6 @@ function MetaSpacer({ time, mine }: { time: string; mine: boolean }) {
     </span>
   );
 }
-
-const EMOJI = [
-  "😀", "😂", "🥲", "😊", "😍", "😘", "😎", "🤔", "😅", "😢", "😭", "😡",
-  "👍", "👎", "👏", "🙏", "💪", "👋", "🤝", "🙌", "❤️", "🔥", "🎉", "✅",
-  "😴", "🤯", "🥳", "😬", "🙈", "👀", "💯", "✨", "☕", "🍕", "⚽", "🚗",
-];
 
 /**
  * The composer row (design §3.3): emoji, a text field that grows to five
@@ -1407,29 +1416,7 @@ export function Composer({
         data-testid="composer"
       >
       {picker && (
-        <>
-          <div
-            ref={pickerRef}
-            className="absolute bottom-full left-2 z-20 mb-2 grid w-[18rem] grid-cols-8 gap-0.5 rounded-xl border bg-popover p-2 shadow-xl"
-            role="dialog"
-            aria-label="Emoji"
-            data-testid="emoji-picker"
-            onKeyDown={(event) => {
-              if (event.key === "Escape") setPicker(false);
-            }}
-          >
-            {EMOJI.map((emoji) => (
-              <button
-                key={emoji}
-                type="button"
-                className="grid h-8 w-8 place-items-center rounded-md text-xl outline-none hover:bg-up-row focus-visible:ring-2 focus-visible:ring-ring"
-                onClick={() => insert(emoji)}
-              >
-                {emoji}
-              </button>
-            ))}
-          </div>
-        </>
+        <EmojiPicker ref={pickerRef} className="absolute bottom-full left-2 z-20 mb-2" onPick={insert} onClose={() => setPicker(false)} />
       )}
       {mention.picker}
       {/* While a voice note is being recorded the bar needs the room (up-media MD-4). */}

@@ -2,7 +2,7 @@ import { deflateSync } from "node:zlib";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { ASHA, BEN, CHAT_ORG, FakeUpNetwork } from "./fake-up-routes";
 import type { FakePerson } from "./fake-up-server";
-import { isCancelledByNavigation, isScreenshotNoise } from "./engine-noise";
+import { isCancelledByNavigation, isCancelledModuleLoad, isCancelledPrefetch, isScreenshotNoise } from "./engine-noise";
 
 // up-media MD-6: a chat's media, links and files from contact info and group
 // info; what Up keeps on the device, by chat, and clearing it; and what
@@ -48,6 +48,8 @@ function watch(page: Page): string[] {
   });
   page.on("console", (message) => {
     if (message.type() !== "error" || isScreenshotNoise(page, message.text())) return;
+    // Leaving a page cancels what it was still loading, and two engines say so (see engine-noise.ts).
+    if (isCancelledPrefetch(message.text()) || isCancelledModuleLoad(message.text())) return;
     if (/\/v1\/invitations\/mine$/.test(message.location().url)) return;
     if (/\/conversations\/cnv_[0-9a-f]{32}\/messages$/.test(message.location().url) && message.text().includes("409")) return;
     problems.push(`console: ${message.text()}`);
