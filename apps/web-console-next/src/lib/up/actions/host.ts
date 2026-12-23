@@ -26,6 +26,13 @@ export interface ActionHost {
   lastOf(message: StoredMessage): ConversationRecord["last"];
   /** Delete attachments this member uploaded from the server; what fails is tried again on the sweep. */
   forgetAttachments(ids: string[]): void;
+  /**
+   * Start a fresh session with one device from a new prekey bundle, replacing
+   * the one there (up-actions AC-9). False when it could not be done. Only
+   * while a send is being prepared (the crypto is held then), never from
+   * `receiveAction`.
+   */
+  renewSession(userId: string, deviceId: string): Promise<boolean>;
 }
 
 /** An action payload as it arrived: who sent it, when the server took it, and the conversation as it stands in this receive. */

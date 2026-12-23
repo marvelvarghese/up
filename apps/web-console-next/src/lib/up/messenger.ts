@@ -81,6 +81,7 @@ import type { CallHost, ReceivedCall } from "./calls/host";
 import { receiveAction } from "./actions/receive";
 import { markMentions, noteMention } from "./actions/mentions";
 import { applyReceipt, sentState } from "./actions/receipts";
+import { placeholderFor, recordServerTime, resendEnvelopes } from "./actions/resend";
 import { isActionKind, isActionPayload, isOwnDevicesKind, pickTextExtras, type TextExtras } from "./actions/wire";
 import type { GroupHost, GroupInviteApi } from "./groups/host";
 import { answerJoin } from "./groups/invite";
@@ -562,6 +563,17 @@ export class Messenger {
       forgetAttachments: (ids) => {
         for (const id of ids) this.attachmentsToDelete.add(id);
         void this.deleteExpiredAttachments();
+      },
+      renewSession: async (userId, deviceId) => {
+        try {
+          const response = await this.deps.api.fetchPreKeyBundles(userId, userId === this.deps.userId ? this.deps.deviceId : undefined);
+          const bundle = response.bundles.find((candidate) => candidate.deviceId === deviceId);
+          if (!bundle) return false;
+          await this.startSession(userId, bundle);
+          return true;
+        } catch {
+          return false;
+        }
       },
     };
   }
@@ -2205,6 +2217,7 @@ export class Messenger {
 
       await this.recordSendSuccess(conversation.id, response.dropped, attempt.senderKey);
       await this.finish(merged, entry, "sent");
+      if (entry.payload.kind === "text") await recordServerTime(this.actions, entry.id, response.sentAt);
       return "done";
     }
     // The server kept refusing with reasons; pause and come back.
@@ -2317,6 +2330,15 @@ export class Messenger {
     payload: WirePayload,
   ): Promise<{ body: SendMessageRequest; senderKey?: PreparedSend["senderKey"] }> {
     if (payload.kind === "chat-sync" || isOwnDevicesKind(payload.kind)) return this.prepareOwnDevices(conversation, payload);
+    if (payload.kind === "text" && payload.resentTo) {
+      // A message sent again (up-actions AC-9): for the device that asked, pairwise; a note that says nothing for the rest.
+      const envelopes = await resendEnvelopes(this.actions, payload, await this.startSessions(conversation), async (device, each) => {
+        if (!(await this.deps.crypto.hasSession(address(device)))) return null;
+        const message = await this.deps.crypto.encrypt(address(device), encodePayload(each));
+        return { deviceId: device.deviceId, type: message.messageType, ciphertext: toBase64(message.body) };
+      });
+      return { body: { senderDeviceId: this.deps.deviceId, envelopes } };
+    }
     if (conversation.kind === "group") {
       return this.prepareGroup(conversation, payload);
     }
@@ -2726,15 +2748,21 @@ export class Messenger {
       if (!existing && !alreadyExpired) {
         const viewingNow = !fromSelf && this.viewing === current.id;
         const sendReadNow = viewingNow && this._readReceiptsEnabled;
+        // Sent again because it would not open here (up-actions AC-9): it takes its placeholder's place.
+        const placeholder = await placeholderFor(this.actions, payload, envelope);
+        if (placeholder) {
+          changes.deleteMessages = [...(changes.deleteMessages ?? []), placeholder.id];
+          clearedIds = [...clearedIds, placeholder.id];
+        }
         const message: StoredMessage = {
           id: payload.id,
           conversationId: current.id,
-          sortAt: envelope.receivedAt,
+          sortAt: placeholder?.sortAt ?? envelope.receivedAt,
           kind: "text",
           senderUserId: envelope.senderUserId,
           mine: fromSelf,
           body: payload.body,
-          sentAt: fromSelf ? payload.sentAt : envelope.receivedAt,
+          sentAt: fromSelf ? payload.sentAt : (placeholder?.sentAt ?? envelope.receivedAt),
           ...(payload.replyTo ? { replyTo: payload.replyTo } : {}),
           ...(expiresAt ? { expiresAt } : {}),
           ...(payload.attachment ? { attachment: payload.attachment } : {}),
@@ -2743,7 +2771,7 @@ export class Messenger {
           ...(sendReadNow ? { readReceiptSent: true } : {}),
           ...(this.incomingRoad ? { road: this.incomingRoad } : {}),
         };
-        const unread = !fromSelf && !viewingNow ? 1 : 0;
+        const unread = !fromSelf && !viewingNow && !placeholder ? 1 : 0;
         current = noteMention(this.withLast(current, message, unread), payload, { selfId: this.deps.userId, fromSelf, viewing: viewingNow });
         changes.messages!.push(message);
         emitted.push(message);
