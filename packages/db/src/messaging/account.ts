@@ -14,7 +14,9 @@
 //   messaging_conversation_mutes the conversations the member muted (up-flow FL-2)
 //   messaging_device_links       link requests the member started
 //   messaging_status_items       Status the member posted
-//   messaging_conversation_members  the member's place in every conversation
+//   messaging_conversation_members  the member's place in every conversation;
+//                                where they were a group's last admin, its
+//                                longest-standing member takes over (HD-8)
 //   messaging_conversations      conversations nobody is left in
 //
 // Conversations other people are still in stay: their copies of the history
@@ -38,6 +40,8 @@ export interface MessagingPurgeCounts {
   statusItems: number;
   conversationMemberships: number;
   conversations: number;
+  /** Groups left with members and no admin, where the longest-standing member took over. */
+  promoted: number;
 }
 
 export interface MessagingAccountRepository {
@@ -61,6 +65,25 @@ export function createMessagingAccountRepository(executor: SqlExecutor): Messagi
       const results = await executeBatch(executor, [
         { text: "DELETE FROM messaging_device_links WHERE user_id = $1 RETURNING 1", params: [userId] },
         { text: "DELETE FROM messaging_status_items WHERE author_user_id = $1 RETURNING 1", params: [userId] },
+        // Before their rows go: in every group where they are the only admin,
+        // the longest-standing other member takes over, so the group can
+        // still be managed once they are gone.
+        {
+          text: `UPDATE messaging_conversation_members SET role = 'admin'
+WHERE left_at IS NULL AND user_id <> $1
+  AND conversation_id IN (SELECT mine.conversation_id FROM messaging_conversation_members mine
+                          JOIN messaging_conversations c ON c.id = mine.conversation_id
+                          WHERE mine.user_id = $1 AND mine.left_at IS NULL AND mine.role = 'admin' AND c.kind = 'group')
+  AND NOT EXISTS (SELECT 1 FROM messaging_conversation_members a
+                  WHERE a.conversation_id = messaging_conversation_members.conversation_id
+                    AND a.left_at IS NULL AND a.role = 'admin' AND a.user_id <> $1)
+  AND user_id = (SELECT s.user_id FROM messaging_conversation_members s
+                 WHERE s.conversation_id = messaging_conversation_members.conversation_id
+                   AND s.left_at IS NULL AND s.user_id <> $1
+                 ORDER BY s.joined_at, s.user_id LIMIT 1)
+RETURNING 1`,
+          params: [userId],
+        },
         { text: "DELETE FROM messaging_conversation_members WHERE user_id = $1 RETURNING 1", params: [userId] },
         {
           text: `DELETE FROM messaging_conversations
@@ -83,9 +106,10 @@ export function createMessagingAccountRepository(executor: SqlExecutor): Messagi
       return {
         deviceLinks: results[0]!.rowCount,
         statusItems: results[1]!.rowCount,
-        conversationMemberships: results[2]!.rowCount,
-        conversations: results[3]!.rowCount,
-        devices: results[8]!.rowCount,
+        promoted: results[2]!.rowCount,
+        conversationMemberships: results[3]!.rowCount,
+        conversations: results[4]!.rowCount,
+        devices: results[9]!.rowCount,
       };
     },
   };

@@ -1,5 +1,6 @@
 import { createSqlExecutor } from "@saas/db/d1";
-import { createStatusRepository } from "@saas/db/messaging";
+import { createMemberRemovalRepository, createStatusRepository } from "@saas/db/messaging";
+import { endMessagingFor } from "./handlers/member-removed.js";
 import { applyRetention } from "@saas/db/retention";
 import type { Env } from "./env.js";
 
@@ -59,3 +60,44 @@ export async function sweepRetention(env: Env, now: Date = new Date()): Promise<
     await executor.dispose();
   }
 }
+
+/** People a run of the sweep below handles; the rest wait ten minutes. */
+const STALE_MEMBERS_PER_RUN = 25;
+
+/**
+ * The backstop for a removal (up-hardening HD-8), on the same Cron Trigger.
+ * membership-worker tells this Worker when someone is removed from a
+ * workspace or leaves it; if that call never arrived, the person would keep
+ * their devices and their place in conversations. So every run looks for
+ * people who still have either in a workspace they are no longer an active
+ * member of, and ends it exactly as the call would have.
+ *
+ * Logs a count and nothing else.
+ */
+export async function sweepRemovedMembers(env: Env, now: Date = new Date()): Promise<number> {
+  if (!env.PLATFORM_DB || !env.MAILBOX) return 0;
+  let stale: { orgId: string; userId: string }[];
+  const executor = createSqlExecutor(env.PLATFORM_DB);
+  try {
+    stale = await createMemberRemovalRepository(executor).listStale(STALE_MEMBERS_PER_RUN);
+  } catch {
+    console.error(JSON.stringify({ level: "error", msg: "removed-member sweep failed" }));
+    return 0;
+  } finally {
+    await executor.dispose();
+  }
+  let ended = 0;
+  for (const { orgId, userId } of stale) {
+    try {
+      if (await endMessagingFor(env, orgId, userId, "sweep", "membership_ended", now)) ended += 1;
+    } catch {
+      // The next run finds them again.
+    }
+  }
+  if (stale.length > 0) {
+    // eslint-disable-next-line no-console -- a count, for the operator; nothing else
+    console.log(JSON.stringify({ level: "info", msg: "removed-member sweep", found: stale.length, ended }));
+  }
+  return ended;
+}
+

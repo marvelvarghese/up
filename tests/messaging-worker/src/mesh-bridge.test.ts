@@ -160,6 +160,33 @@ describe("MS-10: POST /mesh/bridge", () => {
     expect((await bridge(DAVE, [notInIt, wrongConversation, stale])).body?.results).toEqual(["refused", "refused", "refused"]);
   });
 
+  it("HD-8: hands nothing to the device of someone who is no longer a member of the workspace", async () => {
+    // Bob has been removed; messaging has not been told yet, so his device
+    // and his place in the conversation are still on record.
+    h.directory.remove(ORG_A, BOB);
+    const res = await bridge(DAVE, [await packet(alice, ALICE, conversationId, bob)]);
+    expect(res).toEqual({ status: 200, body: { results: ["refused"] } });
+    expect(h.mailbox(bob).count("envelopes")).toBe(0);
+
+    // Back in the workspace, the same packet is delivered.
+    h.directory.add(ORG_A, BOB, "builder");
+    const again = await bridge(DAVE, [await packet(alice, ALICE, conversationId, bob)]);
+    expect(again.body).toEqual({ results: ["delivered"] });
+  });
+
+  it("HD-8: refuses what a removed member's phone signed, once their messaging has ended", async () => {
+    const before = await packet(alice, ALICE, conversationId, bob);
+    h.directory.remove(ORG_A, ALICE);
+    const ended = await h.call("POST", `/v1/internal/organizations/${ORG_A_PUBLIC}/members/${ALICE}/removed`, null, undefined, "user", {
+      "x-internal-caller": "membership-worker",
+    });
+    expect(ended.status).toBe(200);
+    // Signed while still a member, carried in afterwards: the credential is gone.
+    const res = await bridge(DAVE, [before, await packet(alice, ALICE, conversationId, bob)]);
+    expect(res.body).toEqual({ results: ["refused", "refused"] });
+    expect(h.mailbox(bob).count("envelopes")).toBe(0);
+  });
+
   it("is for members of the workspace only, and validates its body", async () => {
     const p = await packet(alice, ALICE, conversationId, bob);
     const outsider = await h.call("POST", bridgePath, CAROL, { packets: [p] });

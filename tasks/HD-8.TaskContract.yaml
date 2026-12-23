@@ -1,0 +1,26 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: HD-8
+  title: "Removing someone from a workspace ends their messaging"
+spec:
+  goal: "When a person is removed from a workspace or leaves it, their devices there are revoked, their mailboxes emptied, and they have left its conversations, with a new admin where they were a group's last."
+  affects:
+    - "apps/messaging-worker/**"
+    - "apps/membership-worker/**"
+    - "packages/db/**"
+    - "tests/messaging-worker/**"
+    - "tests/membership-worker/**"
+    - "tests/config-worker/**"
+    - "specs/epics/up-hardening/**"
+    - "specs/epics/up-launch/retention.md"
+    - "tasks/HD-8.TaskContract.yaml"
+  doneWhen:
+    - "on removal or leave, membership-worker calls an internal messaging-worker route that revokes the person's devices in that workspace, closing sockets and deleting waiting envelopes, native-push and web-push registrations"
+    - "those devices are on the mesh revocation list and no longer among an offline pack's devices"
+    - "the person has left every conversation of the workspace, and a group they were the last admin of has a new admin"
+    - "the mesh bridge delivers only to devices of active members of the workspace"
+    - "deleting an account promotes a new admin where the account was a group's last"
+    - "a scheduled sweep ends the messaging of anyone the call did not reach"
+    - "tests cover each, and the threat model's row names them"
+  gates: []

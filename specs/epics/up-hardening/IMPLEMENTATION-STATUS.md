@@ -11,7 +11,8 @@ the code departed from the epic's README.
 | HD-4 — observability and runbooks | Merged | #26 |
 | HD-5 — sign-in codes and limits before sign-in | Merged | #72 |
 | HD-6 — CI runs the unit tests | Merged | #79 |
-| HD-7 — patched web framework and dependencies | In review | — |
+| HD-7 — patched web framework and dependencies | Merged | #82 |
+| HD-8 — removal from a workspace ends messaging | In review | — |
 
 ## HD-1 — strict CSP, integrity and build provenance
 
@@ -488,6 +489,90 @@ in-memory repository.
   them on the pull request.
 - The native builds (the mobile workflow) and the deployed console on stage
   and prod: the pull request and the merge.
+
+## HD-8 — removing someone from a workspace ends their messaging
+
+**What shipped**
+
+- `packages/db/src/messaging/removal.ts`: one atomic batch that ends a
+  person's messaging in one workspace. Their active devices there are
+  revoked (so every later offline pack leaves them out of its devices and
+  names them in its signed revocation list); the devices' prekeys, web-push
+  and native-push registrations and mesh credentials are deleted, with their
+  pending device links and their Status; they are marked as having left
+  every conversation of the workspace; and any group of the workspace left
+  with members and no admin gets its longest-standing member as admin.
+- `apps/messaging-worker`: `POST /v1/internal/organizations/{org}/members/
+  {user}/removed` runs that batch and then revokes every one of the person's
+  Mailboxes in the workspace (the socket closes, waiting envelopes are
+  deleted, the Mailbox refuses anything further). Rows first, so no send can
+  name a device whose Mailbox has been emptied. Idempotent; 503 when a
+  Mailbox could not be reached, with the rows already done. It answers 404
+  to anything but the fleet's own caller (`x-internal-caller:
+  membership-worker`, no actor header); api-edge forwards no path under
+  `/v1/internal/`.
+- `apps/membership-worker`: after a removal (`DELETE …/members/{id}`) or a
+  leave (`DELETE …/members/me`) has committed, it calls that route over a
+  new `MESSAGING_WORKER` service binding (stage and prod). Two tries; a
+  failure is logged without ids and never fails the removal.
+- **The backstop**: messaging-worker's ten-minute Cron Trigger now also
+  looks for people who still have an active device or a place in a
+  conversation in a workspace where they hold no role any more, and ends
+  their messaging there the same way (25 people a run).
+- **The mesh bridge** checks that the device a packet's hint names belongs
+  to an active member of the workspace before storing anything for it, as a
+  send does; one membership call per person per request.
+- **Account deletion** (`packages/db/src/messaging/account.ts`): before the
+  account's conversation rows go, in every group where it is the only admin
+  the longest-standing other member becomes admin. The response's `deleted`
+  gains `promoted`.
+
+**Verified**
+
+- `tests/messaging-worker/src/member-removed.test.ts` (20 tests, SQLite with
+  every migration, the real Mailbox): devices, keys, registrations, mailboxes
+  and an open socket; the next offline pack's devices and revocation list;
+  conversations left and the promotion (and that the new admin can manage
+  the group); other workspaces untouched; idempotence; the 503 and its
+  repeat; who may call the route; the sweep; account deletion's promotion.
+- `tests/messaging-worker/src/mesh-bridge.test.ts`: two HD-8 cases (a
+  recipient who is no longer a member; a removed sender).
+- `tests/messaging-worker/src/route-authorization.test.ts`: the internal
+  route has its own case, and the test still fails on an unlisted route.
+- `tests/membership-worker`: the call's shape, its two tries, that an API
+  key's removal calls nothing, that a refused removal calls nothing and a
+  failed call does not fail the removal.
+- The whole unit suite, `pnpm typecheck` and `pnpm lint` pass.
+
+**Departures**
+
+- "No longer a member" in the sweep is "holds no role assignment that has
+  not been revoked in that workspace": the same record membership-worker
+  answers messaging's gate from, read in the shared database. A removal and
+  a leave both revoke every assignment. Anyone with any live assignment is
+  left alone, so the sweep cannot end the messaging of someone the gate
+  would still admit. It reads membership's table directly, as the retention
+  sweep already reads every context's tables.
+- membership-worker and messaging-worker now bind to each other. The edge
+  from membership to messaging is acknowledged in
+  `tests/config-worker/src/deployment-config.test.ts` beside the two
+  existing cycles and is not a `dependsOn` (the graph must stay acyclic);
+  on a fresh account `tooling/deploy/fleet-stubs.mjs` places the target
+  first, and on stage and prod both Workers already exist.
+- The person's Status in that workspace is deleted with the rest. Their
+  attachments there are not: other members' messages may still point at
+  them, and they go with the account.
+- Other members' devices are not told by the server that someone left; the
+  conversation's member list says so the next time they read it, and that is
+  when a group's sender keys are rotated (unchanged from before).
+- A person removed and later invited back registers a new device: the old
+  ones stay revoked.
+
+**Not yet verified**
+
+- On stage and prod: it needs a member to be removed, and the two test
+  accounts are the only members of the only test workspace.
+- The first deploy of membership-worker with its new binding.
 - `orun validate` / `orun plan`: the CLI is not installed in the session
   that built this.
 

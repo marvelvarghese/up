@@ -8,6 +8,7 @@ import { createEventsRepository } from "@saas/db/events";
 import { authorizeViaPolicy } from "../policy-client.js";
 import { successResponse, errorResponse } from "../http.js";
 import { parseOrgPublicId, parseMemberPublicId, memberPublicId } from "../ids.js";
+import { endMessagingForRemovedMember } from "../messaging-client.js";
 
 export interface RemoveMemberDeps {
   repo: Pick<MembershipRepository, "listRoleAssignments" | "getMemberById" | "removeMember" | "countActiveOwners" | "revokeAllRoleAssignments">;
@@ -156,6 +157,9 @@ export async function handleRemoveMember(
         return errorResponse("internal_error", "An unexpected error occurred", 500, requestId);
       }
 
+      // Committed: their messaging in this workspace ends with it.
+      await endMessagingForRemovedMember(env, orgUuid, result.member, requestId);
+
       const publicMember = {
         id: memberPublicId(result.member.id),
         subjectType: result.member.subjectType,
@@ -226,6 +230,8 @@ export async function handleRemoveMember(
         return errorResponse("internal_error", "An unexpected error occurred", 500, requestId);
       }
     }
+
+    await endMessagingForRemovedMember(env, orgUuid, member, requestId);
 
     const publicMember = {
       id: memberPublicId(member.id),

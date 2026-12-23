@@ -224,6 +224,7 @@ const HAS_API_EDGE = fs.existsSync(path.join(ROOT, "apps", "api-edge", "componen
 const ACKNOWLEDGED_BINDING_CYCLES = new Set([
   "billing-worker -> membership-worker", // mutual pair: billing <-> membership
   "membership-worker -> notifications-worker", // cycle: membership -> notifications -> events -> membership
+  "membership-worker -> messaging-worker", // mutual pair: messaging asks membership who is a member; membership tells messaging when one is removed (HD-8)
 ]);
 
 describe("every wrangler service binding is a declared dependsOn edge", () => {
