@@ -24,6 +24,6 @@ spec:
     - "tasks/SF-1.TaskContract.yaml"
   doneWhen:
     - "contact info offers Block and Unblock; Settings \u2192 Privacy lists blocked people"
-    - "a blocked person's direct messages and Status never reach the blocker's devices, and in shared groups their messages are collapsed; the server refuses their direct sends without saying why"
+    - "a blocked person's direct messages and Status never reach the blocker's devices, and in shared groups their messages are collapsed; the server does not deliver their direct sends and its answer is the same as for any other send, so nothing tells them (design.md section 1)"
     - "the route is in the authorization and edge route tables, the retention page and the privacy policy"
   gates: []

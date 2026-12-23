@@ -105,6 +105,19 @@ describe("MS-10: POST /mesh/bridge", () => {
     expect(h.mailbox(bob).count("envelopes")).toBe(1);
   });
 
+  it("SF-1: a packet for someone who blocked its sender is taken and goes nowhere; unblocked, the next one arrives", async () => {
+    const blockPath = `/v1/organizations/${ORG_A_PUBLIC}/blocks/${ALICE}`;
+    expect((await h.call("PUT", blockPath, BOB)).status).toBe(200);
+    // The carrier is told "delivered", so the packet is not carried on and nothing says a block exists.
+    expect(await bridge(DAVE, [await packet(alice, ALICE, conversationId, bob)])).toEqual({ status: 200, body: { results: ["delivered"] } });
+    expect(h.mailbox(bob).count("envelopes")).toBe(0);
+
+    expect((await h.call("DELETE", blockPath, BOB)).status).toBe(200);
+    const later = await packet(alice, ALICE, conversationId, bob);
+    expect((await bridge(DAVE, [later])).body?.results).toEqual(["delivered"]);
+    expect(h.mailbox(bob).count("envelopes")).toBe(1);
+  });
+
   it("opens a direct chat its sender started offline (the id the server would derive), then delivers", async () => {
     const dave = await registerDevice(h, DAVE, ORG_A_PUBLIC);
     // Alice and Dave have never talked: no conversation exists. Alice's phone derived its id offline.
