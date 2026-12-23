@@ -1525,8 +1525,13 @@ export class Messenger {
       // Deleted for everyone while it uploaded (up-actions AC-2): the send is cancelled and must not come back.
       if (!this.queued(entry.id)) return "cancelled" as const;
       const stored = await this.deps.store.message(entry.id);
-      const updated = stored?.attachment ? { ...stored, attachment: { ...stored.attachment, id } } : null;
-      await this.deps.store.commit({ outbox: [next], ...(updated ? { messages: [updated] } : {}) });
+      // Deleted from this device while its bytes were on their way up (up-media MD-2): the same.
+      if (!stored?.attachment) {
+        await this.deps.store.commit({ deleteOutbox: [entry.id] });
+        return "cancelled" as const;
+      }
+      const updated = { ...stored, attachment: { ...stored.attachment, id } };
+      await this.deps.store.commit({ outbox: [next], messages: [updated] });
       return updated;
     });
     await this.uploads.delete(upload.localId).catch(() => undefined);
@@ -1709,6 +1714,12 @@ export class Messenger {
     await this.serial(async () => {
       const conversation = this.deps.store.conversation(conversationId);
       const changes: StoreChanges = { deleteMessages: [messageId] };
+      // An attachment still waiting to upload goes with its message (up-media MD-1): nothing is uploaded for it.
+      const waiting = this.deps.store.outbox().find((entry) => entry.id === messageId && entry.upload && !entry.upload.id);
+      if (waiting?.upload) {
+        changes.deleteOutbox = [messageId];
+        void this.uploads.delete(waiting.upload.localId).catch(() => undefined);
+      }
       if (conversation?.last?.id === messageId) {
         const [previous] = await this.deps.store.page(conversationId, null, 2).then((page) =>
           page.filter((message) => message.id !== messageId).slice(-1),
