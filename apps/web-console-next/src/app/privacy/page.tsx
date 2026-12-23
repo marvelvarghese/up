@@ -90,6 +90,14 @@ export default function PrivacyPage() {
             carries a wake-up signal to your device if you turn on notifications. The signal contains no message
             content.
           </li>
+          <li>
+            <strong>Calls.</strong> A call’s sound goes directly between the two devices where their networks allow
+            it; the person you call can then see your device’s IP address, and you theirs. Where the networks do not
+            allow it, the call passes through a relay run by Cloudflare, which sees the two IP addresses, when the
+            call happened and how much data it carried, and cannot hear it. In Settings you can choose to always use
+            the relay. We keep no record of your calls on our servers: the note of a call in a chat is stored only on
+            your devices.
+          </li>
           <li>We may disclose data where the law requires it. Because of the encryption, we cannot disclose the content of your messages.</li>
         </ul>
       </section>

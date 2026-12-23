@@ -54,6 +54,12 @@ export class RelaySource {
     return this.pending;
   }
 
+  /** Ask again now, whatever is kept: a running call renewing its relay credential. */
+  renew(): Promise<RelayInfo> {
+    this.cached = null;
+    return this.get();
+  }
+
   private async load(): Promise<RelayInfo> {
     const asked = this.deps.now();
     try {

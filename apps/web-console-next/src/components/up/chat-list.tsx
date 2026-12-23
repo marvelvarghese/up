@@ -37,6 +37,7 @@ import { listTime, unreadLabel, visibleConversations } from "@/lib/up/thread-lay
 import { chatPath, settingsPath, workspacePath } from "@/lib/up/routes";
 import { BLOCKED_MESSAGE_LABEL } from "@/lib/up/safety/blocks";
 import { MentionMark, actionPreview } from "./actions/message-actions";
+import { callPreview } from "./calls/call-notice";
 import { GroupAvatar, PersonAvatar } from "./avatar";
 import { InviteDialog } from "./invite-dialog";
 import { useConversations, useMessenger } from "./messenger-provider";
@@ -519,7 +520,7 @@ export function ConversationRow({
   const [menuOpen, setMenuOpen] = React.useState(false);
   const pointer = React.useRef("mouse");
   const title = isGroup ? (conversation.groupName || "Group") : person ? personName(person) : "Chat";
-  const lastText = last ? (actionPreview(last) ?? last.preview) : "";
+  const lastText = last ? (callPreview(last) ?? actionPreview(last) ?? last.preview) : "";
   // up-safety SF-1: a group's last message from someone the member blocked is not previewed.
   const lastBlocked = useIsBlocked(isGroup && last && !last.mine ? (last.senderUserId ?? null) : null);
   // What is typed and not sent shows in place of the last message, except in the chat that is open (FL-3).

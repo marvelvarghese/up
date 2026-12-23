@@ -2,42 +2,122 @@
 
 import * as React from "react";
 import { useSession } from "@/lib/session";
-import type { CallManager } from "@/lib/up/calls/call-manager";
-import { startCalls, stopCalls } from "@/lib/up/calls/runtime";
+import type { CallManager, CallView } from "@/lib/up/calls/call-manager";
+import { readRelayOnlyPref } from "@/lib/up/calls/prefs";
+import type { RelayInfo, RelaySource } from "@/lib/up/calls/relay";
+import { startCalls } from "@/lib/up/calls/runtime";
+import { callEndNeedsClosing } from "@/lib/up/calls/strings";
+import { tonePlayer } from "@/lib/up/calls/tones";
+import { webRtcAvailable, webRtcMediaLayer, type CallSink } from "@/lib/up/calls/webrtc";
 import { useMessenger } from "../messenger-provider";
 import { useWorkspace } from "../workspace-context";
+import { CallScreen } from "./call-screen";
 
-const Ctx = React.createContext<CallManager | null>(null);
+interface CallCtx {
+  /** Null where this page cannot make calls. */
+  calls: CallManager | null;
+  /** The call on screen: the one this device is part of, or one that just ended. */
+  call: CallView | null;
+  /** Whether this server has a relay for calls, once a call or the settings page has asked; null before. */
+  relay: RelayInfo["relay"] | null;
+  /** Ask the server now whether it has a relay (the settings page, when "always relay" is on). */
+  askRelay(): void;
+}
+
+const Ctx = React.createContext<CallCtx>({ calls: null, call: null, relay: null, askRelay: () => undefined });
+
+/** How long "Call ended" stays before the screen goes by itself. */
+const ENDED_LINGER_MS = 2_500;
 
 /**
- * Calls for this device (up-calls CL-1): one call manager for as long as the
- * messenger lives, listening for call signals. Mounted inside the messenger
- * provider. Null while this build has no media layer (lib/up/calls/runtime.ts):
- * CL-1 ships the signalling only, and the screens come with CL-2.
+ * Calls for this device (up-calls): one call manager for as long as the
+ * messenger lives, the element the other side is heard through, the ringing
+ * sounds, and the call screen over whatever else is open. Mounted inside the
+ * messenger provider.
  */
 export function CallProvider({ children }: { children: React.ReactNode }) {
-  const { org } = useWorkspace();
+  const { org, user } = useWorkspace();
   const { messenger } = useMessenger();
   const { client } = useSession();
   const clientRef = React.useRef(client);
   clientRef.current = client;
+  const audioRef = React.useRef<HTMLAudioElement | null>(null);
   const [calls, setCalls] = React.useState<CallManager | null>(null);
+  const [call, setCall] = React.useState<CallView | null>(null);
+  const [relay, setRelay] = React.useState<RelayInfo["relay"] | null>(null);
+  const relaySource = React.useRef<RelaySource | null>(null);
 
   React.useEffect(() => {
     if (!messenger) return;
-    const started = startCalls({ messenger, fetchRelay: () => clientRef.current.messaging.createCallRelayCredentials(org.id) });
-    if (!started) return;
-    setCalls(started);
-    return () => {
-      setCalls(null);
-      stopCalls(started);
+    // The other side is heard through this element, and only once the call manager has admitted it.
+    const sink: CallSink = {
+      attach(stream) {
+        const element = audioRef.current;
+        if (!element) return;
+        element.srcObject = stream;
+        void element.play().catch(() => undefined);
+      },
+      detach() {
+        if (audioRef.current) audioRef.current.srcObject = null;
+      },
     };
-  }, [messenger, org.id]);
+    const started = startCalls({
+      messenger,
+      media: webRtcAvailable() ? webRtcMediaLayer({ sink }) : null,
+      fetchRelay: () => clientRef.current.messaging.createCallRelayCredentials(org.id),
+      relayOnly: () => readRelayOnlyPref(user.id),
+    });
+    if (!started) return;
+    const tones = tonePlayer();
+    const timers = new Set<ReturnType<typeof setTimeout>>();
+    const off = started.calls.subscribe((event) => {
+      if (event.type !== "call") return;
+      const next = event.call;
+      if (next.relay) setRelay(next.relay);
+      if (next.phase === "incoming") tones.play("ring");
+      else if (next.phase === "outgoing") tones.play("ringback");
+      else tones.stop();
+      // A call that gave way to the other side's call at the same moment: that one takes the screen.
+      if (next.phase === "ended" && next.end === "glare") return;
+      setCall((shown) => (next.phase === "ended" && shown && shown.callId !== next.callId ? shown : next));
+      if (next.phase === "ended" && !callEndNeedsClosing(next.end)) {
+        const timer = setTimeout(() => {
+          timers.delete(timer);
+          setCall((shown) => (shown && shown.callId === next.callId && shown.phase === "ended" ? null : shown));
+        }, ENDED_LINGER_MS);
+        timers.add(timer);
+      }
+    });
+    setCalls(started.calls);
+    relaySource.current = started.relay;
+    return () => {
+      relaySource.current = null;
+      off();
+      for (const timer of timers) clearTimeout(timer);
+      tones.stop();
+      started.stop();
+      setCalls(null);
+      setCall(null);
+    };
+  }, [messenger, org.id, user.id]);
 
-  return <Ctx.Provider value={calls}>{children}</Ctx.Provider>;
+  const askRelay = React.useCallback(() => {
+    const source = relaySource.current;
+    void source?.get().then((info) => {
+      if (relaySource.current === source) setRelay(info.relay);
+    });
+  }, []);
+  const value = React.useMemo(() => ({ calls, call, relay, askRelay }), [calls, call, relay, askRelay]);
+  return (
+    <Ctx.Provider value={value}>
+      {children}
+      <audio ref={audioRef} autoPlay playsInline className="hidden" data-testid="call-audio" />
+      {calls && call && <CallScreen call={call} calls={calls} audio={audioRef} onClose={() => setCall(null)} />}
+    </Ctx.Provider>
+  );
 }
 
-/** The call manager, or null when calls are not available on this device. */
-export function useCalls(): CallManager | null {
+/** The call manager (null where calls are not available) and the call on screen. */
+export function useCall(): CallCtx {
   return React.useContext(Ctx);
 }

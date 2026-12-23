@@ -48,6 +48,10 @@ export interface CallMediaSession {
   remoteFingerprint(): Promise<string | null>;
   /** Let the other side be heard and seen. Called once, after verification. */
   admit(): void;
+  /** Mute or unmute this side's microphone. The call goes on; silence is sent. */
+  setMicrophone(on: boolean): void;
+  /** Newer ICE servers for the connection as it runs: a relay credential renewed before the old one runs out. */
+  setIceServers(iceServers: CallIceServer[]): void;
   /** Stop everything and release the microphone and camera. Safe to call twice. */
   close(): void;
 }
@@ -56,6 +60,8 @@ export interface CallMediaOptions {
   callId: string;
   media: CallMedia;
   iceServers: CallIceServer[];
+  /** Use the relay only, so the other side never learns this device's address (design §5.6). */
+  relayOnly: boolean;
   events: CallMediaEvents;
 }
 
