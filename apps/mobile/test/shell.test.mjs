@@ -40,3 +40,16 @@ test("UP-25: the launch screen waits for the first screen, with a fallback, and 
     assert.match(read("ios/App/CapApp-SPM/Package.swift"), new RegExp(`@capacitor/${plugin}`, "i"));
   }
 });
+
+test("MS-14: both native halves of the mesh plugin report permissions and open the system's settings", () => {
+  const swift = read("ios/App/App/UpMeshPlugin.swift");
+  const java = read("android/app/src/main/java/com/sourceplane/up/mesh/UpMeshPlugin.java");
+  for (const method of ["permissions", "openSettings"]) {
+    assert.match(swift, new RegExp(`CAPPluginMethod\\(name: "${method}"`));
+    assert.match(swift, new RegExp(`@objc func ${method}\\(`));
+    assert.match(java, new RegExp(`@PluginMethod\\s+public void ${method}\\(`));
+  }
+  // Asking what is allowed must never raise the system's permission prompt.
+  const javaPermissions = java.slice(java.indexOf("public void permissions("), java.indexOf("public void openSettings("));
+  assert.doesNotMatch(javaPermissions, /requestPermission/);
+});

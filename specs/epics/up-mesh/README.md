@@ -64,3 +64,4 @@ nearby phones check it offline.
 | MS-11 | MS5 | mesh threat model, metadata hardening, panic wipe, battery | — |
 | MS-12 | MS5 | native push and store builds | an Apple Developer account, a Google Play Console account, APNs key and FCM project |
 | MS-13 | MS3 | the iPhone relays in the background (risk MS-A's fallback) | an iPhone and two other phones |
+| MS-14 | — | the Mesh page in Settings: when it runs, the radios, relaying (open question MS-Q2) | an iPhone and an Android phone, to check the page on each |
