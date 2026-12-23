@@ -26,6 +26,9 @@ async function fakeMicrophone(context: BrowserContext): Promise<void> {
       const out = audio.createMediaStreamDestination();
       tone.connect(volume).connect(out);
       tone.start();
+      // Held for the page's life (an engine may let go of nodes nothing refers to), and where the test can ask about them.
+      const held = ((window as unknown as { upTestMicrophones?: unknown[] }).upTestMicrophones ??= []);
+      held.push({ audio, tone, volume, out });
       return out.stream;
     };
   });
@@ -98,7 +101,16 @@ test("MD-4: record hands-free and held, listen before sending; the note plays wi
   await expect(page.getByTestId("composer-input")).toHaveCount(0);
   await expect(timer).toHaveText("0:01", { timeout: 10_000 });
   // The tone is heard: the meter has readings and they are not silence.
-  await expect.poll(async () => Number(await level.getAttribute("aria-valuenow")), { timeout: 10_000 }).toBeGreaterThan(5);
+  await expect
+    .poll(async () => Number(await level.getAttribute("aria-valuenow")), { timeout: 10_000 })
+    .toBeGreaterThan(5)
+    .catch(async (error: Error) => {
+      // Say why: no readings at all means no meter; readings of nothing mean a tone that is not running.
+      const tones = await page.evaluate(() =>
+        ((window as unknown as { upTestMicrophones?: { audio: AudioContext }[] }).upTestMicrophones ?? []).map((m) => `${m.audio.state}@${m.audio.sampleRate}`).join(","),
+      );
+      throw new Error(`${error.message}\nmeter readings: ${await level.getAttribute("data-samples")}; the stand-in's tone: ${tones || "none"}`);
+    });
   expect(Number(await level.getAttribute("data-samples"))).toBeGreaterThan(5);
 
   await page.getByTestId("voice-pause").click();

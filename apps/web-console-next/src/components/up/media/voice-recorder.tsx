@@ -60,7 +60,8 @@ export function useVoiceNote(): VoiceNoteRecorder {
   const recorder = React.useRef<MediaRecorder | null>(null);
   const chunks = React.useRef<Blob[]>([]);
   const samples = React.useRef<number[]>([]);
-  const audio = React.useRef<{ context: AudioContext; analyser: AnalyserNode; buffer: Uint8Array<ArrayBuffer> } | null>(null);
+  // `source` is held on purpose: Firefox lets go of a stream's source node that nothing refers to, and the meter goes silent.
+  const audio = React.useRef<{ context: AudioContext; source: MediaStreamAudioSourceNode; analyser: AnalyserNode; buffer: Uint8Array<ArrayBuffer> } | null>(null);
   const timer = React.useRef<ReturnType<typeof setInterval> | null>(null);
   /** Time recorded before the current stretch, and when the current stretch began (null while paused). */
   const clock = React.useRef<{ before: number; since: number | null }>({ before: 0, since: null });
@@ -112,6 +113,8 @@ export function useVoiceNote(): VoiceNoteRecorder {
     setElapsed(now);
     const meter = audio.current;
     if (meter && clock.current.since !== null) {
+      // A context made after the microphone's prompt can start suspended (no gesture behind it any more).
+      if (meter.context.state === "suspended") void meter.context.resume().catch(() => undefined);
       meter.analyser.getByteTimeDomainData(meter.buffer);
       const level = levelOf(meter.buffer);
       samples.current.push(level);
@@ -140,8 +143,9 @@ export function useVoiceNote(): VoiceNoteRecorder {
           void context.resume().catch(() => undefined);
           const analyser = context.createAnalyser();
           analyser.fftSize = 512;
-          context.createMediaStreamSource(stream).connect(analyser);
-          audio.current = { context, analyser, buffer: new Uint8Array(new ArrayBuffer(analyser.fftSize)) };
+          const source = context.createMediaStreamSource(stream);
+          source.connect(analyser);
+          audio.current = { context, source, analyser, buffer: new Uint8Array(new ArrayBuffer(analyser.fftSize)) };
         }
       } catch {
         audio.current = null; // No meter: the note is still recorded, and goes without a shape.
