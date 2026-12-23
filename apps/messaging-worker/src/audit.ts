@@ -75,7 +75,7 @@ export async function recordDeviceEvent(executor: SqlExecutor, input: DeviceAudi
 }
 
 export interface ConversationAuditInput {
-  type: "conversation.created" | "conversation.member_added" | "conversation.member_removed" | "conversation.roles_changed";
+  type: "conversation.created" | "conversation.member_added" | "conversation.member_removed" | "conversation.roles_changed" | "conversation.invite_changed";
   orgId: string;
   actor: ActorContext;
   conversationId: string;

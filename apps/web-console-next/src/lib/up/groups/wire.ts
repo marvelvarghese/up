@@ -22,7 +22,9 @@ export type GroupsEvent =
    */
   | { type: "admins_changed"; promoted: string[]; demoted: string[] }
   /** An admin changed who may send messages or edit the group's details (GR-2): the values that changed. */
-  | { type: "settings_changed"; send?: GroupPermission; edit?: GroupPermission };
+  | { type: "settings_changed"; send?: GroupPermission; edit?: GroupPermission }
+  /** The sender joined with the group's invite link (GR-3). Said of oneself; held against the server's member list. */
+  | { type: "joined_by_link" };
 
 /** Who a group setting lets do something (GR-2). */
 export type GroupPermission = "everyone" | "admins";
@@ -35,7 +37,7 @@ export interface GroupSettings {
   edit: GroupPermission;
 }
 
-const GROUPS_EVENT_TYPES = new Set(["description_changed", "description_removed", "admins_changed", "settings_changed"]);
+const GROUPS_EVENT_TYPES = new Set(["description_changed", "description_removed", "admins_changed", "settings_changed", "joined_by_link"]);
 
 const isPermission = (value: unknown): value is GroupPermission => value === "everyone" || value === "admins";
 
@@ -54,6 +56,7 @@ export function decodeGroupsEvent(e: Record<string, unknown>, fail: (message: st
   switch (e.type) {
     case "description_changed":
     case "description_removed":
+    case "joined_by_link":
       return { type: e.type };
     case "admins_changed": {
       const promoted = memberIds(e.promoted);

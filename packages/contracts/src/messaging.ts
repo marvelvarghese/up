@@ -373,6 +373,45 @@ export interface UpdateConversationRolesRequest {
   demote?: string[];
 }
 
+/**
+ * A group's invite link (up-groups GR-3), as an admin of the group reads it:
+ * `GET`, `PUT` (make, or reset: the old token stops working) and `DELETE`
+ * `/v1/organizations/{org}/conversations/{cnv}/invite`.
+ *
+ * The token is the secret half of the link. The link's other half, the
+ * group's name, is put in the link's fragment by the admin's device and
+ * never reaches the server.
+ */
+export interface ConversationInvite {
+  /** `cnv_<32 hex>`. */
+  conversationId: string;
+  /** 16 random bytes as 22 base64url characters. */
+  token: string;
+  /** The admin who made or last reset it (`usr_…`). */
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface ConversationInviteResponse {
+  invite: ConversationInvite;
+}
+
+/** `GET …/invite`: the link, or null when the group has none (not an error: most groups have none). */
+export interface GetConversationInviteResponse {
+  invite: ConversationInvite | null;
+}
+
+/**
+ * POST /v1/organizations/{org}/conversations/{cnv}/join (up-groups GR-3)
+ *
+ * A member of the workspace joins a group with its invite link's token. A
+ * wrong token, a group without a link and an id that names nothing are the
+ * same 404. Answers the conversation, with the caller in it.
+ */
+export interface JoinConversationRequest {
+  token: string;
+}
+
 // ---------------------------------------------------------------------------
 // Sending (UP3)
 // ---------------------------------------------------------------------------

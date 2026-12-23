@@ -82,7 +82,8 @@ import { receiveAction } from "./actions/receive";
 import { markMentions, noteMention } from "./actions/mentions";
 import { applyReceipt, sentState } from "./actions/receipts";
 import { isActionKind, isActionPayload, isOwnDevicesKind, pickTextExtras, type TextExtras } from "./actions/wire";
-import type { GroupHost } from "./groups/host";
+import type { GroupHost, GroupInviteApi } from "./groups/host";
+import { answerJoin } from "./groups/invite";
 import { groupNoticeFields } from "./groups/notices";
 import { confirmMemberLeft } from "./groups/roles";
 import { checkGroupState, checkPost, droppedPost } from "./groups/receive";
@@ -200,6 +201,8 @@ export interface MessengerApi {
   updateConversationMembers?(conversationId: string, body: UpdateConversationMembersRequest): Promise<ConversationResponse>;
   /** up-groups GR-1: make members admins, or admins members. */
   updateConversationRoles?(conversationId: string, body: UpdateConversationRolesRequest): Promise<ConversationResponse>;
+  /** up-groups GR-3: a group's invite link, and joining with one. */
+  groupInvites?: GroupInviteApi;
   fetchPreKeyBundles(userId: string, excludeDevice?: string): Promise<PreKeyBundlesResponse>;
   sendMessage(conversationId: string, body: SendMessageRequest, idempotencyKey: string): Promise<SendMessageResponse>;
   /** Store one sealed attachment (UP5); resolves to the server's id for it. */
@@ -585,6 +588,7 @@ export class Messenger {
           if (!this.stopped) work();
         }, ms);
       },
+      invites: api.groupInvites,
     };
   }
 
@@ -2699,6 +2703,7 @@ export class Messenger {
 
     let shouldSyncGroup = false;
     let leaver: string | null = null;
+    let joined = false;
     let forget: string[] = [];
     let clearedIds: string[] = [];
     let mutesToPush = false;
@@ -2880,11 +2885,13 @@ export class Messenger {
           // Rotate our own sender key on next send so removed members cannot decrypt future messages.
           current = { ...current, senderKeyId: null, senderKeyDistributedTo: [], devices: null };
           shouldSyncGroup = true;
-        } else if (event.type === "members_added" || event.type === "member_left") {
+        } else if (event.type === "members_added" || event.type === "member_left" || event.type === "joined_by_link") {
           current = { ...current, devices: null };
           shouldSyncGroup = true;
           // up-groups: "left" is said before the leaver is off the server's list; look again until they are (groups/roles.ts).
           if (event.type === "member_left" && !fromSelf) leaver = envelope.senderUserId;
+          // up-groups GR-3: an admin's device answers a join with the group's state (groups/invite.ts).
+          if (event.type === "joined_by_link" && !fromSelf) joined = true;
         }
         const existingNotice = await store.message(payload.id);
         if (!existingNotice) {
@@ -2943,6 +2950,7 @@ export class Messenger {
     if (forget.length) this.actions.forgetAttachments(forget);
     if (shouldSyncGroup) void this.syncConversations().catch(() => undefined);
     if (leaver) confirmMemberLeft(this.groups, current.id, leaver);
+    if (joined) answerJoin(this.groups, current);
   }
 
   private async storeUndecryptable(

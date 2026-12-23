@@ -122,6 +122,14 @@ export function MessengerProvider({ children }: { children: React.ReactNode }) {
           listConversations: (cursor) => messaging().listConversations(orgId, cursor ? { cursor } : {}),
           updateConversationMembers: (id, body) => messaging().updateConversationMembers(orgId, id, body),
           updateConversationRoles: (id, body) => messaging().updateConversationRoles(orgId, id, body),
+          groupInvites: {
+            get: async (id) => (await messaging().getConversationInvite(orgId, id)).invite,
+            reset: async (id) => (await messaging().resetConversationInvite(orgId, id)).invite,
+            remove: async (id) => {
+              await messaging().deleteConversationInvite(orgId, id);
+            },
+            join: (id, token) => messaging().joinConversation(orgId, id, { token }),
+          },
           fetchPreKeyBundles: (userId, exclude) =>
             messaging().fetchPreKeyBundles(orgId, userId, exclude ? { excludeDevice: exclude } : {}),
           sendMessage: (conversationId, body, idempotencyKey) =>

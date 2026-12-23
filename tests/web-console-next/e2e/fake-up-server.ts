@@ -388,6 +388,46 @@ export class FakeUpServer {
     return ok({ conversation: this.publicConversation(conversation) });
   }
 
+  // -- group invite links (up-groups GR-3) ------------------------------------------
+
+  /** conversation id → its invite link, as messaging-worker's table holds it. */
+  readonly invites = new Map<string, { conversationId: string; token: string; createdBy: string; createdAt: string }>();
+
+  private adminOf(caller: string, id: string): Result | FakeConversation {
+    const conversation = this.conversations.get(id);
+    if (!conversation || !conversation.members.includes(caller)) return fail(404, "not_found", "Not found");
+    if (conversation.kind !== "group") return fail(409, "direct_conversation_immutable", "Direct conversations have no invite link");
+    if (conversation.roles?.[caller] !== "admin") return fail(403, "forbidden", "Only an admin of the group can read or change its invite link.");
+    return conversation;
+  }
+
+  invite(caller: string, id: string, method: string): Result {
+    const conversation = this.adminOf(caller, id);
+    if (!("members" in conversation)) return conversation;
+    if (method === "GET") {
+      return ok({ invite: this.invites.get(id) ?? null });
+    }
+    if (method === "PUT") {
+      const invite = { conversationId: id, token: randomBytes(16).toString("base64url"), createdBy: caller, createdAt: this.iso() };
+      this.invites.set(id, invite);
+      return ok({ invite });
+    }
+    return ok({ removed: this.invites.delete(id) });
+  }
+
+  joinByInvite(caller: string, id: string, body: Record<string, unknown>): Result {
+    if (!this.isMember(caller)) return fail(404, "not_found", "Not found");
+    if (typeof body.token !== "string" || !/^[A-Za-z0-9_-]{22}$/.test(body.token)) return fail(422, "validation_failed", "Must be an invite link's token");
+    const conversation = this.conversations.get(id);
+    const invite = this.invites.get(id);
+    if (!conversation || conversation.kind !== "group" || !invite || invite.token !== body.token) return fail(404, "not_found", "Not found");
+    if (conversation.members.includes(caller)) return ok({ conversation: this.publicConversation(conversation) });
+    if (conversation.members.length >= 100) return fail(409, "conversation_full", "Conversation full");
+    conversation.members.push(caller);
+    (conversation.roles ??= {})[caller] = "member";
+    return ok({ conversation: this.publicConversation(conversation) }, 201);
+  }
+
   listConversations(caller: string): Result {
     const mine = [...this.conversations.values()]
       .filter((conversation) => conversation.members.includes(caller))
@@ -814,6 +854,10 @@ export class FakeUpServer {
     if (m && method === "PUT") return this.updateMembers(caller, m[1]!, b);
     m = /^\/conversations\/(cnv_[0-9a-f]{32})\/roles$/.exec(rest);
     if (m && method === "PUT") return this.updateRoles(caller, m[1]!, b);
+    m = /^\/conversations\/(cnv_[0-9a-f]{32})\/invite$/.exec(rest);
+    if (m && (method === "GET" || method === "PUT" || method === "DELETE")) return this.invite(caller, m[1]!, method);
+    m = /^\/conversations\/(cnv_[0-9a-f]{32})\/join$/.exec(rest);
+    if (m && method === "POST") return this.joinByInvite(caller, m[1]!, b);
     m = /^\/conversations\/(cnv_[0-9a-f]{32})\/messages$/.exec(rest);
     if (m && method === "POST") return this.send(caller, m[1]!, b, idempotencyKey);
     m = /^\/conversations\/(cnv_[0-9a-f]{32})\/mute$/.exec(rest);

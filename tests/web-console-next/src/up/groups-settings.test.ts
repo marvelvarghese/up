@@ -21,6 +21,8 @@ async function threeInAGroup() {
     { userId: CHIARA, displayName: "Chiara Bianchi", email: "chiara@example.com", role: "admin" },
     { userId: DAVE, displayName: "Dave Patel", email: "dave@example.com", role: "viewer" },
   ]);
+  // The server's clock never stamps two envelopes alike, so a thread's order is the order things were sent in.
+  server.now = () => new Date(tick());
   const asha = await addDevice(server, ASHA);
   const ben = await addDevice(server, BEN);
   const chiara = await addDevice(server, CHIARA);
