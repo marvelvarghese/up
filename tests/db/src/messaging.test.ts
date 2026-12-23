@@ -132,6 +132,7 @@ describe("messaging migration", () => {
       "380_messaging_conversation_invites",
       "390_messaging_blocks",
       "391_messaging_reports",
+      "400_messaging_native_push_voip",
     ]);
     for (const id of ids.slice(ids.indexOf(MIGRATION_ID))) {
       const m = manifest.migrations.find((x) => x.id === id)!;

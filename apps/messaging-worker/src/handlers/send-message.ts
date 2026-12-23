@@ -46,6 +46,8 @@ import { blockersAmong, unreadableEnvelopeId } from "./blocks.js";
  *      device. If not: 409 with the list, and nothing has been written.
  *      (`ownDevicesOnly`, up-flow FL-1: exactly the caller's own other
  *      devices instead, and no push follows.)
+ *      (`call`, up-calls CL-4: the same devices as any send; what changes is
+ *      the push that follows, see below.)
  *   7. only now is any Mailbox called. Nothing above this line writes.
  *      In a DIRECT conversation, a recipient who has blocked the sender
  *      (up-safety SF-1) gets nothing: their devices' envelopes are not handed
@@ -218,6 +220,8 @@ export async function handleSendMessage(
         sentAt,
         ephemeral: input.ephemeral,
         ...(sendKey ? { sendKey } : {}),
+        // up-calls CL-4: a call rings the person called, never the caller's own other devices.
+        ...(input.call && ownerOf.get(envelope.deviceId) !== me ? { call: true } : {}),
       });
     }),
   ));
@@ -226,13 +230,18 @@ export async function handleSendMessage(
   const dropped: string[] = [];
   const failed: string[] = [];
   const offlineDeviceIds: string[] = [];
+  /** Devices to ring with a call push instead of the ordinary one (up-calls CL-4). */
+  const callDeviceIds = new Set<string>();
   outcomes.forEach((outcome, index) => {
     const rawDeviceId = input.envelopes[index]!.deviceId;
     const deviceId = devicePublicId(rawDeviceId);
     if (outcome.outcome === "stored") {
       stored.push({ deviceId, id: outcome.id });
       // No push for a note between a member's own devices: it is not a message to be told about.
-      if (!outcome.deliveredLive && !input.ephemeral && !input.ownDevicesOnly) offlineDeviceIds.push(rawDeviceId);
+      // Nor for the caller's own other devices when a call starts: there is nothing for them to answer.
+      const ownCopyOfCall = input.call && ownerOf.get(rawDeviceId) === me;
+      if (!outcome.deliveredLive && !input.ephemeral && !input.ownDevicesOnly && !ownCopyOfCall) offlineDeviceIds.push(rawDeviceId);
+      if (outcome.callPush) callDeviceIds.add(rawDeviceId);
     } else if (outcome.outcome === "revoked") dropped.push(deviceId);
     else if (outcome.outcome === "failed") failed.push(deviceId);
   });
@@ -241,11 +250,13 @@ export async function handleSendMessage(
   // (UP5) and, for the native app, APNs or FCM (up-mesh MS-12). Never for
   // ephemeral frames, and the HTTP answer never says who was offline. A
   // member who muted the conversation is left out (up-flow FL-2), unless the
-  // sender marked their envelope as a mention. All of it after the answer.
+  // sender marked their envelope as a mention. A send that starts a call
+  // (up-calls CL-4) rings instead: a call push to each device of the person
+  // called that the Mailbox allowed one for. All of it after the answer.
   const webPush = isPushConfigured(env);
   const nativePush = isApnsConfigured(env) || isFcmConfigured(env);
   if (offlineDeviceIds.length > 0 && (webPush || nativePush)) {
-    const owners = new Map(context.devices.map((device) => [device.id, device.userId]));
+    const owners = ownerOf;
     const mentioned = new Set(input.envelopes.filter((envelope) => envelope.mention).map((envelope) => envelope.deviceId));
     const pushWork = (async () => {
       const toWake = await withoutMuted(
@@ -256,8 +267,8 @@ export async function handleSendMessage(
       );
       if (toWake.length === 0) return;
       await Promise.all([
-        webPush ? notifyOfflineDevices(env, orgId, toWake) : undefined,
-        nativePush ? notifyNativeDevices(env, orgId, toWake) : undefined,
+        webPush ? notifyOfflineDevices(env, orgId, toWake, callDeviceIds) : undefined,
+        nativePush ? notifyNativeDevices(env, orgId, toWake, callDeviceIds) : undefined,
       ]);
     })();
     if (ctx) ctx.waitUntil(pushWork);

@@ -531,6 +531,7 @@ final class LanPeer: MeshPeerLink {
 class UpBridgeViewController: CAPBridgeViewController {
     override open func capacitorDidLoad() {
         bridge?.registerPluginInstance(UpMeshPlugin())
+        bridge?.registerPluginInstance(UpCallsPlugin())
         bridge?.registerPluginInstance(UpLockPlugin())
     }
 }

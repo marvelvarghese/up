@@ -3,6 +3,8 @@ import Capacitor
 
 class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        // Calls (up-calls CL-4): a call push can start the app with no page, so PushKit and CallKit start here.
+        UpCallCenter.shared.start()
         return true
     }
 

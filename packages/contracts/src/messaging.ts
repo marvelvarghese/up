@@ -460,6 +460,17 @@ export interface SendMessageRequest {
    * combined with `ephemeral`.
    */
   ownDevicesOnly?: boolean;
+  /**
+   * This send starts a call (up-calls CL-4, the `offer`). A device of the
+   * OTHER member that has no socket open gets a call push in place of the
+   * ordinary one, so the phone rings; the caller's own other devices get no
+   * push at all. The server cannot check it and learns from it exactly this:
+   * that the envelope begins a call. It cannot be combined with `ephemeral`
+   * or `ownDevicesOnly`. One member can cause at most
+   * `CALL_PUSH_LIMITS.perSenderPerWindow` call pushes to one device in
+   * `windowSeconds`; past that the device gets the ordinary push.
+   */
+  call?: boolean;
 }
 
 export interface SentEnvelope {
@@ -1058,6 +1069,12 @@ export const NATIVE_PUSH_LIMITS = {
 export interface PutNativePushRequest {
   platform: "apns" | "fcm";
   token: string;
+  /**
+   * An iPhone's PushKit token (up-calls CL-4): the only one Apple delivers a
+   * call push to. Omitted by Android and by an app that has none; sending the
+   * request without it clears one sent before.
+   */
+  voipToken?: string;
 }
 
 export interface PutNativePushResponse {
@@ -1291,3 +1308,20 @@ export interface ResolveReportRequest {
 export interface ResolveReportResponse {
   report: MemberReport;
 }
+
+// ── Calls that ring when Up is closed (up-calls CL-4) ────────────────────────
+
+export const CALL_PUSH_LIMITS = {
+  /** Call pushes one member can cause to one device in the window. The same number a device rings for when Up is open. */
+  perSenderPerWindow: 10,
+  windowSeconds: 600,
+  /** A call push not delivered within this long is dropped by the push service: the call has stopped ringing. */
+  ttlSeconds: 30,
+} as const;
+
+/**
+ * Everything a call push says, to every push service: that a call is ringing.
+ * No caller, no conversation, no call id: the device learns those from the
+ * encrypted offer waiting in its Mailbox.
+ */
+export const CALL_PUSH_PAYLOAD = { up: "call" } as const;

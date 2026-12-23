@@ -33,7 +33,7 @@ async function post(env: Env, orgId: string, deviceId: string, path: string, bod
 }
 
 export type Delivery =
-  | { outcome: "stored"; id: string; deliveredLive: boolean }
+  | { outcome: "stored"; id: string; deliveredLive: boolean; callPush?: boolean }
   /** An ephemeral envelope: offered to an open socket, never stored. */
   | { outcome: "offered" }
   /** The device was revoked after the device list was checked: its copy is dropped. */
@@ -61,7 +61,7 @@ export async function deliverEnvelope(
       const body = (await response.json()) as DeliverResponse;
       return body.id === null
         ? { outcome: "offered" }
-        : { outcome: "stored", id: body.id, deliveredLive: Boolean(body.deliveredLive) };
+        : { outcome: "stored", id: body.id, deliveredLive: Boolean(body.deliveredLive), ...(body.callPush === undefined ? {} : { callPush: body.callPush }) };
     } catch {
       // try once more
     }
