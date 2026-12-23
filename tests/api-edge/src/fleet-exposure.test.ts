@@ -7,8 +7,10 @@
  * identity-worker shipped without `workers_dev: false` and answered on
  * workers.dev, where anyone could set those headers.
  *
- * This test is the guard: in stage and prod ONLY `api-edge` and
- * `web-console-next` may be public. It reads the committed templates, the
+ * This test is the guard: in stage and prod ONLY `api-edge` and the two
+ * sites (`web-console-next`, and `bot-studio` since up-bots BT-5) may be
+ * public. The sites are static pages that call `api-edge` like any browser:
+ * they read no actor header and hold no service binding (checked below). It reads the committed templates, the
  * files a deploy renders, so it fails on the pull request that would expose a
  * Worker rather than after the deploy that did.
  */
@@ -22,7 +24,9 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const APPS = path.join(REPO_ROOT, "apps");
 
 /** The only Workers that may answer a request from the internet. */
-const PUBLIC_WORKERS = ["api-edge", "web-console-next"];
+const PUBLIC_WORKERS = ["api-edge", "bot-studio", "web-console-next"];
+/** The public Workers that are sites: pages and assets, with no way into the fleet. */
+const PUBLIC_SITES = ["bot-studio"];
 const DEPLOYED_ENVIRONMENTS = ["stage", "prod"] as const;
 
 type Service = { binding: string; service: string };
@@ -134,6 +138,17 @@ describe("only api-edge and the web app are public", () => {
         expect([app, env, config.env?.[env]?.workers_dev ?? config.workers_dev ?? true]).toEqual([app, env, true]);
       }
     });
+  });
+
+  it("a public site holds no service binding and no database: it reaches the fleet only through api-edge", () => {
+    for (const app of PUBLIC_SITES) {
+      const text = fs.readFileSync(path.join(APPS, app, "wrangler.jsonc"), "utf-8");
+      const config = shippedConfig(app)! as Wrangler & Record<string, unknown>;
+      for (const key of ["services", "d1_databases", "kv_namespaces", "r2_buckets", "durable_objects", "queues"]) {
+        expect([app, key, config[key]]).toEqual([app, key, undefined]);
+        expect([app, key, text.includes(`"${key}"`)]).toEqual([app, key, false]);
+      }
+    }
   });
 
   it("identity-worker, the one that was public, says so explicitly for previews too", () => {
