@@ -12,6 +12,7 @@
  * themselves messages (an older client shows the body):
  *
  *   forwarded: true      the message was passed on from another chat      (AC-3)
+ *   mentions, mentionSpans   the members "@Name" in the body names         (AC-6)
  *
  * This file imports only types from ../wire.ts, which calls `decodeAction`
  * for the kinds it does not know itself and `decodeTextExtras` for a text.
@@ -30,6 +31,10 @@ interface Base {
 export interface TextExtras {
   /** Passed on from another chat: the bubble says "Forwarded" (AC-3). */
   forwarded?: boolean;
+  /** The members this message mentions: ids, each once, in order of first mention (AC-6). */
+  mentions?: string[];
+  /** Where each "@Name" is in the body: [index into `mentions`, start, length], in UTF-16 code units (AC-6). */
+  mentionSpans?: [number, number, number][];
 }
 
 /** Read the extras of a `text` payload; `fail` throws for a malformed one. */
@@ -39,12 +44,39 @@ export function decodeTextExtras(r: Record<string, unknown>, fail: (message: str
     if (typeof r.forwarded !== "boolean") fail("bad forwarded");
     if (r.forwarded) extras.forwarded = true;
   }
+  if (r.mentions !== undefined && r.mentions !== null) {
+    const ids = r.mentions;
+    if (!Array.isArray(ids) || ids.length > 50 || !ids.every((id) => typeof id === "string" && id.length > 0 && id.length <= 80)) fail("bad mentions");
+    const mentions = ids as string[];
+    if (new Set(mentions).size !== mentions.length) fail("bad mentions");
+    const bodyLength = typeof r.body === "string" ? r.body.length : 0;
+    const spans: [number, number, number][] = [];
+    if (r.mentionSpans !== undefined && r.mentionSpans !== null) {
+      if (!Array.isArray(r.mentionSpans) || r.mentionSpans.length > 100) fail("bad mention spans");
+      let end = 0;
+      for (const raw of r.mentionSpans as unknown[]) {
+        if (!Array.isArray(raw) || raw.length !== 3 || !raw.every((n) => Number.isInteger(n) && (n as number) >= 0)) fail("bad mention span");
+        const [index, start, length] = raw as [number, number, number];
+        if (index >= mentions.length || length < 1 || start < end || start + length > bodyLength) fail("bad mention span");
+        end = start + length;
+        spans.push([index, start, length]);
+      }
+    }
+    if (mentions.length > 0) {
+      extras.mentions = [...mentions];
+      if (spans.length > 0) extras.mentionSpans = spans;
+    }
+  }
   return extras;
 }
 
 /** The extras of a payload or a stored message, to copy onto the other. */
 export function pickTextExtras(from: TextExtras): TextExtras {
-  return { ...(from.forwarded ? { forwarded: true } : {}) };
+  return {
+    ...(from.forwarded ? { forwarded: true } : {}),
+    ...(from.mentions?.length ? { mentions: [...from.mentions] } : {}),
+    ...(from.mentions?.length && from.mentionSpans?.length ? { mentionSpans: from.mentionSpans.map((span) => [...span] as [number, number, number]) } : {}),
+  };
 }
 
 /** The same cap as a text message's body (../wire.ts `MAX_TEXT_LENGTH`). */

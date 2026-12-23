@@ -145,6 +145,8 @@ export interface ConversationRecord {
   markedUnread?: boolean;
   /** When the chat was last deleted here (up-flow FL-1): it stays out of the list until something new arrives. */
   deletedAt?: string | null;
+  /** A message that mentions this member arrived and the chat has not been read since (up-actions AC-6): the row's @ mark. */
+  mentioned?: boolean;
   /** Disappearing-messages timer in seconds (0 or undefined = off, UP6). */
   disappearingSeconds?: number;
   /** The devices to encrypt to, as the server last said (409 or bundles). Null: not known yet. */

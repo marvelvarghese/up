@@ -70,8 +70,8 @@ departure in `IMPLEMENTATION-STATUS.md`.
 | `text.contact` | AC-8 | `{ userId, name }` (name as the sender saw it, for a client that cannot look the member up) | the body: "👤 name" |
 | `resend-request` | AC-9 | `receivedAt` of the envelope that would not open, `senderDeviceNumber` it came from | nothing; the placeholder stays, as today |
 
-No new server route, table or column is expected. The one field the server
-is sent (AC-6) is named in §8.
+No new server route, table or column is expected. The one mark the server
+is sent (AC-6, defined by FL-2) is named in §8.
 
 ## 3. AC-1: edit a sent message
 
@@ -300,20 +300,41 @@ Backups (`lib/up/backup/history.ts`) carry stored messages whole, so these
 fields travel in a backup without a format change; each task checks that with
 a test when its field lands.
 
-## 7. Mentions and mute (agreed names, for `up-flow` FL-2)
+## 7. AC-6: mentions, and what mute must let through (for `up-flow` FL-2)
 
-- **In the encrypted message:** `mentions: string[]` on the `text` payload:
-  the member ids mentioned, in order of first mention. A client decides
-  "this mentions me" with `payload.mentions.includes(selfId)`; that is the
-  flag a muted chat still notifies on. Stored as `StoredMessage.mentions`,
-  and `ConversationRecord.mentioned = true` until the chat is read (the @
-  mark on the chat row).
-- **On the send request**, only if mute is ever enforced by the server (today
-  mute is local to the device, and the server pushes regardless):
-  `mentionedUserIds?: string[]` on `SendMessageRequest`. It tells the server
-  that a message concerns those members, nothing about what it says. AC-6
-  adds the field to `packages/contracts` and sends it; the server ignores it
-  until FL-2 gives it a use.
+- **In the encrypted message**, on the `text` payload:
+  - `mentions: string[]`: the mentioned members' ids, each once, in order of
+    first mention. **"This message mentions me" is
+    `mentions.includes(selfId)`** (`mentionsUser` in
+    `lib/up/actions/mentions.ts`): the flag a muted chat still notifies on.
+  - `mentionSpans: [index, start, length][]`: where each "@Name" sits in the
+    body (UTF-16 code units; `index` points into `mentions`). The body keeps
+    "@Name" as typed, so a client that does not know mentions shows readable
+    text; one that does draws each span with the member's name as it is now.
+- **Stored** as the same two fields on the message, and
+  `ConversationRecord.mentioned = true` from the moment a message that
+  mentions this member arrives unseen until the chat is read: the chat row's
+  @ mark. Mute does not affect it. It is not set when the chat is open as
+  the message arrives, nor by one's own messages.
+- **On the send request:** the envelopes addressed to a mentioned member's
+  devices carry `mention: true`, the per-envelope mark `up-flow` FL-2
+  defined (`OutgoingEnvelope.mention`). FL-2's server leaves out the wake-up
+  for members who have muted the chat, unless their envelope is so marked.
+  An earlier draft of this design put the ids on the request as
+  `mentionedUserIds`; FL-2 landed first with the narrower per-envelope
+  mark, and AC-6 uses that. Nothing else about a mention is sent.
+- **The composer**: in a group, "@" at the start of a word opens a list of
+  the other members; typing narrows it; Enter, Tab or a press chooses and
+  writes "@Name "; Escape closes it. What is sent is worked out from the
+  text when it is sent (`findMentions`): the longest matching name wins, a
+  name must end at a word boundary, and a name typed out by hand mentions
+  just the same. Direct chats have no picker and send no mentions. A photo's
+  caption does not mention.
+- **Edits and forwards.** An edit replaces the text, so the edited message
+  drops its mention fields and shows names as plain text; the notification
+  it caused already happened. A forward does not carry mentions.
+- **Limits.** Two members with exactly the same display name cannot be told
+  apart by typing; the first in the group's member list is mentioned.
 
 ## 8. What the server learns
 
@@ -326,8 +347,10 @@ One thing does reach the server, and it is metadata:
 
 - **AC-4:** nothing new. A star is an own-devices-only send, which the
   server already sees for `up-flow`'s chat notes and cannot tell from them.
-- **AC-6:** `mentionedUserIds` on a send, if and when FL-2 needs the server
-  to let a mention through a mute it enforces.
+- **AC-6:** which devices' envelopes a message marks as a mention (FL-2's
+  `mention: true`): that a message concerns those members, and nothing of
+  what it says. The server uses it to wake a muted member and keeps nothing
+  from it.
 
 Deleting for everyone removes an attachment's ciphertext from the server
 sooner than it would have gone; that is less data, not more.

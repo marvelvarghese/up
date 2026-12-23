@@ -13,6 +13,8 @@ import { chatPanelPath } from "@/lib/up/routes";
 import { bubbleTime, layoutThread } from "@/lib/up/thread-layout";
 import { MAX_REPLY_EXCERPT_LENGTH, type ReplyQuote } from "@/lib/up/wire";
 import { GroupAvatar, PersonAvatar } from "./avatar";
+import { findMentions, type Mentionable } from "@/lib/up/actions/mentions";
+import { mentionablesOf, useMentionPicker } from "./actions/mention-picker";
 import { useMessageActions } from "./actions/message-actions";
 import { useOpenAtMessage } from "./actions/open-at";
 import { SelectableRow, SelectionProvider } from "./actions/selection";
@@ -183,6 +185,7 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
     );
   }
 
+  const mentionable = mentionablesOf(conversation, messenger?.selfId ?? "", (userId) => personName(personFor(userId)));
   const infoHref = chatPanelPath(org.slug, chatId, "info");
   const safetyHref = isGroup ? infoHref : chatPanelPath(org.slug, chatId, "safety");
   // up-flow FL-4: search inside this chat.
@@ -262,6 +265,7 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
         key={draft.key}
         initialText={draft.initialText}
         onTextChange={draft.onTextChange}
+        mentionable={mentionable}
         replyTo={replyTo ? { quote: replyTo, senderName: personName(personFor(replyTo.senderUserId)) } : null}
         onCancelReply={() => setReplyTo(null)}
         {...(leftGroup
@@ -272,7 +276,8 @@ export function ConversationPane({ chatId, backHref }: { chatId: string; backHre
                   const quote = replyTo;
                   setReplyTo(null);
                   void messenger.sendTyping(conversation.id, "stopped");
-                  void messenger.sendText(conversation.id, text, quote ? { replyTo: quote } : undefined).catch(() => undefined);
+                  const extras = findMentions(text, mentionable ?? []);
+                  void messenger.sendText(conversation.id, text, { ...(quote ? { replyTo: quote } : {}), extras }).catch(() => undefined);
                 },
                 onAttach: async (file: AttachInput, caption?: string) => {
                   const quote = replyTo;
@@ -867,7 +872,7 @@ function Bubble({
             )}
             {(albumText ?? (!message.attachment || (message.body && message.body !== attachmentLabel(message.attachment)))) ? (
               <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]" data-testid="bubble-text">
-                {albumText ?? message.body}
+                {albumText ?? actions.body ?? message.body}
                 <MetaSpacer time={actions.metaText + time} mine={message.mine} />
               </p>
             ) : (
@@ -1017,10 +1022,13 @@ export function Composer({
   disabledReason,
   initialText = "",
   onTextChange,
+  mentionable,
 }: {
   /** up-flow FL-3: the chat's draft, and where every change of the text goes. */
   initialText?: string;
   onTextChange?: (text: string) => void;
+  /** The group's members, for the "@" picker (up-actions AC-6). */
+  mentionable?: Mentionable[] | undefined;
   onSend?: (text: string) => void;
   onAttach?: (file: AttachInput, caption?: string) => Promise<void>;
   onTyping?: (action: "started" | "stopped") => void;
@@ -1119,6 +1127,7 @@ export function Composer({
     return () => document.removeEventListener("pointerdown", onDown);
   }, [picker]);
   const ref = React.useRef<HTMLTextAreaElement>(null);
+  const mention = useMentionPicker({ text, setText, field: ref, caret, people: mentionable });
   const hasText = text.trim() !== "";
 
   const send = () => {
@@ -1213,6 +1222,7 @@ export function Composer({
           </div>
         </>
       )}
+      {mention.picker}
       <button
         ref={emojiButton}
         type="button"
@@ -1278,6 +1288,7 @@ export function Composer({
           setPicked(files);
         }}
         onKeyDown={(event) => {
+          if (mention.onKeyDown(event)) return;
           // Enter sends on wide screens; a phone's Enter makes a new line.
           if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && window.matchMedia("(min-width: 641px)").matches) {
             event.preventDefault();

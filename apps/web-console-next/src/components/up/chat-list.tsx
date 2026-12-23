@@ -36,7 +36,7 @@ import { CHAT_FILTERS, personIsNamed, personName, roleLabel, visiblePeople, type
 import { listTime, unreadLabel, visibleConversations } from "@/lib/up/thread-layout";
 import { chatPath, settingsPath, workspacePath } from "@/lib/up/routes";
 import { BLOCKED_MESSAGE_LABEL } from "@/lib/up/safety/blocks";
-import { actionPreview } from "./actions/message-actions";
+import { MentionMark, actionPreview } from "./actions/message-actions";
 import { GroupAvatar, PersonAvatar } from "./avatar";
 import { InviteDialog } from "./invite-dialog";
 import { useConversations, useMessenger } from "./messenger-provider";
@@ -576,6 +576,7 @@ export function ConversationRow({
             </span>
             {muted && <BellOff className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-label={muteDescription(conversation, now) ?? undefined} data-testid="chat-muted" />}
             {pinned && <Pin className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-label="Pinned" data-testid="chat-pinned" />}
+            <MentionMark conversation={conversation} />
             {unread && (
               <span
                 className={cn(
