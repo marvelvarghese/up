@@ -8,7 +8,7 @@
 // same row menu every chat has (up-flow FL-1).
 import { expect, test, type BrowserContext, type Route } from "@playwright/test";
 import { ASHA, BEN, FakeUpNetwork } from "./fake-up-routes";
-import { DESKTOP, HOME, enter, member, newChat, say } from "./actions-helpers";
+import { DESKTOP, HOME, enter, member, newChat, ownBubble, say } from "./actions-helpers";
 
 interface BotChatState {
   bot: { id: string; username: string; displayName: string; about: string; description: string; photo: null; commands: never[] };
@@ -137,6 +137,9 @@ test("bot chats sit in the list by time with the other chats, with unread counts
   // An encrypted chat with Ben, after the bots' last messages: it is first.
   await newChat(page, "Ben Okafor");
   await say(page, "Lunch at one?");
+  // In the thread, so in the device's store, before the page is loaded again.
+  await expect(ownBubble(page, "Lunch at one?")).toBeVisible();
+  await expect(page.getByTestId("chat-row").filter({ hasText: "Ben Okafor" }).getByTestId("chat-row-preview")).toHaveText("Lunch at one?");
   await page.goto(HOME);
   await expect(botRow("WeatherBot")).toBeVisible({ timeout: 30_000 });
   await expect.poll(order).toEqual(["direct", "WeatherBot", "NewsBot"]);
@@ -170,9 +173,15 @@ test("bot chats sit in the list by time with the other chats, with unread counts
   await expect(botRow("WeatherBot").getByTestId("bot-chat-pinned")).toBeVisible();
   expect(bots.patches.at(-1)).toEqual({ bot: "WeatherBot", body: { pinned: true } });
 
-  // Mute it, from the button a mouse shows on the row.
-  await botRow("WeatherBot").hover();
-  await list.locator('[data-testid="bot-chat-row-menu"]').first().click();
+  // Mute it, from the button a mouse shows on the row. A touch screen has no such button
+  // (it is there only to hang the long-press menu from), so there the menu is opened as before.
+  if (await page.evaluate(() => window.matchMedia("(hover: hover) and (pointer: fine)").matches)) {
+    await botRow("WeatherBot").hover();
+    await list.locator('[data-testid="bot-chat-row-menu"]').first().click();
+  } else {
+    await expect(list.locator('[data-testid="bot-chat-row-menu"]').first()).toHaveCSS("pointer-events", "none");
+    await botRow("WeatherBot").click({ button: "right" });
+  }
   await choose("Weather", "mute");
   // For how long, as for every chat (FL-2): 8 hours, a week, or always.
   await expect(page.getByTestId("mute-dialog")).toContainText("Bot chats don't send notifications");
