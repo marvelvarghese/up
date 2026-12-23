@@ -417,7 +417,8 @@ in-memory repository.
   code expiring or locking (it needs a sign-in on a test account's mailbox),
   and the texts budget (no SMS provider is configured).
 - **HD-6**: the `Unit tests` check ran green on GitHub's runners on the pull
-  request (#79) before it merged.
+  request (#79) before it merged, and again on main for the merge commit
+  (`c333e5c`).
 
 ## HD-7 — patched web framework and dependencies
 
@@ -461,8 +462,12 @@ in-memory repository.
   `/up-build.json`; its sources no longer hash to the pinned prebuilt
   console, so the deploy builds from source. The mobile bundle
   (`build:mobile`) and Bot Studio build.
-- The Playwright suite on chromium: 60 of 60, with the strict CSP (every
-  console error and CSP violation fails a test).
+- The Playwright suite on chromium, with the strict CSP (every console error
+  and CSP violation fails a test): 60 of 60 before main gained FL-2 and
+  AC-2; on the tree merged with them, 62 of 63, the one failure being the
+  flow lane's `chat-row-actions.spec.ts` "with a real finger", which then
+  passed three runs of three alone (a timing failure in a long run on a
+  loaded machine, not a difference in what the page does).
 
 **Departures**
 
