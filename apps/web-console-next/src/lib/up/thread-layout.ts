@@ -5,6 +5,7 @@
  * Dependency-free; the clock and the locale are arguments.
  */
 
+import { isChatHidden, isChatUnread } from "./flow/chat-sync";
 import type { ChatFilter } from "./people";
 import type { ConversationRecord, StoredMessage } from "./message-store";
 
@@ -103,12 +104,14 @@ export function visibleConversations(
   const showArchived = options.showArchived ?? false;
   return conversations
     .filter((conversation) => conversation.last !== null || conversation.kind === "group" || conversation.id === options.activeId)
+    // A deleted chat (up-flow FL-1) is gone from the list until something new arrives in it.
+    .filter((conversation) => !isChatHidden(conversation) || conversation.id === options.activeId)
     .filter((conversation) => {
       if (needle) return true;
       return showArchived ? Boolean(conversation.archived) : !conversation.archived;
     })
     .filter((conversation) => {
-      if (options.filter === "unread") return conversation.unread > 0;
+      if (options.filter === "unread") return isChatUnread(conversation);
       if (options.filter === "groups") return conversation.kind === "group";
       return true;
     })

@@ -42,6 +42,8 @@ import { bodyError, conversationError, mailboxMissing, unavailable } from "./sha
  *      from the workspace has no devices as far as this send goes.
  *   6. the envelopes name EXACTLY the devices that leaves, minus the sending
  *      device. If not: 409 with the list, and nothing has been written.
+ *      (`ownDevicesOnly`, up-flow FL-1: exactly the caller's own other
+ *      devices instead, and no push follows.)
  *   7. only now is any Mailbox called. Nothing above this line writes.
  *
  * LATENCY (UP-11). Steps 2 and 3 to 5 are reads that do not depend on each
@@ -147,6 +149,8 @@ export async function handleSendMessage(
   const expectedIds = new Set<string>();
   for (const device of context.devices) {
     if (device.id === input.senderDeviceId) continue;
+    // up-flow FL-1: a note to the member's own other devices names those and nobody else.
+    if (input.ownDevicesOnly && device.userId !== me) continue;
     if (device.userId !== me && !activeOthers.has(device.userId)) continue;
     expected.push({
       userId: device.userId,
@@ -203,7 +207,8 @@ export async function handleSendMessage(
     const deviceId = devicePublicId(rawDeviceId);
     if (outcome.outcome === "stored") {
       stored.push({ deviceId, id: outcome.id });
-      if (!outcome.deliveredLive && !input.ephemeral) offlineDeviceIds.push(rawDeviceId);
+      // No push for a note between a member's own devices: it is not a message to be told about.
+      if (!outcome.deliveredLive && !input.ephemeral && !input.ownDevicesOnly) offlineDeviceIds.push(rawDeviceId);
     } else if (outcome.outcome === "revoked") dropped.push(deviceId);
     else if (outcome.outcome === "failed") failed.push(deviceId);
   });

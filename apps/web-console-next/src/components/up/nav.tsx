@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { CircleDashed, MessageCircle, SlidersHorizontal, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { isChatUnread } from "@/lib/up/flow/chat-sync";
 import { tapFeedback } from "@/lib/up/native-shell";
 import { navStyle, upPlatform, type NavStyle } from "@/lib/up/platform";
 import { settingsPath, statusPath, workspacePath } from "@/lib/up/routes";
@@ -16,7 +17,7 @@ type Tab = "chats" | "status" | "settings";
 
 function useUnreadChats(): number {
   const conversations = useConversations();
-  return (conversations ?? []).filter((conversation) => conversation.last && conversation.unread > 0).length;
+  return (conversations ?? []).filter((conversation) => conversation.last && isChatUnread(conversation)).length;
 }
 
 /** Apple's or Material's navigation, decided once on the client (UP-23). */

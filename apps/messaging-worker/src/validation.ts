@@ -375,6 +375,8 @@ export interface ValidSendMessage {
   senderDeviceId: string;
   envelopes: ValidEnvelope[];
   ephemeral: boolean;
+  /** up-flow FL-1: for the caller's own other devices only. */
+  ownDevicesOnly: boolean;
 }
 
 /**
@@ -392,6 +394,11 @@ export function validateSendMessage(body: unknown): Validated<ValidSendMessage> 
 
   if (body.ephemeral !== undefined && typeof body.ephemeral !== "boolean") {
     c.add("ephemeral", "Must be a boolean");
+  }
+  if (body.ownDevicesOnly !== undefined && typeof body.ownDevicesOnly !== "boolean") {
+    c.add("ownDevicesOnly", "Must be a boolean");
+  } else if (body.ownDevicesOnly === true && body.ephemeral === true) {
+    c.add("ownDevicesOnly", "Cannot be combined with ephemeral");
   }
 
   const envelopes: ValidEnvelope[] = [];
@@ -436,7 +443,7 @@ export function validateSendMessage(body: unknown): Validated<ValidSendMessage> 
   }
 
   if (!c.empty || !senderDeviceId) return { ok: false, fields: c.fields };
-  return { ok: true, value: { senderDeviceId, envelopes, ephemeral: body.ephemeral === true } };
+  return { ok: true, value: { senderDeviceId, envelopes, ephemeral: body.ephemeral === true, ownDevicesOnly: body.ownDevicesOnly === true } };
 }
 
 export function validateAcks(body: unknown): Validated<{ ids: string[] }> {
