@@ -5,7 +5,7 @@
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { ASHA, BEN, FakeUpNetwork } from "./fake-up-routes";
 import type { FakePerson } from "./fake-up-server";
-import { isCancelledByNavigation, isScreenshotNoise } from "./engine-noise";
+import { isCancelledModuleLoad, isCancelledByNavigation, isScreenshotNoise } from "./engine-noise";
 
 const DESKTOP = { width: 1280, height: 800 };
 
@@ -16,7 +16,7 @@ function watch(page: Page): string[] {
   });
   page.on("console", (message) => {
     if (message.type() !== "error") return;
-    if (isScreenshotNoise(page, message.text())) return;
+    if (isScreenshotNoise(page, message.text()) || isCancelledModuleLoad(message.text())) return;
     const url = message.location().url;
     if (/\/v1\/invitations\/mine$/.test(url)) return;
     if (/\/conversations\/cnv_[0-9a-f]{32}\/messages$/.test(url) && message.text().includes("409")) return;

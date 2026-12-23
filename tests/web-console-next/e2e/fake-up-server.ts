@@ -132,6 +132,10 @@ export class FakeUpServer {
   readonly bundleFetches: { userId: string; target: string; excludeDevice: string | null }[] = [];
   /** up-flow FL-2: `${userId}:${conversationId}` -> when the mute ends (ISO 8601 or "forever"). */
   readonly mutes = new Map<string, string>();
+  /** up-safety SF-1: `${blocker}:${blocked}` -> when it was blocked. */
+  readonly blocks = new Map<string, string>();
+  /** up-safety SF-1: false stands for a road that never asks the server (the mesh): the device alone enforces. */
+  blocksEnforced = true;
   /** up-flow FL-2: every push the server would have sent: a stored envelope for a device with no open socket, less the muted. */
   readonly pushes: { deviceId: string; userId: string; conversationId: string }[] = [];
   /** Answers already given per idempotency key (the edge's store: final answers only, not 5xx or 429). */
@@ -462,11 +466,16 @@ export class FakeUpServer {
             sentAt: at,
           },
         };
+        if (this.blockedAt(conversation, caller, envelope.deviceId)) continue;
         this.sockets.get(envelope.deviceId)?.send(JSON.stringify(frame));
       }
       return ok({ sentAt: at, envelopes: [], dropped: [] }, 201);
     }
     const sent = request.envelopes.map((envelope) => {
+      // SF-1: a direct message for someone who blocked the sender is answered as stored and goes nowhere.
+      if (this.blockedAt(conversation, caller, envelope.deviceId)) {
+        return { deviceId: envelope.deviceId, id: `env_${String(++this.envelopeSerial).padStart(32, "0")}` };
+      }
       const stored: StoredEnvelope = {
         id: `env_${String(++this.envelopeSerial).padStart(32, "0")}`,
         conversationId,
@@ -490,6 +499,29 @@ export class FakeUpServer {
       return { deviceId: envelope.deviceId, id: stored.id };
     });
     return ok({ sentAt: at, envelopes: sent, dropped: [] }, 201);
+  }
+
+  // -- blocked people (up-safety SF-1) -------------------------------------------------
+
+  private blockedAt(conversation: { kind: string }, sender: string, deviceId: string): boolean {
+    if (!this.blocksEnforced || conversation.kind !== "direct") return false;
+    const owner = this.devices.get(deviceId)?.userId ?? "";
+    return this.blocks.has(`${owner}:${sender}`);
+  }
+
+  private putBlock(caller: string, userId: string): Result {
+    if (userId === caller) return fail(422, "validation_failed", "You cannot block yourself");
+    if (!this.isMember(userId)) return fail(404, "not_found", "Not found");
+    const key = `${caller}:${userId}`;
+    if (!this.blocks.has(key)) this.blocks.set(key, this.iso());
+    return ok({ block: { userId, blockedAt: this.blocks.get(key)! } });
+  }
+
+  private listBlocks(caller: string): Result {
+    const blocks = [...this.blocks.entries()]
+      .filter(([key]) => key.startsWith(`${caller}:`))
+      .map(([key, blockedAt]) => ({ userId: key.slice(caller.length + 1), blockedAt }));
+    return ok({ blocks });
   }
 
   // -- muted conversations (up-flow FL-2) ---------------------------------------------
@@ -787,6 +819,13 @@ export class FakeUpServer {
     m = /^\/conversations\/(cnv_[0-9a-f]{32})\/mute$/.exec(rest);
     if (m && method === "PUT") return this.putMute(caller, m[1]!, b);
     if (rest === "/conversation-mutes" && method === "GET") return this.listMutes(caller);
+    m = /^\/blocks\/(usr_[0-9a-f]{32})$/.exec(rest);
+    if (m && method === "PUT") return this.putBlock(caller, m[1]!);
+    if (m && method === "DELETE") {
+      this.blocks.delete(`${caller}:${m[1]!}`);
+      return ok({ removed: true });
+    }
+    if (rest === "/blocks" && method === "GET") return this.listBlocks(caller);
     if (rest === "/mesh/bridge" && method === "POST") return this.bridge(caller, b);
     if (!this.isMember(caller)) return fail(404, "not_found", "Not found");
     if (rest === "/calls/relay-credentials" && method === "POST") return this.relayCredentials(caller);

@@ -305,6 +305,7 @@ describe("what the server holds after a conversation", () => {
     expect(messagingTables).toEqual([
       "messaging_attachment_backfill",
       "messaging_attachments",
+      "messaging_blocks",
       "messaging_conversation_members",
       "messaging_conversation_mutes",
       "messaging_conversations",
@@ -415,6 +416,13 @@ describe("what the server holds after a conversation", () => {
         expires_at: isTimestamp,
         approved_at: nullable(isTimestamp),
       },
+      // Blocked people (up-safety SF-1): two member ids and a time, nothing else.
+      messaging_blocks: {
+        org_id: (v) => v === ORG_A,
+        blocker_user_id: isUser,
+        blocked_user_id: isUser,
+        created_at: isTimestamp,
+      },
       // Muted conversations (up-flow FL-2): ids and an end time, nothing else.
       messaging_conversation_mutes: {
         conversation_id: isUuid,
@@ -460,7 +468,7 @@ describe("what the server holds after a conversation", () => {
 
     for (const table of messagingTables) {
       const rows = h.database.db.prepare(`SELECT * FROM ${table}`).all() as Array<Record<string, unknown>>;
-      if (!["messaging_attachments", "messaging_attachment_backfill", "messaging_device_links", "messaging_push_subscriptions", "messaging_mesh_credentials", "messaging_native_push", "messaging_conversation_mutes"].includes(table)) {
+      if (!["messaging_attachments", "messaging_attachment_backfill", "messaging_device_links", "messaging_push_subscriptions", "messaging_mesh_credentials", "messaging_native_push", "messaging_conversation_mutes", "messaging_blocks"].includes(table)) {
         expect(rows.length).toBeGreaterThan(0);
       }
       for (const row of rows) {
