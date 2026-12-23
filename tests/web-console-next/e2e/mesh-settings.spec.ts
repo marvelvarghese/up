@@ -245,6 +245,7 @@ test.describe("in the phone app", () => {
     await expect(page.getByTestId("mesh-state")).toHaveAttribute("data-state", "not-ready");
     await expect(page.getByTestId("mesh-state")).toContainText("Not ready");
     await page.getByTestId("mesh-refresh").click();
-    await expect(page.getByText("Could not refresh")).toBeVisible();
+    // Exact: the toast's live region for screen readers repeats the title inside a longer sentence.
+    await expect(page.getByText("Could not refresh", { exact: true })).toBeVisible();
   });
 });

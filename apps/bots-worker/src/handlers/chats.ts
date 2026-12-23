@@ -271,7 +271,7 @@ export async function readMessages(url: URL, requestId: string, actor: Actor, id
   const bot = await deps.repo.getBot(uuid);
   if (!bot.ok) return noBot(requestId);
   const query = new URLSearchParams();
-  for (const key of ["after", "before", "limit", "wait", "since"]) {
+  for (const key of ["after", "before", "limit", "wait", "since", "signal"]) {
     const value = url.searchParams.get(key);
     if (value !== null && /^\d{1,12}$/.test(value)) query.set(key, value);
   }

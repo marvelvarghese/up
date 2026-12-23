@@ -137,6 +137,13 @@ export const BOT_CHAT_LIMITS = {
   /** Seconds a `wait` poll may hold. */
   waitMaxSeconds: 25,
   chatsListMax: 200,
+  /** How long "typing…" shows after sendChatAction, unless the bot's message arrives first (BT-9). */
+  typingMs: 5000,
+  /** The longest text answerCallbackQuery may show, as Telegram's (BT-9). */
+  answerTextMax: 200,
+  /** How long after a button press its answer is still taken, and how long an answer waits for the person's screen. */
+  answerWindowMs: 5 * 60_000,
+  answerKeepMs: 60_000,
 } as const;
 
 /** One button of an inline keyboard: it either sends `callbackData` to the bot, or opens `url`. */
@@ -165,8 +172,22 @@ export interface ListBotChatsResponse {
   chats: BotChatSummary[];
 }
 
+/**
+ * Something for the person's screen that is not a message (BT-9): the bot is
+ * typing (`remainingMs` more, unless its message arrives first), or its
+ * answer to a button press (a brief notice, or a dialog when `alert`).
+ * Numbered per chat; a poll with `signal` gets those after it.
+ */
+export type BotChatSignal =
+  | { id: number; kind: "typing"; remainingMs: number }
+  | { id: number; kind: "answer"; text: string; alert: boolean };
+
 export interface BotChatMessagesResponse {
   messages: BotChatMessage[];
+  /** The newest signal's id (0 when none yet), for the next poll's `signal`. */
+  signal?: number;
+  /** Signals after the poll's `signal`; without one, only whether the bot is typing now. */
+  signals?: BotChatSignal[];
   /** The highest message id in this chat (0 when empty), for the next `after` poll. */
   latest: number;
   /** The chat's revision: poll with `since` to get new, edited and deleted messages after it. */
