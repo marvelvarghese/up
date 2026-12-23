@@ -386,9 +386,18 @@ export const manifest: MigrationManifest = {
       context: "messaging",
       path: "391_messaging_reports/up.sql",
       checksum:
-        "ff707a7c1fef22f7719c313255f31ca5d3a10c4fb4b39dc61cdc40af390d2034",
+        "8ee94f82085fe3f6d65654950043ed836e7cce57a9a993024aba465378fcaa89",
       description:
         "Reports of a person, a message or a bot (up-safety SF-2) — what a member chose to tell their workspace's owners, kept 90 days",
+    },
+    {
+      id: "392_bots_workspace_suspensions",
+      context: "bots",
+      path: "392_bots_workspace_suspensions/up.sql",
+      checksum:
+        "9fe9ce7db29251cdc42330862582c53d8e8504b764ae063cc713aa0ccbf4c397",
+      description:
+        "A bot suspended by a workspace's owner (up-safety SF-2) — which workspace, who and when, so an owner of that workspace can lift it",
     },
     {
       id: "410_bots_chat_state",

@@ -22,7 +22,8 @@ import { handleBotApi, parseBotApiPath } from "./handlers/bot-api.js";
 import { getWebhook, putWebhook } from "./handlers/owner-webhook.js";
 import { deleteKey, getAi, playground, putAi, putKey } from "./handlers/ai.js";
 import { addMcp, getAccess, listMcp, listTools, putAccess, removeMcp, report, setBlock, updateMcp } from "./handlers/tools-access.js";
-import { suspendForWorkspace, workspaceGate, type WorkspaceGate } from "./handlers/suspension.js";
+import { liftForWorkspace, suspendForWorkspace, workspaceGate, type AuditWriter, type WorkspaceGate } from "./handlers/suspension.js";
+import { createEventsRepository } from "@saas/db/events";
 import { fetchUserPhones } from "./identity-client.js";
 import { deleteMyBotsData } from "./handlers/account.js";
 import { chatStub, inboxStub } from "./handlers/chats.js";
@@ -77,6 +78,8 @@ export interface RouteDeps {
   mcpFetch?: typeof fetch;
   /** Tests: the workspace's answers (membership and policy) for the owners' suspension route. */
   workspace?: WorkspaceGate;
+  /** Tests: the audit trail's writer. */
+  audit?: AuditWriter;
 }
 
 /** The two calls erasing makes on a bot's Durable Objects. */
@@ -228,9 +231,46 @@ export async function route(request: Request, env: Env, deps: RouteDeps = {}): P
       return await rotateToken(requestId, actor, m[1]!, d);
     }
     if ((m = SUSPENSION_RE.exec(pathname))) {
-      if (method !== "POST") return methodNotAllowed(requestId);
+      if (method !== "POST" && method !== "DELETE") return methodNotAllowed(requestId);
       const workspace = deps.workspace ?? workspaceGate(env.MEMBERSHIP_WORKER, env.POLICY_WORKER, requestId);
-      return await suspendForWorkspace(request, requestId, actor, m[1]!, { ...d, workspace });
+      // The workspace's audit trail (events context): who suspended or reinstated which bot.
+      const audit: AuditWriter | null =
+        deps.audit ??
+        (executor
+          ? async (entry) => {
+              const hex = () => crypto.randomUUID().replace(/-/g, "");
+              const written = await createEventsRepository(executor).appendEventWithAudit({
+                event: {
+                  id: hex(),
+                  type: entry.type,
+                  version: 1,
+                  source: "bots-worker",
+                  occurredAt: entry.at,
+                  actorType: "user",
+                  actorId: entry.actorId,
+                  orgId: entry.orgId,
+                  subjectKind: "bot",
+                  subjectId: entry.botId,
+                  subjectName: `@${entry.botUsername}`,
+                  requestId: entry.requestId,
+                  payload: { botId: entry.botId, username: entry.botUsername },
+                },
+                audit: {
+                  id: hex(),
+                  category: "safety",
+                  description:
+                    entry.type === "bot.suspended"
+                      ? `Bot @${entry.botUsername} suspended by a workspace owner`
+                      : `Suspension of bot @${entry.botUsername} lifted by a workspace owner`,
+                },
+              });
+              return written.ok;
+            }
+          : null);
+      const s = { ...d, workspace, audit };
+      return method === "POST"
+        ? await suspendForWorkspace(request, requestId, actor, m[1]!, s)
+        : await liftForWorkspace(url, requestId, actor, m[1]!, s);
     }
     if ((m = COMMANDS_RE.exec(pathname))) {
       if (method !== "PUT") return methodNotAllowed(requestId);

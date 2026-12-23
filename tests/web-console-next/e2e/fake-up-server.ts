@@ -144,6 +144,7 @@ export class FakeUpServer {
     reason: string;
     note: string;
     messages: Array<{ senderUserId: string; sentAt: string; text: string }>;
+    textUnavailable: boolean;
     state: "open" | "dismissed" | "acted";
     resolvedBy: string | null;
     resolvedAt: string | null;
@@ -562,6 +563,7 @@ export class FakeUpServer {
       reason,
       note: typeof body.note === "string" ? body.note : "",
       messages: messages.map((m) => ({ senderUserId: m.senderUserId, sentAt: m.sentAt, text: m.text })),
+      textUnavailable: false,
       state: "open" as const,
       resolvedBy: null,
       resolvedAt: null,
@@ -584,6 +586,11 @@ export class FakeUpServer {
     if (!report) return fail(404, "not_found", "Not found");
     if (body.state !== "dismissed" && body.state !== "acted") return fail(422, "validation_failed", "Bad state");
     report.state = body.state;
+    // As messaging-worker does: dismissing deletes what the reporter wrote and attached.
+    if (body.state === "dismissed") {
+      report.note = "";
+      report.messages = [];
+    }
     report.resolvedBy = caller;
     report.resolvedAt = this.iso();
     return ok({ report });

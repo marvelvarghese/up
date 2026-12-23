@@ -212,8 +212,10 @@ function ReportDialog({ target, onClose }: { target: ReportTarget; onClose: () =
           ) : (
             <>
               <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
-                Messages are end-to-end encrypted: the owners cannot see them unless you attach them here. A message you tick is sent
-                as readable text, and is kept with the report for {REPORT_LIMITS.retentionDays} days.
+                Messages are end-to-end encrypted: nobody but the people in the chat can read them unless you attach them here. A
+                message you tick leaves that protection: it is sent to Up, kept encrypted with a key used only for reports, and shown
+                only to the owners of {org.name}. It is deleted when an owner dismisses the report, or after{" "}
+                {REPORT_LIMITS.retentionDays} days.
               </p>
               <ul className="mt-2 divide-y rounded-lg border">
                 {offered.map((message) => (
@@ -241,7 +243,7 @@ function ReportDialog({ target, onClose }: { target: ReportTarget; onClose: () =
         <p className="mt-3 text-xs font-medium" data-testid="report-summary" aria-live="polite">
           {count === 0
             ? "Nothing from your chats will be sent: only your reason and what you wrote above."
-            : `${count} ${count === 1 ? "message" : "messages"} from ${name} will be sent to the owners as readable text.`}
+            : `${count} ${count === 1 ? "message" : "messages"} from ${name} will be sent for the owners to read.`}
         </p>
 
         <DialogFooter>
@@ -365,8 +367,26 @@ export function ReportsQueue() {
       });
       return;
     }
-    toast({ kind: "success", title: `${name} is suspended`, description: "Its chats refuse it until Up's team lifts the suspension." });
+    toast({ kind: "success", title: `${name} is suspended`, description: "Its chats refuse it until an owner of this workspace lifts the suspension." });
     await resolve(report, "acted");
+  };
+
+  const liftSuspension = async (report: MemberReport) => {
+    if (!report.reportedBotId) return;
+    const name = `@${report.reportedBotUsername ?? "the bot"}`;
+    setBusy(report.id);
+    const done = await wrap(() => client.bots.liftWorkspaceSuspension(report.reportedBotId!, org.id));
+    setBusy(null);
+    if (!done.ok) {
+      const notOurs = (done.error.details as { reason?: string } | undefined)?.reason === "not_suspended_by_this_workspace";
+      toast({
+        kind: "error",
+        title: `Could not lift the suspension of ${name}`,
+        description: notOurs ? "It is not suspended by this workspace (it may already be lifted, or Up's team suspended it)." : done.error.message,
+      });
+      return;
+    }
+    toast({ kind: "success", title: `${name} is working again` });
   };
 
   const open = (reports ?? []).filter((report) => report.state === "open");
@@ -376,8 +396,8 @@ export function ReportsQueue() {
     <section className="rounded-xl border bg-up-pane p-4" data-testid="reports-queue">
       <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Reports</h3>
       <p className="mb-3 text-xs leading-relaxed text-muted-foreground">
-        What members have reported to the owners. Only owners see this. A report is kept for {REPORT_LIMITS.retentionDays} days. The
-        person reported is not told who reported them.
+        What members have reported to the owners. Only owners see this. A report is kept for {REPORT_LIMITS.retentionDays} days;
+        dismissing one deletes its note and attached messages at once. The person reported is not told who reported them.
       </p>
       {reports === null ? (
         failed ? (
@@ -427,6 +447,11 @@ export function ReportsQueue() {
                     </span>
                   )}
                 </div>
+                {report.textUnavailable && (
+                  <p className="mt-2 text-xs text-muted-foreground" data-testid="report-row-unavailable">
+                    What the reporter wrote or attached could not be opened.
+                  </p>
+                )}
                 {report.note && (
                   <p className="mt-2 whitespace-pre-wrap break-words text-sm" data-testid="report-row-note">
                     {report.note}
@@ -451,9 +476,16 @@ export function ReportsQueue() {
                 )}
                 {!reported && report.state === "open" && (
                   <p className="mt-2 text-xs leading-relaxed text-muted-foreground" data-testid="report-row-bot-note">
-                    You can suspend a bot that one of this workspace&apos;s members made. Anyone else&apos;s bot is for Up&apos;s team, who have
-                    this report too. Members can block a bot from its chat.
+                    You can suspend a bot that one of this workspace&apos;s members made, and lift that suspension later. Anyone
+                    else&apos;s bot is for Up&apos;s team, who have this report too. Members can block a bot from its chat.
                   </p>
+                )}
+                {!reported && report.reportedBotId && report.state === "acted" && (
+                  <div className="mt-3">
+                    <Button size="sm" variant="outline" disabled={busy === report.id} data-testid="report-lift-suspension" onClick={() => void liftSuspension(report)}>
+                      Lift suspension
+                    </Button>
+                  </div>
                 )}
                 {report.state === "open" && (
                   <div className="mt-3 flex flex-wrap gap-2">
@@ -486,7 +518,7 @@ export function ReportsQueue() {
         open={suspending !== null}
         onOpenChange={(next) => !next && setSuspending(null)}
         title={suspending ? `Suspend @${suspending.reportedBotUsername ?? "this bot"}?` : ""}
-        description="The bot stops working for everyone who uses it, in every workspace, until Up's team lifts the suspension. You cannot undo this yourself."
+        description="The bot stops working for everyone who uses it, in every workspace, until an owner of this workspace lifts the suspension. It is written in this workspace's audit trail with your name."
         confirmLabel="Suspend"
         onConfirm={async () => {
           if (suspending) await suspendBot(suspending);

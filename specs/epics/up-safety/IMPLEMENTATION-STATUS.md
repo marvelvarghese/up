@@ -89,8 +89,15 @@ signed-in, and not on a phone.
 - Owners' queue in Settings → Workspace: dismiss, remove the member (the
   existing membership route, then the report is marked acted on), or suspend
   a bot.
-- bots-worker: `POST /v1/bots/{botId}/suspension`, with two new service
-  bindings (membership-worker, policy-worker) in its wrangler template.
+- What a reporter writes and attaches is sealed at rest with a key
+  messaging-worker holds only for reports (`REPORTS_KEY`, generated at deploy
+  by `tooling/deploy/reports-key.mjs`), opened only for the workspace's
+  owners, and deleted when a report is dismissed.
+- bots-worker: `POST` and `DELETE /v1/bots/{botId}/suspension`, with two new
+  service bindings (membership-worker, policy-worker) in its wrangler
+  template; `bots_workspace_suspensions` (migration `392`) records which
+  workspace suspended a bot, and both acts go in that workspace's audit
+  trail.
 - The table and routes are on the retention page, in the privacy policy, in
   the authorization and edge route tables, and named as the one exception in
   the no-plaintext test.
@@ -102,8 +109,8 @@ signed-in, and not on a phone.
   workspace and a suspension is global, so an owner can suspend only a bot
   that one of their own workspace's members owns; anyone else's bot is
   refused and stays with Up's team. The contract line now says this. An owner
-  cannot lift a suspension. (Asked of the orchestrator as `QUESTION SF-2`;
-  built as proposed.)
+  of the same workspace can lift a suspension their workspace made, and no
+  other. (Asked of the orchestrator as `QUESTION SF-2`; built as answered.)
 - Bot reports in an owner's queue are the ones their members file from now
   on (a second report beside the existing `bots_reports` row). Reports of
   bots made before this, which name no workspace, stay operator-only.
@@ -112,7 +119,10 @@ signed-in, and not on a phone.
   see it when they open Settings → Workspace.
 - Attachments' bytes are never part of a report, only a caption if there is
   one.
-- No audit event for reports (design.md says why).
+- No audit event for making or resolving a report; suspending a bot and
+  lifting that are audited.
+- A report marked "acted on" keeps its note and attached messages until it
+  is 90 days old; only dismissing deletes them early.
 
 **Not verified**
 
@@ -125,6 +135,10 @@ signed-in, and not on a phone.
   for them against stand-in Workers; the first real call happens after
   deploy. If a binding were missing the route answers 503 and nothing else in
   bots-worker is affected.
+- **`REPORTS_KEY` has not been generated on Cloudflare yet.** The script is
+  a copy of the one that makes the bots' key, with the name changed, and its
+  dry run works; its first real run is this deploy. Until the secret exists
+  a report answers 503 and nothing else in messaging is affected.
 - Not tried signed-in on stage, and no report was made there (that would
   write a report into a real workspace).
 - Screenshots: `design/sf2-report/`.

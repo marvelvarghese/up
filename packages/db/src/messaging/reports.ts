@@ -20,8 +20,9 @@ export interface ReportRecord {
   /** The bot's @username as the reporter's device had it; not verified by this context. */
   reportedBotUsername: string | null;
   reason: ReportReason;
+  /** Sealed by the handler (or empty): this layer never sees it readable. */
   note: string;
-  /** JSON text, as the handler validated it. */
+  /** Sealed by the handler (or empty). */
   evidence: string;
   state: ReportState;
   resolvedBy: string | null;
@@ -47,7 +48,7 @@ export interface ReportRepository {
   /** A workspace's reports made since `since`, open ones first, then newest first. */
   listForOrg(orgId: string, since: Date, limit: number): Promise<ReportResult<ReportRecord[]>>;
   countOpenForReporter(orgId: string, reporterUserId: string): Promise<ReportResult<number>>;
-  /** Dismiss or act on an open report. `not_found` if there is none open by that id in the workspace. */
+  /** Dismiss or act on an open report; dismissing deletes its note and attached messages. `not_found` if there is none open by that id in the workspace. */
   resolve(input: { orgId: string; id: string; state: "dismissed" | "acted"; by: string; now: Date }): Promise<ReportResult<ReportRecord>>;
 }
 
@@ -64,7 +65,7 @@ function map(row: SqlRow): ReportRecord {
     reportedBotUsername: row.reported_bot_username == null ? null : String(row.reported_bot_username),
     reason: String(row.reason) as ReportReason,
     note: String(row.note ?? ""),
-    evidence: String(row.evidence ?? "[]"),
+    evidence: String(row.evidence ?? ""),
     state: String(row.state) as ReportState,
     resolvedBy: row.resolved_by == null ? null : String(row.resolved_by),
     resolvedAt: row.resolved_at == null ? null : String(row.resolved_at),
@@ -130,7 +131,10 @@ export function createReportRepository(executor: SqlExecutor): ReportRepository 
     async resolve(input) {
       try {
         const result = await executor.execute(
-          `UPDATE messaging_reports SET state = $1, resolved_by = $2, resolved_at = $3
+          // A dismissed report keeps who, whom, why and when; what the reporter wrote and attached is deleted.
+          `UPDATE messaging_reports SET state = $1, resolved_by = $2, resolved_at = $3,
+             note = CASE WHEN $1 = 'dismissed' THEN '' ELSE note END,
+             evidence = CASE WHEN $1 = 'dismissed' THEN '' ELSE evidence END
            WHERE id = $4 AND org_id = $5 AND state = 'open'
            RETURNING ${COLUMNS}`,
           [input.state, input.by, input.now.toISOString(), input.id, input.orgId],

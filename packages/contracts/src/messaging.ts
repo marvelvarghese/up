@@ -1179,8 +1179,9 @@ export const REPORT_LIMITS = {
 
 /**
  * A message the reporter attached. It left end-to-end encryption on the
- * reporter's device, by their choice: the server stores it as sent and the
- * workspace's owners can read it.
+ * reporter's device, by their choice. The server keeps it sealed at rest
+ * (a key it holds only for reports) and opens it only for the workspace's
+ * owners.
  */
 export interface ReportedMessage {
   /** `usr_<32 hex>`: who the reporter's device says sent it. */
@@ -1230,6 +1231,8 @@ export interface MemberReport {
   reason: ReportReason;
   note: string;
   messages: ReportedMessage[];
+  /** True when the report's note or messages are stored but could not be opened (they are then given as empty). */
+  textUnavailable: boolean;
   state: ReportState;
   resolvedBy: string | null;
   resolvedAt: string | null;
@@ -1241,7 +1244,7 @@ export interface ListReportsResponse {
   reports: MemberReport[];
 }
 
-/** PATCH /v1/organizations/{org}/reports/{id}: owners only; resolves an open report. */
+/** PATCH /v1/organizations/{org}/reports/{id}: owners only; resolves an open report. Dismissing deletes its note and attached messages. */
 export interface ResolveReportRequest {
   state: "dismissed" | "acted";
 }

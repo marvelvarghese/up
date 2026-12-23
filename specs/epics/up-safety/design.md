@@ -142,11 +142,13 @@ send from their own device.
   Photos, files and voice notes are not attached; a captioned one offers its
   caption.
 - **What is said before sending**: that messages are end-to-end encrypted and
-  the owners cannot see them unless attached; that a ticked message is sent
-  as readable text and kept with the report for 90 days; and a line that
-  counts exactly what will go ("1 message from Ben will be sent to the owners
-  as readable text", or "Nothing from your chats will be sent"). Send is
-  disabled until a reason is chosen.
+  nobody outside the chat can read them unless attached; that a ticked
+  message leaves that protection, is sent to Up, kept encrypted with a key
+  used only for reports, shown only to the workspace's owners, and deleted
+  when an owner dismisses the report or after 90 days; and a line that counts
+  exactly what will go ("1 message from Ben will be sent for the owners to
+  read", or "Nothing from your chats will be sent"). Send is disabled until a
+  reason is chosen.
 - **After sending**: "Report sent. The owners can now see it. Ben is not
   told. You will not hear what the owners decide", with "Block Ben too".
 - **A bot**: reporting a bot from its chat tells Up's team as before
@@ -163,13 +165,32 @@ check constraint allows exactly one), reason, note, the attached messages
 sent), state (`open`, `dismissed`, `acted`), who resolved it and when, and
 when it was made.
 
-This is the one messaging table that holds readable text, and it does so on
-purpose: the reporter's note and what the reporter chose to disclose. The
-server cannot check that an attached message is what was really sent (it
-never saw the original), and the owners' screen says so on every report.
-Nothing the server relays is ever written here. `no-plaintext.test.ts`
-names the table as the exception and checks a conversation alone leaves it
-empty.
+**This is the first and only message content the server holds**, and only
+what a reporter chose to send it. It is never stored readable:
+
+- The note and the attached messages are sealed before they are written:
+  AES-256-GCM under `REPORTS_KEY`, a 32-byte secret messaging-worker holds
+  for nothing else, with the report's id and the field's name as associated
+  data (so one report's text does not open as another's). Stored form:
+  `rs1.<iv>.<ciphertext>`, or the empty string for "nothing".
+- `REPORTS_KEY` is generated at deploy when the environment has none
+  (`tooling/deploy/reports-key.mjs`, in messaging-worker's pre-deploy, as the
+  mesh signing key is) and is never replaced, printed or written to disk.
+  Without a usable key a report is refused (`503`) rather than stored
+  readable. With a different key, or a damaged row, the owners see the report
+  without its text and a line saying it could not be opened.
+- It is opened only to answer `GET` and `PATCH …/reports` for the workspace's
+  owners. No other route reads it, and nothing of it is logged.
+- **Dismissing a report deletes its note and attached messages at once**; who
+  reported whom, why and when stays until the row is swept.
+- The server cannot check that an attached message is what was really sent
+  (it never saw the original); the owners' screen says so on every report.
+- `no-plaintext.test.ts` names the table as the one exception, allows its two
+  text columns to be sealed or empty and nothing else, and checks a
+  conversation alone leaves the table empty; `reports.test.ts` checks no
+  readable word of a report is in the database.
+
+Also:
 
 - Kept 90 days from when it was made, whatever its state, then swept
   (`RETENTION_RULES`). A report past 90 days is not listed even before the
@@ -179,8 +200,8 @@ empty.
   2,000 characters a message (the device cuts longer text and marks the cut).
 - Report routes never go through the edge's idempotency store, which would
   keep a copy of an answer that can contain the attached text.
-- No audit event is written for a report or its resolution; nothing of a
-  report is logged.
+- No audit event is written for making or resolving a report (an owner's
+  suspension of a bot is audited, below); nothing of a report is logged.
 
 ### Routes
 
@@ -190,6 +211,7 @@ empty.
 | `GET /v1/organizations/{org}/reports` | owners | the workspace's reports of the last 90 days, open ones first, then newest first |
 | `PATCH /v1/organizations/{org}/reports/{id}` | owners | `dismissed` or `acted`, once; `404` if it is not open |
 | `POST /v1/bots/{botId}/suspension` `{ orgId }` | owners of `orgId` | suspends the bot, if its owner is a member of that workspace |
+| `DELETE /v1/bots/{botId}/suspension?orgId=` | owners of `orgId` | lifts a suspension that workspace made |
 
 "Owners" is the policy action `organization.messaging.reports.review`, held
 by the owner role only. Another member gets `403`; someone outside the
@@ -207,7 +229,8 @@ confirm these are the messages as sent." An owner can:
   uses membership's existing removal, then marks the report acted on. HD-8
   already ends the removed member's messaging.
 - **Suspend bot** (a bot report): asks first, saying the bot stops for
-  everyone until Up's team lifts it.
+  everyone until an owner of this workspace lifts it, and that it goes in
+  the audit trail. On the resolved report, **Lift suspension**.
 
 Resolved reports stay listed below the open ones, marked, until they are 90
 days old. The reported person is never told who reported them, and the
@@ -222,9 +245,17 @@ people's bot). bots-worker checks both halves with membership-worker and
 policy-worker and fails closed if either cannot be asked. Anyone else's bot
 is refused with `bot_owner_not_a_member`; the screen then says it belongs to
 someone outside the workspace and that Up's team, who have the report too,
-can suspend it. The route only suspends: lifting a suspension stays with the
-operators (bots-worker runbook), so an owner cannot undo one an operator
-made. Before suspending, the owner's screen looks the reported @username up
+can suspend it.
+
+A suspension made this way is recorded in `bots_workspace_suspensions`
+(migration `392`: bot, workspace, who, when) in the same batch that suspends
+the bot, and written to that workspace's audit trail (`bot.suspended`,
+category `safety`, with the owner as actor). If the audit entry cannot be
+written the suspension is undone and the route answers `503`. An owner of the
+same workspace can lift it (`bot.suspension_lifted` in the trail). A
+suspension with no such record is an operator's, or another workspace's, and
+cannot be lifted this way; suspending an already suspended bot changes and
+records nothing. Before suspending, the owner's screen looks the reported @username up
 and refuses to act if it names a different bot from the reported id.
 
 ## 3. App lock (SF-3)

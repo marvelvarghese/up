@@ -71,7 +71,7 @@ export const SERVER_STORES: readonly StoredSection[] = [
       { what: "Which conversations exist, of what kind, who started them and who is in them", kept: "While a conversation has members; your place in it while your account exists", tables: ["messaging_conversations", "messaging_conversation_members"] },
       { what: "Which chats you have muted and until when, so we do not send you a notification for them", kept: "Until the mute ends or you unmute", tables: ["messaging_conversation_mutes"] },
       { what: "Whom you have blocked in a workspace, so we do not deliver their direct messages to you. The person you blocked is not told", kept: "Until you unblock them, or either account is deleted", tables: ["messaging_blocks"] },
-      { what: "A report you send your workspace's owners about another member or a bot: your reason, your note, and any messages you chose to attach from your own device. What you attach is readable by the owners and by us; nothing is attached unless you choose it", kept: "90 days, or until either account is deleted", tables: ["messaging_reports"] },
+      { what: "A report you send your workspace's owners about another member or a bot: your reason, your note, and any messages you chose to attach from your own device. Nothing is attached unless you choose it. This is the only message content we ever hold. We keep your note and the attached messages encrypted with a key used only for reports, and show them only to the owners of that workspace", kept: "90 days; your note and the attached messages are deleted sooner if an owner dismisses the report, or when either account is deleted", tables: ["messaging_reports"] },
       { what: "Your Status updates, encrypted", kept: "24 hours", tables: ["messaging_status_items"] },
       { what: "Encrypted messages waiting for one of your devices to collect them", kept: "Until the device collects them, at most 30 days", tables: ["mailbox:envelopes"] },
       { what: "Encrypted photos, files and voice notes you send, with a note of who uploaded each", kept: "While the message is kept; deleted when your disappearing message expires or you delete your account", tables: ["r2:attachments", "messaging_attachments", "messaging_attachment_backfill"] },
@@ -86,6 +86,7 @@ export const SERVER_STORES: readonly StoredSection[] = [
       { what: "Which bots you talk to, the messages between you and each bot, and each bot chat's place in your list (unread, pinned, muted, archived). Bot chats are not end-to-end encrypted: the bot's owner reads the messages", kept: "Until you clear the chat, or the bot is deleted", tables: ["bots_chats", "bots:chats"] },
       { what: "That a bot is typing, and the short answer a bot gives when you press one of its buttons", kept: "Typing: 5 seconds. An answer: at most 1 minute, or until you clear the chat", tables: ["bots:signals"] },
       { what: "Bots you blocked, and reports you made about a bot", kept: "Until you unblock it, or the bot is deleted", tables: ["bots_blocks", "bots_reports"] },
+      { what: "If a workspace's owner suspends a bot made by one of that workspace's members: which workspace, who did it and when. It is also written in that workspace's audit trail", kept: "While the suspension lasts; the audit entry for 365 days", tables: ["bots_workspace_suspensions"] },
     ],
   },
   {

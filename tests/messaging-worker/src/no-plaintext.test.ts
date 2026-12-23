@@ -339,6 +339,7 @@ describe("what the server holds after a conversation", () => {
     const isInt = (v: unknown) => typeof v === "number" && Number.isInteger(v);
     const oneOf = (...values: string[]) => (v: unknown) => typeof v === "string" && values.includes(v);
     const nullable = (check: (v: unknown) => boolean) => (v: unknown) => v === null || check(v);
+    const isSealedOrEmpty = (v: unknown) => typeof v === "string" && (v === "" || /^rs1\.[A-Za-z0-9+/=]+\.[A-Za-z0-9+/=]+$/.test(v));
 
     const allowed: Record<string, Record<string, (v: unknown) => boolean>> = {
       // HD-9: that an attachment exists and whose it is; and a bucket-listing cursor.
@@ -418,9 +419,13 @@ describe("what the server holds after a conversation", () => {
         approved_at: nullable(isTimestamp),
       },
       // Reports (up-safety SF-2): THE EXCEPTION, and the only one. `note` and
-      // `evidence` are readable text a reporter chose to send the owners from
-      // their own device. Nothing the server relays ever lands here: no row
-      // exists unless a member posts a report (this test posts none).
+      // `evidence` are what a reporter chose to send the owners from their own
+      // device: the one place this server holds message content. Allowed here
+      // and nowhere else, and only sealed (`rs1.<iv>.<ciphertext>`, AES-GCM
+      // under messaging-worker's REPORTS_KEY) or empty; reports.test.ts checks
+      // no readable word of it is in the table. Nothing the server relays
+      // ever lands here: no row exists unless a member posts a report (this
+      // test posts none).
       messaging_reports: {
         id: isUuid,
         org_id: (v) => v === ORG_A,
@@ -429,8 +434,8 @@ describe("what the server holds after a conversation", () => {
         reported_bot_id: nullable((v) => typeof v === "string" && /^bot_[0-9a-f]{32}$/.test(v)),
         reported_bot_username: nullable((v) => typeof v === "string" && /^[A-Za-z0-9_]{3,40}$/.test(v)),
         reason: oneOf("spam", "harassment", "illegal", "other"),
-        note: (v) => typeof v === "string",
-        evidence: (v) => typeof v === "string",
+        note: isSealedOrEmpty,
+        evidence: isSealedOrEmpty,
         state: oneOf("open", "dismissed", "acted"),
         resolved_by: nullable(isUser),
         resolved_at: nullable(isTimestamp),

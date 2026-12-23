@@ -50,5 +50,12 @@ Workspace → Reports (up-safety SF-2): `POST /v1/bots/{botId}/suspension` with
 the workspace's id. It works only for a bot whose owner is a member of that
 workspace, which bots-worker checks with membership-worker and policy-worker
 over the `MEMBERSHIP_WORKER` and `POLICY_WORKER` service bindings; without
-them the route answers 503. It only suspends. Lifting any suspension is the
-SQL above.
+them the route answers 503. Such a suspension has a row in
+`bots_workspace_suspensions` and an entry in that workspace's audit trail,
+and an owner of the same workspace can lift it (`DELETE` on the same path).
+A suspension made with the SQL above has no such row and only the SQL lifts
+it. If you lift a workspace's suspension by SQL, delete its row too:
+
+```sql
+DELETE FROM bots_workspace_suspensions WHERE bot_id = '<bot uuid>';
+```

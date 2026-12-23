@@ -194,6 +194,12 @@ export interface BotsRepository {
   /** Marks the bot deleted and frees its name; its commands go with it. */
   deleteBot(id: string, now: Date): Promise<BotsResult<Bot>>;
   setStatus(id: string, status: BotStatus, now: Date): Promise<BotsResult<Bot>>;
+  /** The workspace whose owner suspended the bot (up-safety SF-2), or null: not suspended, or suspended by an operator. */
+  workspaceSuspension(botId: string): Promise<BotsResult<{ orgId: string; suspendedBy: string; suspendedAt: string } | null>>;
+  /** Suspends the bot and records which workspace's owner did it, together. */
+  suspendForWorkspace(input: { botId: string; orgId: string; by: string; now: Date }): Promise<BotsResult<true>>;
+  /** Lifts a suspension that workspace's owner made, and only that: false when there is none by that workspace. */
+  liftWorkspaceSuspension(input: { botId: string; orgId: string; now: Date }): Promise<BotsResult<boolean>>;
   listCommands(botId: string): Promise<BotsResult<BotCommand[]>>;
   /** Replaces the whole menu, atomically. */
   replaceCommands(botId: string, commands: BotCommand[]): Promise<BotsResult<BotCommand[]>>;
@@ -341,7 +347,7 @@ export function createBotsRepository(executor: SqlExecutor): BotsRepository {
    */
   const STILL_TO_ERASE = `(b.username <> 'deleted' OR EXISTS (SELECT 1 FROM bots_chats c WHERE c.bot_id = b.id))`;
   /** Every table about a bot but bots_bots (its number stays) and bots_chats (the work list for clearing chats). */
-  const RETIRED_WITH_THE_BOT = ["bots_commands", "bots_ai", "bots_mcp", "bots_access", "bots_limits", "bots_blocks", "bots_reports"];
+  const RETIRED_WITH_THE_BOT = ["bots_commands", "bots_ai", "bots_mcp", "bots_access", "bots_limits", "bots_blocks", "bots_reports", "bots_workspace_suspensions"];
 
   return {
     async personalFootprint(userId, chatsLimit) {
@@ -860,6 +866,49 @@ export function createBotsRepository(executor: SqlExecutor): BotsRepository {
       }
     },
 
+    async workspaceSuspension(botId) {
+      try {
+        const result = await executor.execute(`SELECT org_id, suspended_by, suspended_at FROM bots_workspace_suspensions WHERE bot_id = $1`, [botId]);
+        const row = result.rows[0];
+        return {
+          ok: true,
+          value: row ? { orgId: row.org_id as string, suspendedBy: row.suspended_by as string, suspendedAt: row.suspended_at as string } : null,
+        };
+      } catch {
+        return internal("Failed to read the suspension");
+      }
+    },
+    async suspendForWorkspace(input) {
+      try {
+        const at = input.now.toISOString();
+        await executeBatch(executor, [
+          { text: `UPDATE bots_bots SET status = 'suspended', updated_at = $2 WHERE id = $1 AND status = 'active'`, params: [input.botId, at] },
+          {
+            text: `INSERT INTO bots_workspace_suspensions (bot_id, org_id, suspended_by, suspended_at) VALUES ($1, $2, $3, $4) ON CONFLICT (bot_id) DO NOTHING`,
+            params: [input.botId, input.orgId, input.by, at],
+          },
+        ]);
+        return { ok: true, value: true };
+      } catch {
+        return internal("Failed to suspend the bot");
+      }
+    },
+    async liftWorkspaceSuspension(input) {
+      try {
+        const removed = await executor.execute(`DELETE FROM bots_workspace_suspensions WHERE bot_id = $1 AND org_id = $2 RETURNING bot_id`, [
+          input.botId,
+          input.orgId,
+        ]);
+        if (removed.rowCount === 0) return { ok: true, value: false };
+        await executor.execute(`UPDATE bots_bots SET status = 'active', updated_at = $2 WHERE id = $1 AND status = 'suspended'`, [
+          input.botId,
+          input.now.toISOString(),
+        ]);
+        return { ok: true, value: true };
+      } catch {
+        return internal("Failed to lift the suspension");
+      }
+    },
     setStatus: (id, status, now) =>
       one(
         `UPDATE bots_bots SET status = $2, updated_at = $3 WHERE id = $1 AND status <> 'deleted' RETURNING ${COLUMNS}`,

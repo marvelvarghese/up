@@ -5,11 +5,14 @@
 -- Epic: up-safety (SF-2). Design: specs/epics/up-safety/design.md §2.
 -- Idempotent: uses IF NOT EXISTS throughout.
 --
--- THIS TABLE HOLDS READABLE TEXT, AND IT IS THE ONLY MESSAGING TABLE THAT
--- DOES. The server never sees a message; `evidence` is what the reporter's
--- own device decrypted and the reporter chose to attach, sent in the clear on
--- purpose so the owners can read it. `note` is the reporter's own words.
--- A row is kept 90 days from `created_at` and then swept, whatever its state.
+-- THIS IS THE ONLY MESSAGING TABLE THAT HOLDS MESSAGE CONTENT. The server
+-- never sees a message in transit; `evidence` is what the reporter's own
+-- device decrypted and the reporter chose to send the owners, and `note` is
+-- the reporter's own words. Both are stored sealed (AES-256-GCM under
+-- messaging-worker's REPORTS_KEY, bound to the report), never readable in
+-- this database, and opened only to answer the workspace's owners. Both are
+-- emptied when a report is dismissed. A row is kept 90 days from
+-- `created_at` and then swept, whatever its state.
 
 CREATE TABLE IF NOT EXISTS messaging_reports (
   id                TEXT  PRIMARY KEY,
@@ -20,7 +23,7 @@ CREATE TABLE IF NOT EXISTS messaging_reports (
   reported_bot_username TEXT,
   reason            TEXT  NOT NULL,
   note              TEXT  NOT NULL DEFAULT '',
-  evidence          TEXT  NOT NULL DEFAULT '[]',
+  evidence          TEXT  NOT NULL DEFAULT '',
   state             TEXT  NOT NULL DEFAULT 'open',
   resolved_by       TEXT,
   resolved_at       TEXT,
@@ -46,7 +49,7 @@ CREATE INDEX IF NOT EXISTS messaging_reports_reported_idx
 CREATE INDEX IF NOT EXISTS messaging_reports_created_idx
   ON messaging_reports (created_at);
 
--- table messaging_reports: A member's report of another member to the workspace's owners (up-safety). Holds readable text the reporter chose to send. Every query must scope by org_id.
+-- table messaging_reports: A member's report of another member to the workspace's owners (up-safety). Holds, sealed, what the reporter chose to send. Every query must scope by org_id.
 -- column messaging_reports.id: UUID, shown as rpt_<hex>.
 -- column messaging_reports.org_id: The workspace whose owners review it.
 -- column messaging_reports.reporter_user_id: The member who reported (usr_...). Shown to owners, never to the reported person.
@@ -54,8 +57,8 @@ CREATE INDEX IF NOT EXISTS messaging_reports_created_idx
 -- column messaging_reports.reported_bot_id: The bot reported (bot_...); null when a person is. Opaque reference to the bots context, no FK.
 -- column messaging_reports.reported_bot_username: The bot's @username as the reporter's device had it, so owners can find it. Not verified here.
 -- column messaging_reports.reason: spam, harassment, illegal or other.
--- column messaging_reports.note: The reporter's own words, up to 500 characters.
--- column messaging_reports.evidence: JSON array of the messages the reporter attached from their own device: sender, time, text. Readable on purpose.
+-- column messaging_reports.note: The reporter's own words (up to 500 characters), sealed; empty when there is none or the report was dismissed.
+-- column messaging_reports.evidence: The messages the reporter attached from their own device (JSON: sender, time, text), sealed; empty when there are none or the report was dismissed.
 -- column messaging_reports.state: open, dismissed or acted.
 -- column messaging_reports.resolved_by: The owner who dismissed or acted (usr_...).
 -- column messaging_reports.resolved_at: When.

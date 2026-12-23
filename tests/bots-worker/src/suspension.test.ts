@@ -8,7 +8,8 @@ import type { MembershipFact } from "@saas/contracts/policy";
 import { route } from "@bots-worker/router";
 import { REPORTS_REVIEW_ACTION, workspaceGate, type WorkspaceGate } from "@bots-worker/handlers/suspension";
 import type { Env } from "@bots-worker/env";
-import { d1, migrated } from "./harness";
+import { BotChat, BotInbox } from "@bots-worker/objects";
+import { FakeNamespace, d1, migrated } from "./harness";
 
 const ORG = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const ORG_PUBLIC = "org_aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa";
@@ -61,7 +62,12 @@ const statusOf = (publicId: string) =>
 
 beforeEach(() => {
   db = migrated();
-  env = { PLATFORM_DB: d1(db) as unknown as D1Database, ENVIRONMENT: "test" };
+  env = {
+    PLATFORM_DB: d1(db) as unknown as D1Database,
+    BOT_CHAT: new FakeNamespace((state) => new BotChat(state)) as unknown as DurableObjectNamespace,
+    BOT_INBOX: new FakeNamespace((state) => new BotInbox(state)) as unknown as DurableObjectNamespace,
+    ENVIRONMENT: "test",
+  };
   roles = new Map([
     [OWNER, "owner"],
     [ADMIN, "admin"],
@@ -101,18 +107,64 @@ describe("a workspace's owner suspends a bot (SF-2)", () => {
     expect(statusOf(id)).toBe("active");
   });
 
-  it("only suspends: there is no way to lift a suspension here", async () => {
+  it("an owner of the same workspace lifts it; both acts are in that workspace's audit trail with who did them", async () => {
     const id = await makeBot(MAKER, "MakersBot");
     await call("POST", `/v1/bots/${id}/suspension`, OWNER, { orgId: ORG_PUBLIC });
-    for (const method of ["DELETE", "PUT", "GET"]) {
-      expect((await call(method, `/v1/bots/${id}/suspension`, OWNER, method === "GET" ? undefined : { orgId: ORG_PUBLIC })).status).toBe(405);
-    }
+    expect(db.prepare("SELECT org_id, suspended_by FROM bots_workspace_suspensions").all()).toEqual([{ org_id: ORG, suspended_by: OWNER }]);
+    // Not an admin's or a member's to lift, nor another workspace's.
+    for (const who of [ADMIN, MAKER]) expect((await call("DELETE", `/v1/bots/${id}/suspension?orgId=${ORG_PUBLIC}`, who)).status).toBe(403);
+    expect((await call("DELETE", `/v1/bots/${id}/suspension?orgId=${OTHER_ORG_PUBLIC}`, OWNER)).status).toBe(404);
     expect(statusOf(id)).toBe("suspended");
+
+    const lifted = await call("DELETE", `/v1/bots/${id}/suspension?orgId=${ORG_PUBLIC}`, OWNER);
+    expect(lifted.status).toBe(200);
+    expect(lifted.json.data).toEqual({ bot: { id, status: "active" } });
+    expect(statusOf(id)).toBe("active");
+    expect(db.prepare("SELECT COUNT(*) AS n FROM bots_workspace_suspensions").get()).toEqual({ n: 0 });
+    // Nothing left to lift.
+    expect((await call("DELETE", `/v1/bots/${id}/suspension?orgId=${ORG_PUBLIC}`, OWNER)).status).toBe(403);
+
+    const trail = db
+      .prepare("SELECT event_type, org_id, actor_id, subject_kind, subject_id, category FROM events_audit_entries ORDER BY rowid")
+      .all();
+    expect(trail).toEqual([
+      { event_type: "bot.suspended", org_id: ORG, actor_id: OWNER, subject_kind: "bot", subject_id: id, category: "safety" },
+      { event_type: "bot.suspension_lifted", org_id: ORG, actor_id: OWNER, subject_kind: "bot", subject_id: id, category: "safety" },
+    ]);
+  });
+
+  it("an operator's suspension is not an owner's to lift, and suspending again records nothing new", async () => {
+    const id = await makeBot(MAKER, "MakersBot");
+    db.prepare("UPDATE bots_bots SET status = 'suspended'").run();
+    expect((await call("POST", `/v1/bots/${id}/suspension`, OWNER, { orgId: ORG_PUBLIC })).status).toBe(200);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM bots_workspace_suspensions").get()).toEqual({ n: 0 });
+    expect(db.prepare("SELECT COUNT(*) AS n FROM events_audit_entries").get()).toEqual({ n: 0 });
+    const res = await call("DELETE", `/v1/bots/${id}/suspension?orgId=${ORG_PUBLIC}`, OWNER);
+    expect(res.status).toBe(403);
+    expect(res.json.error.details).toEqual({ reason: "not_suspended_by_this_workspace" });
+    expect(statusOf(id)).toBe("suspended");
+  });
+
+  it("if the audit trail cannot be written, nothing is changed", async () => {
+    const id = await makeBot(MAKER, "MakersBot");
+    db.exec("ALTER TABLE events_audit_entries RENAME TO events_audit_entries_gone");
+    expect((await call("POST", `/v1/bots/${id}/suspension`, OWNER, { orgId: ORG_PUBLIC })).status).toBe(503);
+    expect(statusOf(id)).toBe("active");
+    expect(db.prepare("SELECT COUNT(*) AS n FROM bots_workspace_suspensions").get()).toEqual({ n: 0 });
+  });
+
+  it("deleting the bot removes the record of its suspension", async () => {
+    const id = await makeBot(MAKER, "MakersBot");
+    await call("POST", `/v1/bots/${id}/suspension`, OWNER, { orgId: ORG_PUBLIC });
+    expect((await call("DELETE", `/v1/bots/${id}`, MAKER)).status).toBeLessThan(300);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM bots_workspace_suspensions").get()).toEqual({ n: 0 });
   });
 
   it("validates, and fails closed when the workspace cannot be asked", async () => {
     const id = await makeBot(MAKER, "MakersBot");
     expect((await call("POST", `/v1/bots/${id}/suspension`, OWNER, {})).status).toBe(422);
+    expect((await call("DELETE", `/v1/bots/${id}/suspension`, OWNER)).status).toBe(422);
+    expect((await call("PUT", `/v1/bots/${id}/suspension`, OWNER, { orgId: ORG_PUBLIC })).status).toBe(405);
     expect((await call("POST", `/v1/bots/${id}/suspension`, OWNER, { orgId: "acme" })).status).toBe(422);
     expect((await call("POST", `/v1/bots/bot_${"0".repeat(32)}/suspension`, OWNER, { orgId: ORG_PUBLIC })).status).toBe(404);
     down = true;

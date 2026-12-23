@@ -16,6 +16,7 @@ import type { ActorContext } from "../router.js";
 import { activeMembersAmong, authorizeMember, authorizeReportReviewer } from "../authz.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { isSubjectId } from "../ids.js";
+import { openReportText, reportsKeyUsable, sealReportText } from "../report-seal.js";
 import { readJsonBody } from "../validation.js";
 import { bindingsMissing, bodyError, unavailable } from "./shared.js";
 
@@ -33,16 +34,21 @@ export function parseReportPublicId(publicId: string): string | null {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-function evidenceOf(record: ReportRecord): ReportedMessage[] {
-  try {
-    const parsed = JSON.parse(record.evidence) as unknown;
-    return Array.isArray(parsed) ? (parsed as ReportedMessage[]) : [];
-  } catch {
-    return [];
+/** The report as the owners see it: its sealed text opened with the Worker's key. */
+async function toPublic(record: ReportRecord, secret: string | undefined): Promise<MemberReport> {
+  const note = await openReportText(secret, record.id, "note", record.note);
+  const evidence = await openReportText(secret, record.id, "evidence", record.evidence);
+  let messages: ReportedMessage[] = [];
+  let damaged = false;
+  if (evidence) {
+    try {
+      const parsed = JSON.parse(evidence) as unknown;
+      if (Array.isArray(parsed)) messages = parsed as ReportedMessage[];
+      else damaged = true;
+    } catch {
+      damaged = true;
+    }
   }
-}
-
-function toPublic(record: ReportRecord): MemberReport {
   return {
     id: reportPublicId(record.id),
     reporterUserId: record.reporterUserId,
@@ -50,8 +56,9 @@ function toPublic(record: ReportRecord): MemberReport {
     reportedBotId: record.reportedBotId,
     reportedBotUsername: record.reportedBotUsername,
     reason: record.reason,
-    note: record.note,
-    messages: evidenceOf(record),
+    note: note ?? "",
+    messages,
+    textUnavailable: note === null || evidence === null || damaged,
     state: record.state,
     resolvedBy: record.resolvedBy,
     resolvedAt: record.resolvedAt,
@@ -127,8 +134,9 @@ function validate(body: unknown): { ok: true; value: Valid } | { ok: false; fiel
  * A member reports another member of the workspace, or a bot, to the
  * workspace's owners: a reason, a note if they wish, and (for a person) the
  * messages they chose to attach from their own device. Those messages left end-to-end encryption on that device, by the
- * reporter's choice; the server stores them as sent, for the owners, for 90
- * days. The reported person is not told. Nothing here is logged.
+ * reporter's choice; the server keeps them and the note sealed under a key it
+ * holds only for reports, for the owners, until the report is dismissed or
+ * 90 days have passed. The reported person is not told. Nothing here is logged.
  */
 export async function handleCreateReport(
   request: Request,
@@ -146,6 +154,8 @@ export async function handleCreateReport(
   if (input.reportedUserId === actor.subjectId) return validationError(requestId, { reportedUserId: ["You can't report yourself"] });
 
   if (bindingsMissing(env)) return unavailable(requestId);
+  // Without the key nothing a reporter writes is stored: a report is refused rather than kept readable.
+  if (!(await reportsKeyUsable(env.REPORTS_KEY))) return unavailable(requestId);
   const authorized = await authorizeMember(env, actor, orgId, requestId);
   if (!authorized.ok) return authorized.response;
   // Only a current member of this workspace can be reported to its owners. Not knowing is not "no".
@@ -166,16 +176,17 @@ export async function handleCreateReport(
         reportedUserId: [`You have ${REPORT_LIMITS.openPerReporter} reports the owners have not looked at yet. Try again once they have`],
       });
     }
+    const id = crypto.randomUUID();
     const saved = await reports.create({
-      id: crypto.randomUUID(),
+      id,
       orgId,
       reporterUserId: actor.subjectId,
       reportedUserId: input.reportedUserId,
       reportedBotId: input.reportedBotId,
       reportedBotUsername: input.reportedBotUsername,
       reason: input.reason,
-      note: input.note,
-      evidence: JSON.stringify(input.messages),
+      note: await sealReportText(env.REPORTS_KEY!, id, "note", input.note),
+      evidence: input.messages.length > 0 ? await sealReportText(env.REPORTS_KEY!, id, "evidence", JSON.stringify(input.messages)) : "",
       now,
     });
     if (!saved.ok) return errorResponse("internal_error", "Could not send the report", 500, requestId);
@@ -202,7 +213,7 @@ export async function handleListReports(env: Env, requestId: string, actor: Acto
     const since = new Date(now.getTime() - REPORT_LIMITS.retentionDays * DAY_MS);
     const listed = await createReportRepository(executor).listForOrg(orgId, since, REPORT_LIMITS.listMax);
     if (!listed.ok) return errorResponse("internal_error", "Could not read reports", 500, requestId);
-    const body: ListReportsResponse = { reports: listed.value.map(toPublic) };
+    const body: ListReportsResponse = { reports: await Promise.all(listed.value.map((record) => toPublic(record, env.REPORTS_KEY))) };
     return successResponse(body, requestId);
   } finally {
     await executor.dispose();
@@ -212,7 +223,8 @@ export async function handleListReports(env: Env, requestId: string, actor: Acto
 /**
  * PATCH /v1/organizations/{org}/reports/{id} (up-safety SF-2)
  *
- * An owner dismisses an open report, or marks it acted on (after removing
+ * An owner dismisses an open report (which deletes its note and attached
+ * messages), or marks it acted on (after removing
  * the member, which is membership's own route). Owners only. A report that
  * is not open, or not this workspace's, is 404.
  */
@@ -241,7 +253,7 @@ export async function handleResolveReport(
         ? errorResponse("not_found", "Not found", 404, requestId)
         : errorResponse("internal_error", "Could not update the report", 500, requestId);
     }
-    const body: ResolveReportResponse = { report: toPublic(resolved.value) };
+    const body: ResolveReportResponse = { report: await toPublic(resolved.value, env.REPORTS_KEY) };
     return successResponse(body, requestId);
   } finally {
     await executor.dispose();

@@ -129,6 +129,12 @@ export class FakeUpNetwork {
       });
     }
     const suspension = /^\/v1\/bots\/(bot_[0-9a-f]{32})\/suspension$/.exec(url.pathname);
+    if (suspension && request.method() === "DELETE") {
+      const found = this.bots.find((bot) => bot.id === suspension[1]);
+      if (!found || person.role !== "owner" || found.status !== "suspended") return fail(403, "forbidden", "Not suspended by your workspace", { reason: "not_suspended_by_this_workspace" });
+      found.status = "active";
+      return send(200, { data: { bot: { id: found.id, status: "active" } }, meta: { requestId: "req_e2e" } });
+    }
     if (suspension && request.method() === "POST") {
       const found = this.bots.find((bot) => bot.id === suspension[1]);
       if (!found) return fail(404, "not_found", "Bot not found");

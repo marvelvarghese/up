@@ -268,6 +268,14 @@ export class BotsClient {
     );
   }
 
+  /** DELETE /v1/bots/:botId/suspension?orgId= (up-safety SF-2): an owner lifts a suspension their own workspace made. `403` for anyone else's. */
+  liftWorkspaceSuspension(botId: string, orgId: string, opts: RequestOptions = {}): Promise<{ bot: { id: string; status: "active" } }> {
+    return this.transport.request<{ bot: { id: string; status: "active" } }>(
+      { method: "DELETE", path: `/v1/bots/${encodeURIComponent(botId)}/suspension`, query: { orgId } },
+      opts,
+    );
+  }
+
   block(botId: string, opts: RequestOptions = {}): Promise<{ blocked: boolean }> {
     return this.transport.request({ method: "POST", path: `/v1/bots/chats/${encodeURIComponent(botId)}/block` }, opts);
   }

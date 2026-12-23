@@ -37,6 +37,7 @@ describe("reports (SF-2)", () => {
     h = createHarness();
     // Alice owns workspace A; Bob and Dave are members of it; Carol is in workspace B only.
     h.directory.add(ORG_A, DAVE, "builder");
+    h.env.REPORTS_KEY = Buffer.alloc(32, 7).toString("base64");
   });
 
   afterEach(() => {
@@ -69,6 +70,7 @@ describe("reports (SF-2)", () => {
           { senderUserId: DAVE, sentAt: "2026-12-20T10:00:00.000Z", text: "first" },
           { senderUserId: DAVE, sentAt: "2026-12-20T10:00:00.000Z", text: "second" },
         ],
+        textUnavailable: false,
         state: "open",
         resolvedBy: null,
         resolvedAt: null,
@@ -77,6 +79,49 @@ describe("reports (SF-2)", () => {
     ]);
     expect(rows()).toHaveLength(1);
     expect(rows()[0]).toMatchObject({ org_id: ORG_A, reporter_user_id: BOB, reported_user_id: DAVE, state: "open" });
+  });
+
+  it("what the reporter wrote and attached is sealed at rest: the database holds none of it readable", async () => {
+    await report(BOB, { reportedUserId: DAVE, reason: "harassment", note: "a private note", messages: [message("the quoted words")] });
+    const row = rows()[0]!;
+    expect(String(row.note)).toMatch(/^rs1\.[A-Za-z0-9+/=]+\.[A-Za-z0-9+/=]+$/);
+    expect(String(row.evidence)).toMatch(/^rs1\.[A-Za-z0-9+/=]+\.[A-Za-z0-9+/=]+$/);
+    const dump = JSON.stringify(rows());
+    for (const secret of ["a private note", "the quoted words", "quoted", "private"]) expect(dump).not.toContain(secret);
+    // Sealed to its own report: one row's text does not open as another's.
+    await report(BOB, { reportedUserId: DAVE, reason: "spam", note: "second note" });
+    const [first, second] = rows();
+    h.database.db.prepare("UPDATE messaging_reports SET note = ? WHERE id = ?").run(String(first!.note), String(second!.id));
+    const seen = await listAs(ALICE);
+    expect(seen.find((r) => r.reason === "spam")).toMatchObject({ note: "", textUnavailable: true });
+    expect(seen.find((r) => r.reason === "harassment")).toMatchObject({ note: "a private note", textUnavailable: false });
+  });
+
+  it("without the key no report is stored; with another key the text is not shown and the report says so", async () => {
+    await report(BOB, { reportedUserId: DAVE, reason: "spam", note: "kept", messages: [message("kept too")] });
+    h.env.REPORTS_KEY = Buffer.alloc(32, 9).toString("base64");
+    expect(await listAs(ALICE)).toMatchObject([{ reason: "spam", note: "", messages: [], textUnavailable: true }]);
+    for (const broken of [undefined, "", "not base64 !", Buffer.alloc(16).toString("base64")]) {
+      if (broken === undefined) delete h.env.REPORTS_KEY;
+      else h.env.REPORTS_KEY = broken;
+      expect((await report(BOB, { reportedUserId: DAVE, reason: "spam" })).status).toBe(503);
+    }
+    expect(rows()).toHaveLength(1);
+  });
+
+  it("dismissing a report deletes its note and attached messages; acting on one keeps them until 90 days", async () => {
+    const ids: string[] = [];
+    for (const reason of ["spam", "harassment"]) {
+      const res = await report(BOB, { reportedUserId: DAVE, reason, note: "words", messages: [message("quoted")] });
+      ids.push((await json<Envelope<CreateReportResponse>>(res)).data.report.id);
+    }
+    const dismissed = await h.call("PATCH", reportPath(ids[0]!), ALICE, { state: "dismissed" });
+    expect((await json<Envelope<ResolveReportResponse>>(dismissed)).data.report).toMatchObject({ state: "dismissed", note: "", messages: [], textUnavailable: false });
+    await h.call("PATCH", reportPath(ids[1]!), ALICE, { state: "acted" });
+    const byReason = Object.fromEntries(rows().map((row) => [row.reason, row]));
+    expect(byReason.spam).toMatchObject({ state: "dismissed", note: "", evidence: "", reporter_user_id: BOB, reported_user_id: DAVE });
+    expect(String(byReason.harassment!.evidence)).toMatch(/^rs1\./);
+    expect((await listAs(ALICE)).find((r) => r.reason === "harassment")).toMatchObject({ note: "words", messages: [{ text: "quoted" }] });
   });
 
   it("a report needs nothing attached: a reason is enough", async () => {

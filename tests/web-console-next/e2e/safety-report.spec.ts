@@ -91,7 +91,9 @@ test("SF-2: report a message and a person; the owner reviews, dismisses, and rem
   await expect(dialog.getByTestId("report-evidence")).not.toContainText("Please stop");
   await expect(items.nth(0)).not.toBeChecked();
   await expect(items.nth(1)).toBeChecked();
-  await expect(dialog.getByTestId("report-summary")).toHaveText("1 message from Ben Okafor will be sent to the owners as readable text.");
+  await expect(dialog.getByTestId("report-summary")).toHaveText("1 message from Ben Okafor will be sent for the owners to read.");
+  await expect(dialog.getByTestId("report-evidence")).toContainText("kept encrypted with a key used only for reports");
+  await expect(dialog.getByTestId("report-evidence")).toContainText("deleted when an owner dismisses the report, or after 90 days");
   // Nothing can be sent without a reason.
   await expect(dialog.getByTestId("report-send")).toBeDisabled();
   await dialog.getByTestId("report-reason-spam").check();
@@ -157,7 +159,7 @@ test("SF-2: report a message and a person; the owner reviews, dismisses, and rem
   await rows.nth(0).getByTestId("report-dismiss").click();
   await expect(queue.locator('[data-testid="report-row"][data-state="dismissed"]')).toHaveCount(1);
   await expect(queue.locator('[data-testid="report-row"][data-state="dismissed"]').getByTestId("report-state")).toHaveText("Dismissed");
-  expect(server.reports[1]).toMatchObject({ state: "dismissed", resolvedBy: ASHA.userId });
+  expect(server.reports[1]).toMatchObject({ state: "dismissed", resolvedBy: ASHA.userId, note: "", messages: [] });
 
   // Remove the member on the other: it asks first, then the report is marked acted on.
   const openRow = queue.locator('[data-testid="report-row"][data-state="open"]');
@@ -196,6 +198,10 @@ test("SF-2: report a message and a person; the owner reviews, dismisses, and rem
   await asha.page.getByRole("dialog").getByRole("button", { name: "Suspend", exact: true }).click();
   await expect.poll(() => network.bots[0]!.status).toBe("suspended");
   await expect(botRows).toHaveCount(1, { timeout: 20_000 });
+  // The same owner can lift it again from the report.
+  const actedBot = asha.page.getByTestId("reports-queue").locator('[data-testid="report-row"][data-state="acted"]').filter({ hasText: "@ChiarasBot" });
+  await actedBot.getByTestId("report-lift-suspension").click();
+  await expect.poll(() => network.bots[0]!.status).toBe("active");
   // The stranger's bot report can still be dismissed.
   await strangersRow.getByTestId("report-dismiss").click();
   await expect(botRows).toHaveCount(0);

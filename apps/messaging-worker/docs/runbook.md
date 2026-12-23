@@ -156,6 +156,21 @@ working online.
   unverifiable until they are online again. To rotate on purpose: delete the
   secret and redeploy; phones pick up the new key with their next offline pack.
 
+## Reports key (up-safety)
+
+`REPORTS_KEY` seals what a member attaches to a report: their note and the
+messages they chose to send the workspace's owners. It is the only message
+content this Worker ever stores, and it is never stored readable. The deploy
+creates the key when the Worker has none (`tooling/deploy/reports-key.mjs`,
+in `preDeployCommand`) and never replaces one. Without it, `POST …/reports`
+answers 503 and nothing else is affected.
+
+- Check by name: `pnpm exec wrangler secret list --config wrangler.jsonc --env prod`.
+- **Do not rotate.** A new key makes the text of every stored report
+  unreadable (owners then see the report without its text, marked as such).
+  Reports are swept after 90 days, so a key that must be replaced can be
+  replaced then with nothing lost.
+
 ## Calls: the relay (up-calls)
 
 A call's media goes directly between two devices where the network allows.
