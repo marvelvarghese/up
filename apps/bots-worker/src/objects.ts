@@ -21,7 +21,12 @@ export interface SqlStorage {
   exec(query: string, ...bindings: unknown[]): SqlCursor;
 }
 export interface ObjectState {
-  storage: { sql: SqlStorage; setAlarm?(at: number): void | Promise<void>; deleteAlarm?(): void | Promise<void> };
+  storage: {
+    sql: SqlStorage;
+    setAlarm?(at: number): void | Promise<void>;
+    getAlarm?(): number | null | Promise<number | null>;
+    deleteAlarm?(): void | Promise<void>;
+  };
 }
 
 export const CHAT_ORIGIN = "https://bot-chat.internal";
@@ -123,6 +128,16 @@ export class BotChat {
     };
   }
 
+  /**
+   * When the person wrote, for the limits (HD-9): times only, kept apart from
+   * the messages, so clearing the chat does not hand back what was spent.
+   */
+  private sentSince(now: number): (since: number) => number {
+    this.sql.exec("CREATE TABLE IF NOT EXISTS user_sends (at INTEGER NOT NULL)");
+    this.sql.exec("DELETE FROM user_sends WHERE at <= ?", now - 86_400_000);
+    return (since) => Number(this.sql.exec("SELECT COUNT(*) AS n FROM user_sends WHERE at > ?", since).toArray()[0]?.n ?? 0);
+  }
+
   /** The chat's revision counter, kept apart from the rows so a clear doesn't reset it. */
   private nextRev(): number {
     this.sql.exec("CREATE TABLE IF NOT EXISTS chat_rev (id INTEGER PRIMARY KEY CHECK (id = 1), rev INTEGER NOT NULL)");
@@ -185,12 +200,15 @@ export class BotChat {
         replyTo?: number;
         limits?: { perMinute: number; perDay: number };
       };
-      // How much one person may send this bot (BT-7), counted from the chat itself.
-      if (body.sender === "user" && body.limits) {
-        const count = (since: number) =>
-          Number(this.sql.exec("SELECT COUNT(*) AS n FROM messages WHERE sender = 'user' AND created_at > ?", since).toArray()[0]?.n ?? 0);
-        if (count(now - 60_000) >= body.limits.perMinute) return json({ error: "rate_limited", retryAfter: 60 }, 429);
-        if (count(now - 86_400_000) >= body.limits.perDay) return json({ error: "rate_limited", retryAfter: 3600 }, 429);
+      // How much one person may send this bot (BT-7), counted from when they
+      // wrote, whatever has happened to the messages since.
+      if (body.sender === "user") {
+        const count = this.sentSince(now);
+        if (body.limits) {
+          if (count(now - 60_000) >= body.limits.perMinute) return json({ error: "rate_limited", retryAfter: 60 }, 429);
+          if (count(now - 86_400_000) >= body.limits.perDay) return json({ error: "rate_limited", retryAfter: 3600 }, 429);
+        }
+        this.sql.exec("INSERT INTO user_sends (at) VALUES (?)", now);
       }
       // A bot may send a chat about one message a second, in bursts of up to
       // five (Telegram's limit): six bot messages in the last five seconds is one too many.
@@ -310,6 +328,8 @@ export class BotChat {
       this.nextRev();
       this.sql.exec("DELETE FROM messages");
       this.pruneSignals(now, true);
+      // Erasing (the account or the bot is gone) takes the send times as well.
+      if (url.searchParams.get("all") === "1") this.sql.exec("DROP TABLE IF EXISTS user_sends");
       this.wakeAll();
       return json({ cleared: true });
     }
@@ -321,6 +341,11 @@ export class BotChat {
 /** How long a bot's undelivered updates are kept, as Telegram keeps them. */
 export const UPDATE_TTL_MS = 24 * 60 * 60 * 1000;
 export const UPDATES_MAX = 10_000;
+/** How long a webhook has to answer one update. */
+export const WEBHOOK_TIMEOUT_MS = 10_000;
+/** One delivery run: at most this many updates, and no new call once it has taken this long. */
+export const WEBHOOK_RUN_MAX = 50;
+export const WEBHOOK_RUN_MS = 20_000;
 
 export class BotInbox {
   private readonly sql: SqlStorage;
@@ -364,13 +389,30 @@ export class BotInbox {
     };
   }
 
-  /** Delivers pending updates to the webhook in order; on a failure, tries again later with backoff. */
-  private async pushToWebhook(now: number): Promise<void> {
+  /** Ask for a delivery run now, unless one is already due or the webhook is backing off. */
+  private async deliverSoon(now: number): Promise<void> {
     const hook = this.webhook();
-    if (!hook) return;
-    for (let i = 0; i < 100; i++) {
+    if (!hook || hook.attempts > 0) return;
+    const due = (await this.state.storage.getAlarm?.()) ?? null;
+    if (due === null || due > now) await this.state.storage.setAlarm?.(now);
+  }
+
+  /**
+   * Delivers pending updates to the webhook in order; on a failure, tries
+   * again later with backoff. Called from the alarm only (HD-9), so there is
+   * one run at a time and no request waits on the owner's server: each call
+   * has WEBHOOK_TIMEOUT_MS to answer, and a run that has used its time or its
+   * count hands the rest to the next alarm.
+   */
+  private async pushToWebhook(now: number): Promise<void> {
+    const started = Date.now();
+    for (let i = 0; i < WEBHOOK_RUN_MAX; i++) {
+      // Read again each time: the webhook may have been changed or removed meanwhile.
+      const hook = this.webhook();
+      if (!hook) return;
       const next = this.sql.exec("SELECT update_id, payload FROM updates ORDER BY update_id ASC LIMIT 1").toArray()[0];
-      if (!next) break;
+      if (!next) return;
+      if (i > 0 && Date.now() - started > WEBHOOK_RUN_MS) break;
       let ok = false;
       let problem = "";
       try {
@@ -382,6 +424,7 @@ export class BotInbox {
           },
           body: next.payload as string,
           redirect: "manual",
+          signal: AbortSignal.timeout(WEBHOOK_TIMEOUT_MS),
         });
         ok = response.status >= 200 && response.status < 300;
         if (!ok) problem = `Wrong response from the webhook: ${response.status}`;
@@ -398,7 +441,10 @@ export class BotInbox {
       }
       this.sql.exec("DELETE FROM updates WHERE update_id = ?", Number(next.update_id));
       this.sql.exec("UPDATE webhook SET attempts = 0 WHERE id = 1");
-      hook.attempts = 0;
+    }
+    // More is waiting: the next run takes it.
+    if (this.sql.exec("SELECT 1 AS n FROM updates LIMIT 1").toArray().length > 0 && this.webhook()) {
+      await this.state.storage.setAlarm?.(Date.now());
     }
   }
 
@@ -430,9 +476,8 @@ export class BotInbox {
       this.prune(now);
       for (const wake of this.waiters) wake();
       this.waiters.clear();
-      // A webhook gets it now, unless deliveries are already backing off.
-      const hook = this.webhook();
-      if (hook && hook.attempts === 0) await this.pushToWebhook(now);
+      // A webhook gets it from the alarm, at once unless deliveries are already backing off.
+      await this.deliverSoon(now);
       return json({ updateId });
     }
 
@@ -451,7 +496,7 @@ export class BotInbox {
           body.url,
           body.secret ?? null,
         );
-        await this.pushToWebhook(now);
+        await this.deliverSoon(now);
       } else {
         this.sql.exec("DELETE FROM webhook");
         await this.state.storage.deleteAlarm?.();

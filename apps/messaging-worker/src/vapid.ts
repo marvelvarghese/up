@@ -73,6 +73,33 @@ export async function buildVapidAuthorizationHeader(
   return `vapid t=${signingInput}.${sig}, k=${publicKeyB64Url.trim()}`;
 }
 
+/**
+ * The Web Push services browsers use (HD-9). A subscription's endpoint is
+ * given to this server by a member's browser and this server then makes
+ * requests to it, so it is accepted, and used, only if it is one of theirs:
+ *
+ *   fcm.googleapis.com                  Chrome, Edge on Android, Brave, Opera, Samsung Internet
+ *   *.push.services.mozilla.com         Firefox
+ *   *.notify.windows.com                Edge on Windows
+ *   web.push.apple.com, *.push.apple.com  Safari
+ *
+ * https on the default port, with no credentials in the URL.
+ */
+const PUSH_SERVICE_HOSTS: readonly string[] = ["fcm.googleapis.com", "web.push.apple.com"];
+const PUSH_SERVICE_SUFFIXES: readonly string[] = [".push.services.mozilla.com", ".notify.windows.com", ".push.apple.com"];
+
+export function isPushServiceEndpoint(raw: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== "https:" || url.port !== "" || url.username || url.password) return false;
+  const host = url.hostname.toLowerCase();
+  return PUSH_SERVICE_HOSTS.includes(host) || PUSH_SERVICE_SUFFIXES.some((suffix) => host.endsWith(suffix) && host.length > suffix.length);
+}
+
 export type PushSendOutcome = "sent" | "gone" | "failed";
 
 /**
@@ -82,6 +109,9 @@ export type PushSendOutcome = "sent" | "gone" | "failed";
  */
 export async function sendWakeUpPush(env: Env, endpoint: string): Promise<PushSendOutcome> {
   if (!isPushConfigured(env)) return "failed";
+  // An endpoint stored before the allow-list that is not a push service's:
+  // nothing is sent to it, and "gone" has the caller drop the subscription.
+  if (!isPushServiceEndpoint(endpoint)) return "gone";
   try {
     const authHeader = await buildVapidAuthorizationHeader(
       endpoint,

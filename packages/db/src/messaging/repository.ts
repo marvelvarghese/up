@@ -151,6 +151,15 @@ function signedRows(kind: PreKeyKind, keys: SignedPreKeyInput[]): PreKeyRow[] {
  * rows travel as one JSON parameter per statement: D1 caps bound parameters
  * at 100 per query, and a hundred keys would need five hundred.
  */
+/**
+ * Unused one-time keys of one kind a device may have stored
+ * (MESSAGING_LIMITS.maxStoredOneTimePreKeys, HD-9). The insert below stores a
+ * key only while the device's unused keys of its kind, with the ones before
+ * it in the same upload, are under this: one statement, so parallel uploads
+ * cannot each count and then all insert.
+ */
+export const MAX_STORED_ONE_TIME_PREKEYS = 500;
+
 function insertPreKeyStatements(
   deviceId: string,
   orgId: string,
@@ -169,8 +178,13 @@ SELECT $1,
        json_extract(j.value, '$.signature'),
        $2
 FROM json_each($3) AS j
-WHERE ${ownedActiveDevice("$4", "$5")}`,
-      params: [deviceId, now.toISOString(), JSON.stringify(rows.slice(i, i + PREKEY_INSERT_CHUNK)), orgId, userId],
+WHERE ${ownedActiveDevice("$4", "$5")}
+  AND (SELECT COUNT(*) FROM messaging_prekeys p
+       WHERE p.device_id = $1 AND p.kind = json_extract(j.value, '$.kind') AND p.consumed_at IS NULL)
+    + (SELECT COUNT(*) FROM json_each($3) AS e
+       WHERE e.key < j.key AND json_extract(e.value, '$.kind') = json_extract(j.value, '$.kind'))
+    < $6`,
+      params: [deviceId, now.toISOString(), JSON.stringify(rows.slice(i, i + PREKEY_INSERT_CHUNK)), orgId, userId, MAX_STORED_ONE_TIME_PREKEYS],
     });
   }
   return statements;

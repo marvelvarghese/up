@@ -13,7 +13,8 @@ the code departed from the epic's README.
 | HD-6 — CI runs the unit tests | Merged | #79 |
 | HD-7 — patched web framework and dependencies | Merged | #82 |
 | HD-8 — removal from a workspace ends messaging | Merged | #89 |
-| HD-9a — retention that matches the published policy | In review | — |
+| HD-9a — retention that matches the published policy | Merged | #92 |
+| HD-9b — caps on stored keys, waiting mail and bot use | In review | — |
 
 ## HD-1 — strict CSP, integrity and build provenance
 
@@ -658,3 +659,113 @@ HD-9 is two pull requests. This is the first: what is removed, and when
 - `orun validate` / `orun plan`: the CLI is not installed in the session
   that built this.
 
+## HD-7 and HD-8, live
+
+Checked on 23 December 2026, without signing in.
+
+- **HD-7** (main `072a2a7`): the run on main was green for Unit tests,
+  Dependency audit, the five browser engines, both native builds and the
+  console's stage and prod lanes. On stage and on prod: `/login` answers
+  200; the policy is the strict one (`script-src 'self' 'nonce-…'
+  'strict-dynamic' 'wasm-unsafe-eval'`, no `unsafe-inline` for scripts or
+  style elements) and the nonce differs between two requests;
+  `/up-build.json` is served, names commit `072a2a7`, lists 129 files, and
+  four sampled files (the build id, the two manifests, one chunk) hash to
+  what it lists.
+- **HD-8** (main `e643b37`): Unit tests and the dev lanes green;
+  messaging-worker's stage check green; the membership-worker stage and
+  prod checks and messaging-worker's prod check had not finished when this
+  was written (the runner queue was over half an hour deep that day). On
+  stage and prod the edge answers 404 to `POST /v1/internal/…/removed` and
+  200 to `/health`. No member was removed from a workspace to try the
+  change itself: the two stage test accounts have to stay.
+
+## HD-9b — caps on stored keys, waiting mail and bot use
+
+The second HD-9 pull request: items c, d, e, f, g and j of the task. No
+migration; the Mailbox and bot objects add their own columns and tables the
+first time they run.
+
+**What shipped**
+
+- **One-time keys are capped per device** (c). A device keeps at most 500
+  unused one-time keys of each kind (`MESSAGING_LIMITS.maxStoredOneTimePreKeys`).
+  The cap is inside the statement that inserts them, so parallel uploads
+  cannot each count and then all insert; an upload past it stores keys up
+  to the cap and answers as before. The app tops up to 100.
+- **A mailbox has shares** (d). Each envelope's size is recorded. After a
+  store, one sender's envelopes in a mailbox are held to 2 500 and 8 MiB
+  (their own oldest go first), then the mailbox to 10 000 and 32 MiB (the
+  oldest go first, whoever sent them).
+- **A backlog is sent in pages** (d). A socket is sent at most 500 envelopes
+  it has not acknowledged; the next go as it acknowledges. A live envelope
+  is pushed only to a socket that has been sent everything before it, so
+  order holds. `hello.pending` is still the whole count. The position is in
+  the socket's attachment, so it survives the object being evicted; a new
+  connection starts from the oldest unacknowledged envelope again.
+- **Bridged envelopes count against their sender** (d). The mesh bridge
+  takes one unit from the sending device's budget (600 a minute, a token
+  bucket kept in that device's Mailbox object) for each packet, after the
+  signature has shown the packet is that sender's and before it is stored;
+  past it the answer for the packet is `retry`. Whoever carries the packets,
+  and however many carriers, it is one budget.
+- **The bridge dates a packet by its signed time** (j): its age, and the day
+  its hint is checked against, come from the `sentAt` the sender signed, not
+  the `created` field the carrier writes.
+- **Bot limits outlast a cleared chat, and hold when they cannot be read**
+  (e). A BotChat keeps the times a person wrote in their own table
+  (`user_sends`, times only, 24 hours); the per-minute and per-day limits
+  count from it. Clearing the chat leaves it; erasing (the account or the
+  bot is gone) drops it. If `bots_limits` cannot be read, the default
+  limits apply instead of none.
+- **Webhook delivery runs from the alarm** (e). A new update, or a new
+  webhook, sets the BotInbox alarm for now; only the alarm calls the owner's
+  server: one update at a time, in order, each with a 10-second
+  `AbortSignal.timeout`, at most 50 updates or 20 seconds a run, the rest on
+  the next alarm. Backoff after a failure is unchanged.
+- **Lists travel as one JSON parameter** (f): native-push token lookups and
+  a bot's access list use `json_each`, so no statement depends on the list
+  fitting D1's 100 bound parameters.
+- **Web Push endpoints are limited to the push services** (g):
+  `fcm.googleapis.com`, `*.push.services.mozilla.com`, `*.notify.windows.com`,
+  `web.push.apple.com` and `*.push.apple.com`, HTTPS, default port, no
+  credentials in the URL. Registration refuses anything else; a
+  subscription stored earlier for another host is never called and is
+  removed the first time a wake-up would have gone to it.
+
+**Departures**
+
+- The per-sender share is new behaviour for honest heavy use: a device that
+  stays offline while ONE person sends it more than 2 500 messages (or
+  8 MiB) loses the oldest of those, where before it lost nothing until
+  10 000 in all. The mailbox was always a bounded queue; the bound per
+  sender is now tighter than the bound overall.
+- The bridge budget is per sending device and kept in that device's Mailbox
+  object, not in the edge's rate limiter: the edge sees the carrier, and
+  only the worker knows who signed a packet. It is the same number as the
+  account's send cap (600/min) but a separate bucket, so a member's own
+  sends and their bridged packets together can reach twice that.
+- AI replies still run in the worker (after the response, via `waitUntil`),
+  not inside the BotChat object. Moving them would put the provider call,
+  the tool loop and the key unwrap inside the object; the limits that
+  protect the owner's bill are now independent of where the reply runs, so
+  this was left as it is.
+- A page is 500 envelopes that the device has not acknowledged. The web
+  client acknowledges each envelope once it is stored; an envelope it
+  cannot store stays unacknowledged for that connection. If 500 such
+  envelopes sat at the head of a mailbox the socket would be sent nothing
+  more until they expire (30 days) or are acknowledged. Storing fails as a
+  whole (the local database is unavailable) rather than per envelope, in
+  which case nothing later could be stored either.
+
+**Not verified**
+
+- The Mailbox and bot objects are tested against SQLite and a fake socket
+  and alarm runtime, not a deployed Durable Object: the `size` column added
+  to existing mailboxes (`ALTER TABLE`, then each stored row's size set from
+  its ciphertext, once), the alarm firing straight after a request sets it for
+  now, and `AbortSignal.timeout` cutting off a webhook that does not answer.
+- No live check creates the load these caps are for. After the merge the
+  live check is limited to: sends, sockets and the bridge still answer for
+  the stage test accounts' existing sessions, and unauthenticated probes
+  still get what they got.

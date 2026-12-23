@@ -8,6 +8,8 @@ import {
   type DeliverRequest,
   type DeliverResponse,
   type RevokeResponse,
+  type SpendRequest,
+  type SpendResponse,
   type StoreTicketRequest,
 } from "./mailbox.js";
 
@@ -65,6 +67,28 @@ export async function deliverEnvelope(
     }
   }
   return { outcome: "failed" };
+}
+
+/**
+ * Take `count` from a sending device's bridge budget (HD-9), kept by that
+ * device's own Mailbox. `false` when it has none left; `null` when the
+ * Mailbox could not be asked (the caller answers "retry" either way).
+ */
+export async function spendBridgeBudget(
+  env: Env,
+  orgId: string,
+  senderDeviceId: string,
+  count: number,
+  limit: number,
+  windowSec: number,
+): Promise<boolean | null> {
+  try {
+    const response = await post(env, orgId, senderDeviceId, "/spend", { count, limit, windowSec } satisfies SpendRequest);
+    if (!response.ok) return response.status === 410 ? false : null;
+    return Boolean(((await response.json()) as SpendResponse).allowed);
+  } catch {
+    return null;
+  }
 }
 
 /** Delete acknowledged envelopes. Null when the mailbox could not be reached. */

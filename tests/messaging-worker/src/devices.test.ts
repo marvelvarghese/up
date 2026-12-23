@@ -428,6 +428,35 @@ describe("messaging-worker devices", () => {
       expect((await json<Envelope<PreKeyCountResponse>>(res)).data.prekeys).toEqual({ oneTime: 7, kyberOneTime: 3 });
     });
 
+    it("HD-9: stores at most 500 unused one-time keys of each kind, however many are uploaded", async () => {
+      const device = await registerDevice(h, ALICE, ORG_A_PUBLIC, { oneTime: 5, kyberOneTime: 5 });
+      let last = { oneTime: 0, kyberOneTime: 0 };
+      for (let upload = 0; upload < 4; upload++) {
+        const res = await h.call("PUT", `${devicesPath()}/${device.id}/prekeys`, ALICE, moreKeys(1000 + upload * 200, 200));
+        expect(res.status).toBe(200);
+        last = (await json<Envelope<ReplenishPreKeysResponse>>(res)).data.prekeys;
+      }
+      // 5 + 4 x 200 were offered; 500 of each kind are kept.
+      expect(last).toEqual({ oneTime: MESSAGING_LIMITS.maxStoredOneTimePreKeys, kyberOneTime: MESSAGING_LIMITS.maxStoredOneTimePreKeys });
+      expect(MESSAGING_LIMITS.maxStoredOneTimePreKeys).toBe(500);
+      expect(h.database.count("messaging_prekeys", `device_id = '${device.uuid}' AND kind = 'one_time' AND consumed_at IS NULL`)).toBe(500);
+      expect(h.database.count("messaging_prekeys", `device_id = '${device.uuid}' AND kind = 'kyber_one_time' AND consumed_at IS NULL`)).toBe(500);
+      // The signed and last-resort keys are not one-time keys and are untouched.
+      expect(h.database.count("messaging_prekeys", `device_id = '${device.uuid}' AND kind IN ('signed', 'kyber_last_resort')`)).toBe(2);
+    });
+
+    it("HD-9: parallel uploads cannot pass the cap between them, and another device's keys do not count", async () => {
+      const device = await registerDevice(h, ALICE, ORG_A_PUBLIC, { oneTime: 100, kyberOneTime: 100 });
+      const other = await registerDevice(h, BOB, ORG_A_PUBLIC, { oneTime: 100, kyberOneTime: 100, identity: 2 });
+      const results = await Promise.all(
+        Array.from({ length: 5 }, (_, i) => h.call("PUT", `${devicesPath()}/${device.id}/prekeys`, ALICE, moreKeys(5000 + i * 200, 200))),
+      );
+      expect(results.map((r) => r.status)).toEqual([200, 200, 200, 200, 200]);
+      expect(h.database.count("messaging_prekeys", `device_id = '${device.uuid}' AND kind = 'one_time'`)).toBe(500);
+      expect(h.database.count("messaging_prekeys", `device_id = '${device.uuid}' AND kind = 'kyber_one_time'`)).toBe(500);
+      expect(h.database.count("messaging_prekeys", `device_id = '${other.uuid}' AND kind = 'one_time'`)).toBe(100);
+    });
+
     it("adds one-time keys of both kinds and answers with the new counts", async () => {
       const device = await registerDevice(h, ALICE, ORG_A_PUBLIC, { oneTime: 5, kyberOneTime: 5 });
       const res = await h.call("PUT", `${devicesPath()}/${device.id}/prekeys`, ALICE, moreKeys(100, 95));

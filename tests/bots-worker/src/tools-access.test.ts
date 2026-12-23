@@ -163,6 +163,21 @@ describe("MCP connections (BT-7)", () => {
 });
 
 describe("who may use a bot, and how much (BT-7)", () => {
+  it("HD-9: an access list longer than a statement can bind is saved, trimmed and replaced whole", async () => {
+    const { id } = await bot();
+    const numbers = (from: number, n: number) => Array.from({ length: n }, (_, i) => `+4477009${String(10000 + from + i).slice(1)}0`.slice(0, 13));
+    const first = numbers(0, 150);
+    const set = await call("PUT", `/v1/bots/${id}/access`, OWNER, { access: "listed", phones: first, perMinute: 10, perDay: 200 });
+    expect(set.status).toBe(200);
+    expect((db.prepare("SELECT count(*) AS n FROM bots_access").get() as { n: number }).n).toBe(150);
+
+    // Keep the last fifty, add a hundred and ten new ones.
+    const second = [...first.slice(100), ...numbers(500, 110)];
+    expect((await call("PUT", `/v1/bots/${id}/access`, OWNER, { access: "listed", phones: second, perMinute: 10, perDay: 200 })).status).toBe(200);
+    const stored = (db.prepare("SELECT phone_e164 FROM bots_access ORDER BY phone_e164").all() as { phone_e164: string }[]).map((r) => r.phone_e164);
+    expect(stored).toEqual([...second].sort());
+  });
+
   it("a listed bot answers only the listed numbers (and its owner), linking the account on first use", async () => {
     const { id } = await bot();
     const set = await call("PUT", `/v1/bots/${id}/access`, OWNER, { access: "listed", phones: ["+44 7700 900123"], perMinute: 10, perDay: 200 });
@@ -188,6 +203,26 @@ describe("who may use a bot, and how much (BT-7)", () => {
     expect([third.status, third.json.error.code]).toEqual([429, "rate_limited"]);
     expect((await call("POST", `/v1/bots/chats/${id}/messages`, BEN, { text: "1" })).status).toBe(201);
     for (let i = 0; i < 3; i++) expect((await call("POST", `/v1/bots/chats/${id}/messages`, OWNER, { text: `${i}` })).status).toBe(201);
+  });
+
+  it("HD-9: clearing the chat does not give back what was sent", async () => {
+    const { id } = await bot("code");
+    await call("PUT", `/v1/bots/${id}/access`, OWNER, { access: "everyone", phones: [], perMinute: 2, perDay: 100 });
+    expect((await call("POST", `/v1/bots/chats/${id}/messages`, ASHA, { text: "1" })).status).toBe(201);
+    expect((await call("POST", `/v1/bots/chats/${id}/messages`, ASHA, { text: "2" })).status).toBe(201);
+    expect((await call("DELETE", `/v1/bots/chats/${id}`, ASHA)).status).toBe(200);
+    expect((await call("GET", `/v1/bots/chats/${id}/messages`, ASHA)).json.data.messages).toEqual([]);
+    const third = await call("POST", `/v1/bots/chats/${id}/messages`, ASHA, { text: "3" });
+    expect([third.status, third.json.error.code]).toEqual([429, "rate_limited"]);
+  });
+
+  it("HD-9: holds people to the default limits when a bot's own cannot be read", async () => {
+    const { id } = await bot("code");
+    db.exec("DROP TABLE bots_limits");
+    const statuses: number[] = [];
+    for (let i = 0; i < 12; i++) statuses.push((await call("POST", `/v1/bots/chats/${id}/messages`, ASHA, { text: `${i}` })).status);
+    expect(statuses.filter((s) => s === 201)).toHaveLength(10);
+    expect(statuses.slice(10)).toEqual([429, 429]);
   });
 
   it("refuses limits out of bounds and numbers without a country code", async () => {

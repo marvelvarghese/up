@@ -73,6 +73,7 @@ export class FakeNamespace<T extends { fetch(request: Request): Promise<Response
       storage: {
         sql: { exec(q: string, ...b: unknown[]): { toArray(): Record<string, unknown>[] } };
         setAlarm(at: number): void;
+        getAlarm(): number | null;
         deleteAlarm(): void;
       };
     }) => T,
@@ -97,6 +98,23 @@ export class FakeNamespace<T extends { fetch(request: Request): Promise<Response
     });
   }
 
+  /** When false, due alarms wait for `runDue`, so a test can look between a request and its alarm. */
+  autoAlarms = true;
+
+  /** Run the object's alarm while one is due, as the runtime would straight after the request that set it. */
+  async runDue(name: string, force = false): Promise<number> {
+    let runs = 0;
+    while ((this.autoAlarms || force) && runs < 100) {
+      const at = this.alarms.get(name) ?? null;
+      const object = this.instance(name) as T & { alarm?: () => Promise<void> };
+      if (at === null || at > Date.now() || !object.alarm) break;
+      this.alarms.set(name, null);
+      await object.alarm();
+      runs += 1;
+    }
+    return runs;
+  }
+
   instance(name: string): T {
     const existing = this.live.get(name);
     if (existing) return existing;
@@ -117,6 +135,7 @@ export class FakeNamespace<T extends { fetch(request: Request): Promise<Response
         setAlarm: (at: number) => {
           this.alarms.set(name, at);
         },
+        getAlarm: () => this.alarms.get(name) ?? null,
         deleteAlarm: () => {
           this.alarms.set(name, null);
         },
@@ -129,7 +148,11 @@ export class FakeNamespace<T extends { fetch(request: Request): Promise<Response
   get(id: DurableObjectId): DurableObjectStub {
     const name = id.toString();
     return {
-      fetch: (input: string, init?: RequestInit) => this.instance(name).fetch(new Request(input, init)),
+      fetch: async (input: string, init?: RequestInit) => {
+        const response = await this.instance(name).fetch(new Request(input, init));
+        await this.runDue(name);
+        return response;
+      },
     } as unknown as DurableObjectStub;
   }
 

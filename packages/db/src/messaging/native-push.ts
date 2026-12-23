@@ -61,10 +61,10 @@ export function createNativePushRepository(executor: SqlExecutor): NativePushRep
     async listForDevices(orgId, deviceIds) {
       if (deviceIds.length === 0) return { ok: true, value: [] };
       try {
-        const placeholders = deviceIds.map((_, i) => `$${i + 2}`).join(", ");
+        // One JSON parameter, however many devices: D1 binds at most 100.
         const res = await executor.execute(
-          `SELECT ${COLUMNS} FROM messaging_native_push WHERE org_id = $1 AND device_id IN (${placeholders})`,
-          [orgId, ...deviceIds],
+          `SELECT ${COLUMNS} FROM messaging_native_push WHERE org_id = $1 AND device_id IN (SELECT value FROM json_each($2))`,
+          [orgId, JSON.stringify(deviceIds)],
         );
         return { ok: true, value: res.rows.map(map) };
       } catch {

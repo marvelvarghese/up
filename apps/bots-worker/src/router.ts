@@ -78,7 +78,7 @@ export interface RouteDeps {
 export function objectCalls(chats: DurableObjectNamespace, inboxes: DurableObjectNamespace) {
   return {
     clearChat: async (botId: string, userId: string): Promise<void> => {
-      await chatStub(chats, botId, userId).fetch(`${CHAT_ORIGIN}/clear`, { method: "POST" });
+      await chatStub(chats, botId, userId).fetch(`${CHAT_ORIGIN}/clear?all=1`, { method: "POST" });
     },
     eraseInbox: async (botId: string): Promise<void> => {
       await inboxStub(inboxes, botId).fetch(`${INBOX_ORIGIN}/erase`, { method: "POST" });
@@ -128,7 +128,7 @@ export async function route(request: Request, env: Env, deps: RouteDeps = {}): P
         repo: deps.repo ?? createBotsRepository(executor!),
         now: deps.now ?? (() => new Date()),
         clearChat: async (botId, userId) => {
-          await chatStub(chats, botId, userId).fetch(`${CHAT_ORIGIN}/clear`, { method: "POST" });
+          await chatStub(chats, botId, userId).fetch(`${CHAT_ORIGIN}/clear?all=1`, { method: "POST" });
         },
         eraseInbox: async (botId) => {
           await inboxStub(inboxes, botId).fetch(`${INBOX_ORIGIN}/erase`, { method: "POST" });
