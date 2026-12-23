@@ -6,8 +6,8 @@ the code departed from the README and `design.md`.
 | Task | State | PR |
 |---|---|---|
 | MD-1: See it before you send it: preview, several photos, sensible sizes | Live on stage 2026-12-23 | #75 |
-| MD-2: Paste and drag-and-drop | Built; not live until merged | this pull request |
-| MD-3: Video in the chat | Not started | |
+| MD-2: Paste and drag-and-drop | Merged 2026-12-23 (`ccdbb7b`); stage deploy queued, see below | #78 |
+| MD-3: Video in the chat | Built; not live until merged | this pull request |
 | MD-4: Voice notes with a shape and a speed | Not started | |
 | MD-5: Links you can tap, with a preview | Not started | |
 | MD-6: Media, links and files of a chat; storage and downloads | Not started | |
@@ -169,3 +169,62 @@ as them, and sign-in codes are not to be read.
 - Phones: paste from the keyboard's clipboard strip goes through the same
   `paste` event where the platform sends one; not tried on a phone. There is
   no drag between apps on phones here.
+
+**MD-2 after the merge.** Merged as `ccdbb7b`. On main, "Unit tests" passed
+for that commit; the run that deploys the console to stage was still queued
+when MD-3's pull request went up (the shared runners were more than half an
+hour behind), so MD-2 was not looked at on stage. The look is recorded with
+MD-4's pull request.
+
+## MD-3: video in the chat
+
+**What shipped**
+
+- **The marker.** A video is a `file` attachment whose type is `video/*`
+  with `attachment.video = { durationMs }`, its first frame as `thumbnail`
+  and its `width` and `height`, all inside the encrypted payload. A client
+  from before MD-3 shows a file row with a download link, and the label
+  "🎥 Video (0:12)" as its text. A malformed marker is dropped and the file
+  kept.
+- **Before sending** (`lib/up/media/video.ts`, the preview). A picked video
+  is decoded just far enough to know its size and length and to take a frame
+  0.1 s in. The preview plays it and says, under it, its length and "12 kB
+  of the 25.0 MB a video can be. It is sent as it is: Up does not shrink
+  videos." A video over the limit is left out, with its size and that
+  reason, before anything is uploaded. A video this browser cannot decode
+  still goes as a video, without a first frame (the other person's browser
+  may play it), and the preview says so.
+- **In the thread** (`components/up/media/video.tsx`). The first frame with
+  a play button, the length and the size. Nothing is downloaded until play
+  is pressed; then the file is fetched once, checked against its digest,
+  decrypted and played in place from a `blob:` URL with the browser's
+  controls, with a full-screen button (the iPhone's own player where that is
+  all there is). If the browser cannot play it, the bubble says so and
+  offers to save it.
+- `Messenger.sendAttachment` takes `AttachmentSource` (the bytes and
+  whatever describes them) and passes it through `validateAttachmentRef`,
+  so a new descriptive field no longer needs a change in `messenger.ts`.
+
+**Checks**
+
+| Done when | Evidence |
+|---|---|
+| a video attachment carries an encrypted thumbnail and duration, shows them in the bubble, and plays inline (and full screen) after download and decryption | `tests/web-console-next/e2e/media-video.spec.ts`: a real two-second clip; the recipient sees the 160 × 120 first frame as a `data:` picture and "0:02" with no download; play fetches once, the player's source is a `blob:`, its size is 160 × 120, its length 2 s, its time advances; full screen makes the video the full-screen element. `src/up/media-video.test.ts`: the marker on the wire, through the outbox, and what is dropped |
+| the 25 MB cap is explained before upload, with the video's size shown | same e2e test: a 26 MB video is left out with "26.0 MB. A video can be at most 25 MB…" and nothing is uploaded; one that fits shows "12 kB of the 25.0 MB a video can be" |
+
+**Departures and gaps**
+
+- No transcoding or shrinking: a phone's minute of 4K does not fit, and the
+  preview says why. Shrinking in the browser would need WebCodecs and a
+  muxer; not built.
+- A video's own sound plays; there is no mute-by-default, no picture-in-
+  picture control of ours and no scrubbing preview.
+- Fetch-on-tap here is the video's own; photos, files and voice notes still
+  load as before until HD-10 and MD-6.
+- Recording a video from inside Up is the system picker's camera (phones);
+  the web has no camera permission (`camera=()`), and the phone apps need
+  HD-10's permission entries. Not tried on a phone.
+- The test picks the clip the engine says it can decode (Playwright's
+  Chromium has no H.264; its WebKit depends on the platform). On an engine
+  that decodes neither, the test checks the other path: no first frame, and
+  "This browser can't play this video" with "Save it".
