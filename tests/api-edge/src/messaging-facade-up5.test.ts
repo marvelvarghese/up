@@ -99,14 +99,28 @@ describe("api-edge attachments (UP5)", () => {
     expect(messaging[1]!.init.method).toBe("GET");
   });
 
-  it("allows only POST on the collection and GET on an item", async () => {
-    const { env } = makeEnv();
-    const del = await handleMessagingRoute(
-      new Request(`https://api.test${ONE}`, { method: "DELETE", headers: { authorization: "Bearer usr_alice.s1" } }),
-      env,
-      "req_test",
-      ONE,
-    );
-    expect(del.status).toBe(405);
+  it("allows only POST on the collection, and GET and DELETE on an item", async () => {
+    // DELETE on an item is the uploader taking an attachment back (UP-20).
+    const call = async (pathname: string, method: string) => {
+      const { env, messaging } = makeEnv();
+      const response = await handleMessagingRoute(
+        new Request(`https://api.test${pathname}`, { method, headers: { authorization: "Bearer usr_alice.s1" } }),
+        env,
+        "req_test",
+        pathname,
+      );
+      return { status: response.status, forwarded: messaging.length };
+    };
+
+    for (const method of ["PUT", "PATCH"]) {
+      expect([method, await call(ONE, method)]).toEqual([method, { status: 405, forwarded: 0 }]);
+    }
+    for (const method of ["GET", "PUT", "PATCH", "DELETE"]) {
+      expect([method, await call(UPLOADS, method)]).toEqual([method, { status: 405, forwarded: 0 }]);
+    }
+    const del = await call(ONE, "DELETE");
+    expect(del.status).toBeLessThan(400);
+    expect(del.forwarded).toBe(1);
   });
+
 });
