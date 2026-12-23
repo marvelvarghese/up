@@ -34,7 +34,11 @@ export interface MessageActions {
   quote: string | null;
 }
 
-export function useMessageActions(message: StoredMessage, conversationId: string): MessageActions {
+/**
+ * `album`: the photos an album bubble stands for (up-media MD-1), the first
+ * of which is `message`. What takes a message back takes all of them back.
+ */
+export function useMessageActions(message: StoredMessage, conversationId: string, album?: StoredMessage[]): MessageActions {
   const { messenger } = useMessenger();
   const conversation = useConversations()?.find((candidate) => candidate.id === conversationId) ?? null;
   const selfId = messenger?.selfId ?? "";
@@ -43,6 +47,7 @@ export function useMessageActions(message: StoredMessage, conversationId: string
   const deleted = message.kind === "text" && message.deletedBy ? deletedLabel(message, selfId) : null;
   const edited = message.kind === "text" && !deleted && Boolean(message.editedAt);
   const now = Date.now();
+  const whole = album?.length ? album : [message];
   return {
     menu: (
       <>
@@ -55,7 +60,7 @@ export function useMessageActions(message: StoredMessage, conversationId: string
     ),
     menuEnd: (
       <>
-        {canDeleteForEveryone(message, conversation, selfId, now) && (
+        {whole.every((item) => canDeleteForEveryone(item, conversation, selfId, now)) && (
           <DropdownMenuItem data-testid="menu-delete-everyone" onSelect={() => setDeleting(true)}>
             <Trash className="h-4 w-4 opacity-70" /> Delete for everyone
           </DropdownMenuItem>
@@ -69,15 +74,15 @@ export function useMessageActions(message: StoredMessage, conversationId: string
           <ConfirmDialog
             open
             onOpenChange={(open) => !open && setDeleting(false)}
-            title="Delete for everyone?"
+            title={whole.length > 1 ? `Delete ${whole.length} photos for everyone?` : "Delete for everyone?"}
             description={
               message.mine
-                ? "The message is removed from every device in this chat. People may have seen it already."
-                : "As an admin you can remove this message from every device in the group."
+                ? `${whole.length > 1 ? "They are" : "The message is"} removed from every device in this chat. People may have seen ${whole.length > 1 ? "them" : "it"} already.`
+                : `As an admin you can remove ${whole.length > 1 ? "these photos" : "this message"} from every device in the group.`
             }
             confirmLabel="Delete for everyone"
             onConfirm={async () => {
-              if (messenger) await deleteForEveryone(messenger.actions, conversationId, message.id).catch(() => undefined);
+              if (messenger) for (const item of whole) await deleteForEveryone(messenger.actions, conversationId, item.id).catch(() => undefined);
               setDeleting(false);
             }}
           />

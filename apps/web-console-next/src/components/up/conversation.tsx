@@ -677,7 +677,7 @@ function Bubble({
   const [menuOpen, setMenuOpen] = React.useState(false);
   const press = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const undecryptable = message.kind === "undecryptable";
-  const actions = useMessageActions(message, conversationId);
+  const actions = useMessageActions(message, conversationId, album);
   const time = bubbleTime(message.sentAt);
   const selfId = messenger?.selfId ?? "";
   const albumText = album ? albumCaptions(album, (photo) => (photo.attachment ? attachmentLabel(photo.attachment) : "")).join("\n") : null;

@@ -1124,15 +1124,22 @@ export class Messenger {
     const remove = this.deps.api.deleteAttachment;
     if (!remove) return;
     for (const id of [...this.attachmentsToDelete]) {
+      // Another sweep is already asking for this one (up-actions AC-2 starts a sweep per delete).
+      if (this.attachmentsBeingDeleted.has(id)) continue;
+      this.attachmentsBeingDeleted.add(id);
       try {
         await remove.call(this.deps.api, id);
         this.attachmentsToDelete.delete(id);
       } catch (error) {
         // 404: gone already, which is what was wanted. Anything else: next sweep.
         if ((error as { status?: unknown }).status === 404) this.attachmentsToDelete.delete(id);
+      } finally {
+        this.attachmentsBeingDeleted.delete(id);
       }
     }
   }
+
+  private readonly attachmentsBeingDeleted = new Set<string>();
 
   async markRead(conversationId: string): Promise<void> {
     let queuedReceipt = false;

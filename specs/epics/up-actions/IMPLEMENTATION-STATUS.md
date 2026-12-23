@@ -132,6 +132,9 @@ removed meanwhile. This also closes a race that was on `main` (about 1 run
 in 24 of MD-1's "a photo deleted before it could be uploaded is never
 uploaded"; 0 in 24 after).
 
+An album of photos is one bubble (MD-1): "Delete for everyone" on it takes
+back every photo in it, and is offered only when every one may be deleted.
+
 **Tests.** `tests/web-console-next/src/up/actions-delete.test.ts` (11 tests:
 the wire kind; a direct chat with a second device of the sender, reactions,
 a reply and the preview; no reaction, edit or delete afterwards; the
@@ -140,8 +143,8 @@ and a late one are ignored; the menu's rule; an untried, an unanswered and a
 refused send; a photo deleted before and during its upload; a group with an admin, a forged delete by a member, and the
 uploader deleting the blob when an admin deleted). 
 `tests/web-console-next/e2e/actions-delete.spec.ts` (two browsers: text and
-photo, reply quote, reactions, preview, the server's attachment store,
-reload; three browsers: a group, admin and member).
+photo, an album of two, reply quote, reactions, preview, the server's
+attachment store, reload; three browsers: a group, admin and member).
 
 **After AC-1's merge.** See "Live checks" at the end of this file.
 

@@ -77,8 +77,9 @@ test("direct chat: a text and a photo are deleted for everyone; the reply's quot
   await expect(asha.page.getByTestId("preview-caption")).toHaveValue("Wrong harbour");
   await asha.page.getByTestId("preview-send").click();
   await expect(bubble(ben.page, "Wrong harbour")).toBeVisible({ timeout: 20_000 });
-  // Ben's browser has the whole photo before it is taken back (a download cut short by the delete would log a 404).
+  // Both browsers have the whole photo before it is taken back (a download cut short by the delete would log a 404).
   await expect(ben.page.getByTestId("bubble-image")).toHaveAttribute("data-loaded", "full", { timeout: 20_000 });
+  await expect(asha.page.getByTestId("bubble-image")).toHaveAttribute("data-loaded", "full", { timeout: 20_000 });
   await expect.poll(() => network.attachments.size).toBe(1);
   // It is the last message: the list previews it, then says it was deleted.
   await deleteForEveryone(asha.page, ownBubble(asha.page, "Wrong harbour"));
@@ -88,9 +89,29 @@ test("direct chat: a text and a photo are deleted for everyone; the reply's quot
   await expect(row(asha.page, "Ben Okafor").getByTestId("chat-row-preview")).toHaveText("This message was deleted");
   await expect.poll(() => network.attachments.size).toBe(0);
 
+  // Two photos sent together are one album bubble (up-media MD-1): deleting it for everyone takes back both.
+  await asha.page.getByTestId("attach-input").setInputFiles([
+    { name: "one.png", mimeType: "image/png", buffer: PNG },
+    { name: "two.png", mimeType: "image/png", buffer: PNG },
+  ]);
+  await asha.page.getByTestId("preview-send").click();
+  const album = ben.page.getByTestId("bubble-album");
+  await expect(album).toHaveAttribute("data-count", "2", { timeout: 20_000 });
+  await expect(album.locator('[data-loaded="full"]')).toHaveCount(2, { timeout: 20_000 });
+  await expect(asha.page.getByTestId("bubble-album").locator('[data-loaded="full"]')).toHaveCount(2, { timeout: 20_000 });
+  await expect.poll(() => network.attachments.size).toBe(2);
+  await openMenu(asha.page, asha.page.getByTestId("bubble").filter({ has: asha.page.getByTestId("bubble-album") }));
+  await asha.page.getByTestId("menu-delete-everyone").click();
+  await expect(asha.page.getByRole("alertdialog").or(asha.page.getByRole("dialog"))).toContainText("Delete 2 photos for everyone?");
+  await asha.page.getByRole("button", { name: "Delete for everyone" }).click();
+  await expect(deleted(ben.page)).toHaveCount(4, { timeout: 15_000 });
+  await expect(ben.page.getByTestId("bubble-album")).toHaveCount(0);
+  await expect(deleted(asha.page)).toHaveCount(4);
+  await expect.poll(() => network.attachments.size).toBe(0);
+
   // Stored, not only shown.
   await ben.page.reload();
-  await expect(deleted(ben.page)).toHaveCount(2, { timeout: 30_000 });
+  await expect(deleted(ben.page)).toHaveCount(4, { timeout: 30_000 });
   await expect(ben.page.getByTestId("thread")).not.toContainText("quayside");
 
   expectNoPlaintext(network, ["quayside", "gate word", "Wrong harbour", "Thanks"]);
