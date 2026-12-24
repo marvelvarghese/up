@@ -23,6 +23,7 @@ export const SETTINGS_SECTIONS = [
   { id: "privacy", label: "Privacy", hint: "App lock, screen security, blocked people" },
   { id: "starred", label: "Starred messages", hint: "Messages you marked to find again" },
   { id: "backup", label: "Chat backup", hint: "Back up and restore your chats" },
+  { id: "storage", label: "Storage", hint: "What is kept on this device, and what downloads" },
   { id: "workspace", label: "Workspace", hint: "People and invitations" },
   { id: "mesh", label: "Mesh", hint: "Nearby messaging with no internet" },
   { id: "appearance", label: "Appearance", hint: "Light, dark or system" },
@@ -51,7 +52,7 @@ export function botChatPath(orgSlug: string, username: string): string {
   return `${workspacePath(orgSlug)}/b/${encodeURIComponent(username)}`;
 }
 
-export type ChatPanel = "info" | "safety";
+export type ChatPanel = "info" | "safety" | "media";
 
 export function chatPanelPath(orgSlug: string, chatId: string, panel: ChatPanel): string {
   return `${chatPath(orgSlug, chatId)}/${panel}`;
@@ -98,14 +99,14 @@ export interface ShellView {
  */
 export function shellView(orgSlug: string, segments: readonly string[]): ShellView {
   const [first, second, third] = segments;
-  if (first === "c" && second && (third === "info" || third === "safety")) {
+  if (first === "c" && second && (third === "info" || third === "safety" || third === "media")) {
     const chatId = decodeURIComponent(second);
     return {
       list: "chats",
       detail: { kind: "chat", chatId },
       phonePane: "panel",
       panel: third,
-      backHref: third === "safety" ? chatPanelPath(orgSlug, chatId, "info") : chatPath(orgSlug, chatId),
+      backHref: third === "safety" || third === "media" ? chatPanelPath(orgSlug, chatId, "info") : chatPath(orgSlug, chatId),
     };
   }
   if (first === "c" && second) {

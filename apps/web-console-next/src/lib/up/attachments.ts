@@ -351,7 +351,7 @@ export class AttachmentCache {
   private total = 0;
 
   constructor(
-    private readonly download: (id: string) => Promise<Uint8Array>,
+    private readonly download: (id: string, ref: AttachmentRef) => Promise<Uint8Array>,
     private readonly createUrl: (blob: Blob) => string = (blob) => URL.createObjectURL(blob),
     private readonly revokeUrl: (url: string) => void = (url) => URL.revokeObjectURL(url),
     private readonly limits: { maxEntries: number; maxBytes: number } = ATTACHMENT_CACHE_LIMITS,
@@ -367,10 +367,15 @@ export class AttachmentCache {
     }
     return this.add(
       ref.digest,
-      this.download(ref.id)
+      this.download(ref.id, ref)
         .then((ciphertext) => openAttachment(ref, ciphertext))
         .then((plain) => new Blob([plain as BlobPart], { type: ref.mime })),
     );
+  }
+
+  /** True when this attachment is already open here (or on its way): showing it costs no new download. */
+  has(ref: Pick<AttachmentRef, "digest">): boolean {
+    return this.entries.has(ref.digest);
   }
 
   /** Remember the sender's own file by its attachment's digest, so it shows without a download. */

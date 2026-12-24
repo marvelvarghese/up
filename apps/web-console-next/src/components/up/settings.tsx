@@ -9,6 +9,7 @@ import {
   ArrowLeft,
   Bell,
   HardDriveDownload,
+  Database,
   Camera,
   ChevronRight,
   CircleUser,
@@ -79,6 +80,7 @@ import { useDevice } from "./device-provider";
 import { InviteDialog } from "./invite-dialog";
 import { MeshSection } from "./mesh-settings";
 import { LinkPreviewsPanel } from "./media/link-preview";
+import { StorageSection } from "./media/storage-settings";
 import { readReadReceiptsPref, useMessenger, writeReadReceiptsPref } from "./messenger-provider";
 import { CallSettings } from "./calls/call-settings";
 import { UpMark } from "./up-mark";
@@ -96,6 +98,7 @@ const SECTION_ICON: Record<SettingsSection, React.ComponentType<{ className?: st
   privacy: Hand,
   starred: Star,
   backup: HardDriveDownload,
+  storage: Database,
   workspace: Users,
   mesh: Waypoints,
   appearance: Palette,
@@ -106,7 +109,7 @@ const SECTION_ICON: Record<SettingsSection, React.ComponentType<{ className?: st
 /** The settings menu in groups: you, your chats, the app. Every section is in exactly one. */
 export const SETTINGS_GROUPS: readonly (readonly SettingsSection[])[] = [
   ["profile", "devices", "notifications", "privacy"],
-  ["starred", "backup", "workspace"],
+  ["starred", "backup", "storage", "workspace"],
   ["mesh", "appearance", "shortcuts", "about"],
 ];
 
@@ -124,6 +127,7 @@ const SECTION_TILE: Record<SettingsSection, string> = {
   privacy: "bg-teal-600",
   starred: "bg-amber-600",
   backup: "bg-emerald-600",
+  storage: "bg-teal-600",
   workspace: "bg-orange-600",
   mesh: "bg-amber-600",
   appearance: "bg-fuchsia-600",
@@ -298,6 +302,7 @@ export function SettingsDetail({ section, backHref }: { section: SettingsSection
           )}
           {section === "workspace" && <WorkspaceSection />}
           {section === "mesh" && <MeshSection />}
+          {section === "storage" && <StorageSection />}
           {section === "appearance" && <AppearanceSection />}
           {section === "about" && <AboutSection />}
         </div>

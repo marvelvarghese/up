@@ -33,8 +33,11 @@ end     a final chunk whose plaintext is the 4 bytes "UPND" and the chunk count
   chunk makes truncation detectable.
 - The plaintext stream is newline-delimited JSON records
   (`{"t":"conversation",...}`, `{"t":"message",...}`, `{"t":"contact",...}`,
-  `{"t":"attachment","id","mime","name","bytes":<base64>}`), so export and
-  import stream and never hold the whole history in memory.
+  `{"t":"attachment","v":{"id","part","of","bytes":<base64>}}`), so export and
+  import stream and never hold the whole history in memory. An attachment
+  line (up-media MD-7) carries a piece, at most 512 KiB, of the attachment's
+  CIPHERTEXT as the server holds it; its key, type and name are in its
+  message's line.
 - The file name is `Up backup <date>.upbackup`.
 
 ## 3. Making a backup (BK-2)
@@ -48,9 +51,12 @@ list), then "Back up". Progress shows; the result is:
   then offered with `@capacitor/share`, so the person picks Google Drive,
   iCloud Drive, Files, Mail, or anything else installed.
 
-Attachments are fetched from R2 and decrypted with their stored keys as they
-are written, so a backup with attachments works even if the originals later
-expire from R2.
+Attachments (up-media MD-7) are written as the ciphertext they are stored as,
+taken from this device when it has them and fetched from R2 when it does
+not, each checked against the digest in its message. They are not decrypted
+on the way: the key travels in the message's line, inside the same encrypted
+backup. A backup with attachments works even if the originals later expire
+from R2.
 
 ## 4. Restoring (BK-3)
 

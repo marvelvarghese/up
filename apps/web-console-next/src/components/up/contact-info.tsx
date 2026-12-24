@@ -19,32 +19,38 @@ import { PersonAvatar, PhotoViewer } from "./avatar";
 import { DetailHeader, useChatTarget } from "./conversation";
 import { ChatActionsSection } from "./flow/chat-row-actions";
 import { GroupInfo } from "./group-info";
+import { ChatMediaPanel, ChatMediaRow } from "./media/chat-media";
 import { useContact, useMessenger } from "./messenger-provider";
 import { BlockPersonSection } from "./safety/blocking";
 import { ReportPersonRow } from "./safety/reporting";
-import { useWorkspace } from "./workspace-context";
+import { usePeople, useWorkspace } from "./workspace-context";
 
 /**
  * The third pane (design §3.1, §3.4): contact info, group info (UP4), or the
  * safety number. On a phone it is its own screen with a back arrow; on a wide
  * screen it sits beside the conversation with a close button.
  */
-export function ChatPanel({ chatId, panel, backHref }: { chatId: string; panel: "info" | "safety"; backHref: string }) {
+export function ChatPanel({ chatId, panel, backHref }: { chatId: string; panel: "info" | "safety" | "media"; backHref: string }) {
   const { org } = useWorkspace();
   const { person, conversation, loading } = useChatTarget(chatId);
   const closeHref = chatPath(org.slug, chatId);
   const infoHref = chatPanelPath(org.slug, chatId, "info");
   const isGroup = conversation?.kind === "group";
+  const everyone = usePeople(org.id).data?.people;
+  const nameOf = (userId: string) => {
+    const found = everyone?.find((candidate) => candidate.userId === userId);
+    return found ? personName(found) : "Someone";
+  };
 
   return (
     <section
       className="flex h-full min-h-0 flex-col bg-up-pane"
-      data-testid={isGroup ? "group-info-panel" : panel === "info" ? "contact-info" : "safety-screen"}
+      data-testid={panel === "media" ? "chat-media-panel" : isGroup ? "group-info-panel" : panel === "info" ? "contact-info" : "safety-screen"}
     >
       <PanelHeader
-        title={isGroup ? "Group info" : panel === "info" ? "Contact info" : "Safety number"}
+        title={panel === "media" ? "Media, links and files" : isGroup ? "Group info" : panel === "info" ? "Contact info" : "Safety number"}
         backHref={backHref}
-        closeHref={panel === "info" || isGroup ? closeHref : infoHref}
+        closeHref={panel === "media" ? infoHref : panel === "info" || isGroup ? closeHref : infoHref}
       />
       <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto">
         {loading ? (
@@ -52,6 +58,12 @@ export function ChatPanel({ chatId, panel, backHref }: { chatId: string; panel: 
             <Skeleton className="h-24 w-24 rounded-full" />
             <Skeleton className="h-4 w-40" />
           </div>
+        ) : panel === "media" ? (
+          conversation ? (
+            <ChatMediaPanel conversationId={conversation.id} nameOf={nameOf} />
+          ) : (
+            <p className="p-8 text-center text-sm text-muted-foreground">Nothing has been shared in this chat yet.</p>
+          )
         ) : isGroup && conversation ? (
           <GroupInfo conversation={conversation} />
         ) : !person ? (
@@ -165,6 +177,7 @@ function ContactInfo({
       )}
 
       <div className="border-y bg-up-pane">
+        {conversation && <ChatMediaRow href={safetyHref.replace(/\/safety$/, "/media")} />}
         <Link
           href={safetyHref}
           data-testid="encryption-row"

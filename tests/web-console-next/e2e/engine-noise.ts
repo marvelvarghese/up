@@ -40,11 +40,13 @@ export function isCancelledByNavigation(message: string): boolean {
 // reloads or navigates while a prefetch is still loading its chunk, WebKit
 // rejects the cancelled script load with "Load failed", and Next logs that it
 // will fall back to a plain navigation for that route (it does, and the test
-// goes on to use the page). Chromium and Firefox cancel silently. Only that
+// goes on to use the page). Chromium cancels silently. Firefox logs the same
+// line when a page reloads straight after a restore (up-media MD-7), with the
+// error as an object, which Playwright prints as "JSHandle@object". Only that
 // exact fallback message is ignored; a chunk that fails for any other reason
 // still fails the test where the page stops working.
 export function isCancelledPrefetch(text: string): boolean {
-  return /^Failed to fetch RSC payload for \S+\. Falling back to browser navigation\. TypeError: Load failed$/.test(text);
+  return /^Failed to fetch RSC payload for \S+\. Falling back to browser navigation\. (?:TypeError: Load failed|JSHandle@object)$/.test(text);
 }
 
 // HD-10: the crypto module's WebAssembly is fetched as the page starts. When a
