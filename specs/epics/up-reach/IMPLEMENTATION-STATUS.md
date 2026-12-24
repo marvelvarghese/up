@@ -7,7 +7,7 @@ the code departed from the README and `design.md`.
 |---|---|---|
 | RC-4: Accessible to everyone | Merged | #108 |
 | RC-5: Text size and chat background | Merged | #118 |
-| RC-1: A catalogue for every string | Built; in review | #119 |
+| RC-1: A catalogue for every string | Merged | #119 |
 | RC-2: Hindi, Malayalam, Spanish and Arabic | Built; in review | (this pull request) |
 | RC-3: Right-to-left | Built; in review | (this pull request) |
 
