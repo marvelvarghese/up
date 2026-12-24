@@ -49,6 +49,9 @@ class FakeCaches {
     if (!this.all.has(name)) this.all.set(name, new FakeCache());
     return this.all.get(name)!;
   }
+  async match(target: string | { url: string }, options: { cacheName: string }): Promise<Response | undefined> {
+    return this.all.get(options.cacheName)?.match(target);
+  }
   async keys(): Promise<string[]> {
     return [...this.all.keys()];
   }
@@ -101,7 +104,7 @@ function browser(options: { source?: string; origin?: string; protocol?: string;
     addEventListener: (type: string, listener: (event: unknown) => void) => listeners.set(type, listener),
     skipWaiting: () => undefined,
     clients: { claim: async () => undefined, matchAll: async () => [] },
-    registration: { showNotification: async () => undefined },
+    registration: { showNotification: async (_title: string, _options: { body: string; actions?: { title: string }[] }): Promise<void> => undefined },
   };
   const source = options.source ?? fs.readFileSync(SW, "utf8");
   new Function("self", "caches", "fetch", "crypto", source)(self, caches, fetch, webcrypto);
@@ -148,7 +151,7 @@ function browser(options: { source?: string; origin?: string; protocol?: string;
     listeners.get("message")?.({ data, origin: from, waitUntil: (promise: Promise<unknown>) => waits.push(promise) });
     await settle();
   };
-  return { site, asked, state, caches, lifecycle, request, answer, settle, message, listeners };
+  return { site, asked, state, caches, lifecycle, request, answer, settle, message, listeners, self };
 }
 
 /** The status of the worker's answer; "failed" when the worker rejected, which it must never do. */
@@ -531,11 +534,44 @@ describe("what the service worker never touches", () => {
     const reader = source.slice(source.indexOf("function isCallPush("), source.indexOf("async function windows("));
     expect(reader).toContain("event.data.json(");
     expect(reader).toMatch(/return Boolean\(data\) && data\.up === "call";/);
-    // Whatever a push carried, what is shown is fixed words: every title and body is a literal in this file.
+    // Whatever a push carried, what is shown is fixed words: every title is a literal in this file, and every body is
+    // one of the words notificationWords answers with. It is given nothing, and the push is out of its reach.
     const titles = [...source.matchAll(/showNotification\(([^,]+),/g)].map((match) => match[1]!.trim());
     const bodies = [...source.matchAll(/^\s*body: (.+),$/gm)].map((match) => match[1]!.trim());
     expect(titles).toEqual(['"Up"', '"Up"']);
-    expect(bodies).toEqual(['"Incoming call"', '"You may have new messages"']);
+    expect(bodies).toEqual(["words.incomingCall", "(await notificationWords()).wakeUp"]);
+    expect(source.match(/const words = await notificationWords\(\);/g)).toHaveLength(1);
+    const words = source.slice(source.indexOf("async function notificationWords() {"), source.indexOf("function isCallPush("));
+    expect(words).toContain('{ wakeUp: "You may have new messages", incomingCall: "Incoming call", accept: "Accept", decline: "Decline" }');
+    expect(words).not.toMatch(/\bevent\b|\bpush\b|\bdata\b|fetch\(/);
+    // What the page leaves for it (RC-2) is the catalogue's own sentences, with no value in any of them.
+    const left = fs.readFileSync(path.resolve(path.dirname(SW), "../src/lib/i18n/worker-words.ts"), "utf8");
+    const given = /const words = \{ (.*) \};/.exec(left)![1]!;
+    expect(given).toMatch(/^(\w+: t\("[\w.]+"\)(, )?)+$/);
+  });
+
+  it("shows the app's language's words, or English, and never a push's own (RC-2)", async () => {
+    const shown = async (kept: unknown, data: unknown) => {
+      const caches = new FakeCaches();
+      if (kept !== null) (await caches.open("up-words")).entries.set(`${ORIGIN}/up-words.json`, new Response(typeof kept === "string" ? kept : JSON.stringify(kept)));
+      const b = browser({ caches });
+      const said: string[] = [];
+      b.self.registration.showNotification = async (title: string, options: { body: string; actions?: { title: string }[] }) =>
+        void said.push([title, options.body, ...(options.actions ?? []).map((action) => action.title)].join(" | "));
+      const waits: Promise<unknown>[] = [];
+      b.listeners.get("push")!({ waitUntil: (promise: Promise<unknown>) => waits.push(promise), data: data === null ? null : { json: () => data } });
+      await Promise.all(waits);
+      return said;
+    };
+    const spanish = { wakeUp: "Puede que tengas mensajes nuevos", incomingCall: "Llamada entrante", accept: "Aceptar", decline: "Rechazar" };
+    const carried = { up: "call", body: "SECRET", title: "SECRET", wakeUp: "SECRET", incomingCall: "SECRET", accept: "SECRET" };
+    expect(await shown(spanish, null)).toEqual(["Up | Puede que tengas mensajes nuevos"]);
+    expect(await shown(spanish, carried)).toEqual(["Up | Llamada entrante | Aceptar | Rechazar"]);
+    expect(await shown(null, carried)).toEqual(["Up | Incoming call | Accept | Decline"]);
+    expect(await shown(null, { ...carried, up: "message" })).toEqual(["Up | You may have new messages"]);
+    // Words that cannot be read, or are not words, leave the English.
+    expect(await shown("not json", null)).toEqual(["Up | You may have new messages"]);
+    expect(await shown({ wakeUp: 7 }, null)).toEqual(["Up | You may have new messages"]);
   });
 });
 
