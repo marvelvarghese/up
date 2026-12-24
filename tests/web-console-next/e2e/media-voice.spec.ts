@@ -72,6 +72,8 @@ test("MD-4: record hands-free and held, listen before sending; the note plays wi
   const network = new FakeUpNetwork();
   const asha = await member(browser, network, ASHA);
   const ben = await member(browser, network, BEN);
+  // Ben does not download voice notes by himself (Settings, Storage), so the fetch is seen to wait for play.
+  await ben.page.evaluate((key) => window.localStorage.setItem(key, JSON.stringify({ voice: "never" })), `up.auto-download.${BEN.userId}`);
   const page = asha.page;
   await page.getByTestId("new-chat").click();
   await page.getByTestId("new-chat-dialog").getByTestId("chat-row").filter({ hasText: "Ben Okafor" }).click();

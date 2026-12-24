@@ -9,10 +9,10 @@ the code departed from the README and `design.md`.
 | MD-2: Paste and drag-and-drop | Live on stage 2026-12-23 | #78 |
 | MD-3: Video in the chat | Live on stage 2026-12-23 | #87 |
 | MD-4: Voice notes with a shape and a speed | Live on stage 2026-12-23 | #90 |
-| MD-5: Links you can tap, with a preview | Built; not live until merged | this pull request |
-| MD-6: Media, links and files of a chat; storage and downloads | Not started | |
-| MD-7: Photos and files inside a backup | Not started | |
-| MD-8: A full emoji picker | Not started | |
+| MD-5: Links you can tap, with a preview | Merged 2026-12-23 (`dedad71`), previews off by default | #110 |
+| MD-6: Media, links and files of a chat; storage and downloads | Built; not live until merged | this pull request |
+| MD-7: Photos and files inside a backup | Built; not live until merged | this pull request |
+| MD-8: A full emoji picker | Built; not live until merged | this pull request |
 
 ## MD-1: see it before you send it
 
@@ -490,3 +490,221 @@ recorded or played on stage, and none has been on a phone.
   text, and loses it otherwise; editing does not make a new card.
 - The outbound fetch itself was exercised only against stand-ins. On stage:
   after the merge, with a public page.
+
+## MD-6: media, links and files of a chat; storage and downloads
+
+**What shipped**
+
+- **"Media, links and files"** (`components/up/media/chat-media.tsx`,
+  `lib/up/media/media-index.ts`). Contact info and group info have a row
+  that opens it for that chat (`/w/{workspace}/c/{chat}/media`): three tabs
+  with counts. Media is a grid of the chat's photos and videos (a photo
+  opens in the viewer, stepping through all of them; a video opens to play);
+  Links lists the web addresses in the chat's messages, with the preview's
+  title and picture where the message carried one; Files lists files and
+  voice notes with who sent them and when. It is read from the history on
+  this device, a page at a time; the server is asked nothing to list it.
+- **Kept on the device** (`lib/up/media/kept-media.ts`). What is downloaded
+  is kept, as the ciphertext it arrived as, in the `kept` store of the
+  member's media database (`up-media.<org>.<user>`, now version 2), and what
+  a member sends is moved there when its upload finishes. Opening a chat
+  again downloads nothing. At most 512 MiB; past that the least recently
+  used are dropped.
+- **Settings → Storage** (`components/up/media/storage-settings.tsx`, a new
+  section between Chat backup and Workspace). The total kept, a row for each
+  chat with its size and item count and "Clear", a row for what belongs to
+  messages no longer on the device, how many attachments are waiting to be
+  sent, and what the browser says the whole site uses. Clearing removes the
+  kept copies only: the messages stay and the media downloads again when
+  opened.
+- **Download by itself.** Photos, voice notes, videos and files each have
+  Always, On Wi-Fi only, Never (defaults: always, always, Wi-Fi, Wi-Fi),
+  kept per member on the device. What is held back shows its preview, its
+  size and a download button: one press fetches that item (a file is saved
+  as soon as it arrives). Something already on the device is shown whatever
+  the setting says. Voice notes and videos allowed by the setting are fetched
+  ahead, so play does not wait; they still play only on a press.
+
+**Touched in the shared files**
+
+- `routes.ts`: the `storage` settings section and the `media` chat panel.
+  `settings.tsx`: the section's icon, tile, group and body.
+  `contact-info.tsx`: the panel's third face and the row. `group-info.tsx`:
+  the row. `messenger.ts`: one line (a finished upload is kept, not deleted).
+  `attachments.ts`: `AttachmentCache.has`. `components/up/attachments.tsx`:
+  the download function reads and writes the kept store; photos and files
+  obey the setting.
+
+- **Kept media follows its message** (`lib/up/media/kept-sweep.ts`). What
+  this device keeps of a photo or a file is dropped once no stored message
+  carries it: a disappearing message that expired, a message deleted here,
+  one deleted for everyone (AC-2 leaves a stub without the attachment), a
+  chat removed. One sweep does it, a second after the messenger reports a
+  removal or a delete-for-everyone and once after start; something kept in
+  the last ten seconds is left for the next look. `forgetKeptMedia(kept,
+  ids)` is the direct call for code that already knows the ids. One line in
+  `messenger-provider.tsx` starts it.
+- **Panic wipe.** The media database is closed and deleted by name through
+  the wipe's own hook (`wipeMediaDatabases`), so it goes too in a browser
+  that cannot list its databases, where the wipe otherwise deletes only the
+  names it knows.
+
+**Checks**
+
+| Done when | Evidence |
+|---|---|
+| contact info and group info open "Media, links and files" for that chat | `tests/web-console-next/e2e/media-storage.spec.ts`: from contact info, the panel counts 2 media, 1 link, 1 file, shows both photos, opens one, lists the link (new tab, no referrer) and the file, with no new request; from group info, the same panel for the group. `src/up/media-storage.test.ts`: the index over a 450-message history, three pages, newest first |
+| Settings → Storage shows the space used on this device by chat, and can clear a chat's downloaded media | same e2e test: after a reload nothing is fetched again; Storage shows one chat, "3 items", and a total equal to the bytes the server holds for them; Clear empties it; the chat then shows previews with sizes and fetches again only when asked |
+| Settings → Storage has auto-download choices for photos, voice, video and files (always, on Wi-Fi only, never) | same e2e test: the four defaults; photos and files set to Never and still so after a reload; a held photo shows "Download photo, N kB", one press fetches that photo alone; a held file is fetched and saved by one press. Unit: the rule for each choice on Wi-Fi, mobile data and "does not say" |
+
+**Departures and gaps**
+
+- "On Wi-Fi only" depends on the browser saying which network it is on.
+  Chrome on Android does; desktop browsers and Safari do not. Where it is
+  not said, "On Wi-Fi only" downloads, unless the browser reports data
+  saving. The section says this in words. The phone apps would need the
+  Capacitor Network plugin to know; not added.
+- The per-chat sizes are worked out when Storage is opened, by reading every
+  chat's history on the device; on a very long history that takes a moment
+  (it shows "Adding it up…").
+- The size is of ciphertext (the file padded to 4 KiB, plus 28 bytes), which
+  is what occupies the device.
+- A changed setting applies to bubbles shown afterwards, not to ones already
+  on screen.
+- The in-memory cache of opened attachments (object URLs) is still unbounded
+  and never revoked: that is HD-10's. The 512 MiB bound here is on the
+  kept ciphertext.
+- The media database went from version 1 to 2 (a second object store). A
+  device that had version 1 is upgraded in place; that upgrade was exercised
+  only by Chromium creating version 2 fresh.
+- Links are found by reading message text, so a link in a message that was
+  deleted for me, or that disappeared, is not listed.
+
+## MD-7: photos and files inside a backup
+
+**What shipped**
+
+- **"Include photos and files"** in Settings → Chat backup, off unless
+  asked for. Turned on, it says how many there are and about how much they
+  add, and that any not on the device are downloaded first; while the
+  backup is written it counts them; the result says how many went in, how
+  many could not be fetched any more, and the file's size.
+- **In the file.** After each message's line come its attachment's lines:
+  `{"t":"attachment","v":{id, part, of, bytes}}`, pieces of at most 512 KiB
+  of the attachment's CIPHERTEXT, as the server and the device hold it. The
+  key is in the message's line, in the same encrypted backup, so nothing is
+  decrypted on the way. Bytes come from the device when it has them (kept
+  media, or still waiting to upload) and from the server otherwise, checked
+  against the message's digest. An attachment two messages share is written
+  once. The file's version is still 1: a reader that does not know the line
+  skips it.
+- **Streams, both ways.** Writing: every sealed unit (about a megabyte)
+  becomes a `Blob` as it is made, and the file is a `Blob` of those, which
+  the browser holds outside the page's memory; no unit is much over a
+  megabyte even for a 25 MB file. Reading: `readBackupStream` opens the file
+  a unit at a time with `Blob.slice`; the restore holds the history's text
+  and one attachment at a time.
+- **Restore.** Each attachment, once its pieces are together, goes into the
+  device's kept media (MD-6). The chat then opens every photo, video, voice
+  note and file from there, with no request to the server, whatever the
+  auto-download setting says. If the file turns out damaged or cut off
+  further on, what was placed is taken off again and no message is added.
+  Another account's backup is refused at the header, before anything is
+  placed.
+- `readBackup` (the whole-file reader the device-to-device transfer uses)
+  is now a thin wrapper over the streaming reader and passes attachment
+  lines over.
+
+**Touched in the shared files**
+
+- `messenger.ts`: `backupHistory` takes options, and `backupAttachmentTotals`.
+  `lib/up/backup/format.ts`, `history.ts` and
+  `components/up/backup-settings.tsx` are this lane's.
+
+**Checks**
+
+| Done when | Evidence |
+|---|---|
+| Chat backup offers "Include photos and files"; the writer streams, so a large backup does not have to fit in memory | `tests/web-console-next/e2e/media-backup.spec.ts`: the switch is off, then shows "3 photos and files, about …"; the backup reports 3 written, fetching only the one not on the device. `src/up/media-backup.test.ts`: a 1.6 MB file becomes four pieces and no unit handed to the writer's sink is over 1.8 MiB |
+| a restore from such a backup opens every photo with no request to the server; a backup without media restores as today | same e2e test: a second device signed in to a server that has never held the files restores "3 messages in 1 new chats, with 3 photos and files"; both photos show at full size, the viewer opens one, the file is ready, Storage counts 3 items, and that server saw no attachment request at all. Unit: every restored attachment opens with its message's key to the original bytes; a backup without media has the same lines as before and the existing backup tests pass unchanged |
+
+**Departures and gaps**
+
+- up-backup's design had an attachment line holding the decrypted file with
+  its type and name. It holds ciphertext pieces instead (less work, and the
+  type and name are already in the message); that page is corrected.
+- "Does not have to fit in memory" rests on the browser keeping `Blob`s off
+  the page's heap, which Chromium, Firefox and Safari do, on disk when
+  large. Up does not write to a file handle directly (that needs the File
+  System Access API, which only Chromium has). One attachment (at most
+  25 MB) is in memory while it is being written or restored.
+- The kept media is bounded at 512 MiB (MD-6): a restore that brings more
+  than that keeps the most recently placed and drops the rest, which then
+  fall back to the server's copy.
+- A message that was still waiting to upload when the backup was made is
+  written with its bytes, and shows on the new device, but is not sent from
+  there: the outbox is not part of a backup (up-backup's rule).
+- The device-to-device transfer (BK-4) still carries no photos.
+- Not tried on a phone (the share sheet with a large file), nor with a
+  backup of hundreds of megabytes.
+
+## MD-8: a full emoji picker
+
+**What shipped**
+
+- **The whole set.** `lib/up/media/emoji-data.ts` is generated by
+  `apps/web-console-next/scripts/generate-emoji.mjs` from Unicode's
+  `emoji-test.txt` (Emoji 16.0): 1,906 emoji in Unicode's nine categories,
+  each with its name; 47 kB, about 17 kB compressed. It is one of the app's
+  own chunks, loaded the first time a picker opens: no dependency, nothing
+  from a third party, nothing on the first paint.
+- **The picker** (`components/up/media/emoji-picker.tsx`,
+  `lib/up/media/emoji.ts`), in place of the grid of 36: a search field
+  (every word typed has to start a word of the name, in any order; a handful
+  of everyday words such as "lol" and "thanks" are known too), nine category
+  tabs, three rows of recents first (the old 36 until a member has used
+  their own), and a row of six skin tones whose choice is remembered. Each
+  emoji is a button whose text is the emoji, so a screen reader says its own
+  name; the Unicode name is its tooltip. Arrow keys move through the grid;
+  Escape closes.
+- **Skin tones are made, not listed**: the modifier goes after the first
+  code point, in place of a variation selector there. The generator checks
+  that rule against every single-tone variant Unicode lists (316 fit) and
+  writes out the five forms of the 7 it does not fit. Mixed-tone couples are
+  not offered.
+- **Reactions.** The six quick ones are where they were; a "+" after them
+  opens the same picker in a dialog, and the emoji chosen is the reaction.
+  Every emoji in every tone fits in the reaction's existing 16-unit limit
+  (the longest is 15), which the generator and a test both check, so the
+  wire format did not change and an older client shows the reaction as it
+  shows any other.
+
+**Touched in the shared files**
+
+- `conversation.tsx`: the composer renders `EmojiPicker` where the grid of
+  36 was (the `EMOJI` list is gone); the reaction row gains the "+" and the
+  bubble a dialog; `QUICK_REACTIONS` moved to `lib/up/media/emoji.ts`.
+
+**Checks**
+
+| Done when | Evidence |
+|---|---|
+| the picker lists the full emoji set by category with search, recents and skin tones, without loading anything from a third party | `tests/web-console-next/e2e/media-emoji.spec.ts`: nine tabs, more than 1,850 emoji counted across them, a search that finds one and inserts it, "no emoji by that name", a tone chosen and applied (👋🏽) and still chosen after reopening, recents led by what was just used, arrow keys and Escape, and every request the page made was to the app or its API. `src/up/media-emoji.test.ts`: each emoji once and one grapheme, in every tone; the search's rules; the recents; the tone rule against known forms |
+| a reaction can be any emoji; the six quick ones stay one tap away | same e2e test: the menu shows the six and a "+"; an otter chosen from the picker becomes the reaction on both sides; a quick one is then one press from the menu. Unit: the longest emoji in any tone round-trips as a reaction payload |
+
+**Departures and gaps**
+
+- Search is over Unicode's English names plus about thirty everyday words,
+  not the full CLDR keyword lists (which would roughly triple the data), and
+  not other languages: up-reach's to extend.
+- An emoji newer than the device's font shows as the system draws it (a box
+  on an old phone); the picker does not hide what the device cannot draw.
+- The skin tone applies to the starting recents and to the categories; an
+  emoji already used in one tone keeps that tone in the recents.
+- Couples and handshakes with two different tones, and the "component"
+  characters (hair, tone swatches themselves), are not offered.
+- `emoji-test.txt` itself is not in the repository (640 kB); the script's
+  header says where it comes from and how to regenerate.
+- The picker opens upwards from the composer and is at most the screen's
+  width; on a phone the system's own emoji keyboard remains the quicker way
+  to type one.

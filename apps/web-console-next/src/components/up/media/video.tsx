@@ -4,6 +4,7 @@ import * as React from "react";
 import { AlertTriangle, Download, Loader2, Maximize2, Play } from "lucide-react";
 import { formatBytes, formatDuration, thumbnailUrl, type AttachmentRef } from "@/lib/up/attachments";
 import { useAttachmentUrl } from "../attachments";
+import { usePrefetch } from "./auto-load";
 
 /** The bubble's box for a video of this size: at most 280 x 320, 16:9 when the size is not known. */
 export function videoBox(width: number | undefined, height: number | undefined): { width: number; height: number } {
@@ -24,6 +25,8 @@ type FullscreenVideo = HTMLVideoElement & { webkitEnterFullscreen?: () => void }
 export function VideoAttachment({ attachment }: { attachment: AttachmentRef }) {
   const [wanted, setWanted] = React.useState(false);
   const [broken, setBroken] = React.useState(false);
+  // Fetched ahead when the auto-download setting allows video (MD-6); it still plays only on a press.
+  usePrefetch(attachment);
   const state = useAttachmentUrl(attachment, wanted);
   const url = state !== null && "url" in state ? state.url : null;
   const failed = state !== null && "error" in state;

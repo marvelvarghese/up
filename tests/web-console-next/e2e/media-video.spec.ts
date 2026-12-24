@@ -56,6 +56,8 @@ test("MD-3: a video shows its first frame and length, downloads on play, and pla
   const network = new FakeUpNetwork();
   const asha = await member(browser, network, ASHA);
   const ben = await member(browser, network, BEN);
+  // Ben does not download videos by himself (Settings, Storage), so the fetch is seen to wait for play.
+  await ben.page.evaluate((key) => window.localStorage.setItem(key, JSON.stringify({ video: "never" })), `up.auto-download.${BEN.userId}`);
   await asha.page.getByTestId("new-chat").click();
   await asha.page.getByTestId("new-chat-dialog").getByTestId("chat-row").filter({ hasText: "Ben Okafor" }).click();
   await expect(asha.page.getByTestId("composer-input")).toBeEnabled({ timeout: 15_000 });

@@ -12,7 +12,7 @@ import type { ConversationRecord } from "@/lib/up/message-store";
 import { formatDisappearingDuration } from "@/lib/up/messenger";
 import { mayEditGroup } from "@/lib/up/groups/settings";
 import { personName, visiblePeople, type Person } from "@/lib/up/people";
-import { chatPath, workspacePath } from "@/lib/up/routes";
+import { chatPanelPath, chatPath, workspacePath } from "@/lib/up/routes";
 import { MAX_GROUP_NAME_LENGTH, MAX_GROUP_PHOTO_BYTES } from "@/lib/up/wire";
 import { StarredInChat } from "./actions/starred";
 import { GroupAvatar, PersonAvatar } from "./avatar";
@@ -24,6 +24,7 @@ import { useGroupMemberActions } from "./groups/member-actions";
 import { useMessenger } from "./messenger-provider";
 import { PhotoCropDialog, usePicturePicker } from "./photo-crop";
 import { usePeople, useWorkspace } from "./workspace-context";
+import { ChatMediaRow } from "./media/chat-media";
 
 const GROUP_PHOTO_SIZES = [320, 256, 192, 128, 96] as const;
 
@@ -199,6 +200,9 @@ export function GroupInfo({ conversation }: { conversation: ConversationRecord }
       </div>
 
       <GroupDescriptionSection conversation={conversation} canEdit={canEdit} />
+      <div className="mb-3 border-y bg-up-pane">
+        <ChatMediaRow href={chatPanelPath(org.slug, conversation.id, "media")} />
+      </div>
 
       {error && (
         <p className="mx-4 mb-3 rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive" role="alert" data-testid="group-info-error">
