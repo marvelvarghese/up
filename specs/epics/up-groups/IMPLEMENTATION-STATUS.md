@@ -8,9 +8,9 @@ the code departed from the README and `design.md`.
 | GR-1: Group description and more than one admin | Merged 2026-12-23 (`b25b21b`) | #91 |
 | GR-2: Groups where only admins post | Merged 2026-12-23 (`3e3de68`) | #103 |
 | GR-3: Join a group by link or QR code | Merged 2026-12-23 (`346e7fe`) | #106 |
-| GR-4: Answer a Status | Built; in review | this one |
-| GR-5: Choose who sees your Status | Built; in review | this one |
-| GR-6: Broadcast lists | Built; in review | this one |
+| GR-4: Answer a Status | Merged 2026-12-23 (`7a792ae`) | #113 |
+| GR-5: Choose who sees your Status | Merged 2026-12-23 (`7a792ae`) | #113 |
+| GR-6: Broadcast lists | Merged 2026-12-23 (`7a792ae`) | #113 |
 
 ## GR-1: group description and more than one admin
 
