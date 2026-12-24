@@ -35,7 +35,7 @@ export function LocationCard({ location }: { location: SharedLocation }) {
     <span className="block min-w-[14rem]" data-testid="location-card">
       <span className="flex items-center gap-1.5 font-medium">
         <MapPin className="h-4 w-4 shrink-0 text-up-accent" aria-hidden />
-        <span className="min-w-0 break-words [overflow-wrap:anywhere]" data-testid="location-label">
+        <span dir="auto" className="min-w-0 break-words [overflow-wrap:anywhere]" data-testid="location-label">
           {location.label || t("share.location")}
         </span>
       </span>
@@ -146,7 +146,7 @@ export function LocationDialog({ conversationId, onClose }: { conversationId: st
         {state.phase === "found" ? (
           <>
             <p className="rounded-lg bg-up-row px-3 py-2 text-sm" data-testid="location-found">
-              <MapPin className="mr-1 inline h-4 w-4 align-[-3px] text-up-accent" aria-hidden />
+              <MapPin className="me-1 inline h-4 w-4 align-[-3px] text-up-accent" aria-hidden />
               {formatCoordinates(state.fix)}
               {state.fix.accuracyMeters !== undefined && <span className="text-muted-foreground"> {t("share.withinM", { metres: Math.max(1, Math.round(state.fix.accuracyMeters)) })}</span>}
             </p>
@@ -226,13 +226,13 @@ export function ContactDialog({ conversationId, onClose }: { conversationId: str
         </DialogHeader>
         <label className="relative block">
           <span className="sr-only">{t("common.searchPeople")}</span>
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+          <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
           <input
             type="search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder={t("common.searchPeople")}
-            className="h-9 w-full rounded-full border border-transparent bg-up-row pl-9 pr-3 text-[16px] outline-none placeholder:text-muted-foreground focus-visible:border-up-accent wide:text-sm"
+            className="h-9 w-full rounded-full border border-transparent bg-up-row ps-9 pe-3 text-[16px] outline-none placeholder:text-muted-foreground focus-visible:border-up-accent wide:text-sm"
           />
         </label>
         <ul className="scrollbar-thin -mx-1 max-h-[45dvh] overflow-y-auto" aria-label={t("share.people")}>
@@ -243,12 +243,12 @@ export function ContactDialog({ conversationId, onClose }: { conversationId: str
                 disabled={sending}
                 data-testid="contact-option"
                 onClick={() => void send(person.userId, name)}
-                className="flex min-h-11 w-full items-center gap-3 rounded-lg px-2.5 py-1.5 text-left text-sm outline-none hover:bg-up-row focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+                className="flex min-h-11 w-full items-center gap-3 rounded-lg px-2.5 py-1.5 text-start text-sm outline-none hover:bg-up-row focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
               >
                 <span aria-hidden className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-up-accent-soft text-up-accent">
                   <UserRound className="h-5 w-5" />
                 </span>
-                <span className="min-w-0 flex-1 truncate font-medium">{name}</span>
+                <span dir="auto" className="up-line min-w-0 flex-1 truncate font-medium">{name}</span>
               </button>
             </li>
           ))}

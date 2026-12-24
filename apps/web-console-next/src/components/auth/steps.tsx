@@ -171,6 +171,7 @@ export function EmailStep({
             id="email"
             name="email"
             type="email"
+            dir="ltr"
             inputMode="email"
             autoComplete="email"
             autoCapitalize="none"
@@ -277,6 +278,7 @@ export function PhoneStep({
               id="phone"
               name="phone"
               type="tel"
+              dir="ltr"
               inputMode="tel"
               autoComplete="tel-national"
               autoFocus
@@ -504,7 +506,7 @@ export function NameStep({
               aria-label={photoUrl ? t("signIn.changeYourProfilePhoto") : t("signIn.addAProfilePhoto")}
               data-testid="photo-add"
               onClick={onPickPhoto}
-              className="absolute bottom-0.5 right-0.5 grid h-9 w-9 place-items-center rounded-full border-2 border-background bg-up-accent text-up-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-up-accent"
+              className="absolute bottom-0.5 end-0.5 grid h-9 w-9 place-items-center rounded-full border-2 border-background bg-up-accent text-up-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-up-accent"
             >
               <Camera className="h-4 w-4" aria-hidden />
             </button>

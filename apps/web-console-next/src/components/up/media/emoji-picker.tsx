@@ -1,6 +1,6 @@
 "use client";
 
-import { t } from "@/lib/i18n";
+import { rightToLeft, t } from "@/lib/i18n";
 import * as React from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { Loader2, Search, X } from "lucide-react";
@@ -78,7 +78,7 @@ export const EmojiPicker = React.forwardRef<HTMLDivElement, { onPick: (emoji: st
         onClose?.();
         return;
       }
-      const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: COLUMNS, ArrowUp: -COLUMNS }[event.key];
+      const step = { ArrowRight: rightToLeft() ? -1 : 1, ArrowLeft: rightToLeft() ? 1 : -1, ArrowDown: COLUMNS, ArrowUp: -COLUMNS }[event.key];
       const target = event.target as HTMLElement;
       if (!step || !target.matches("[data-emoji]")) return;
       const buttons = Array.from(grid.current?.querySelectorAll<HTMLElement>("[data-emoji]") ?? []);
@@ -199,7 +199,7 @@ export const EmojiPicker = React.forwardRef<HTMLDivElement, { onPick: (emoji: st
         </div>
 
         <div role="radiogroup" aria-label={t("emojiPicker.skinTone")} className="flex shrink-0 items-center justify-end gap-1 border-t px-2 py-1.5" data-testid="emoji-tones">
-          <span className="mr-auto text-[11px] text-muted-foreground" aria-hidden>
+          <span className="me-auto text-[11px] text-muted-foreground" aria-hidden>
             {t("emojiPicker.skinTone")}
           </span>
           {SKIN_TONES.map((value) => (

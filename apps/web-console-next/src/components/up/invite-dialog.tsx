@@ -42,7 +42,7 @@ export function InviteDialog({ open, onOpenChange }: { open: boolean; onOpenChan
   const qc = useQueryClient();
   const [email, setEmail] = React.useState("");
   const [by, setBy] = React.useState<"phone" | "email">("phone");
-  const countryList = React.useMemo(() => allCountries(typeof navigator === "undefined" ? undefined : navigator.language), []);
+  const countryList = React.useMemo(() => allCountries(), []);
   const [country, setCountry] = React.useState("US");
   React.useEffect(() => setCountry(guessCountry(navigator.languages ?? [navigator.language])), []);
   const [number, setNumber] = React.useState("");
@@ -178,6 +178,7 @@ export function InviteDialog({ open, onOpenChange }: { open: boolean; onOpenChan
                   <Input
                     id="invite-phone"
                     type="tel"
+                    dir="ltr"
                     inputMode="tel"
                     autoComplete="off"
                     placeholder={t("inviteDialog.phoneNumber")}
@@ -193,6 +194,7 @@ export function InviteDialog({ open, onOpenChange }: { open: boolean; onOpenChan
                 <Input
                   id="invite-email"
                   type="email"
+                  dir="ltr"
                   autoComplete="off"
                   placeholder="name@example.com"
                   value={email}

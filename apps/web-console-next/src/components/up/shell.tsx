@@ -1,5 +1,7 @@
 "use client";
 
+import { tellWorkerTheWords } from "@/lib/i18n/worker-words";
+import { Localized, useLanguage } from "@/lib/i18n/react";
 import { t } from "@/lib/i18n";
 import * as React from "react";
 import { usePathname, useRouter } from "next/navigation";
@@ -49,6 +51,7 @@ import { GroupJoinGate } from "./groups/join-gate";
  * pane holds comes from the URL alone, through `shellView`.
  */
 export function WorkspaceShell({ orgSlug }: { orgSlug: string }) {
+  useLanguage();
   const ready = useRequireAuth();
   const router = useRouter();
   const { client, setToken } = useSession();
@@ -132,10 +135,12 @@ export function WorkspaceShell({ orgSlug }: { orgSlug: string }) {
             <ReportHost>
             <CallProvider>
             <StatusProvider>
-              <OutsideSignals />
-              <ShortcutsHost orgSlug={org.slug} />
-              <Panes orgSlug={org.slug} />
-              <GroupJoinGate />
+              <Localized>
+                <OutsideSignals />
+                <ShortcutsHost orgSlug={org.slug} />
+                <Panes orgSlug={org.slug} />
+                <GroupJoinGate />
+              </Localized>
             </StatusProvider>
             </CallProvider>
             </ReportHost>
@@ -160,6 +165,7 @@ function Panes({ orgSlug }: { orgSlug: string }) {
 
   React.useEffect(() => {
     void registerServiceWorker().then(() => tellWorkerWhatLoaded());
+    tellWorkerTheWords();
     // A panic wipe leaves no worker behind to keep files again.
     return onPanicWipe(forgetWorker);
   }, []);
@@ -187,7 +193,7 @@ function Panes({ orgSlug }: { orgSlug: string }) {
         data-testid="list-pane"
         className={cn(
           paneVisibility("list", view.phonePane),
-          "relative w-full flex-col bg-up-pane wide:w-[34%] wide:min-w-[300px] wide:max-w-[440px] wide:border-r",
+          "relative w-full flex-col bg-up-pane wide:w-[34%] wide:min-w-[300px] wide:max-w-[440px] wide:border-e",
         )}
       >
         {view.list === "chats" ? (
@@ -219,7 +225,7 @@ function Panes({ orgSlug }: { orgSlug: string }) {
         // The third pane: beside the chat from 1100 px, over its right side below that, the whole screen on a phone.
         <aside
           data-testid="panel-pane"
-          className="fixed inset-0 z-30 flex flex-col bg-up-pane wide:absolute wide:border-l wide:inset-y-0 wide:left-auto wide:right-0 wide:w-[min(400px,60%)] wide:shadow-2xl min-[1100px]:static min-[1100px]:z-auto min-[1100px]:w-[30%] min-[1100px]:min-w-[320px] min-[1100px]:max-w-[420px] min-[1100px]:shadow-none"
+          className="fixed inset-0 z-30 flex flex-col bg-up-pane wide:absolute wide:border-s wide:inset-y-0 wide:start-auto wide:end-0 wide:w-[min(400px,60%)] wide:shadow-2xl min-[1100px]:static min-[1100px]:z-auto min-[1100px]:w-[30%] min-[1100px]:min-w-[320px] min-[1100px]:max-w-[420px] min-[1100px]:shadow-none"
         >
           <ChatPanel chatId={view.detail.chatId} panel={view.panel} backHref={view.backHref} />
         </aside>

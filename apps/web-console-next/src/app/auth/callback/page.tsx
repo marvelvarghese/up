@@ -1,5 +1,6 @@
 "use client";
 
+import { useLanguage } from "@/lib/i18n/react";
 import { t } from "@/lib/i18n";
 import * as React from "react";
 import { useRouter } from "next/navigation";
@@ -25,6 +26,7 @@ const ERROR_COPY: Record<string, string> = {
 };
 
 export default function OAuthCallbackPage() {
+  useLanguage();
   const router = useRouter();
   const { setToken, target } = useSession();
   const { toast } = useToast();

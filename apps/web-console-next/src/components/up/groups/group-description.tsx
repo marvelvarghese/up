@@ -34,7 +34,7 @@ export function GroupDescriptionSection({ conversation, canEdit }: { conversatio
         )}
       </div>
       {description ? (
-        <p className="mt-1 whitespace-pre-wrap break-words text-sm" data-testid="group-description">
+        <p dir="auto" className="mt-1 whitespace-pre-wrap break-words text-sm" data-testid="group-description">
           {description}
         </p>
       ) : (
@@ -99,6 +99,7 @@ function GroupDescriptionDialog({
           <span className="sr-only">{S.dialogTitle}</span>
           <textarea
             value={text}
+            dir={text ? "auto" : undefined}
             maxLength={MAX_GROUP_DESCRIPTION_LENGTH}
             rows={5}
             autoFocus
@@ -159,7 +160,7 @@ export function GroupDescriptionBanner({ conversation }: { conversation: Convers
   return (
     <div className="flex shrink-0 items-start gap-2 border-b bg-up-pane px-4 py-2 text-xs" data-testid="group-description-banner">
       <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
-      <p className="line-clamp-3 min-w-0 flex-1 whitespace-pre-wrap break-words text-muted-foreground">{shown}</p>
+      <p dir="auto" className="line-clamp-3 min-w-0 flex-1 whitespace-pre-wrap break-words text-muted-foreground">{shown}</p>
       <button
         type="button"
         aria-label={S.dismiss}

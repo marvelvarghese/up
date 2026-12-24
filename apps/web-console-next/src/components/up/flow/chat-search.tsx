@@ -96,7 +96,7 @@ export function ChatSearchBar({ conversationId, onClose }: { conversationId: str
     <div className="flex h-12 shrink-0 items-center gap-1 border-b bg-up-pane px-2 wide:px-4" role="search" data-testid="thread-search">
       <label className="relative min-w-0 flex-1">
         <span className="sr-only">{FLOW_STRINGS.searchInChat}</span>
-        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+        <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
         <input
           ref={input}
           type="search"
@@ -114,7 +114,7 @@ export function ChatSearchBar({ conversationId, onClose }: { conversationId: str
           }}
           placeholder={FLOW_STRINGS.searchPlaceholder}
           data-testid="thread-search-input"
-          className="h-9 w-full rounded-xl border border-transparent bg-up-row pl-9 pr-3 text-[16px] outline-none placeholder:text-muted-foreground focus-visible:border-up-accent wide:text-sm"
+          className="h-9 w-full rounded-xl border border-transparent bg-up-row ps-9 pe-3 text-[16px] outline-none placeholder:text-muted-foreground focus-visible:border-up-accent wide:text-sm"
         />
       </label>
       <span className="shrink-0 px-1 text-xs tabular-nums text-muted-foreground" aria-live="polite" data-testid="thread-search-count">

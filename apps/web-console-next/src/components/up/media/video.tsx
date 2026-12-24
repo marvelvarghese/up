@@ -73,7 +73,7 @@ export function VideoAttachment({ attachment }: { attachment: AttachmentRef }) {
             onClick={fullScreen}
             aria-label={t("video.fullScreen")}
             data-testid="video-fullscreen"
-            className="absolute right-1.5 top-1.5 grid h-8 w-8 place-items-center rounded-full bg-black/60 text-white outline-none hover:bg-black/80 focus-visible:ring-2 focus-visible:ring-white"
+            className="absolute end-1.5 top-1.5 grid h-8 w-8 place-items-center rounded-full bg-black/60 text-white outline-none hover:bg-black/80 focus-visible:ring-2 focus-visible:ring-white"
           >
             <Maximize2 className="h-4 w-4" />
           </button>

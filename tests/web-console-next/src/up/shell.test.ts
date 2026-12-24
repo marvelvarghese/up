@@ -102,6 +102,7 @@ describe("shellView", () => {
       "workspace",
       "mesh",
       "appearance",
+      "language",
       "shortcuts",
       "about",
     ]);

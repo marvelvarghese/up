@@ -1,5 +1,6 @@
 "use client";
 
+import { useLanguage } from "@/lib/i18n/react";
 import { t } from "@/lib/i18n";
 import * as React from "react";
 import { useRouter } from "next/navigation";
@@ -27,6 +28,7 @@ type Stage = "reading" | "confirm" | "joining" | "invalid" | "failed";
  * where this browser registers as their device.
  */
 export default function JoinPage() {
+  useLanguage();
   const router = useRouter();
   const { client } = useSession();
   const qc = useQueryClient();

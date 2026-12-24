@@ -85,7 +85,7 @@ export function ChatMediaPanel({ conversationId, nameOf }: { conversationId: str
             )}
           >
             {label}
-            <span className="ml-1 text-xs tabular-nums text-muted-foreground" data-testid={`chat-media-count-${id}`}>
+            <span className="ms-1 text-xs tabular-nums text-muted-foreground" data-testid={`chat-media-count-${id}`}>
               {counts[id]}
             </span>
           </button>
@@ -152,7 +152,7 @@ function MediaGrid({ items }: { items: readonly MediaItem[] }) {
             type="button"
             aria-label={t("common.close")}
             onClick={() => setVideo(null)}
-            className="absolute right-3 top-[calc(env(safe-area-inset-top)+0.75rem)] grid h-11 w-11 place-items-center rounded-full bg-black/50 text-white outline-none hover:bg-black/70 focus-visible:ring-2 focus-visible:ring-white"
+            className="absolute end-3 top-[calc(env(safe-area-inset-top)+0.75rem)] grid h-11 w-11 place-items-center rounded-full bg-black/50 text-white outline-none hover:bg-black/70 focus-visible:ring-2 focus-visible:ring-white"
           >
             <X className="h-5 w-5" />
           </button>
@@ -173,7 +173,7 @@ function VideoTile({ item, onOpen }: { item: MediaItem; onOpen: () => void }) {
           <Play className="h-4 w-4 translate-x-px fill-current" aria-hidden />
         </span>
       </span>
-      {length ? <span className="absolute bottom-1 left-1 rounded bg-black/60 px-1 py-0.5 text-[10px] leading-none tabular-nums text-white">{formatDuration(length)}</span> : null}
+      {length ? <span className="absolute bottom-1 start-1 rounded bg-black/60 px-1 py-0.5 text-[10px] leading-none tabular-nums text-white">{formatDuration(length)}</span> : null}
     </button>
   );
 }
@@ -193,8 +193,8 @@ function LinkRow({ item, who }: { item: LinkItem; who: string }) {
           {image ? <img src={image} alt="" className="h-full w-full object-cover" /> : <Link2 className="h-5 w-5" aria-hidden />}
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-medium">{item.preview?.title ?? item.href}</span>
-          <span className="block truncate text-xs text-muted-foreground">{previewHost(item.href)}</span>
+          <span dir="auto" className="up-line block truncate text-sm font-medium">{item.preview?.title ?? item.href}</span>
+          <span dir="auto" className="up-line block truncate text-xs text-muted-foreground">{previewHost(item.href)}</span>
           <span className="block truncate text-[11px] text-muted-foreground">
             {who} · {day(item.at)}
           </span>

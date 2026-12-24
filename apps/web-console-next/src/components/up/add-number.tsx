@@ -1,5 +1,6 @@
 "use client";
 
+import { useLanguage } from "@/lib/i18n/react";
 import { t } from "@/lib/i18n";
 import * as React from "react";
 import type { SignInMethod } from "@saas/contracts/auth";
@@ -40,10 +41,9 @@ export function AddNumberFlow({
   cancelLabel?: string;
 }) {
   const { client, target, deployEnv } = useSession();
-  const countryList = React.useMemo(
-    () => allCountries(typeof navigator === "undefined" ? undefined : navigator.language),
-    [],
-  );
+  const language = useLanguage();
+  // The names are in the app's language, so the list is made again when it changes.
+  const countryList = React.useMemo(() => allCountries(), [language]);
   const [step, setStep] = React.useState<"phone" | "code">("phone");
   const [country, setCountry] = React.useState("US");
   React.useEffect(() => setCountry(guessCountry(navigator.languages ?? [navigator.language])), []);

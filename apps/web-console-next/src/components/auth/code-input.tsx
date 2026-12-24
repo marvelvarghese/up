@@ -50,6 +50,8 @@ export function CodeInput({
   return (
     <div
       role="group"
+      // Digits run left to right in every language.
+      dir="ltr"
       aria-labelledby={labelledBy}
       aria-describedby={describedBy}
       className="flex items-center justify-center gap-2"

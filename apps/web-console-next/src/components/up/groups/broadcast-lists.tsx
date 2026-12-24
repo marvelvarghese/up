@@ -65,13 +65,13 @@ export function BroadcastListsDialog({ open, onOpenChange, people }: { open: boo
                   type="button"
                   data-testid="broadcast-list-row"
                   onClick={() => setView({ kind: "list", id: list.id })}
-                  className="flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left outline-none hover:bg-up-row focus-visible:ring-2 focus-visible:ring-ring"
+                  className="flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-start outline-none hover:bg-up-row focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-up-accent-soft text-up-accent">
                     <Megaphone className="h-5 w-5" aria-hidden />
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-medium">{list.name}</span>
+                    <span dir="auto" className="up-line block truncate text-sm font-medium">{list.name}</span>
                     <span className="block text-xs text-muted-foreground">{S.recipients(list.memberIds.length)}</span>
                   </span>
                 </button>
@@ -170,13 +170,13 @@ function ListEditor({
       </label>
       <label className="relative block">
         <span className="sr-only">{S.search}</span>
-        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+        <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
         <input
           type="search"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           placeholder={S.search}
-          className="h-9 w-full rounded-full border border-transparent bg-up-row pl-9 pr-3 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-up-accent"
+          className="h-9 w-full rounded-full border border-transparent bg-up-row ps-9 pe-3 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-up-accent"
         />
       </label>
       <div className="scrollbar-thin -mx-1 max-h-[36dvh] overflow-y-auto">
@@ -192,12 +192,12 @@ function ListEditor({
               disabled={!selected && chosen.length >= MAX_BROADCAST_MEMBERS}
               onClick={() => toggle(person.userId)}
               className={cn(
-                "flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
+                "flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-start outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
                 selected ? "bg-up-accent-soft" : "hover:bg-up-row",
               )}
             >
               <PersonAvatar person={person} size="sm" />
-              <span className="min-w-0 flex-1 truncate text-sm font-medium">{personName(person)}</span>
+              <span dir="auto" className="up-line min-w-0 flex-1 truncate text-sm font-medium">{personName(person)}</span>
               <span
                 className={cn(
                   "grid h-5 w-5 shrink-0 place-items-center rounded-full border",
@@ -310,8 +310,8 @@ function ListThread({
 
       <ol className="scrollbar-thin -mx-1 flex max-h-[36dvh] flex-col gap-2 overflow-y-auto px-1" data-testid="broadcast-sent">
         {sent.map((message) => (
-          <li key={message.id} className="ml-auto max-w-[85%] rounded-xl bg-up-bubble-own px-3 py-2 text-sm text-up-bubble-own-foreground" data-testid="broadcast-sent-row">
-            <p className="whitespace-pre-wrap break-words">{message.body}</p>
+          <li key={message.id} className="ms-auto max-w-[85%] rounded-xl bg-up-bubble-own px-3 py-2 text-sm text-up-bubble-own-foreground" data-testid="broadcast-sent-row">
+            <p dir="auto" className="whitespace-pre-wrap break-words">{message.body}</p>
             <p className="mt-1 text-[11px] opacity-70">
               {S.sentTo(message.copies.length)}
               {message.failed.length > 0 && <span className="block">{S.notSentTo(message.failed.length)}</span>}
@@ -332,6 +332,7 @@ function ListThread({
           <span className="sr-only">{S.messageLabel(list.name)}</span>
           <textarea
             value={text}
+            dir={text ? "auto" : undefined}
             rows={2}
             maxLength={MAX_TEXT_LENGTH}
             placeholder={S.messagePlaceholder}

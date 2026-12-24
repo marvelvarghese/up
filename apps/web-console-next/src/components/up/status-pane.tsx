@@ -1,6 +1,6 @@
 "use client";
 
-import { t } from "@/lib/i18n";
+import { rightToLeft, t } from "@/lib/i18n";
 import * as React from "react";
 import { Overlay } from "./a11y/overlay";
 import Link from "next/link";
@@ -123,7 +123,7 @@ export function StatusListPane() {
           type="button"
           data-testid="my-status"
           onClick={() => (mine.length ? setViewing({ author: user.id, index: mine.length - 1 }) : setComposing("text"))}
-          className="flex w-full items-center gap-3 px-4 py-2.5 text-left outline-none hover:bg-up-row focus-visible:bg-up-row"
+          className="flex w-full items-center gap-3 px-4 py-2.5 text-start outline-none hover:bg-up-row focus-visible:bg-up-row"
         >
           {mine.length ? (
             <StatusRing seen={mine.map(() => true)}>
@@ -132,7 +132,7 @@ export function StatusListPane() {
           ) : (
             <span className="relative p-[4px]">
               <PersonAvatar person={self} size="lg" />
-              <span className="absolute bottom-0.5 right-0.5 grid h-5 w-5 place-items-center rounded-full border-2 border-up-pane bg-up-accent text-up-accent-foreground">
+              <span className="absolute bottom-0.5 end-0.5 grid h-5 w-5 place-items-center rounded-full border-2 border-up-pane bg-up-accent text-up-accent-foreground">
                 <Plus className="h-3 w-3" strokeWidth={3} />
               </span>
             </span>
@@ -172,7 +172,7 @@ export function StatusListPane() {
       </div>
 
       {/* Phones: WhatsApp's pair of round buttons, a small pencil over the camera. */}
-      <div className="absolute bottom-[calc(env(safe-area-inset-bottom)+6rem)] right-5 flex flex-col items-center gap-3 wide:hidden">
+      <div className="absolute bottom-[calc(env(safe-area-inset-bottom)+6rem)] end-5 flex flex-col items-center gap-3 wide:hidden">
         <button
           type="button"
           aria-label={t("status.textStatus")}
@@ -248,13 +248,13 @@ function AuthorSection({
                 data-testid="status-author"
                 data-user-id={author.userId}
                 onClick={() => onOpen(author)}
-                className="flex w-full items-center gap-3 px-4 py-2 text-left outline-none hover:bg-up-row focus-visible:bg-up-row"
+                className="flex w-full items-center gap-3 px-4 py-2 text-start outline-none hover:bg-up-row focus-visible:bg-up-row"
               >
                 <StatusRing seen={author.items.map((item) => item.seen)}>
                   <PersonAvatar person={person} size="lg" />
                 </StatusRing>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[15px] font-medium leading-5">{personName(person)}</span>
+                  <span dir="auto" className="up-line block truncate text-[15px] font-medium leading-5">{personName(person)}</span>
                   <span className="block text-[13px] leading-5 text-muted-foreground">{statusTimeAgo(author.latestAt, now)}</span>
                 </span>
               </button>
@@ -383,8 +383,8 @@ function StatusViewer({
   React.useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
-      if (event.key === "ArrowRight") next();
-      if (event.key === "ArrowLeft") previous();
+      if (event.key === (rightToLeft() ? "ArrowLeft" : "ArrowRight")) next();
+      if (event.key === (rightToLeft() ? "ArrowRight" : "ArrowLeft")) previous();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -486,7 +486,8 @@ function StatusViewer({
             if (dy > 90) return onClose();
             if (performance.now() - start.at > 300 || Math.abs(event.clientX - start.x) > 12) return;
             const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
-            if (event.clientX - rect.left < rect.width / 3) previous();
+            const fromStart = rightToLeft() ? rect.right - event.clientX : event.clientX - rect.left;
+            if (fromStart < rect.width / 3) previous();
             else next();
           }}
           onPointerCancel={() => {
@@ -511,7 +512,7 @@ function StatusViewer({
             <div className="grid h-full place-items-center text-xs text-white/60">{t("status.opening")}</div>
           ) : content.type === "text" ? (
             <div className="grid h-full place-items-center px-8 text-center" data-testid="status-text">
-              <p className="whitespace-pre-wrap break-words font-medium leading-snug" style={{ fontSize: statusFontSize(content.text) }}>
+              <p dir="auto" className="whitespace-pre-wrap break-words font-medium leading-snug" style={{ fontSize: statusFontSize(content.text) }}>
                 {content.text}
               </p>
             </div>
@@ -573,7 +574,7 @@ function StatusViewer({
                   <li key={viewer.userId} className="flex items-center gap-3 px-4 py-2.5" data-testid="status-viewer-row">
                     <PersonAvatar person={p} />
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-medium">{personName(p)}</span>
+                      <span dir="auto" className="up-line block truncate text-sm font-medium">{personName(p)}</span>
                       <span className="block text-xs text-muted-foreground">{statusTimeAgo(viewer.at, now)}</span>
                     </span>
                     {viewer.reaction && (
@@ -683,6 +684,7 @@ function StatusComposer({ mode, image, onClose }: { mode: "text" | "image"; imag
           <textarea
             autoFocus
             value={text}
+            dir={text ? "auto" : undefined}
             maxLength={STATUS_TEXT_MAX}
             onChange={(event) => setText(event.target.value)}
             placeholder={t("status.typeAStatus")}
@@ -712,7 +714,7 @@ function StatusComposer({ mode, image, onClose }: { mode: "text" | "image"; imag
           />
         ) : (
           <p className="flex-1 text-xs text-white/75">
-            <LockKeyhole className="mr-1 inline h-3 w-3" aria-hidden />
+            <LockKeyhole className="me-1 inline h-3 w-3" aria-hidden />
             {t("status.endToEndEncryptedDisappearsAfter")}
           </p>
         )}

@@ -196,6 +196,7 @@ function ReportDialog({ target, onClose }: { target: ReportTarget; onClose: () =
           id="report-note"
           data-testid="report-note"
           value={note}
+          dir={note ? "auto" : undefined}
           maxLength={REPORT_LIMITS.noteMax}
           onChange={(event) => setNote(event.target.value)}
           rows={3}
@@ -227,7 +228,7 @@ function ReportDialog({ target, onClose }: { target: ReportTarget; onClose: () =
                         data-testid="report-evidence-item"
                       />
                       <span className="min-w-0 flex-1">
-                        <span className="block whitespace-pre-wrap break-words">{message.body}</span>
+                        <span dir="auto" className="block whitespace-pre-wrap break-words">{message.body}</span>
                         <span className="block text-xs text-muted-foreground">{when(message.sentAt)}</span>
                       </span>
                     </label>
@@ -265,7 +266,7 @@ export function ReportPersonRow({ person, conversationId }: { person: Person; co
       type="button"
       data-testid="report-person"
       onClick={() => reporting.open({ userId: person.userId, conversationId, messageId: null })}
-      className="flex min-h-12 w-full items-center gap-4 border-t px-5 py-3 text-left text-sm font-medium text-destructive outline-none hover:bg-up-row focus-visible:bg-up-row"
+      className="flex min-h-12 w-full items-center gap-4 border-t px-5 py-3 text-start text-sm font-medium text-destructive outline-none hover:bg-up-row focus-visible:bg-up-row"
     >
       <Flag className="h-5 w-5 shrink-0" aria-hidden />
       {t("reporting.report", { name: personName(person) })}
@@ -450,7 +451,7 @@ export function ReportsQueue() {
                   </p>
                 )}
                 {report.note && (
-                  <p className="mt-2 whitespace-pre-wrap break-words text-sm" data-testid="report-row-note">
+                  <p dir="auto" className="mt-2 whitespace-pre-wrap break-words text-sm" data-testid="report-row-note">
                     {report.note}
                   </p>
                 )}
@@ -462,7 +463,7 @@ export function ReportsQueue() {
                     <ul className="mt-1 space-y-1">
                       {report.messages.map((message, index) => (
                         <li key={index} className="rounded-md bg-up-row px-2.5 py-1.5 text-sm">
-                          <span className="block whitespace-pre-wrap break-words">{message.text}</span>
+                          <span dir="auto" className="block whitespace-pre-wrap break-words">{message.text}</span>
                           <span className="block text-xs text-muted-foreground">
                             {personName(personFor(message.senderUserId))} · {when(message.sentAt)}
                           </span>

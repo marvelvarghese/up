@@ -2,7 +2,8 @@
 
 import { disappearingNotice, quoteText } from "@/lib/up/last-words";
 import { nameList } from "@/lib/up/groups/strings";
-import { t } from "@/lib/i18n";
+import { rightToLeft, t } from "@/lib/i18n";
+import { textDirection } from "@/lib/i18n/direction";
 import * as React from "react";
 import Link from "next/link";
 import { ArrowLeft, Ban, ChevronDown, Copy, Laptop, LockKeyhole, Plus, Radio, Reply, RotateCw, SendHorizontal, ShieldAlert, Smile, Timer, Trash2, X } from "lucide-react";
@@ -383,7 +384,7 @@ function GroupConversationHeader({
       <Link
         href={infoHref}
         data-testid="conversation-header"
-        className="flex min-w-0 flex-1 items-center gap-2 rounded-lg py-1 pr-2 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="flex min-w-0 flex-1 items-center gap-2 rounded-lg py-1 pe-2 outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <GroupAvatar conversationId={conversation.id} photo={conversation.groupPhoto} size="sm" className="h-9 w-9" />
         <div className="min-w-0 flex-1">
@@ -450,7 +451,7 @@ export function ConversationHeader({
         <Link
           href={infoHref}
           data-testid="conversation-header"
-          className="flex min-w-0 flex-1 items-center gap-2 rounded-lg py-1 pr-2 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="flex min-w-0 flex-1 items-center gap-2 rounded-lg py-1 pe-2 outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           {body}
         </Link>
@@ -889,7 +890,7 @@ function ThreadRow({
   const quoteSender = message.replyTo ? personName(personFor(message.replyTo.senderUserId)) : null;
   return (
     <BlockedMessageGate senderUserId={isGroup && !message.mine ? message.senderUserId : null}>
-    <SelectableRow message={message} className={cn("flex items-end gap-1.5", message.mine ? "justify-end pr-2" : "justify-start pl-2", item.firstOfRun ? "mt-2" : "mt-0.5")}>
+    <SelectableRow message={message} className={cn("flex items-end gap-1.5", message.mine ? "justify-end pe-2" : "justify-start ps-2", item.firstOfRun ? "mt-2" : "mt-0.5")}>
       {sender && (
         <span className="w-7 shrink-0" data-testid={item.lastOfRun ? "bubble-avatar" : undefined}>
           {item.lastOfRun && <PersonAvatar person={sender} size="sm" className="h-7 w-7 text-[10px]" />}
@@ -975,13 +976,16 @@ function Bubble({
     press.current = null;
   };
 
+  // A message reads in its own direction, whatever the app's (RC-3); its time sits where its last line ends.
+  // So the side is left or right by the text, and not `start` or `end`, which go by the app.
+  const textDir = textDirection((albumText ?? message.body ?? "").trim()) ?? (rightToLeft() ? "rtl" : "ltr");
   return (
     <div className={cn("flex max-w-[min(80%,34rem)] flex-col", message.mine ? "items-end" : "items-start")}>
       <div
         className={cn(
           "group relative w-full rounded-[18px] px-3 pb-1.5 pt-2 text-[16px] leading-[1.35] outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-ring wide:text-[14.5px]",
           message.mine ? "bg-up-bubble-own text-up-bubble-own-foreground" : "bg-up-bubble-other text-foreground",
-          tail && (message.mine ? "rounded-tr-[6px]" : "rounded-tl-[6px]"),
+          tail && (message.mine ? "rounded-se-[6px]" : "rounded-ss-[6px]"),
           highlighted && "ring-2 ring-up-accent ring-offset-1",
         )}
         data-testid="bubble"
@@ -1022,7 +1026,7 @@ function Bubble({
             type="button"
             data-testid="bubble-quote"
             onClick={() => onJumpToMessage(message.replyTo!.messageId)}
-            className="mb-1.5 block w-full rounded-md border-l-2 border-up-accent bg-black/5 px-2 py-1 text-left text-xs outline-none hover:bg-black/10 focus-visible:ring-2 focus-visible:ring-ring dark:bg-white/10 dark:hover:bg-white/15"
+            className="mb-1.5 block w-full rounded-md border-s-2 border-up-accent bg-black/5 px-2 py-1 text-start text-xs outline-none hover:bg-black/10 focus-visible:ring-2 focus-visible:ring-ring dark:bg-white/10 dark:hover:bg-white/15"
           >
             <span className="block truncate font-semibold text-up-accent">{quoteSenderName ?? t("conversation.reply")}</span>
             <span className="block truncate text-muted-foreground">{actions.quote ?? quoteText(message.replyTo.excerpt)}</span>
@@ -1030,14 +1034,14 @@ function Bubble({
         )}
         {undecryptable ? (
           <p className="italic text-muted-foreground" data-testid="bubble-text">
-            <LockKeyhole className="mr-1 inline h-3.5 w-3.5 align-[-2px]" aria-hidden />
+            <LockKeyhole className="me-1 inline h-3.5 w-3.5 align-[-2px]" aria-hidden />
             {t("conversation.couldntDecryptThisMessage")}
             <MetaSpacer time={time} mine={false} />
             {actions.undecryptable}
           </p>
         ) : actions.deleted ? (
           <p className="italic text-muted-foreground">
-            <Ban className="mr-1 inline h-3.5 w-3.5 align-[-2px]" aria-hidden />
+            <Ban className="me-1 inline h-3.5 w-3.5 align-[-2px]" aria-hidden />
             <span data-testid="bubble-deleted">{actions.deleted}</span>
             <MetaSpacer time={time} mine={false} />
           </p>
@@ -1050,7 +1054,7 @@ function Bubble({
             )}
             {message.preview && !message.attachment && <LinkPreviewCard preview={message.preview} body={message.body} />}
             {(albumText ?? (!message.attachment || (message.body && message.body !== attachmentLabel(message.attachment)))) ? (
-              <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]" data-testid="bubble-text">
+              <p dir={textDir} className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]" data-testid="bubble-text">
                 {/* A message with mentions is drawn by the actions lane; its links are not made tappable yet. */}
                 {albumText === null && actions.body ? actions.body : <LinkedText text={albumText ?? message.body ?? ""} />}
                 <MetaSpacer time={actions.metaText + time} mine={message.mine} />
@@ -1064,7 +1068,7 @@ function Bubble({
           </>
         )}
         {actions.overlays}
-        <span className={cn("absolute bottom-1 right-2 flex items-center gap-0.5 text-[11px] leading-none", message.mine ? "text-up-bubble-own-meta" : "text-muted-foreground")}>
+        <span className={cn("absolute bottom-1 flex items-center gap-0.5 text-[11px] leading-none", textDir === "rtl" ? "left-2" : "right-2", message.mine ? "text-up-bubble-own-meta" : "text-muted-foreground")}>
           {message.road === "mesh" && (
             <span title={t("conversation.carriedOverTheOfflineMesh")} aria-label={t("conversation.overTheMesh")} data-testid="road-mesh">
               <Radio className="h-3 w-3" aria-hidden />
@@ -1093,7 +1097,7 @@ function Bubble({
               aria-label={t("conversation.messageMenu")}
               data-testid="bubble-menu"
               className={cn(
-                "absolute right-1 top-1 grid h-5 w-5 place-items-center rounded-full text-muted-foreground opacity-0 outline-none transition-opacity focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100 data-[state=open]:opacity-100",
+                "absolute end-1 top-1 grid h-5 w-5 place-items-center rounded-full text-muted-foreground opacity-0 outline-none transition-opacity focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100 data-[state=open]:opacity-100",
                 message.mine ? "bg-up-bubble-own" : "bg-up-bubble-other",
               )}
             >
@@ -1187,7 +1191,7 @@ function Bubble({
  */
 function MetaSpacer({ time, mine }: { time: string; mine: boolean }) {
   return (
-    <span aria-hidden className="invisible ml-2 inline-flex items-center gap-0.5 align-bottom text-[11px] leading-none">
+    <span aria-hidden className="invisible ms-2 inline-flex items-center gap-0.5 align-bottom text-[11px] leading-none">
       {time}
       {mine && <span className="inline-block h-4 w-4" />}
     </span>
@@ -1393,8 +1397,8 @@ export function Composer({
           className="flex items-center gap-2 border-b bg-up-row/60 px-3 py-1.5 text-xs wide:px-4"
           data-testid="reply-preview"
         >
-          <div className="min-w-0 flex-1 border-l-2 border-up-accent pl-2">
-            <p className="truncate font-semibold text-up-accent">{replyTo.senderName}</p>
+          <div className="min-w-0 flex-1 border-s-2 border-up-accent ps-2">
+            <p dir="auto" className="up-line truncate font-semibold text-up-accent">{replyTo.senderName}</p>
             <p className="truncate text-muted-foreground">{quoteText(replyTo.quote.excerpt)}</p>
           </div>
           <button
@@ -1419,7 +1423,7 @@ export function Composer({
         data-testid="composer"
       >
       {picker && (
-        <EmojiPicker ref={pickerRef} className="absolute bottom-full left-2 z-20 mb-2" onPick={insert} onClose={() => setPicker(false)} />
+        <EmojiPicker ref={pickerRef} className="absolute bottom-full start-2 z-20 mb-2" onPick={insert} onClose={() => setPicker(false)} />
       )}
       {mention.picker}
       {/* While a voice note is being recorded the bar needs the room (up-media MD-4). */}
@@ -1462,6 +1466,7 @@ export function Composer({
         ref={ref}
         rows={1}
         value={text}
+        dir={text ? "auto" : undefined}
         disabled={disabled}
         onChange={(event) => {
           setText(event.target.value);

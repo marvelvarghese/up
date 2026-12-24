@@ -164,7 +164,7 @@ export function PhotoViewer({
       onClick={onClose}
     >
       <div className="flex h-14 shrink-0 items-center gap-3 px-4">
-        <span className="min-w-0 flex-1 truncate text-sm font-medium">{title}</span>
+        <span dir="auto" className="up-line min-w-0 flex-1 truncate text-sm font-medium">{title}</span>
         <button type="button" aria-label={t("common.close")} className="grid h-9 w-9 place-items-center rounded-full hover:bg-white/10" onClick={onClose}>
           <X className="h-5 w-5" />
         </button>

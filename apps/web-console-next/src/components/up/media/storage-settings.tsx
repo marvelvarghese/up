@@ -146,7 +146,7 @@ export function StorageSection() {
                 {usage.chats.map((row) => (
                   <li key={row.conversationId} className="flex items-center gap-3 py-2.5" data-testid="storage-chat" data-conversation={row.conversationId}>
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-medium" data-testid="storage-chat-name">
+                      <span dir="auto" className="up-line block truncate text-sm font-medium" data-testid="storage-chat-name">
                         {nameOf(conversations?.find((candidate) => candidate.id === row.conversationId))}
                       </span>
                       <span className="block text-xs text-muted-foreground" data-testid="storage-chat-size">
@@ -199,7 +199,7 @@ export function StorageSection() {
                 {AUTO_DOWNLOAD_CHOICES.map((choice) => (
                   <label
                     key={choice}
-                    className="cursor-pointer border-l px-3 py-2 text-xs first:border-l-0 has-[:checked]:bg-up-accent has-[:checked]:font-semibold has-[:checked]:text-up-accent-foreground has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-inset has-[:focus-visible]:ring-ring"
+                    className="cursor-pointer border-s px-3 py-2 text-xs first:border-s-0 has-[:checked]:bg-up-accent has-[:checked]:font-semibold has-[:checked]:text-up-accent-foreground has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-inset has-[:focus-visible]:ring-ring"
                   >
                     <input
                       type="radio"

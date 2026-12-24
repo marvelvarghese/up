@@ -211,7 +211,7 @@ export function SelectableRow({
   };
   return (
     <li
-      className={cn(className, active && "relative cursor-pointer rounded-md pl-8", selected && "bg-up-accent/15")}
+      className={cn(className, active && "relative cursor-pointer rounded-md ps-8", selected && "bg-up-accent/15")}
       data-testid="message-row"
       data-selected={active ? (selected ? "true" : "false") : undefined}
       {...(active
@@ -232,7 +232,7 @@ export function SelectableRow({
         <span
           aria-hidden
           className={cn(
-            "absolute left-1 top-1/2 z-10 grid h-5 w-5 -translate-y-1/2 place-items-center rounded-full border",
+            "absolute start-1 top-1/2 z-10 grid h-5 w-5 -translate-y-1/2 place-items-center rounded-full border",
             selected ? "border-up-accent bg-up-accent text-up-accent-foreground" : "border-muted-foreground/50 bg-up-pane",
           )}
         >

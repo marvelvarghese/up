@@ -121,13 +121,13 @@ export function NewGroupDialog({
 
               <label className="relative block">
                 <span className="sr-only">{t("common.searchPeople")}</span>
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+                <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
                 <input
                   type="search"
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
                   placeholder={t("common.searchPeople")}
-                  className="h-9 w-full rounded-full border border-transparent bg-up-row pl-9 pr-3 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-up-accent"
+                  className="h-9 w-full rounded-full border border-transparent bg-up-row ps-9 pe-3 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-up-accent"
                 />
               </label>
 
@@ -143,15 +143,15 @@ export function NewGroupDialog({
                       aria-pressed={isSelected}
                       onClick={() => toggle(person.userId)}
                       className={cn(
-                        "flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                        "flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-start outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
                         isSelected ? "bg-up-accent-soft" : "hover:bg-up-row",
                       )}
                     >
                       <PersonAvatar person={person} />
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-medium leading-5">{personName(person)}</span>
+                        <span dir="auto" className="up-line block truncate text-sm font-medium leading-5">{personName(person)}</span>
                         {person.email && (
-                          <span className="block truncate text-xs leading-4 text-muted-foreground">{person.email}</span>
+                          <span dir="auto" className="up-line block truncate text-xs leading-4 text-muted-foreground">{person.email}</span>
                         )}
                       </span>
                       <span
@@ -203,7 +203,7 @@ export function NewGroupDialog({
                       type="button"
                       aria-label={t("newGroupDialog.removeGroupPhoto")}
                       onClick={() => setPhoto(null)}
-                      className="absolute -bottom-1 -right-1 grid h-6 w-6 place-items-center rounded-full border bg-up-pane text-muted-foreground shadow-sm hover:text-destructive"
+                      className="absolute -bottom-1 -end-1 grid h-6 w-6 place-items-center rounded-full border bg-up-pane text-muted-foreground shadow-sm hover:text-destructive"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>

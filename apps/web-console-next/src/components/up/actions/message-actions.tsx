@@ -191,7 +191,7 @@ export function useMessageActions(message: StoredMessage, conversationId: string
             <Star className="h-3 w-3 fill-current" aria-hidden />
           </span>
         )}
-        {edited && <span className="mr-0.5" data-testid="bubble-edited">{t("messageActions.edited")}</span>}
+        {edited && <span className="me-0.5" data-testid="bubble-edited">{t("messageActions.edited")}</span>}
       </>
     ),
     // The spacer is text: two characters stand in for the star's width.

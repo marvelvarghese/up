@@ -239,7 +239,7 @@ export function VoiceBar({ voice }: { voice: VoiceNoteRecorder }) {
   const review = voice.phase === "review" && voice.recorded;
   return (
     <div
-      className="flex min-h-11 min-w-0 flex-1 items-center gap-1 rounded-[1.375rem] bg-up-row pl-1 pr-2 text-sm wide:min-h-10"
+      className="flex min-h-11 min-w-0 flex-1 items-center gap-1 rounded-[1.375rem] bg-up-row ps-1 pe-2 text-sm wide:min-h-10"
       data-testid="voice-recording"
       data-phase={voice.phase}
       data-locked={voice.locked ? "true" : "false"}
@@ -275,7 +275,7 @@ export function VoiceBar({ voice }: { voice: VoiceNoteRecorder }) {
               </button>
             </>
           ) : (
-            <span className="shrink-0 pr-1 text-xs text-muted-foreground" data-testid="voice-hold-hint">
+            <span className="shrink-0 pe-1 text-xs text-muted-foreground" data-testid="voice-hold-hint">
               {t("voiceRecorder.releaseToSend")}
             </span>
           )}
@@ -362,7 +362,7 @@ function ReviewPlayer({ note }: { note: RecordedNote }) {
           setPosition(Math.round(next * note.durationMs));
         }}
       />
-      <span className="shrink-0 pl-1 tabular-nums text-muted-foreground" data-testid="voice-review-time">
+      <span className="shrink-0 ps-1 tabular-nums text-muted-foreground" data-testid="voice-review-time">
         {left}
       </span>
     </>

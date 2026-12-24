@@ -357,7 +357,7 @@ export function BotConversationPane({ username, backHref }: { username: string; 
               <BotAvatar bot={bot} size={64} />
             </div>
             <p className="font-medium">{bot.displayName}</p>
-            {bot.description && <p className="mt-2 whitespace-pre-wrap text-sm text-muted-foreground">{bot.description}</p>}
+            {bot.description && <p dir="auto" className="mt-2 whitespace-pre-wrap text-sm text-muted-foreground">{bot.description}</p>}
           </div>
         )}
         <div className="flex flex-col gap-1.5">
@@ -371,8 +371,8 @@ export function BotConversationPane({ username, backHref }: { username: string; 
                 data-testid="bot-bubble"
                 data-from={m.from}
               >
-                <span className="whitespace-pre-wrap [overflow-wrap:anywhere]">{m.text}</span>
-                <span className="ml-2 inline-block translate-y-0.5 text-[11px] text-muted-foreground">
+                <span dir="auto" className="whitespace-pre-wrap [overflow-wrap:anywhere] [unicode-bidi:plaintext]">{m.text}</span>
+                <span className="ms-2 inline-block translate-y-0.5 text-[11px] text-muted-foreground">
                   {m.editedAt ? `${t("botConversation.edited")}\u00a0` : ""}
                   {timeOf(m.createdAt)}
                 </span>
@@ -444,13 +444,13 @@ export function BotConversationPane({ username, backHref }: { username: string; 
       ) : (
         <div className="relative border-t bg-up-pane px-2 py-2">
           {showCommands && matching.length > 0 && (
-            <ul className="absolute bottom-full left-2 right-2 mb-1 max-h-56 overflow-y-auto rounded-lg border bg-popover p-1 shadow-lg" data-testid="bot-command-menu">
+            <ul className="absolute bottom-full start-2 end-2 mb-1 max-h-56 overflow-y-auto rounded-lg border bg-popover p-1 shadow-lg" data-testid="bot-command-menu">
               {matching.map((c) => (
                 <li key={c.command}>
                   <button
                     type="button"
                     onClick={() => void send(`/${c.command}`)}
-                    className="flex w-full items-baseline gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-up-row"
+                    className="flex w-full items-baseline gap-2 rounded-md px-2 py-1.5 text-start text-sm hover:bg-up-row"
                   >
                     <span className="font-medium text-up-accent">/{c.command}</span>
                     <span className="truncate text-muted-foreground">{c.description}</span>
@@ -469,6 +469,7 @@ export function BotConversationPane({ username, backHref }: { username: string; 
             <textarea
               rows={1}
               value={text}
+              dir={text ? "auto" : undefined}
               onChange={(e) => setText(e.currentTarget.value)}
               onKeyDown={(e) => {
                 // Enter that confirms an input method's suggestion is not "send" (HD-10).

@@ -49,6 +49,7 @@ export function EditMessageDialog({
         </DialogHeader>
         <textarea
           value={text}
+          dir={text ? "auto" : undefined}
           rows={4}
           maxLength={MAX_TEXT_LENGTH}
           autoFocus

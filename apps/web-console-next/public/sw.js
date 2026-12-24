@@ -27,6 +27,9 @@
 //      Its Content-Security-Policy header names the nonce its inline scripts
 //      carry, so the policy holds exactly as it was served.
 //
+//   3. In "up-words", written by the page and only read here: the words of the
+//      notifications below, when the app is not in English (up-reach RC-2).
+//
 // Never kept: anything from another origin (the API edge is another origin;
 // this worker does not touch those requests at all), anything that is not a
 // GET, /up-build.json itself, the pages' data requests, and any answer that
@@ -340,6 +343,19 @@ self.addEventListener("message", (event) => {
   }
 });
 
+/** The notifications' words, as the page left them in the app's language (src/lib/i18n/worker-words.ts), or English. */
+async function notificationWords() {
+  const words = { wakeUp: "You may have new messages", incomingCall: "Incoming call", accept: "Accept", decline: "Decline" };
+  try {
+    const kept = await caches.match("/up-words.json", { cacheName: "up-words" });
+    const said = kept ? await kept.json() : {};
+    for (const key of Object.keys(words)) if (said && typeof said[key] === "string" && said[key]) words[key] = said[key];
+  } catch {
+    // English, then.
+  }
+  return words;
+}
+
 function isCallPush(event) {
   if (!event.data) return false;
   try {
@@ -375,16 +391,17 @@ self.addEventListener("push", (event) => {
       if (call) {
         // An open, visible page rings by itself.
         if (hasFocusedClient) return;
+        const words = await notificationWords();
         await self.registration.showNotification("Up", {
-          body: "Incoming call",
+          body: words.incomingCall,
           tag: CALL_TAG,
           renotify: true,
           requireInteraction: true,
           icon: ICON,
           badge: ICON,
           actions: [
-            { action: "accept", title: "Accept" },
-            { action: "decline", title: "Decline" },
+            { action: "accept", title: words.accept },
+            { action: "decline", title: words.decline },
           ],
           data: { url: "/", call: true },
         });
@@ -403,7 +420,7 @@ self.addEventListener("push", (event) => {
       }
 
       await self.registration.showNotification("Up", {
-        body: "You may have new messages",
+        body: (await notificationWords()).wakeUp,
         tag: "up-wakeup",
         renotify: true,
         icon: ICON,

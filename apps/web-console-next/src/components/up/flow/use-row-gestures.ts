@@ -1,5 +1,6 @@
 "use client";
 
+import { rightToLeft } from "@/lib/i18n";
 import * as React from "react";
 import { LONG_PRESS_MS, PRESS_SLOP, dragAxis, dragOffset, releaseSwipe, sideOf, type SwipeSide } from "@/lib/up/flow/gestures";
 import { tapFeedback } from "@/lib/up/native-shell";
@@ -125,7 +126,8 @@ export function useRowGestures(options: RowGestureOptions): RowGestures {
       onPointerMove: (event) => {
         const current = press.current;
         if (!current || event.pointerId !== current.id) return;
-        const dx = event.clientX - current.x;
+        // The arithmetic is in the direction of reading: a drag towards the end of the line is positive (RC-3).
+        const dx = (event.clientX - current.x) * (rightToLeft() ? -1 : 1);
         const dy = event.clientY - current.y;
         if (!current.axis) {
           current.axis = dragAxis(dx, dy);

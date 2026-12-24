@@ -196,7 +196,7 @@ export function ChatListPane({ activeChatId, activeBot = null }: { activeChatId:
           aria-label={t("common.settings")}
           title={t("common.settings")}
           data-testid="open-settings"
-          className="-ml-1.5 grid h-11 w-11 place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring wide:ml-0 wide:h-auto wide:w-auto"
+          className="-ms-1.5 grid h-11 w-11 place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring wide:ms-0 wide:h-auto wide:w-auto"
         >
           <PersonAvatar person={self} size="sm" />
         </Link>
@@ -271,7 +271,7 @@ export function ChatListPane({ activeChatId, activeBot = null }: { activeChatId:
       <div className="shrink-0 px-3 pb-2">
         <label className="relative block">
           <span className="sr-only">{t("common.search")}</span>
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+          <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
           <input
             type="search"
             value={query}
@@ -279,7 +279,7 @@ export function ChatListPane({ activeChatId, activeBot = null }: { activeChatId:
             placeholder={t("common.search")}
             ref={searchInput}
             data-testid="chat-search"
-            className="h-10 w-full rounded-xl border border-transparent bg-up-row pl-9 pr-3 text-[16px] outline-none wide:h-9 wide:text-sm placeholder:text-muted-foreground focus-visible:border-up-accent"
+            className="h-10 w-full rounded-xl border border-transparent bg-up-row ps-9 pe-3 text-[16px] outline-none wide:h-9 wide:text-sm placeholder:text-muted-foreground focus-visible:border-up-accent"
           />
         </label>
         <div className="mt-2 flex gap-1.5" role="tablist" aria-label={t("chatList.filterChats")}>
@@ -392,7 +392,7 @@ export function ChatListPane({ activeChatId, activeBot = null }: { activeChatId:
                   type="button"
                   data-testid="archived-toggle"
                   onClick={() => setShowArchived(true)}
-                  className="flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left text-sm font-medium text-foreground hover:bg-up-row"
+                  className="flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-start text-sm font-medium text-foreground hover:bg-up-row"
                 >
                   <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-up-row text-muted-foreground">
                     <Archive className="h-4 w-4" />
@@ -453,7 +453,7 @@ export function ChatListPane({ activeChatId, activeBot = null }: { activeChatId:
                         className="block rounded-lg px-2.5 py-2 outline-none hover:bg-up-row focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         <div className="flex items-baseline justify-between gap-2">
-                          <span className="truncate text-sm font-medium">{nameOf(conv)}</span>
+                          <span dir="auto" className="up-line truncate text-sm font-medium">{nameOf(conv)}</span>
                           <span className="shrink-0 text-[11px] text-muted-foreground">{listTime(msg.sortAt, now)}</span>
                         </div>
                         <p className="mt-0.5 truncate text-xs text-muted-foreground">{msg.body}</p>
@@ -483,7 +483,7 @@ export function ChatListPane({ activeChatId, activeBot = null }: { activeChatId:
         aria-label={t("chatList.newChat")}
         data-testid="new-chat-fab"
         onClick={() => setNewChatOpen(true)}
-        className="absolute bottom-[calc(env(safe-area-inset-bottom)+6rem)] right-5 grid h-14 w-14 place-items-center rounded-2xl bg-up-accent text-up-accent-foreground shadow-lg outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 wide:hidden"
+        className="absolute bottom-[calc(env(safe-area-inset-bottom)+6rem)] end-5 grid h-14 w-14 place-items-center rounded-2xl bg-up-accent text-up-accent-foreground shadow-lg outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 wide:hidden"
       >
         <MessageSquarePlus className="h-6 w-6" />
       </button>
@@ -587,7 +587,7 @@ export function ConversationRow({
         ) : null}
         <span className="min-w-0 flex-1">
           <span className="flex items-baseline gap-2">
-            <span className={cn("min-w-0 flex-1 truncate text-[16px] leading-[22px] wide:text-[15px] wide:leading-5", unread ? "font-semibold" : "font-medium")} data-testid="chat-row-name">
+            <span dir="auto" className={cn("up-line min-w-0 flex-1 truncate text-[16px] leading-[22px] wide:text-[15px] wide:leading-5", unread ? "font-semibold" : "font-medium")} data-testid="chat-row-name">
               {title}
             </span>
             {last && (
@@ -604,7 +604,7 @@ export function ConversationRow({
                   {FLOW_STRINGS.draftLabel}
                 </span>
               )}
-              <span className={cn("truncate", !draft && last?.kind !== "text" && "italic", unread && "font-medium text-foreground")} data-testid="chat-row-preview">
+              <span dir="auto" className={cn("up-line min-w-0 flex-1 truncate", !draft && last?.kind !== "text" && "italic", unread && "font-medium text-foreground")} data-testid="chat-row-preview">
                 {preview}
               </span>
             </span>
@@ -634,7 +634,7 @@ export function ConversationRow({
               type="button"
               aria-label={FLOW_STRINGS.chatOptionsFor(title)}
               data-testid="chat-row-menu"
-              className="absolute right-1.5 top-1/2 hidden h-7 w-7 -translate-y-1/2 place-items-center rounded-full bg-up-pane/90 text-muted-foreground opacity-0 shadow-sm outline-none transition-opacity hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100 data-[state=open]:opacity-100 [@media(hover:hover)_and_(pointer:fine)]:wide:grid"
+              className="absolute end-1.5 top-1/2 hidden h-7 w-7 -translate-y-1/2 place-items-center rounded-full bg-up-pane/90 text-muted-foreground opacity-0 shadow-sm outline-none transition-opacity hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100 data-[state=open]:opacity-100 [@media(hover:hover)_and_(pointer:fine)]:wide:grid"
             >
               <ChevronDown className="h-4 w-4" />
             </button>
@@ -680,7 +680,7 @@ export function PersonRow({
     >
       <PersonAvatar person={person} />
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-medium leading-5">{personName(person)}</span>
+        <span dir="auto" className="up-line block truncate text-sm font-medium leading-5">{personName(person)}</span>
         <span className="block truncate text-xs leading-4 text-muted-foreground">
           {personIsNamed(person) && person.email ? person.email : roleLabel(person.role)}
         </span>

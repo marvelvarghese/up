@@ -43,7 +43,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
               if (!open) setItems((cur) => cur.filter((x) => x.id !== t.id));
             }}
             className={cn(
-              "group pointer-events-auto relative flex w-full items-center gap-3 overflow-hidden rounded-lg border p-4 pr-8 shadow-lg",
+              "group pointer-events-auto relative flex w-full items-center gap-3 overflow-hidden rounded-lg border p-4 pe-8 shadow-lg",
               "data-[state=open]:animate-fade-in bg-popover text-popover-foreground",
               t.kind === "success" && "border-success/30",
               t.kind === "warning" && "border-warning/30",
@@ -58,12 +58,12 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
                 </ToastPrimitive.Description>
               )}
             </div>
-            <ToastPrimitive.Close className="absolute right-2 top-2 rounded-md p-1 text-muted-foreground transition-colors hover:text-foreground">
+            <ToastPrimitive.Close className="absolute end-2 top-2 rounded-md p-1 text-muted-foreground transition-colors hover:text-foreground">
               <X className="h-3.5 w-3.5" />
             </ToastPrimitive.Close>
           </ToastPrimitive.Root>
         ))}
-        <ToastPrimitive.Viewport className="fixed bottom-0 right-0 z-[100] flex max-h-screen w-full flex-col-reverse gap-2 p-4 sm:bottom-4 sm:right-4 sm:max-w-sm" />
+        <ToastPrimitive.Viewport className="fixed bottom-0 end-0 z-[100] flex max-h-screen w-full flex-col-reverse gap-2 p-4 sm:bottom-4 sm:end-4 sm:max-w-sm" />
       </ToastPrimitive.Provider>
     </Ctx.Provider>
   );

@@ -28,12 +28,12 @@ export function JumpToLatestButton({ count, onClick }: { count: number; onClick:
       aria-label={count > 0 ? FLOW_STRINGS.unreadBelow(count) : FLOW_STRINGS.goToLatest}
       title={FLOW_STRINGS.goToLatest}
       data-testid="jump-to-latest"
-      className="absolute bottom-3 right-3 grid h-11 w-11 place-items-center rounded-full border bg-up-pane text-muted-foreground shadow-lg outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+      className="absolute bottom-3 end-3 grid h-11 w-11 place-items-center rounded-full border bg-up-pane text-muted-foreground shadow-lg outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
     >
       <ArrowDown className="h-5 w-5" aria-hidden />
       {count > 0 && (
         <span
-          className="absolute -top-1.5 right-0 grid h-5 min-w-5 place-items-center rounded-full bg-up-accent px-1.5 text-[11px] font-semibold leading-none text-up-accent-foreground"
+          className="absolute -top-1.5 end-0 grid h-5 min-w-5 place-items-center rounded-full bg-up-accent px-1.5 text-[11px] font-semibold leading-none text-up-accent-foreground"
           data-testid="jump-to-latest-count"
           aria-hidden
         >

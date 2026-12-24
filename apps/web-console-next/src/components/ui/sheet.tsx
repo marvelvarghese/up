@@ -35,8 +35,8 @@ SheetOverlay.displayName = "SheetOverlay";
 type Side = "left" | "right" | "top" | "bottom";
 
 const sideClasses: Record<Side, string> = {
-  left: "inset-y-0 left-0 h-full w-72 max-w-[85vw] border-r pl-safe",
-  right: "inset-y-0 right-0 h-full w-72 max-w-[85vw] border-l pr-safe",
+  left: "inset-y-0 start-0 h-full w-72 max-w-[85vw] border-e pl-safe",
+  right: "inset-y-0 end-0 h-full w-72 max-w-[85vw] border-s pr-safe",
   top: "inset-x-0 top-0 w-full border-b pt-safe",
   bottom: "inset-x-0 bottom-0 w-full border-t pb-safe",
 };
@@ -66,7 +66,7 @@ export const SheetContent = React.forwardRef<
       {...props}
     >
       {children}
-      <DialogPrimitive.Close className="absolute right-2 top-2 inline-flex h-9 w-9 items-center justify-center rounded-md opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring">
+      <DialogPrimitive.Close className="absolute end-2 top-2 inline-flex h-9 w-9 items-center justify-center rounded-md opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring">
         <X className="h-5 w-5" />
         <span className="sr-only">{t("common.close")}</span>
       </DialogPrimitive.Close>

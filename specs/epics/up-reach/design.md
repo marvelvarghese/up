@@ -116,9 +116,10 @@ behaviour: what the live regions say, where focus is after each key.
   `Intl.PluralRules` (`{count, plural, one {# member} other {# members}}`);
   dates, times, numbers and relative times go through `Intl` with the
   chosen language.
-- **`t(key, values?)`** returns the sentence; a React hook gives the `t` of
-  the current language and re-renders on change. Outside React (the
-  messenger's notices, the service worker) the same `t` is importable.
+- **`t(key, values?)`** returns the sentence, in a component or out of one.
+  A change of language draws the messenger's screens afresh under a key, so no
+  component has to subscribe and none can be left in the old language; what
+  must live on (the messenger, a call) sits above that key.
 - **The language** follows the device (`navigator.languages`, first
   supported) and can be set per device in Settings; the choice is stored on
   the device only. `<html lang>` and `dir` follow it.

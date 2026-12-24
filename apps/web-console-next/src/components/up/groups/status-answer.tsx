@@ -133,7 +133,7 @@ export function StatusReplyQuote({ reply, mine }: { reply: StatusReply; mine: bo
   const excerpt = reply.excerpt || (reply.kind === "image" ? S.photo : S.status);
   return (
     <div
-      className="mb-1 flex items-start gap-1.5 rounded-md border-l-[3px] border-up-accent bg-black/5 px-2 py-1 text-xs dark:bg-white/10"
+      className="mb-1 flex items-start gap-1.5 rounded-md border-s-[3px] border-up-accent bg-black/5 px-2 py-1 text-xs dark:bg-white/10"
       data-testid="status-reply-quote"
     >
       <CircleDashed className="mt-0.5 h-3.5 w-3.5 shrink-0 text-up-accent" aria-hidden />

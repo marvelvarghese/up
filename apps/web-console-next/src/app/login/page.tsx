@@ -1,5 +1,6 @@
 "use client";
 
+import { useLanguage } from "@/lib/i18n/react";
 import { t } from "@/lib/i18n";
 import * as React from "react";
 import { useRouter } from "next/navigation";
@@ -55,15 +56,14 @@ function useNow(active: boolean): number {
  * CLI or the API directly; there is no field for pasting one here.
  */
 export default function LoginPage() {
+  const language = useLanguage();
   const router = useRouter();
   const { client, target, availableTargets, setTarget, setToken, isLocked, deployEnv } = useSession();
 
   const [step, setStep] = React.useState<Step>("welcome");
   const [methods, setMethods] = React.useState<SignInMethod[]>(ALL_METHODS);
-  const countryList = React.useMemo(
-    () => allCountries(typeof navigator === "undefined" ? undefined : navigator.language),
-    [],
-  );
+  // The names are in the app's language, so the list is made again when it changes.
+  const countryList = React.useMemo(() => allCountries(), [language]);
   const [country, setCountry] = React.useState("US");
   React.useEffect(() => setCountry(guessCountry(navigator.languages ?? [navigator.language])), []);
   const [number, setNumber] = React.useState("");
