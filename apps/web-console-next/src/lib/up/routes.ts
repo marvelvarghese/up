@@ -24,6 +24,7 @@ export const SETTINGS_SECTIONS = [
   { id: "privacy", get label() { return t("routes.privacy"); }, get hint() { return t("routes.privacyHint"); } },
   { id: "starred", get label() { return t("routes.starredMessages"); }, get hint() { return t("routes.messagesYouMarkedToFindAgain"); } },
   { id: "backup", get label() { return t("routes.chatBackup"); }, get hint() { return t("routes.backUpAndRestoreYourChats"); } },
+  { id: "storage", get label() { return t("routes.storage"); }, get hint() { return t("routes.whatIsKeptOnThisDevice"); } },
   { id: "workspace", get label() { return t("routes.workspace"); }, get hint() { return t("routes.peopleAndInvitations"); } },
   { id: "mesh", get label() { return t("routes.mesh"); }, get hint() { return t("routes.nearbyMessagingWithNoInternet"); } },
   { id: "appearance", get label() { return t("routes.appearance"); }, get hint() { return t("routes.lightDarkOrSystem"); } },
@@ -52,7 +53,7 @@ export function botChatPath(orgSlug: string, username: string): string {
   return `${workspacePath(orgSlug)}/b/${encodeURIComponent(username)}`;
 }
 
-export type ChatPanel = "info" | "safety";
+export type ChatPanel = "info" | "safety" | "media";
 
 export function chatPanelPath(orgSlug: string, chatId: string, panel: ChatPanel): string {
   return `${chatPath(orgSlug, chatId)}/${panel}`;
@@ -99,14 +100,14 @@ export interface ShellView {
  */
 export function shellView(orgSlug: string, segments: readonly string[]): ShellView {
   const [first, second, third] = segments;
-  if (first === "c" && second && (third === "info" || third === "safety")) {
+  if (first === "c" && second && (third === "info" || third === "safety" || third === "media")) {
     const chatId = decodeURIComponent(second);
     return {
       list: "chats",
       detail: { kind: "chat", chatId },
       phonePane: "panel",
       panel: third,
-      backHref: third === "safety" ? chatPanelPath(orgSlug, chatId, "info") : chatPath(orgSlug, chatId),
+      backHref: third === "safety" || third === "media" ? chatPanelPath(orgSlug, chatId, "info") : chatPath(orgSlug, chatId),
     };
   }
   if (first === "c" && second) {

@@ -354,3 +354,99 @@ behind sign-in and was not looked at live (no account was created or used).
 - **Picture-in-picture** in any browser.
 - **Bandwidth.** No bitrate cap is set; a relayed video call's cost at
   Cloudflare has not been measured (there is no TURN key).
+
+## CL-4: calls that ring when Up is closed
+
+### What shipped
+
+- **The call hint.** The send that carries an offer says `call: true`
+  (`SendMessageRequest.call`); the worker refuses it with `ephemeral` or
+  `ownDevicesOnly`. Nothing else of a call is marked.
+- **Call pushes** from messaging-worker, for devices of the person called
+  that have no socket open: APNs `voip` to a PushKit token, an FCM data
+  message, or a Web Push whose body is encrypted to the browser
+  (`web-push-payload.ts`, RFC 8291, checked against the RFC's own example).
+  Each says only that a call is ringing and lives 30 seconds. The Mailbox
+  allows one caller 10 to a device in 10 minutes (`call_pushes`); past that,
+  and for a muted chat, the ordinary rules of a message push apply.
+- **Migration `400_messaging_native_push_voip`**: one nullable column,
+  `voip_token`, on `messaging_native_push`. `PUT …/native-push` takes
+  `voipToken` for an APNs device. The push-token statements are tried
+  with the column and, failing that, as they were before, so a Worker that
+  is live before the migration has run keeps saving and reading tokens
+  (`call-push.test.ts`: "works while the database is still as it was…").
+- **The browser**: the service worker shows "Incoming call" with Accept and
+  Decline and takes it down when the call is over; a press reaches the page
+  as a wish (`calls/intent.ts`) that is applied when the offer arrives.
+- **Android**: a self-managed telecom call and a call notification
+  (`apps/mobile/android/.../calls/`, seven classes), fed by
+  `UpMessagingService`.
+- **iOS**: CallKit and PushKit (`UpCallsPlugin.swift`, `UpCallCenter`).
+- **The page's side of both** (`calls/native.ts`, `calls/voip-token.ts`): it
+  names the caller to the system, applies what the person pressed there, and
+  takes the system's screen down when no call turns up. A loudspeaker button
+  on the call screen in the native apps.
+- The runbook's "Calls that ring a closed app" has the steps to finish.
+
+### Inert today
+
+Stage and prod have no VAPID, APNs or FCM keys. The worker sends no push of
+any kind, so nothing in this task can be seen on the live app except that
+calls work as before. The first real call push will be sent the day the
+owner sets the keys.
+
+### Departures from the contract and the design
+
+- The design (CL-1's §6) called the hint `urgent: "call"`; it is `call:
+  true`, a boolean like `mention`. §6.1 is rewritten to what was built.
+- **Outgoing calls are not shown to the system** on either platform. Up
+  draws its own screen; a car or headset does not see the call.
+- **The media stays in the web view.** A call answered on a locked iPhone
+  can only carry sound once Up is on screen (the runbook says how to check,
+  and what follows if it cannot work).
+- **Decline with no page running** closes the notification or the system's
+  screen and tells the caller nothing; their ring runs out.
+- CL-2 left the native loudspeaker to this task: `setSpeaker` is in both
+  plugins, unheard.
+
+### Verified
+
+- Unit: `tests/messaging-worker/src/call-push.test.ts` (9),
+  `web-push-payload.test.ts` (3, byte-for-byte against RFC 8291's example),
+  `tests/web-console-next/src/up/calls-closed.test.ts` (19, the service
+  worker included, run from its real file), `apps/mobile/test/shell.test.mjs`.
+- The Android app builds (`assembleDebug`) with the new classes, and the
+  merged manifest has the services and permissions.
+- `no-plaintext.test.ts` passes.
+
+### CL-3 on the live app
+
+CL-3 merged as `510e1fb` on 2026-12-23 with 14 of 14 checks. Nothing of it
+shows without signing in (the video button and the call screen are behind
+sign-in, and the camera allowance was already on stage from HD-10), so there
+was nothing to look at live, and no account was created or used. Its deploy
+had not been checked when this pull request went up.
+
+### How this pull request was checked
+
+The owner asked the lanes at 18:31 UTC to stop running test suites locally
+and let CI test. This head was type-checked and linted locally and nothing
+else; an earlier build of the same change, on a main a few merges older,
+passed the unit suites (messaging-worker, db, console, edge, contracts,
+mobile), Playwright on Chromium and mobile-chrome, and an Android debug
+build. CI on this head is the test, and its iOS build is the first time the
+Swift has been compiled.
+
+### Not verified
+
+- **Everything on a device.** No phone, no Apple or Google account, no push
+  key: no call push has ever been sent or received by this code outside a
+  test, on any platform.
+- **The iOS half has never run**, and was not compiled locally (no Swift
+  toolchain here); CI's `xcodebuild` is its only check.
+- **Android's telecom call** has not been exercised on a phone or emulator:
+  the full-screen intent on a locked phone, audio routes, behaviour on
+  makers' Android builds that restrict background starts.
+- **A browser's real push service.** The encryption is checked against the
+  RFC; delivery by Chrome's, Firefox's or Safari's service is not.
+- **Battery and delay**: how long a push takes to ring a sleeping phone.

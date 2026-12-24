@@ -38,7 +38,7 @@ const CONVERTED = [
 const NOT_WORDS: readonly { file: RegExp; text: RegExp; why: string }[] = [
   { file: /\.tsx$/, text: /^Up$/, why: "the product's name" },
   { file: /lib\/up\/attachments\.ts$/, text: /^(📷|🎥|🎤) /u, why: "the label on the wire, one fixed text; attachmentText is what is shown" },
-  { file: /lib\/up\/(media\/pending-uploads|message-backend)\.ts$/, text: /^IndexedDB /, why: "an internal failure, caught and worded where it is shown" },
+  { file: /lib\/up\/(media\/pending-uploads|media\/kept-media|message-backend)\.ts$/, text: /^IndexedDB /, why: "an internal failure, caught and worded where it is shown" },
   { file: /lib\/up\/device-(session|link)\.ts$/, text: /^(The crypto store|Invalid wrapped)/, why: "an internal failure" },
   { file: /lib\/up\/build-check\.ts$/, text: /^The published list/, why: "an internal failure" },
   { file: /lib\/up\/(flow\/search|mesh\/mesh-api)\.ts$/, text: /^(The search was replaced|The device list changed|Carried over the mesh)/, why: "tells the code why, never drawn" },
@@ -47,6 +47,7 @@ const NOT_WORDS: readonly { file: RegExp; text: RegExp; why: string }[] = [
   { file: /attachments\.tsx$/, text: /^400px 0px$/, why: "a margin" },
   { file: /bot-conversation\.tsx$/, text: /^Reported from the messenger/, why: "a record for Up's team, in one language" },
   { file: /(settings|transfer-settings)\.tsx$/, text: /^(XXXX-XXXX|UPMOVE:…)$/, why: "the shape of a code" },
+  { file: /media\/emoji-data\.ts$/, text: /./, why: "Unicode's own names, which the emoji search looks in" },
   { file: /not-found\.tsx$/, text: /^404 · not_found$/, why: "a code" },
 ];
 
@@ -92,8 +93,9 @@ describe.each(CATALOGUES)("the catalogue $file", ({ file, sources }) => {
     const wrong = sources
       .flatMap((place) => sourcesUnder(path.join(APPS, place)))
       .flatMap((source) => valuesGiven(readFileSync(source, "utf8")))
-      .filter(({ key, names }) => {
+      .filter(({ key, names, more }) => {
         const wants = [...new Set(splitMarkup(catalogue[key] ?? "").flatMap((piece) => messageNames(piece.text)))].sort();
+        if (names !== null && more) return names.some((name) => !wants.includes(name));
         return names !== null && JSON.stringify(names) !== JSON.stringify(wants);
       });
     expect(wrong).toEqual([]);

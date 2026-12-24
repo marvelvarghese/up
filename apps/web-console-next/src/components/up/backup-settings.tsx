@@ -7,15 +7,20 @@ import { Download, Loader2, Upload, Wand2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { formatBytes } from "@/lib/up/attachments";
 import {
   BackupError,
   PBKDF2_ITERATIONS,
   passphraseKey,
-  readBackup,
+  readBackupStream,
   readPreamble,
   suggestPassphrase,
   writeBackup,
+  type BackupRecord,
 } from "@/lib/up/backup/format";
+import { AttachmentAssembler } from "@/lib/up/backup/history";
+import { useAttachmentCiphertext, useKeptMedia } from "./media/auto-load";
 import { useMessenger } from "./messenger-provider";
 
 /** The file the browser saves, or the phone hands to the share sheet. */
@@ -61,6 +66,20 @@ export function BackupPanel() {
   const [busy, setBusy] = React.useState(false);
   const [problem, setProblem] = React.useState<string | null>(null);
   const [done, setDone] = React.useState<string | null>(null);
+  // Photos and files inside the backup (up-media MD-7): off unless asked for.
+  const [withMedia, setWithMedia] = React.useState(false);
+  const [totals, setTotals] = React.useState<{ count: number; bytes: number } | null>(null);
+  const [progress, setProgress] = React.useState<{ written: number; missing: number } | null>(null);
+  const ciphertextOf = useAttachmentCiphertext();
+
+  React.useEffect(() => {
+    if (!withMedia || !messenger) return;
+    let live = true;
+    void messenger.backupAttachmentTotals().then((found) => live && setTotals(found));
+    return () => {
+      live = false;
+    };
+  }, [withMedia, messenger]);
 
   const ready = passphrase.length >= PASSPHRASE_MIN && passphrase === again && !!messenger;
 
@@ -72,25 +91,46 @@ export function BackupPanel() {
     try {
       const salt = crypto.getRandomValues(new Uint8Array(16));
       const key = await passphraseKey(passphrase, salt);
-      const parts: Uint8Array[] = [];
+      // Each sealed piece (about a megabyte) becomes a Blob as it is made: the browser holds Blobs
+      // outside the page's memory, on disk when they are large, so the backup is never in memory whole.
+      const parts: Blob[] = [];
+      let missing = 0;
+      setProgress(withMedia ? { written: 0, missing: 0 } : null);
       const summary = await writeBackup(
         {
           key,
           kdf: "pbkdf2",
           salt,
           iterations: PBKDF2_ITERATIONS,
-          header: { userId: messenger.userId, createdAt: new Date().toISOString(), app: "up", includesAttachments: false },
+          header: { userId: messenger.userId, createdAt: new Date().toISOString(), app: "up", includesAttachments: withMedia },
         },
-        messenger.backupHistory(),
+        messenger.backupHistory(
+          withMedia
+            ? {
+                attachment: ciphertextOf,
+                onAttachment: (now) => {
+                  missing = now.missing;
+                  setProgress({ written: now.written, missing: now.missing });
+                },
+              }
+            : undefined,
+        ),
         (piece) => {
-          parts.push(piece);
+          parts.push(new Blob([piece as BlobPart]));
         },
       );
-      const file = new File(parts as BlobPart[], backupFileName(), { type: "application/octet-stream" });
+      const file = new File(parts, backupFileName(), { type: "application/octet-stream" });
       const how = await deliver(file);
+      const made = { messages: summary.messages, chats: summary.conversations, how, file: file.name, size: formatBytes(file.size) };
+      const photos = summary.attachments ?? 0;
       setDone(
-        t(how === "shared" ? "backup.madeShared" : "backup.madeDownloaded", { messages: summary.messages, chats: summary.conversations, file: file.name }),
+        !withMedia
+          ? t("backup.made", { ...made })
+          : missing
+            ? t("backup.madeWithSomeMedia", { ...made, photos, missing })
+            : t("backup.madeWithMedia", { ...made, photos }),
       );
+      setProgress(null);
       setPassphrase("");
       setAgain("");
     } catch (err) {
@@ -105,6 +145,21 @@ export function BackupPanel() {
       <p className="text-sm leading-relaxed text-muted-foreground">
         {rich("backup.about", { b: (words) => <strong className="text-foreground">{words}</strong> })}
       </p>
+      <label className="flex items-start gap-3 rounded-lg border p-3">
+        <Switch checked={withMedia} onCheckedChange={setWithMedia} disabled={busy} aria-label={t("backup.includePhotosAndFiles")} data-testid="backup-include-media" />
+        <span className="min-w-0 text-sm">
+          <span className="block font-medium">{t("backup.includePhotosAndFiles")}</span>
+          <span className="block text-xs text-muted-foreground" data-testid="backup-media-size">
+            {!withMedia
+              ? t("backup.photosVideosVoiceNotesAndFiles")
+              : totals === null
+                ? t("backup.addingThemUp")
+                : totals.count === 0
+                  ? t("backup.thereAreNoneInYourChats")
+                  : t("backup.photosAndFilesAboutMoreAny", { count: totals.count, size: formatBytes(totals.bytes) })}
+          </span>
+        </span>
+      </label>
       <div className="space-y-1.5">
         <Label htmlFor="backup-passphrase">{t("backup.passphrase")}</Label>
         <div className="flex gap-2">
@@ -154,6 +209,13 @@ export function BackupPanel() {
           {done}
         </p>
       )}
+      {busy && progress && (
+        <p className="text-xs text-muted-foreground" role="status" data-testid="backup-progress">
+          {totals
+            ? t("backup.photosAndFilesWrittenOf", { written: progress.written, total: totals.count })
+            : t("backup.photosAndFilesWritten", { written: progress.written })}
+        </p>
+      )}
       <Button type="button" disabled={!ready || busy} onClick={() => void backUp()} data-testid="backup-start">
         {busy ? <Loader2 className="animate-spin" /> : <Download />} {t("backup.backUpChats")}
       </Button>
@@ -173,29 +235,56 @@ export function RestorePanel() {
   const [busy, setBusy] = React.useState(false);
   const [problem, setProblem] = React.useState<string | null>(null);
   const [done, setDone] = React.useState<string | null>(null);
+  const kept = useKeptMedia();
 
   const restore = async () => {
     if (!messenger || !file) return;
     setBusy(true);
     setProblem(null);
     setDone(null);
+    // Photos and files are put on this device as they are read (up-media MD-7); if the file turns
+    // out damaged further on, they are taken off again, so nothing of a bad backup stays.
+    const placed: string[] = [];
     try {
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      const pre = readPreamble(bytes);
+      const pre = readPreamble(new Uint8Array(await file.slice(0, 26).arrayBuffer()));
       if (pre.kdf !== "pbkdf2") throw new BackupError("not_a_backup", t("backup.thisFileIsADeviceTo"));
       const key = await passphraseKey(passphrase, pre.salt, pre.iterations);
-      const opened = await readBackup(bytes, key);
-      if (opened.header.userId !== messenger.userId) {
-        throw new BackupError("not_a_backup", t("backup.thisBackupBelongsToAnotherUp"));
-      }
-      const outcome = await messenger.restoreBackup(opened.records);
+      const records: BackupRecord[] = [];
+      const pieces = new AttachmentAssembler();
+      // The file is read a piece at a time: only the history's text is held, never the photos.
+      await readBackupStream(
+        file,
+        key,
+        async (record) => {
+          if (record.t !== "attachment") {
+            records.push(record);
+            return;
+          }
+          const whole = pieces.add(record.v);
+          if (!whole) return;
+          await kept.put(whole.id, whole.bytes);
+          placed.push(whole.id);
+        },
+        (header) => {
+          if (header.userId !== messenger.userId) throw new BackupError("not_a_backup", t("backup.thisBackupBelongsToAnotherUp"));
+        },
+      );
+      const outcome = await messenger.restoreBackup(records);
+      const back = { messages: outcome.messagesAdded, chats: outcome.conversationsAdded };
+      const photos = placed.length;
+      const { skipped } = outcome;
       setDone(
-        outcome.skipped
-          ? t("backup.restoredSomeHere", { messages: outcome.messagesAdded, chats: outcome.conversationsAdded, skipped: outcome.skipped })
-          : t("backup.restored", { messages: outcome.messagesAdded, chats: outcome.conversationsAdded }),
+        photos
+          ? skipped
+            ? t("backup.restoredWithMediaSomeHere", { ...back, photos, skipped })
+            : t("backup.restoredWithMedia", { ...back, photos })
+          : skipped
+            ? t("backup.restoredSomeHere", { ...back, skipped })
+            : t("backup.restored", { ...back }),
       );
       setPassphrase("");
     } catch (err) {
+      await kept.delete(placed).catch(() => undefined);
       setProblem(err instanceof BackupError ? err.message : t("backup.couldNotBeRestored", { reason: (err as Error)?.message ?? t("common.unknownError") }));
     } finally {
       setBusy(false);

@@ -28,18 +28,43 @@ export interface BackupHeader {
   userId: string;
   createdAt: string;
   app: "up";
-  includesAttachments: false;
+  /** True when the photos and files travel in the file too (up-media MD-7). */
+  includesAttachments: boolean;
 }
 
 export interface BackupSummary {
   conversations: number;
   messages: number;
+  /** Photos, videos, voice notes and files written whole (up-media MD-7). Absent in a backup without them. */
+  attachments?: number;
 }
 
-/** One line of the backup: a conversation or a message, as the message store keeps it. */
+/**
+ * One piece of an attachment (up-media MD-7). The bytes are the attachment's
+ * CIPHERTEXT, exactly as the server (and this device) holds it: the key that
+ * opens it is in its message, in the same backup. A large one is cut into
+ * parts, in order, so no unit of the file is much over a megabyte.
+ */
+export interface AttachmentPart {
+  /** The attachment's id, as its message names it. */
+  id: string;
+  /** 0-based. */
+  part: number;
+  of: number;
+  /** Standard base64. */
+  bytes: string;
+}
+
+/**
+ * One line of the backup: a conversation or a message, as the message store
+ * keeps it, or a piece of an attachment. A reader that does not know a kind
+ * of line skips it.
+ */
 export type BackupRecord =
   | { t: "conversation"; v: Record<string, unknown> }
-  | { t: "message"; v: Record<string, unknown> };
+  | { t: "message"; v: Record<string, unknown> }
+  /** `v` is an `AttachmentPart`; typed loosely like the others, because it is whatever the file held until it is checked. */
+  | { t: "attachment"; v: Record<string, unknown> };
 
 export class BackupError extends Error {
   constructor(
@@ -130,7 +155,8 @@ export async function writeBackup(
   };
   for await (const record of records) {
     if (record.t === "conversation") summary.conversations++;
-    else summary.messages++;
+    else if (record.t === "message") summary.messages++;
+    else if (record.v.part === 0) summary.attachments = (summary.attachments ?? 0) + 1;
     const line = te.encode(`${JSON.stringify(record)}\n`);
     pending.push(line);
     pendingBytes += line.length;
@@ -153,26 +179,37 @@ export function readPreamble(bytes: Uint8Array): { kdf: "pbkdf2" | "raw"; iterat
 }
 
 /**
- * Reads a whole backup: the header, every record in order, and the summary.
- * A wrong passphrase fails at the header, before any record is read; a
- * damaged, reordered or cut-off file fails before anything is returned.
+ * Reads a backup a unit at a time from a file (or any Blob), handing each
+ * record to `onRecord` as it is opened, so a backup with photos in it never
+ * has to be in memory whole (up-media MD-7). `onHeader` is told first and may
+ * throw to stop (another account's backup).
+ *
+ * A wrong passphrase fails at the header, before any record. A damaged,
+ * reordered or cut-off file fails when the damage is reached: records before
+ * it have been handed over by then, so a caller that must not keep half a
+ * backup holds what it was given until this resolves.
  */
-export async function readBackup(
-  bytes: Uint8Array,
+export async function readBackupStream(
+  source: Blob,
   key: CryptoKey,
-): Promise<{ header: BackupHeader; records: BackupRecord[]; summary: BackupSummary }> {
-  const { offset: start } = readPreamble(bytes);
+  onRecord: (record: BackupRecord) => void | Promise<void>,
+  onHeader?: (header: BackupHeader) => void | Promise<void>,
+): Promise<{ header: BackupHeader; summary: BackupSummary }> {
+  const read = async (from: number, length: number) => new Uint8Array(await source.slice(from, from + length).arrayBuffer());
+  const { offset: start } = readPreamble(await read(0, 26));
   let offset = start;
+  const cutOff = () => new BackupError("cut_off", t("backup.thisBackupIsIncompleteTheFile"));
   const next = async (index: number, wrongKeyReason: "wrong_passphrase" | "damaged"): Promise<Uint8Array> => {
-    if (offset + 4 > bytes.length) throw new BackupError("cut_off", t("backup.thisBackupIsIncompleteTheFile"));
-    const length = new DataView(bytes.buffer, bytes.byteOffset + offset, 4).getUint32(0);
+    if (offset + 4 > source.size) throw cutOff();
+    const length = new DataView((await read(offset, 4)).buffer).getUint32(0);
     offset += 4;
-    if (length < 28 || offset + length > bytes.length) throw new BackupError("cut_off", t("backup.thisBackupIsIncompleteTheFile"));
-    const iv = bytes.slice(offset, offset + 12);
-    const ciphertext = bytes.slice(offset + 12, offset + length);
+    if (length < 28 || offset + length > source.size) throw cutOff();
+    const unit = await read(offset, length);
     offset += length;
     try {
-      return new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv, additionalData: additionalData(index) }, key, ciphertext));
+      return new Uint8Array(
+        await crypto.subtle.decrypt({ name: "AES-GCM", iv: unit.slice(0, 12), additionalData: additionalData(index) }, key, unit.slice(12)),
+      );
     } catch {
       throw wrongKeyReason === "wrong_passphrase"
         ? new BackupError("wrong_passphrase", t("backup.thatPassphraseDoesntOpenThisBackup"))
@@ -180,21 +217,41 @@ export async function readBackup(
     }
   };
   const header = JSON.parse(td.decode(await next(0, "wrong_passphrase"))) as BackupHeader;
-  const records: BackupRecord[] = [];
+  await onHeader?.(header);
   for (let index = 1; ; index++) {
     const plain = await next(index, "damaged");
     if (plain.length >= 8 && td.decode(plain.subarray(0, 4)) === END_MARK) {
       const count = new DataView(plain.buffer, plain.byteOffset + 4, 4).getUint32(0);
       if (count !== index - 1) throw new BackupError("damaged", t("backup.thisBackupIsDamaged"));
-      if (offset !== bytes.length) throw new BackupError("damaged", t("backup.thisBackupIsDamaged"));
-      return { header, records, summary: JSON.parse(td.decode(plain.subarray(8))) as BackupSummary };
+      if (offset !== source.size) throw new BackupError("damaged", t("backup.thisBackupIsDamaged"));
+      return { header, summary: JSON.parse(td.decode(plain.subarray(8))) as BackupSummary };
     }
     for (const line of td.decode(plain).split("\n")) {
       if (!line) continue;
       const parsed = JSON.parse(line) as BackupRecord;
-      if ((parsed.t === "conversation" || parsed.t === "message") && parsed.v && typeof parsed.v === "object") records.push(parsed);
+      if ((parsed.t === "conversation" || parsed.t === "message" || parsed.t === "attachment") && parsed.v && typeof parsed.v === "object") {
+        await onRecord(parsed);
+      }
     }
   }
+}
+
+/**
+ * Reads a whole backup held in memory: the header, every conversation and
+ * message in order, and the summary. Nothing is returned from a damaged or
+ * cut-off file. Attachment pieces are passed over: this is for a history
+ * small enough to hold (the device-to-device transfer); a backup with photos
+ * is read with `readBackupStream`.
+ */
+export async function readBackup(
+  bytes: Uint8Array,
+  key: CryptoKey,
+): Promise<{ header: BackupHeader; records: BackupRecord[]; summary: BackupSummary }> {
+  const records: BackupRecord[] = [];
+  const { header, summary } = await readBackupStream(new Blob([concat([bytes])]), key, (record) => {
+    if (record.t !== "attachment") records.push(record);
+  });
+  return { header, records, summary };
 }
 
 /** A passphrase to suggest: five words, about 55 bits. */

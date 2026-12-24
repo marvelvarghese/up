@@ -68,6 +68,80 @@ gone is dropped; revoking the device drops it too.
 Check: with the app closed, send it a message from another device; the
 notification arrives and opening it shows the message.
 
+## Calls that ring a closed app (up-calls CL-4)
+
+Built, and inert until the push keys exist: with none set on
+messaging-worker no call push is ever sent and the `UpCalls` plugin never
+hears one. A call then rings only where Up is open. **None of this section
+has been done on a phone, and the iOS half has never run at all** (it is
+compiled in CI only; there is no Apple account to sign a build with).
+
+What each side is:
+
+- **Server.** The caller's app marks the offer's send `call: true`. For a
+  device of the person called with no open socket, messaging-worker sends a
+  call push instead of the message push: APNs `voip` to the device's PushKit
+  token (topic `<APNS_TOPIC>.voip`), an FCM data message `up=call`, or an
+  encrypted Web Push. One caller can cause 10 in 10 minutes per device.
+- **Android** (`android/app/src/main/java/com/sourceplane/up/calls/`):
+  `UpMessagingService` takes the data message; `UpCallCenter` registers a
+  self-managed call with the telecom framework and shows the call
+  notification (full-screen on a locked phone).
+- **iOS** (`ios/App/App/UpCallsPlugin.swift`): `UpCallCenter`, started in
+  `AppDelegate`, registers with PushKit and reports a CallKit call for every
+  call push.
+- **The page** (`apps/web-console-next/src/lib/up/calls/native.ts`) names the
+  caller, accepts or declines as the person pressed, and carries the media.
+
+Steps to finish, once the owner has the accounts:
+
+1. Set the push secrets on messaging-worker as for message push
+   (`ai/context/operations.md`, "Native push"). Call pushes use the same APNs
+   key and the same FCM service account: there is no extra secret.
+2. Apple: the App ID needs Push Notifications (it has, for MS-12). VoIP
+   pushes need no separate certificate with a .p8 key. `Info.plist` already
+   has the `voip` background mode. For a store build set `aps-environment`
+   to `production` (as for MS-12).
+3. Google: add `google-services.json` to `android/app/` (as for MS-12).
+   Play asks for a declaration for `USE_FULL_SCREEN_INTENT`: answer that the
+   app makes and receives calls. On Android 14 and later a person can revoke
+   it; the call then arrives as a heads-up notification.
+4. Install a build on two phones signed in to the two stage test accounts,
+   and check, on each platform:
+   - Up force-closed, screen locked: a call rings the system's call screen
+     within a few seconds. It says "Up", then the caller's name.
+   - Answer: Up opens and the call connects with sound both ways. **On a
+     locked iPhone this is the least certain step**: the call's sound is the
+     web view's, and the web view exists only once Up is on screen, so the
+     person has to unlock and open Up (the system's call screen has a button
+     for it) and the call connects then. If that proves unworkable the media
+     has to move to a native WebRTC stack, which is a larger piece of work.
+   - Decline from the lock screen: the caller sees the call declined (if the
+     page could start) or it rings out.
+   - The caller hangs up while it rings: the system's screen goes within a
+     few seconds; if the page could not start, after 45 seconds.
+   - A muted chat: no ring while closed.
+   - Eleven calls in ten minutes from one person: the eleventh arrives as a
+     message notification.
+   - The loudspeaker button, a Bluetooth headset, and a phone call arriving
+     during an Up call.
+   - iOS only: the call is not in the Phone app's Recents.
+5. Web: with VAPID keys set and notifications allowed, close every Up tab
+   and call: the browser shows "Incoming call" with Accept and Decline
+   (Chrome and Edge draw the buttons; Safari and Firefox show the
+   notification without them). Accept opens Up and answers.
+6. Record what was seen in `specs/epics/up-calls/IMPLEMENTATION-STATUS.md`.
+
+Known limits, by design or for want of a device:
+
+- iOS ends an app that receives call pushes and reports no call. The plugin
+  reports every one; if Apple's rule is ever tripped anyway, call pushes stop
+  arriving until the app is reinstalled.
+- Decline with no page running cannot tell the caller (the answer is an
+  encrypted message only the page can write): their ring runs out.
+- An outgoing call is not shown to the system (Up draws its own screen), so
+  a car or a headset does not see it.
+
 ## Battery budget (up-mesh MS-11)
 
 **Budget:** an hour in a 3-phone mesh with the screen off costs at most

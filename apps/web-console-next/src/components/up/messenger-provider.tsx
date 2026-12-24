@@ -13,6 +13,8 @@ import { upPlatform } from "@/lib/up/platform";
 import { onPanicWipe } from "@/lib/up/panic-wipe";
 import { meshAwareApi } from "@/lib/up/mesh/mesh-api";
 import type { MeshControl } from "@/lib/up/mesh/mesh-control";
+import { indexedDbKeptMedia } from "@/lib/up/media/kept-media";
+import { watchKeptMedia } from "@/lib/up/media/kept-sweep";
 import { indexedDbPendingUploads, pendingUploadsDatabaseName } from "@/lib/up/media/pending-uploads";
 import type { MeshRuntime, MeshStatus } from "@/lib/up/mesh/mesh-runtime";
 import { useDevice } from "./device-provider";
@@ -146,6 +148,8 @@ export function MessengerProvider({ children }: { children: React.ReactNode }) {
           listConversationMutes: async () => (await messaging().listConversationMutes(orgId)).mutes,
         }, { mesh: () => meshRef.current, store: () => store, userId: user.id, deviceId }),
       });
+      // Kept media follows its message: expired, deleted, deleted for everyone (up-media MD-6).
+      watchKeptMedia(created, indexedDbKeptMedia(pendingUploadsDatabaseName(orgId, user.id)));
       const socket = new MailboxSocket({
         createTicket: () => messaging().createSocketTicket(orgId, deviceId),
         protocols: socketProtocols,
@@ -226,6 +230,8 @@ export function MessengerProvider({ children }: { children: React.ReactNode }) {
         if (!cancelled) {
           stopNativePush = await startNativePush({
             register: (body) => messaging().putNativePush(orgId, deviceId, body),
+            // up-calls CL-4: an iPhone's second token, the one a call push goes to.
+            ...(await (await import("@/lib/up/calls/voip-token")).nativeVoipSource()),
           });
         }
       }

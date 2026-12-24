@@ -4,4 +4,9 @@
     <string name="title_activity_main">Up</string>
     <string name="package_name">com.sourceplane.up</string>
     <string name="custom_url_scheme">com.sourceplane.up</string>
+    <!-- The incoming-call notification (up-calls CL-4). -->
+    <string name="calls_channel">Calls</string>
+    <string name="calls_incoming">Incoming call</string>
+    <string name="calls_answer">Answer</string>
+    <string name="calls_decline">Decline</string>
 </resources>

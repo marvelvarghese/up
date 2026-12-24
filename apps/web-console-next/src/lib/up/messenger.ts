@@ -55,9 +55,9 @@
  * them waits until the member has looked and acknowledged.
  */
 
-import { lastWords } from "./last-words";
 import { t } from "../i18n";
-import { historyRecords, restoreHistory, type RestoreOutcome } from "./backup/history";
+import { lastWords } from "./last-words";
+import { attachmentTotals, historyRecords, restoreHistory, type HistoryOptions, type RestoreOutcome } from "./backup/history";
 import type { BackupRecord } from "./backup/format";
 import type {
   ConversationResponse,
@@ -1308,8 +1308,13 @@ export class Messenger {
   }
 
   /** The history to put in a backup (up-backup BK-2): conversations, then their messages. */
-  backupHistory(): AsyncGenerator<BackupRecord> {
-    return historyRecords(this.deps.store);
+  backupHistory(options?: HistoryOptions): AsyncGenerator<BackupRecord> {
+    return historyRecords(this.deps.store, options);
+  }
+
+  /** What "include photos and files" would add to a backup (up-media MD-7). */
+  backupAttachmentTotals(): Promise<{ count: number; bytes: number }> {
+    return attachmentTotals(this.deps.store);
   }
 
   /** Puts a backup's history in this device's store (up-backup BK-3): adds what is missing, never replaces. */
@@ -1779,13 +1784,15 @@ export class Messenger {
       await this.deps.store.commit({ outbox: [next], messages: [updated] });
       return updated;
     });
-    await this.uploads.delete(upload.localId).catch(() => undefined);
     if (changed === "cancelled") {
+      await this.uploads.delete(upload.localId).catch(() => undefined);
       // Nobody will be sent its key: take the ciphertext off the server again.
       this.actions.forgetAttachments([id]);
       return "done";
     }
-    if (changed) this.emitMessages([changed]);
+    this.emitMessages([changed]);
+    // The ciphertext stays as this device's copy where the store keeps media (up-media MD-6).
+    await (this.uploads.promote ? this.uploads.promote(upload.localId, id) : this.uploads.delete(upload.localId)).catch(() => undefined);
     return next;
   }
 
