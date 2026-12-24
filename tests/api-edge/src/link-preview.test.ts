@@ -268,9 +268,15 @@ describe("MD-5 fetching a page for its preview", () => {
       ["a real title after the noise", `${"<meta x".repeat(1000)}><title>Still here</title>`],
     ];
     for (const [what, html] of hostile) {
-      const started = performance.now();
-      const parsed = parsePage(html.slice(0, K), page);
-      const took = performance.now() - started;
+      // The best of three: one reading on a busy runner also counts its pauses and the first, uncompiled pass.
+      // A pattern that cost its square would take seconds every time.
+      let took = Infinity;
+      let parsed: ReturnType<typeof parsePage> = null;
+      for (let run = 0; run < 3; run++) {
+        const started = performance.now();
+        parsed = parsePage(html.slice(0, K), page);
+        took = Math.min(took, performance.now() - started);
+      }
       expect([what, took < 50]).toEqual([what, true]);
       if (parsed) expect(parsed.title.length).toBeLessThanOrEqual(LINK_PREVIEW_LIMITS.maxTitleLength);
     }
