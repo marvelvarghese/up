@@ -602,6 +602,15 @@ the code departed from the README and `design.md`.
   Not reproduced in Firefox itself: the offline browser test still does
   not run there.
 
+**Precaution after the merge: the worker is hands-off in Firefox**
+
+- In Firefox `sw.js` registers no fetch handler and keeps nothing (push and
+  the badge stay). A precaution pending proof: an intermittent Firefox-only
+  stall after a reload ("Opening your keys…", the crypto worker's script and
+  module never delivered) could be neither pinned on the worker nor ruled
+  out; see design §6. Firefox therefore does not open with no network.
+  Covered in `flow-offline.test.ts`; not exercised in Firefox itself.
+
 ## FL-7: badges and sounds
 
 **What shipped**

@@ -53,6 +53,18 @@ const PRECACHE_AT_ONCE = 6;
 // Android, capacitor://localhost on iOS): nothing to add there.
 const NATIVE = self.location.protocol === "capacitor:" || self.location.origin === "https://localhost";
 
+// A precaution, pending proof either way: in Firefox a page opened by a
+// reload was seen to stop while its crypto worker's script and module, both
+// files this worker answers, were never delivered. Nothing shows this worker
+// is the cause and nothing clears it, so in Firefox it keeps nothing and
+// registers no fetch handler at all (push still works; the app opens from the
+// network as it did before there was a worker). No capability separates the
+// engines here, so this goes by the engine's own name: Gecko says "Gecko/"
+// followed by a date or version, where the others say "like Gecko".
+const GECKO = /\bGecko\/\d/.test((self.navigator && self.navigator.userAgent) || "");
+/** Where this worker keeps and answers nothing. */
+const HANDS_OFF = NATIVE || GECKO;
+
 /** The build's own static files: named by content hash, or part of the installed app. */
 function isStaticPath(pathname) {
   return (
@@ -238,7 +250,7 @@ async function page(event, url) {
 
 self.addEventListener("install", (event) => {
   // The files are kept in the background of the first visit; a failure here never blocks the worker.
-  if (!NATIVE) event.waitUntil(precache().catch(() => 0));
+  if (!HANDS_OFF) event.waitUntil(precache().catch(() => 0));
   self.skipWaiting();
 });
 
@@ -258,8 +270,8 @@ self.addEventListener("activate", (event) => {
 // Set by the panic wipe (the page's "up-forget"): from then on this worker keeps and answers nothing.
 let forgotten = false;
 
-self.addEventListener("fetch", (event) => {
-  if (NATIVE || forgotten) return;
+function onFetch(event) {
+  if (forgotten) return;
   const request = event.request;
   if (request.method !== "GET") return;
   let url;
@@ -276,7 +288,10 @@ self.addEventListener("fetch", (event) => {
   }
   if (isStaticPath(url.pathname)) event.respondWith(staticFile(event));
   // Everything else (the pages' data requests, /up-build.json, /sw.js): the network, untouched.
-});
+}
+
+// Not registered where the worker is hands-off: a worker with no fetch handler is never asked.
+if (!HANDS_OFF) self.addEventListener("fetch", onFetch);
 
 /** A build with no published list (a local one): keep the static files the page says it loaded. */
 async function keepFiles(paths) {
@@ -306,7 +321,7 @@ self.addEventListener("message", (event) => {
     );
     return;
   }
-  if (forgotten) return;
+  if (forgotten || GECKO) return;
   if (data.type === "up-keep-page" && typeof data.path === "string") {
     // Only a path of this origin, and only its workspace is read from it: never a query or a fragment
     // (an invitation's secret travels after the #).

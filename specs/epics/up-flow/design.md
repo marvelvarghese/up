@@ -326,6 +326,18 @@ Firefox the test is skipped: the harness can only take the network away
 with Firefox's "Work Offline" switch, under which Firefox refuses a
 navigation itself before any service worker is asked, and it cannot fail a
 worker's own requests outside Chromium.
+
+**Firefox: hands off, as a precaution.** In Firefox the worker registers no
+fetch handler and keeps nothing; push and the badge are unchanged, and the
+app opens from the network as it did before FL-6, so it does not open with
+no network there. Why: on Firefox's test runs a page opened by a reload was
+seen, now and then, to stop at "Opening your keys…" with the crypto worker's
+script and module (both files the worker answers) never delivered. Nothing
+shows the worker is the cause and nothing clears it; Firefox's offline
+opening was never verified in a browser test either. The engine is told by
+its name (`Gecko/` and a number in the user agent; the others say `like
+Gecko`), since no capability separates them here. To lift: show the stall
+with the worker hands-off (which clears it), or find and fix the cause.
 `csp.spec.ts` and the build-check tests are unchanged.
 
 ## 7. Badges and sounds (FL-7)
