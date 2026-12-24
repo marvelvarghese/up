@@ -3,6 +3,7 @@
  * their own: the six-digit code boxes, the resend countdown, the email check,
  * and when the test environment's code may be shown.
  */
+import { t } from "../i18n";
 
 /** Digits in a sign-in code. The identity worker issues six. */
 export const CODE_LENGTH = 6;
@@ -99,9 +100,9 @@ export function formatCountdown(seconds: number): string {
 /** The inline message for an email field, or null when it can be sent. */
 export function emailProblem(value: string): string | null {
   const email = value.trim();
-  if (email === "") return "Enter your email address.";
+  if (email === "") return t("signIn.enterYourEmailAddress");
   // The server is the real judge; this catches typos before a round trip.
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return "That doesn't look like an email address. Check it and try again.";
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return t("signIn.thatDoesntLookLikeAnEmail");
   return null;
 }
 
@@ -119,7 +120,7 @@ export function visibleDebugCode(code: string | null | undefined, environment: s
 /** The display name to save, or the reason it can't be. */
 export function nameProblem(value: string): string | null {
   const name = value.trim();
-  if (name === "") return "Enter your name.";
-  if (name.length > 64) return "Use 64 characters or fewer.";
+  if (name === "") return t("signIn.enterYourName");
+  if (name.length > 64) return t("signIn.use64CharactersOrFewer");
   return null;
 }

@@ -14,6 +14,7 @@
  * a key.
  */
 
+import { t } from "../i18n";
 import type {
   KyberPreKey,
   ListDevicesResponse,
@@ -171,7 +172,7 @@ function errorStatus(error: unknown): number {
 }
 
 function errorMessage(error: unknown): string {
-  return error instanceof Error && error.message ? error.message : "Something went wrong.";
+  return error instanceof Error && error.message ? error.message : t("deviceSession.somethingWentWrong");
 }
 
 /** The request was understood and the device (or route) is not there. */

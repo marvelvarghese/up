@@ -1,5 +1,7 @@
 "use client";
 
+import { rich } from "@/lib/i18n/rich";
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import { Button } from "@/components/ui/button";
 import { formatBytes } from "@/lib/up/attachments";
@@ -23,12 +25,12 @@ import { usePeople, useWorkspace } from "../workspace-context";
 import { useKeptMedia } from "./auto-load";
 
 const CLASS_LABEL: Record<MediaClass, { title: string; hint: string }> = {
-  photos: { title: "Photos", hint: "Shown in the chat as they arrive." },
-  voice: { title: "Voice notes", hint: "Ready to play without waiting." },
-  video: { title: "Videos", hint: "Up to 25 MB each." },
-  files: { title: "Files", hint: "Up to 25 MB each." },
+  photos: { get title() { return t("storageSettings.photos"); }, get hint() { return t("storageSettings.shownInTheChatAsThey"); } },
+  voice: { get title() { return t("storageSettings.voiceNotes"); }, get hint() { return t("storageSettings.readyToPlayWithoutWaiting"); } },
+  video: { get title() { return t("storageSettings.videos"); }, get hint() { return t("storageSettings.upTo25MbEach"); } },
+  files: { get title() { return t("storageSettings.files"); }, get hint() { return t("storageSettings.upTo25MbEach"); } },
 };
-const CHOICE_LABEL: Record<AutoDownload, string> = { always: "Always", wifi: "On Wi-Fi only", never: "Never" };
+const CHOICE_LABEL: Record<AutoDownload, string> = { always: "Always", get wifi() { return t("storageSettings.onWiFiOnly"); }, never: "Never" };
 
 const panel = "rounded-xl border bg-up-pane p-4";
 const heading = "mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground";
@@ -59,10 +61,10 @@ export function StorageSection() {
   const network = React.useMemo(() => currentNetwork(), []);
 
   const nameOf = (conversation: ConversationRecord | undefined): string => {
-    if (!conversation) return "A chat no longer on this device";
-    if (conversation.kind === "group") return conversation.groupName || "Group";
+    if (!conversation) return t("storageSettings.aChatNoLongerOnThis");
+    if (conversation.kind === "group") return conversation.groupName || t("common.group");
     const person = people.data?.people.find((candidate) => candidate.userId === conversation.peerUserId);
-    return person ? personName(person) : "Chat";
+    return person ? personName(person) : t("common.chat");
   };
 
   const measure = React.useCallback(async () => {
@@ -110,29 +112,34 @@ export function StorageSection() {
   return (
     <div className="flex flex-col gap-4" data-testid="storage-section">
       <section className={panel} data-testid="storage-usage" data-ready={usage ? "true" : "false"}>
-        <h3 className={heading}>On this device</h3>
+        <h3 className={heading}>{t("storageSettings.onThisDevice")}</h3>
         {!usage ? (
           <p className="text-sm text-muted-foreground" role="status">
-            Adding it up…
+            {t("storageSettings.addingItUp")}
           </p>
         ) : (
           <>
             <p className="text-sm">
-              <span className="text-lg font-semibold tabular-nums" data-testid="storage-total">
-                {formatBytes(usage.total)}
-              </span>{" "}
-              of photos, videos, voice notes and files kept from your chats.
+              {rich(
+                "storageSettings.kept",
+                {
+                  b: (words) => (
+                    <span className="text-lg font-semibold tabular-nums" data-testid="storage-total">
+                      {words}
+                    </span>
+                  ),
+                },
+                { size: formatBytes(usage.total) },
+              )}
             </p>
             <p className="mt-1 text-xs text-muted-foreground">
-              They are kept encrypted, so a photo is downloaded once and not every time you open the chat. Up keeps at most{" "}
-              {formatBytes(KEPT_CAP_BYTES)} and drops what you have not opened for longest. Clearing does not delete anything from a chat: it is
-              downloaded again when you open it.
-              {usage.site !== null && <> Everything Up stores in this browser, message history included: {formatBytes(usage.site)}.</>}
-              {usage.waiting > 0 && <> {usage.waiting} waiting to be sent.</>}
+              {t("storageSettings.theyAreKeptEncryptedSoA", { size: formatBytes(KEPT_CAP_BYTES) })}
+              {usage.site !== null && <> {t("storageSettings.everythingUpStoresInThisBrowser", { size: formatBytes(usage.site) })}</>}
+              {usage.waiting > 0 && <> {t("storageSettings.waitingToBeSent", { waiting: usage.waiting })}</>}
             </p>
             {usage.chats.length === 0 && usage.other.count === 0 ? (
               <p className="mt-3 text-sm text-muted-foreground" data-testid="storage-empty">
-                Nothing is kept yet.
+                {t("storageSettings.nothingIsKeptYet")}
               </p>
             ) : (
               <ul className="mt-3 divide-y" data-testid="storage-chats">
@@ -143,24 +150,24 @@ export function StorageSection() {
                         {nameOf(conversations?.find((candidate) => candidate.id === row.conversationId))}
                       </span>
                       <span className="block text-xs text-muted-foreground" data-testid="storage-chat-size">
-                        {formatBytes(row.bytes)} · {row.count} {row.count === 1 ? "item" : "items"}
+                        {formatBytes(row.bytes)} · {t("storageSettings.items", { count: row.count })}
                       </span>
                     </span>
                     <Button variant="outline" size="sm" loading={busy === row.conversationId} onClick={() => void clear(row, row.conversationId)} data-testid="storage-chat-clear">
-                      Clear
+                      {t("storageSettings.clear")}
                     </Button>
                   </li>
                 ))}
                 {usage.other.count > 0 && (
                   <li className="flex items-center gap-3 py-2.5" data-testid="storage-other">
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-medium">From messages no longer here</span>
+                      <span className="block truncate text-sm font-medium">{t("storageSettings.fromMessagesNoLongerHere")}</span>
                       <span className="block text-xs text-muted-foreground">
-                        {formatBytes(usage.other.bytes)} · {usage.other.count} {usage.other.count === 1 ? "item" : "items"}
+                        {formatBytes(usage.other.bytes)} · {t("storageSettings.items", { count: usage.other.count })}
                       </span>
                     </span>
                     <Button variant="outline" size="sm" loading={busy === "other"} onClick={() => void clear(usage.other, "other")} data-testid="storage-other-clear">
-                      Clear
+                      {t("storageSettings.clear")}
                     </Button>
                   </li>
                 )}
@@ -171,14 +178,14 @@ export function StorageSection() {
       </section>
 
       <section className={panel} data-testid="auto-download">
-        <h3 className={heading}>Download by itself</h3>
+        <h3 className={heading}>{t("storageSettings.downloadByItself")}</h3>
         <p className="mb-3 text-xs text-muted-foreground" data-testid="auto-download-network">
           {network === "unknown"
-            ? "This browser does not say whether it is on Wi-Fi, so “On Wi-Fi only” downloads here unless it reports mobile data or data saving."
+            ? t("storageSettings.networkUnknown")
             : network === "wifi"
-              ? "You are on Wi-Fi now."
-              : "You are on mobile data now, or have asked your browser to save data."}{" "}
-          What is not downloaded shows its size and a button.
+              ? t("storageSettings.onWiFiNow")
+              : t("storageSettings.onMobileDataNow")}{" "}
+          {t("storageSettings.notDownloadedShows")}
         </p>
         <div className="flex flex-col divide-y">
           {MEDIA_CLASSES.map((kind) => (

@@ -1,3 +1,5 @@
+import { locale, t } from "./i18n";
+import { rich } from "./rich";
 import * as React from "react";
 import type { BotAccessView, BotAiView, BotMcpView, BotWebhookInfo, McpPreset, McpToolInfo, OwnedBot, BotCommand } from "@saas/contracts/bots";
 import type { Up } from "@saas/sdk";
@@ -9,12 +11,12 @@ type Route = { page: "bots" } | { page: "new" } | { page: "bot"; id: string; tab
 const TABS = ["overview", "commands", "behaviour", "tools", "access", "token"] as const;
 type Tab = (typeof TABS)[number];
 const TAB_LABELS: Record<Tab, string> = {
-  overview: "Profile",
-  commands: "Commands",
-  behaviour: "Behaviour",
-  tools: "Tools",
-  access: "Access",
-  token: "Token",
+  get overview() { return t("studio.profile"); },
+  get commands() { return t("studio.commands"); },
+  get behaviour() { return t("studio.behaviour"); },
+  get tools() { return t("studio.tools"); },
+  get access() { return t("studio.access"); },
+  get token() { return t("studio.token"); },
 };
 
 function parseRoute(hash: string): Route {
@@ -61,7 +63,7 @@ function Problem({ message }: { message: string | null }) {
   ) : null;
 }
 
-function Copy({ text, label = "Copy" }: { text: string; label?: string }) {
+function Copy({ text, label = t("studio.copy") }: { text: string; label?: string }) {
   const [done, setDone] = React.useState(false);
   return (
     <button
@@ -74,7 +76,7 @@ function Copy({ text, label = "Copy" }: { text: string; label?: string }) {
         )
       }
     >
-      {done ? "Copied" : label}
+      {done ? t("studio.copied") : label}
     </button>
   );
 }
@@ -142,8 +144,8 @@ function SignIn({ onToken }: { onToken: (token: string) => void }) {
 
   return (
     <main className="narrow" data-testid="studio-sign-in">
-      <h1>Up Bot Studio</h1>
-      <p className="muted">Make and run bots for Up. Sign in with your Up account's mobile number.</p>
+      <h1>{t("studio.upBotStudio")}</h1>
+      <p className="muted">{t("studio.makeAndRunBotsForUp")}</p>
       {!challenge ? (
         <form
           onSubmit={(e) => {
@@ -151,12 +153,12 @@ function SignIn({ onToken }: { onToken: (token: string) => void }) {
             void start();
           }}
         >
-          <Field label="Mobile number" hint="With its country code, like +44 7700 900123">
+          <Field label={t("studio.mobileNumber")} hint={t("studio.withItsCountryCodeLike44")}>
             <input type="tel" inputMode="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} data-testid="studio-phone" />
           </Field>
           <Problem message={problem} />
           <button type="submit" disabled={busy} data-testid="studio-phone-next">
-            Text me a code
+            {t("studio.textMeACode")}
           </button>
         </form>
       ) : (
@@ -166,26 +168,26 @@ function SignIn({ onToken }: { onToken: (token: string) => void }) {
             void verify();
           }}
         >
-          <p className="muted">We texted a code to {challenge.masked}.</p>
+          <p className="muted">{t("studio.weTextedACodeTo", { masked: challenge.masked })}</p>
           {challenge.debugCode && (
             <p className="note" data-testid="studio-debug-code">
-              Test environment — code: <code>{challenge.debugCode}</code>
+              {rich("studio.testEnvironmentCode", { code: (words) => <code>{words}</code> }, { code: challenge.debugCode })}
             </p>
           )}
-          <Field label="Code">
+          <Field label={t("studio.code")}>
             <input inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} data-testid="studio-code" />
           </Field>
           {needsName && (
-            <Field label="Your name" hint="This number has no Up account yet; this makes one.">
+            <Field label={t("studio.yourName")} hint={t("studio.thisNumberHasNoUpAccount")}>
               <input value={name} onChange={(e) => setName(e.target.value)} maxLength={64} data-testid="studio-name" />
             </Field>
           )}
           <Problem message={problem} />
           <button type="submit" disabled={busy || code.length !== 6} data-testid="studio-code-next">
-            Sign in
+            {t("studio.signIn")}
           </button>
           <button type="button" className="link" onClick={() => setChallenge(null)}>
-            Wrong number?
+            {t("studio.wrongNumber")}
           </button>
         </form>
       )}
@@ -207,13 +209,13 @@ function BotList({ up }: { up: Up }) {
   return (
     <main data-testid="studio-bots">
       <header className="row">
-        <h1>My bots</h1>
+        <h1>{t("studio.myBots")}</h1>
         <button type="button" onClick={() => go("#/new")} data-testid="studio-new">
-          New bot
+          {t("studio.newBot")}
         </button>
       </header>
       <Problem message={problem} />
-      {bots && bots.length === 0 && <p className="muted">You have no bots yet. Make one: it takes a name and a minute.</p>}
+      {bots && bots.length === 0 && <p className="muted">{t("studio.youHaveNoBotsYetMake")}</p>}
       <ul className="cards">
         {(bots ?? []).map((bot) => (
           <li key={bot.id}>
@@ -223,8 +225,8 @@ function BotList({ up }: { up: Up }) {
                 <strong>{bot.displayName}</strong>
                 <span className="muted"> @{bot.username}</span>
                 <span className="muted small block">
-                  {bot.kind === "ai" ? "AI bot" : "Bot with code"} · {bot.commands.length} commands
-                  {bot.status === "suspended" ? " · suspended" : ""}
+                  {t(bot.kind === "ai" ? "studio.aiBotCommands" : "studio.codeBotCommands", { count: bot.commands.length })}
+                {bot.status === "suspended" ? ` · ${t("studio.suspended")}` : ""}
                 </span>
               </span>
             </a>
@@ -241,15 +243,14 @@ function TokenReveal({ token, username }: { token: string; username: string }) {
   return (
     <div className="token" data-testid="studio-token">
       <p>
-        <strong>This is @{username}'s token.</strong> Keep it secret: anyone with it controls the bot. It is shown now and
-        never again; you can make a new one under Token.
+        {rich("studio.tokenOnce", { b: (words) => <strong>{words}</strong> }, { username })}
       </p>
       <div className="row">
         <code className="grow">{token}</code>
         <Copy text={token} />
       </div>
       <p className="muted small">
-        Use it with the Bot API, as with Telegram's: <code>{where.api}/bot&lt;token&gt;/getMe</code>
+        {rich("studio.useWithBotApi", { code: (words) => <code>{words}</code> }, { address: `${where.api}/bot<token>/getMe` })}
       </p>
     </div>
   );
@@ -278,13 +279,13 @@ function NewBot({ up }: { up: Up }) {
   if (made) {
     return (
       <main className="narrow" data-testid="studio-made">
-        <h1>@{made.bot.username} is ready</h1>
+        <h1>{t("studio.isReady", { username: made.bot.username })}</h1>
         <TokenReveal token={made.token} username={made.bot.username} />
         <p>
-          People open it at <a href={`${where.console}/b/${made.bot.username}`}>{`${where.console}/b/${made.bot.username}`}</a>.
+          {rich("studio.peopleOpenItAt", { a: (words) => <a href={`${where.console}/b/${made.bot.username}`}>{words}</a> }, { address: `${where.console}/b/${made.bot.username}` })}
         </p>
         <button type="button" onClick={() => go(`#/bot/${made.bot.id}/overview`)}>
-          Set it up
+          {t("studio.setItUp")}
         </button>
       </main>
     );
@@ -293,33 +294,33 @@ function NewBot({ up }: { up: Up }) {
   return (
     <main className="narrow" data-testid="studio-new-form">
       <a href="#/" className="link">
-        ← My bots
+        {t("studio.myBots2")}
       </a>
-      <h1>New bot</h1>
+      <h1>{t("studio.newBot")}</h1>
       <form
         onSubmit={(e) => {
           e.preventDefault();
           void create();
         }}
       >
-        <Field label="Name" hint="What people see: Weather, Support, Quiz Master">
+        <Field label={t("studio.name")} hint={t("studio.whatPeopleSeeWeatherSupportQuiz")}>
           <input value={displayName} onChange={(e) => setDisplayName(e.target.value)} maxLength={64} data-testid="studio-display-name" />
         </Field>
-        <Field label="Username" hint="Its @name, 5 to 32 letters, digits or _, ending in “bot”: WeatherBot, quiz_bot">
+        <Field label={t("studio.username")} hint={t("studio.itsName5To32Letters")}>
           <input value={username} onChange={(e) => setUsername(e.target.value.replace(/^@/, ""))} maxLength={32} autoCapitalize="none" spellCheck={false} data-testid="studio-username" />
         </Field>
         <fieldset className="choice">
-          <legend className="label">How it answers</legend>
+          <legend className="label">{t("studio.howItAnswers")}</legend>
           <label>
-            <input type="radio" checked={kind === "code"} onChange={() => setKind("code")} /> With my code, through the Bot API
+            <input type="radio" checked={kind === "code"} onChange={() => setKind("code")} /> {t("studio.withMyCodeThroughTheBot")}
           </label>
           <label>
-            <input type="radio" checked={kind === "ai"} onChange={() => setKind("ai")} data-testid="studio-kind-ai" /> With AI (Claude), no code
+            <input type="radio" checked={kind === "ai"} onChange={() => setKind("ai")} data-testid="studio-kind-ai" /> {t("studio.withAiClaudeNoCode")}
           </label>
         </fieldset>
         <Problem message={problem} />
         <button type="submit" disabled={busy || !username || !displayName} data-testid="studio-create">
-          Create bot
+          {t("studio.createBot")}
         </button>
       </form>
     </main>
@@ -353,8 +354,8 @@ function Overview({ up, bot, onChange }: { up: Up; bot: OwnedBot; onChange: (bot
 
   const upload = async (file: File | undefined) => {
     if (!file) return;
-    if (file.type !== "image/jpeg" && file.type !== "image/webp") return setProblem("Choose a JPEG or WebP image.");
-    if (file.size > 65_536) return setProblem("Choose an image of at most 64 KB.");
+    if (file.type !== "image/jpeg" && file.type !== "image/webp") return setProblem(t("studio.chooseAJpegOrWebpImage"));
+    if (file.size > 65_536) return setProblem(t("studio.chooseAnImageOfAtMost"));
     try {
       onChange((await up.bots.setPhoto(bot.id, file, file.type)).bot);
     } catch (err) {
@@ -367,16 +368,16 @@ function Overview({ up, bot, onChange }: { up: Up; bot: OwnedBot; onChange: (bot
       <div className="row">
         <BotPhoto up={up} bot={bot} size={72} />
         <label className="secondary button">
-          {bot.photo ? "Change photo" : "Add a photo"}
+          {bot.photo ? t("studio.changePhoto") : t("studio.addAPhoto")}
           <input type="file" accept="image/jpeg,image/webp" hidden onChange={(e) => void upload(e.target.files?.[0])} data-testid="studio-photo" />
         </label>
         {bot.photo && (
           <button type="button" className="link" onClick={() => void up.bots.deletePhoto(bot.id).then((r) => onChange(r.bot))}>
-            Remove
+            {t("studio.remove")}
           </button>
         )}
       </div>
-      <Field label="Link" hint="Anyone signed in to Up opens the bot here. Add ?start=… to pass a payload to /start.">
+      <Field label={t("studio.link")} hint={t("studio.anyoneSignedInToUpOpens")}>
         <div className="row">
           <code className="grow">{link}</code>
           <Copy text={link} />
@@ -388,27 +389,27 @@ function Overview({ up, bot, onChange }: { up: Up; bot: OwnedBot; onChange: (bot
           void save();
         }}
       >
-        <Field label="Name">
+        <Field label={t("studio.name")}>
           <input value={displayName} onChange={(e) => setDisplayName(e.target.value)} maxLength={64} data-testid="studio-edit-name" />
         </Field>
-        <Field label="About" hint="One line on its profile, up to 120 characters">
+        <Field label={t("studio.about")} hint={t("studio.oneLineOnItsProfileUp")}>
           <input value={about} onChange={(e) => setAbout(e.target.value)} maxLength={120} data-testid="studio-about" />
         </Field>
-        <Field label="Description" hint="Shown before someone presses Start, up to 512 characters">
+        <Field label={t("studio.description")} hint={t("studio.shownBeforeSomeonePressesStartUp")}>
           <textarea rows={4} value={description} onChange={(e) => setDescription(e.target.value)} maxLength={512} data-testid="studio-description" />
         </Field>
         <Problem message={problem} />
         <button type="submit" disabled={busy} data-testid="studio-save">
-          Save
+          {t("studio.save")}
         </button>
-        {saved && <span className="muted"> Saved.</span>}
+        {saved && <span className="muted"> {t("studio.saved")}</span>}
       </form>
     </section>
   );
 }
 
 function Commands({ up, bot, onChange }: { up: Up; bot: OwnedBot; onChange: (bot: OwnedBot) => void }) {
-  const [rows, setRows] = React.useState<BotCommand[]>(bot.commands.length ? bot.commands : [{ command: "start", description: "Start the bot" }]);
+  const [rows, setRows] = React.useState<BotCommand[]>(bot.commands.length ? bot.commands : [{ command: "start", description: t("studio.startTheBot") }]);
   const [problem, setProblem] = React.useState<string | null>(null);
   const [saved, setSaved] = React.useState(false);
   const set = (i: number, patch: Partial<BotCommand>) => setRows(rows.map((r, j) => (i === j ? { ...r, ...patch } : r)));
@@ -425,25 +426,25 @@ function Commands({ up, bot, onChange }: { up: Up; bot: OwnedBot; onChange: (bot
   };
   return (
     <section data-testid="studio-commands">
-      <p className="muted">The menu people see when they type “/” in a chat with the bot. Your code (or the AI) gets the command as a message.</p>
+      <p className="muted">{t("studio.theMenuPeopleSeeWhenThey")}</p>
       {rows.map((row, i) => (
         <div className="row" key={i}>
           <span className="slash">/</span>
           <input value={row.command} onChange={(e) => set(i, { command: e.target.value.toLowerCase() })} placeholder="command" maxLength={32} data-testid="studio-command" />
-          <input className="grow" value={row.description} onChange={(e) => set(i, { description: e.target.value })} placeholder="What it does" maxLength={256} data-testid="studio-command-description" />
-          <button type="button" className="link" onClick={() => setRows(rows.filter((_, j) => j !== i))} aria-label={`Remove /${row.command}`}>
-            Remove
+          <input className="grow" value={row.description} onChange={(e) => set(i, { description: e.target.value })} placeholder={t("studio.whatItDoes")} maxLength={256} data-testid="studio-command-description" />
+          <button type="button" className="link" onClick={() => setRows(rows.filter((_, j) => j !== i))} aria-label={t("studio.remove2", { command: row.command })}>
+            {t("studio.remove")}
           </button>
         </div>
       ))}
       <button type="button" className="secondary" onClick={() => setRows([...rows, { command: "", description: "" }])} disabled={rows.length >= 100} data-testid="studio-add-command">
-        Add a command
+        {t("studio.addACommand")}
       </button>
       <Problem message={problem} />
       <button type="button" onClick={() => void save()} data-testid="studio-save-commands">
-        Save menu
+        {t("studio.saveMenu")}
       </button>
-      {saved && <span className="muted"> Saved.</span>}
+      {saved && <span className="muted"> {t("studio.saved")}</span>}
     </section>
   );
 }
@@ -477,35 +478,34 @@ function Behaviour({ up, bot }: { up: Up; bot: OwnedBot }) {
   return (
     <section data-testid="studio-behaviour">
       <p className="muted">
-        Your code gets what people send either by asking (<code>getUpdates</code>) or by Up posting it to a webhook. Messages with bots
-        aren't end-to-end encrypted: your code reads them.
+        {rich("studio.codeReads", { code: (words) => <code>{words}</code> })}
       </p>
-      <Field label="Webhook URL" hint="HTTPS, a public name, port 443, 80, 88 or 8443. Leave it empty to use getUpdates.">
+      <Field label={t("studio.webhookUrl")} hint={t("studio.httpsAPublicNamePort443")}>
         <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://bot.example.com/up" data-testid="studio-webhook-url" />
       </Field>
-      <Field label="Secret token" hint={info?.hasSecret ? "One is set. Type a new one to replace it." : "Sent in X-Up-Bot-Api-Secret-Token on every delivery, so your server knows it's Up."}>
+      <Field label={t("studio.secretToken")} hint={info?.hasSecret ? t("studio.oneIsSetTypeANew") : t("studio.sentInXUpBotApi")}>
         <input value={secret} onChange={(e) => setSecret(e.target.value)} autoComplete="off" data-testid="studio-webhook-secret" />
       </Field>
       <Problem message={problem} />
       <div className="row">
         <button type="button" onClick={() => void save(url.trim() || null)} data-testid="studio-save-webhook">
-          {url.trim() ? "Save webhook" : "Use getUpdates"}
+          {url.trim() ? t("studio.saveWebhook") : t("studio.useGetupdates")}
         </button>
         {info?.url && (
           <button type="button" className="secondary" onClick={() => void save(null)}>
-            Remove webhook
+            {t("studio.removeWebhook")}
           </button>
         )}
       </div>
       {info && (
         <dl className="facts" data-testid="studio-webhook-info">
-          <dt>Waiting to be delivered</dt>
+          <dt>{t("studio.waitingToBeDelivered")}</dt>
           <dd>{info.pending}</dd>
           {info.lastError && (
             <>
-              <dt>Last error</dt>
+              <dt>{t("studio.lastError")}</dt>
               <dd>
-                {info.lastError} {info.lastErrorAt && <span className="muted">({new Date(info.lastErrorAt).toLocaleString()})</span>}
+                {info.lastError} {info.lastErrorAt && <span className="muted">({new Date(info.lastErrorAt).toLocaleString(locale())})</span>}
               </dd>
             </>
           )}
@@ -516,9 +516,9 @@ function Behaviour({ up, bot }: { up: Up; bot: OwnedBot }) {
 }
 
 const MODELS = [
-  { id: "claude-opus-5-5", label: "Claude Opus 5.5 — the most capable" },
-  { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5 — fast and capable" },
-  { id: "claude-haiku-5-5", label: "Claude Haiku 5.5 — fastest, cheapest" },
+  { id: "claude-opus-5-5", get label() { return t("studio.claudeOpus55TheMost"); } },
+  { id: "claude-sonnet-5-5", get label() { return t("studio.claudeSonnet55FastAnd"); } },
+  { id: "claude-haiku-5-5", get label() { return t("studio.claudeHaiku55FastestCheapest"); } },
 ];
 
 /** An AI bot's persona, knowledge, model, effort and key, and a playground to try it (BT-6). */
@@ -550,7 +550,7 @@ function AiBehaviour({ up, bot }: { up: Up; bot: OwnedBot }) {
     );
   }, [up, bot.id]);
 
-  if (!form || !ai) return <section className="muted">{problem ?? "Loading…"}</section>;
+  if (!form || !ai) return <section className="muted">{problem ?? t("studio.loading")}</section>;
   const set = (patch: Partial<typeof form>) => {
     setSaved(false);
     setForm({ ...form, ...patch });
@@ -600,19 +600,18 @@ function AiBehaviour({ up, bot }: { up: Up; bot: OwnedBot }) {
   return (
     <section data-testid="studio-ai">
       <p className="muted">
-        This bot answers with Claude, on your own Anthropic API key: Up never pays for or sees your usage. Messages with bots aren't end-to-end
-        encrypted; they go to Anthropic to be answered.
+        {t("studio.thisBotAnswersWithClaudeOn")}
       </p>
-      <h2>API key</h2>
+      <h2>{t("studio.apiKey")}</h2>
       {ai.key ? (
         <p data-testid="studio-ai-key-set">
-          A key ending in <code>{ai.key.last4}</code> is set.{" "}
+          {rich("studio.keySet", { code: (words) => <code>{words}</code> }, { ending: ai.key.last4 })}{" "}
           <button type="button" className="link" onClick={() => void up.bots.deleteAiKey(bot.id).then((r) => take(r.ai))}>
-            Remove it
+            {t("studio.removeIt")}
           </button>
         </p>
       ) : (
-        <p className="muted">No key yet: the bot says it isn't set up.</p>
+        <p className="muted">{t("studio.noKeyYetTheBotSays")}</p>
       )}
       <div className="row">
         <input
@@ -625,18 +624,18 @@ function AiBehaviour({ up, bot }: { up: Up; bot: OwnedBot }) {
           data-testid="studio-ai-key"
         />
         <button type="button" disabled={busy || !apiKey.trim()} onClick={() => void saveKey()} data-testid="studio-ai-key-save">
-          {ai.key ? "Replace key" : "Save key"}
+          {ai.key ? t("studio.replaceKey") : t("studio.saveKey")}
         </button>
       </div>
-      <p className="hint">Checked with Anthropic, then stored encrypted. It is never shown again, to you or anyone.</p>
+      <p className="hint">{t("studio.checkedWithAnthropicThenStoredEncrypted")}</p>
       {ai.lastError && (
         <p className="problem" data-testid="studio-ai-error">
-          Last problem: {ai.lastError}
+          {t("studio.lastProblem", { lastError: ai.lastError })}
         </p>
       )}
 
-      <h2>Persona</h2>
-      <Field label="Model">
+      <h2>{t("studio.persona")}</h2>
+      <Field label={t("studio.model")}>
         <select value={form.model} onChange={(e) => set({ model: e.target.value })} data-testid="studio-ai-model">
           {MODELS.map((m) => (
             <option key={m.id} value={m.id}>
@@ -645,35 +644,35 @@ function AiBehaviour({ up, bot }: { up: Up; bot: OwnedBot }) {
           ))}
         </select>
       </Field>
-      <Field label="Instructions" hint="Who the bot is and how it answers. Up adds that it's a bot in a chat and should be brief.">
+      <Field label={t("studio.instructions")} hint={t("studio.whoTheBotIsAndHow")}>
         <textarea rows={6} maxLength={20000} value={form.systemPrompt} onChange={(e) => set({ systemPrompt: e.target.value })} data-testid="studio-ai-prompt" />
       </Field>
-      <Field label="Greeting" hint="Sent when someone presses Start, without calling Claude. Optional.">
+      <Field label={t("studio.greeting")} hint={t("studio.sentWhenSomeonePressesStartWithout")}>
         <textarea rows={2} maxLength={4096} value={form.greeting} onChange={(e) => set({ greeting: e.target.value })} data-testid="studio-ai-greeting" />
       </Field>
-      <Field label="Knowledge" hint="Facts it answers from: opening hours, a menu, an FAQ. Up to 200,000 characters; cached, so it's cheap after the first message.">
+      <Field label={t("studio.knowledge")} hint={t("studio.factsItAnswersFromOpeningHours")}>
         <textarea rows={8} maxLength={200000} value={form.knowledge} onChange={(e) => set({ knowledge: e.target.value })} data-testid="studio-ai-knowledge" />
       </Field>
       <div className="row">
-        <Field label="Memory" hint="How many earlier messages it sees">
+        <Field label={t("studio.memory")} hint={t("studio.howManyEarlierMessagesItSees")}>
           <input type="number" min={0} max={100} value={form.memoryTurns} onChange={(e) => set({ memoryTurns: Number(e.target.value) })} />
         </Field>
-        <Field label="Effort" hint="Low is quick; high thinks harder">
+        <Field label={t("studio.effort")} hint={t("studio.lowIsQuickHighThinksHarder")}>
           <select value={form.effort} onChange={(e) => set({ effort: e.target.value as typeof form.effort })} data-testid="studio-ai-effort">
-            <option value="low">Low</option>
-            <option value="medium">Medium</option>
-            <option value="high">High</option>
+            <option value="low">{t("studio.low")}</option>
+            <option value="medium">{t("studio.medium")}</option>
+            <option value="high">{t("studio.high")}</option>
           </select>
         </Field>
       </div>
       <Problem message={problem} />
       <button type="button" disabled={busy} onClick={() => void save()} data-testid="studio-ai-save">
-        Save
+        {t("studio.save")}
       </button>
-      {saved && <span className="muted"> Saved.</span>}
+      {saved && <span className="muted"> {t("studio.saved")}</span>}
 
-      <h2>Playground</h2>
-      <p className="muted">Try it as people will. Uses your key; nothing here is shown to anyone.</p>
+      <h2>{t("studio.playground")}</h2>
+      <p className="muted">{t("studio.tryItAsPeopleWillUses")}</p>
       <div className="playground" data-testid="studio-playground">
         {chat.map((m, i) => (
           <p key={i} className={m.from === "user" ? "bubble mine" : "bubble"}>
@@ -688,13 +687,13 @@ function AiBehaviour({ up, bot }: { up: Up; bot: OwnedBot }) {
           if (say.trim()) void tryIt();
         }}
       >
-        <input className="grow" value={say} onChange={(e) => setSay(e.target.value)} placeholder="Ask it something" data-testid="studio-playground-input" />
+        <input className="grow" value={say} onChange={(e) => setSay(e.target.value)} placeholder={t("studio.askItSomething")} data-testid="studio-playground-input" />
         <button type="submit" disabled={busy || !say.trim() || !ai.key}>
-          Send
+          {t("studio.send")}
         </button>
         {chat.length > 0 && (
           <button type="button" className="link" onClick={() => setChat([])}>
-            Clear
+            {t("studio.clear")}
           </button>
         )}
       </form>
@@ -725,9 +724,9 @@ function Tools({ up, bot }: { up: Up; bot: OwnedBot }) {
   React.useEffect(load, [load]);
 
   if (bot.kind !== "ai") {
-    return <section className="muted" data-testid="studio-tools">Tools are for AI bots. A bot with code calls whatever it likes from your own server.</section>;
+    return <section className="muted" data-testid="studio-tools">{t("studio.toolsAreForAiBotsA")}</section>;
   }
-  if (!connections) return <section className="muted">{problem ?? "Loading…"}</section>;
+  if (!connections) return <section className="muted">{problem ?? t("studio.loading")}</section>;
 
   const chosen = presets.find((p) => p.id === preset);
   const add = async () => {
@@ -753,7 +752,7 @@ function Tools({ up, bot }: { up: Up; bot: OwnedBot }) {
     setProblem(null);
     try {
       const r = await up.bots.listMcpTools(bot.id, c.id);
-      setTools((t) => ({ ...t, [c.id]: r.tools }));
+      setTools((now) => ({ ...now, [c.id]: r.tools }));
       if (tickReadOnly && c.allowedTools.length === 0) {
         await up.bots.updateMcp(bot.id, c.id, { allowedTools: r.tools.filter((tool) => tool.readOnly).map((tool) => tool.name) });
         load();
@@ -764,7 +763,7 @@ function Tools({ up, bot }: { up: Up; bot: OwnedBot }) {
   };
 
   const toggle = async (c: BotMcpView, tool: string, on: boolean) => {
-    const allowedTools = on ? [...c.allowedTools, tool] : c.allowedTools.filter((t) => t !== tool);
+    const allowedTools = on ? [...c.allowedTools, tool] : c.allowedTools.filter((name) => name !== tool);
     await up.bots.updateMcp(bot.id, c.id, { allowedTools });
     load();
   };
@@ -772,8 +771,7 @@ function Tools({ up, bot }: { up: Up; bot: OwnedBot }) {
   return (
     <section data-testid="studio-tools">
       <p className="muted">
-        MCP servers give the bot tools: searching docs, reading a repository. Claude reaches them through Anthropic, with the token you give. Only
-        the tools you tick exist for the bot, and anyone who can talk to the bot can make it use them, so tick only what anyone may use.
+        {t("studio.mcpServersGiveTheBotTools")}
       </p>
       {connections.map((c) => (
         <div key={c.id} className="token" data-testid="studio-mcp">
@@ -782,18 +780,18 @@ function Tools({ up, bot }: { up: Up; bot: OwnedBot }) {
               {c.name} <span className="muted small">{c.url}</span>
             </strong>
             <label className="small">
-              <input type="checkbox" checked={c.enabled} onChange={(e) => void up.bots.updateMcp(bot.id, c.id, { enabled: e.target.checked }).then(load)} /> On
+              <input type="checkbox" checked={c.enabled} onChange={(e) => void up.bots.updateMcp(bot.id, c.id, { enabled: e.target.checked }).then(load)} /> {t("studio.on")}
             </label>
             <button type="button" className="secondary" onClick={() => void fetchTools(c)} data-testid="studio-mcp-list">
-              List tools
+              {t("studio.listTools")}
             </button>
             <button type="button" className="link" onClick={() => void up.bots.removeMcp(bot.id, c.id).then(load)}>
-              Remove
+              {t("studio.remove")}
             </button>
           </div>
           <p className="small muted">
-            {c.allowedTools.length === 0 ? "No tools allowed yet: the bot can't use this server." : `Allowed: ${c.allowedTools.join(", ")}`}
-            {c.hasToken ? " · token set" : ""}
+            {c.allowedTools.length === 0 ? t("studio.noToolsAllowedYetTheBot") : t("studio.allowed", { names: c.allowedTools.join(", ") })}
+            {c.hasToken ? ` · ${t("studio.tokenSet")}` : ""}
           </p>
           {tools[c.id] && (
             <ul className="toollist">
@@ -801,7 +799,7 @@ function Tools({ up, bot }: { up: Up; bot: OwnedBot }) {
                 <li key={tool.name}>
                   <label>
                     <input type="checkbox" checked={c.allowedTools.includes(tool.name)} onChange={(e) => void toggle(c, tool.name, e.target.checked)} />{" "}
-                    <code>{tool.name}</code> {!tool.readOnly && <span className="warn">changes things</span>}{" "}
+                    <code>{tool.name}</code> {!tool.readOnly && <span className="warn">{t("studio.changesThings")}</span>}{" "}
                     <span className="muted small">{tool.description}</span>
                   </label>
                 </li>
@@ -812,10 +810,10 @@ function Tools({ up, bot }: { up: Up; bot: OwnedBot }) {
       ))}
       {connections.length < 5 && (
         <>
-          <h2>Add a server</h2>
-          <Field label="Ready-made" hint={chosen ? chosen.description : "Or choose none and give your own server's address."}>
+          <h2>{t("studio.addAServer")}</h2>
+          <Field label={t("studio.readyMade")} hint={chosen ? chosen.description : t("studio.orChooseNoneAndGiveYour")}>
             <select value={preset} onChange={(e) => setPreset(e.target.value)} data-testid="studio-mcp-preset">
-              <option value="">My own server</option>
+              <option value="">{t("studio.myOwnServer")}</option>
               {presets.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
@@ -825,17 +823,17 @@ function Tools({ up, bot }: { up: Up; bot: OwnedBot }) {
           </Field>
           {!chosen && (
             <div className="row">
-              <input placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} maxLength={40} />
+              <input placeholder={t("studio.name")} value={name} onChange={(e) => setName(e.target.value)} maxLength={40} />
               <input className="grow" placeholder="https://mcp.example.com/mcp" value={url} onChange={(e) => setUrl(e.target.value)} />
             </div>
           )}
           {(!chosen || chosen.needsToken) && (
-            <Field label="Token" hint={chosen?.tokenHint ?? "If the server needs one. Stored encrypted, never shown again."}>
+            <Field label={t("studio.token")} hint={chosen?.tokenHint ?? t("studio.ifTheServerNeedsOneStored")}>
               <input type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} />
             </Field>
           )}
           <button type="button" onClick={() => void add()} disabled={!chosen && (!name.trim() || !url.trim())} data-testid="studio-mcp-add">
-            Add
+            {t("studio.add")}
           </button>
         </>
       )}
@@ -859,7 +857,7 @@ function Access({ up, bot }: { up: Up; bot: OwnedBot }) {
       (err) => setProblem(problemOf(err)),
     );
   }, [up, bot.id]);
-  if (!access) return <section className="muted">{problem ?? "Loading…"}</section>;
+  if (!access) return <section className="muted">{problem ?? t("studio.loading")}</section>;
   const save = async () => {
     setProblem(null);
     setSaved(false);
@@ -881,33 +879,33 @@ function Access({ up, bot }: { up: Up; bot: OwnedBot }) {
   return (
     <section data-testid="studio-access">
       <fieldset className="choice">
-        <legend className="label">Who can use @{bot.username}</legend>
+        <legend className="label">{t("studio.whoCanUse", { username: bot.username })}</legend>
         <label>
-          <input type="radio" checked={access.access === "everyone"} onChange={() => setAccess({ ...access, access: "everyone" })} /> Anyone on Up
+          <input type="radio" checked={access.access === "everyone"} onChange={() => setAccess({ ...access, access: "everyone" })} /> {t("studio.anyoneOnUp")}
         </label>
         <label>
-          <input type="radio" checked={access.access === "listed"} onChange={() => setAccess({ ...access, access: "listed" })} data-testid="studio-access-listed" /> Only these numbers (and you)
+          <input type="radio" checked={access.access === "listed"} onChange={() => setAccess({ ...access, access: "listed" })} data-testid="studio-access-listed" /> {t("studio.onlyTheseNumbersAndYou")}
         </label>
       </fieldset>
       {access.access === "listed" && (
-        <Field label="Mobile numbers" hint="One per line, with the country code. They can use the bot once they sign in to Up with that number.">
+        <Field label={t("studio.mobileNumbers")} hint={t("studio.onePerLineWithTheCountry")}>
           <textarea rows={5} value={phones} onChange={(e) => setPhones(e.target.value)} data-testid="studio-access-phones" />
         </Field>
       )}
       <div className="row">
-        <Field label="Messages a minute, per person">
+        <Field label={t("studio.messagesAMinutePerPerson")}>
           <input type="number" min={1} max={60} value={access.perMinute} onChange={(e) => setAccess({ ...access, perMinute: Number(e.target.value) })} />
         </Field>
-        <Field label="Messages a day, per person">
+        <Field label={t("studio.messagesADayPerPerson")}>
           <input type="number" min={1} max={1000} value={access.perDay} onChange={(e) => setAccess({ ...access, perDay: Number(e.target.value) })} />
         </Field>
       </div>
-      <p className="hint">Limits protect your API key's spend. They don't apply to you.</p>
+      <p className="hint">{t("studio.limitsProtectYourApiKeysSpend")}</p>
       <Problem message={problem} />
       <button type="button" onClick={() => void save()} data-testid="studio-access-save">
-        Save
+        {t("studio.save")}
       </button>
-      {saved && <span className="muted"> Saved.</span>}
+      {saved && <span className="muted"> {t("studio.saved")}</span>}
     </section>
   );
 }
@@ -918,8 +916,7 @@ function Token({ up, bot, onDeleted }: { up: Up; bot: OwnedBot; onDeleted: () =>
   return (
     <section data-testid="studio-token-tab">
       <p className="muted">
-        The token's public half is <code>{bot.number}</code>. The rest was shown when the bot was made. If it leaked or was lost, make a new
-        one: the old one stops working at once.
+        {rich("studio.tokenPublicHalf", { code: (words) => <code>{words}</code> }, { number: String(bot.number) })}
       </p>
       {token ? (
         <TokenReveal token={token} username={bot.username} />
@@ -927,7 +924,7 @@ function Token({ up, bot, onDeleted }: { up: Up; bot: OwnedBot; onDeleted: () =>
         <button
           type="button"
           onClick={() => {
-            if (!confirm(`Make a new token for @${bot.username}? The old one stops working at once.`)) return;
+            if (!confirm(t("studio.makeANewTokenForThe", { username: bot.username }))) return;
             up.bots.rotateToken(bot.id).then(
               (r) => setToken(r.token),
               (err) => setProblem(problemOf(err)),
@@ -935,22 +932,22 @@ function Token({ up, bot, onDeleted }: { up: Up; bot: OwnedBot; onDeleted: () =>
           }}
           data-testid="studio-rotate"
         >
-          Make a new token
+          {t("studio.makeANewToken")}
         </button>
       )}
       <Problem message={problem} />
-      <h2>Delete the bot</h2>
-      <p className="muted">Its name is freed, its token stops working and its chats end. This can't be undone.</p>
+      <h2>{t("studio.deleteTheBot")}</h2>
+      <p className="muted">{t("studio.itsNameIsFreedItsToken")}</p>
       <button
         type="button"
         className="danger"
         onClick={() => {
-          if (prompt(`Type ${bot.username} to delete it`) !== bot.username) return;
+          if (prompt(t("studio.typeToDeleteIt", { username: bot.username })) !== bot.username) return;
           up.bots.delete(bot.id).then(onDeleted, (err) => setProblem(problemOf(err)));
         }}
         data-testid="studio-delete"
       >
-        Delete @{bot.username}
+        {t("studio.delete", { username: bot.username })}
       </button>
     </section>
   );
@@ -966,11 +963,11 @@ function BotPage({ up, id, tab }: { up: Up; id: string; tab: Tab }) {
     );
   }, [up, id]);
   if (problem) return <main><Problem message={problem} /></main>;
-  if (!bot) return <main className="muted">Loading…</main>;
+  if (!bot) return <main className="muted">{t("studio.loading")}</main>;
   return (
     <main data-testid="studio-bot">
       <a href="#/" className="link">
-        ← My bots
+        {t("studio.myBots2")}
       </a>
       <header className="row">
         <BotPhoto up={up} bot={bot} />
@@ -980,9 +977,9 @@ function BotPage({ up, id, tab }: { up: Up; id: string; tab: Tab }) {
         </span>
       </header>
       <nav className="tabs" role="tablist">
-        {TABS.map((t) => (
-          <a key={t} href={`#/bot/${bot.id}/${t}`} role="tab" aria-selected={tab === t} className={tab === t ? "tab active" : "tab"} data-testid={`studio-tab-${t}`}>
-            {TAB_LABELS[t]}
+        {TABS.map((name) => (
+          <a key={name} href={`#/bot/${bot.id}/${name}`} role="tab" aria-selected={tab === name} className={tab === name ? "tab active" : "tab"} data-testid={`studio-tab-${name}`}>
+            {TAB_LABELS[name]}
           </a>
         ))}
       </nav>
@@ -1018,9 +1015,9 @@ export function App() {
   if (!token) {
     return (
       <SignIn
-        onToken={(t) => {
-          saveToken(t);
-          setToken(t);
+        onToken={(signedIn) => {
+          saveToken(signedIn);
+          setToken(signedIn);
         }}
       />
     );
@@ -1030,11 +1027,11 @@ export function App() {
     <>
       <div className="bar">
         <a href="#/" className="brand">
-          Up Bot Studio
+          {t("studio.upBotStudio")}
         </a>
         <span className="env">{where.env}</span>
         <button type="button" className="link" onClick={signOut} data-testid="studio-sign-out">
-          Sign out
+          {t("studio.signOut")}
         </button>
       </div>
       {route.page === "bots" && <BotList up={up} />}

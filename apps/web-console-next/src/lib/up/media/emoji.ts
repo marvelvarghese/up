@@ -4,6 +4,7 @@
  * data is a generated module (emoji-data.ts) that the picker loads when it
  * first opens, so it costs the first paint nothing and asks no one.
  */
+import { t } from "../../i18n";
 
 export interface Emoji {
   /** As typed with no skin tone. */
@@ -22,15 +23,15 @@ export interface EmojiCategory {
 }
 
 export const CATEGORY_LABELS: Record<string, { label: string; icon: string }> = {
-  smileys: { label: "Smileys and emotion", icon: "😀" },
-  people: { label: "People and body", icon: "👋" },
-  nature: { label: "Animals and nature", icon: "🐻" },
-  food: { label: "Food and drink", icon: "🍔" },
-  travel: { label: "Travel and places", icon: "🚗" },
-  activities: { label: "Activities", icon: "⚽" },
-  objects: { label: "Objects", icon: "💡" },
-  symbols: { label: "Symbols", icon: "❤️" },
-  flags: { label: "Flags", icon: "🏳️" },
+  smileys: { get label() { return t("emoji.smileysAndEmotion"); }, icon: "😀" },
+  people: { get label() { return t("emoji.peopleAndBody"); }, icon: "👋" },
+  nature: { get label() { return t("emoji.animalsAndNature"); }, icon: "🐻" },
+  food: { get label() { return t("emoji.foodAndDrink"); }, icon: "🍔" },
+  travel: { get label() { return t("emoji.travelAndPlaces"); }, icon: "🚗" },
+  activities: { get label() { return t("emoji.activities"); }, icon: "⚽" },
+  objects: { get label() { return t("emoji.objects"); }, icon: "💡" },
+  symbols: { get label() { return t("emoji.symbols"); }, icon: "❤️" },
+  flags: { get label() { return t("emoji.flags"); }, icon: "🏳️" },
 };
 
 /** Turn the generated lines into categories. */

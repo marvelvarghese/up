@@ -7,6 +7,7 @@
  * `lib/up/safety/reports.ts` and the epic's design.md.
  */
 
+import { locale, t } from "@/lib/i18n";
 import * as React from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Bot, Flag } from "lucide-react";
@@ -47,7 +48,7 @@ const placeholder = (userId: string): Person => ({ userId, displayName: null, em
 
 function when(iso: string): string {
   const at = new Date(iso);
-  return Number.isNaN(at.getTime()) ? "" : at.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  return Number.isNaN(at.getTime()) ? "" : at.toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" });
 }
 
 /** Mounted once, inside the messenger: holds the one report dialog. */
@@ -117,7 +118,7 @@ function ReportDialog({ target, onClose }: { target: ReportTarget; onClose: () =
     const result = await wrap(() => client.messaging.createReport(org.id, body));
     setBusy(false);
     if (!result.ok) {
-      toast({ kind: "error", title: "Could not send the report", description: result.error.message });
+      toast({ kind: "error", title: t("reporting.couldNotSendTheReport"), description: result.error.message });
       return;
     }
     setSent(true);
@@ -128,9 +129,9 @@ function ReportDialog({ target, onClose }: { target: ReportTarget; onClose: () =
       <Dialog open onOpenChange={(open) => !open && onClose()}>
         <DialogContent data-testid="report-sent">
           <DialogHeader>
-            <DialogTitle>Report sent</DialogTitle>
+            <DialogTitle>{t("reporting.reportSent")}</DialogTitle>
             <DialogDescription>
-              The owners of {org.name} can now see it. {name} is not told. You will not hear what the owners decide.
+              {t("reporting.theOwnersOfCanNowSee", { name: org.name, name2: name })}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -144,11 +145,11 @@ function ReportDialog({ target, onClose }: { target: ReportTarget; onClose: () =
                   void blockActions.block(person).finally(onClose);
                 }}
               >
-                Block {name} too
+                {t("reporting.blockToo", { name })}
               </Button>
             )}
             <Button onClick={onClose} data-testid="report-done">
-              Done
+              {t("common.done")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -161,14 +162,14 @@ function ReportDialog({ target, onClose }: { target: ReportTarget; onClose: () =
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <DialogContent data-testid="report-dialog" className="max-h-[90dvh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Report {name}</DialogTitle>
+          <DialogTitle>{t("reporting.report", { name })}</DialogTitle>
           <DialogDescription>
-            Your report goes to the owners of {org.name}. {name} is not told.
+            {t("reporting.yourReportGoesToTheOwners", { name: org.name, name2: name })}
           </DialogDescription>
         </DialogHeader>
 
         <fieldset className="mt-1">
-          <legend className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">What is wrong?</legend>
+          <legend className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t("reporting.whatIsWrong")}</legend>
           <ul className="divide-y rounded-lg border">
             {REPORT_REASON_CHOICES.map((choice) => (
               <li key={choice.id}>
@@ -189,7 +190,7 @@ function ReportDialog({ target, onClose }: { target: ReportTarget; onClose: () =
         </fieldset>
 
         <label className="mt-3 block text-xs font-semibold uppercase tracking-wide text-muted-foreground" htmlFor="report-note">
-          Anything to add (optional)
+          {t("reporting.anythingToAddOptional")}
         </label>
         <textarea
           id="report-note"
@@ -201,21 +202,18 @@ function ReportDialog({ target, onClose }: { target: ReportTarget; onClose: () =
           className="mt-1.5 w-full rounded-lg border bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
         />
 
-        <section className="mt-3" aria-label="Messages to attach" data-testid="report-evidence">
-          <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Attach their messages (your choice)</h3>
+        <section className="mt-3" aria-label={t("reporting.messagesToAttach")} data-testid="report-evidence">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t("reporting.attachTheirMessagesYourChoice")}</h3>
           {offered === null ? (
             <Skeleton className="mt-2 h-10 w-full" />
           ) : offered.length === 0 ? (
             <p className="mt-1.5 text-xs text-muted-foreground" data-testid="report-evidence-none">
-              There are no text messages from {name} on this device to attach. You can still send the report.
+              {t("reporting.thereAreNoTextMessagesFrom", { name })}
             </p>
           ) : (
             <>
               <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
-                Messages are end-to-end encrypted: nobody but the people in the chat can read them unless you attach them here. A
-                message you tick leaves that protection: it is sent to Up, kept encrypted with a key used only for reports, and shown
-                only to the owners of {org.name}. It is deleted when an owner dismisses the report, or after{" "}
-                {REPORT_LIMITS.retentionDays} days.
+                {t("reporting.messagesAreEndToEndEncrypted", { name: org.name, days: REPORT_LIMITS.retentionDays })}
               </p>
               <ul className="mt-2 divide-y rounded-lg border">
                 {offered.map((message) => (
@@ -242,16 +240,16 @@ function ReportDialog({ target, onClose }: { target: ReportTarget; onClose: () =
 
         <p className="mt-3 text-xs font-medium" data-testid="report-summary" aria-live="polite">
           {count === 0
-            ? "Nothing from your chats will be sent: only your reason and what you wrote above."
-            : `${count} ${count === 1 ? "message" : "messages"} from ${name} will be sent for the owners to read.`}
+            ? t("reporting.nothingFromYourChatsWillBe")
+            : t("reporting.messagesFromWillBeSentFor", { name, count })}
         </p>
 
         <DialogFooter>
           <Button variant="outline" onClick={onClose} disabled={busy}>
-            Cancel
+            {t("common.cancel")}
           </Button>
           <Button onClick={() => void send()} disabled={!reason || busy} data-testid="report-send">
-            {busy ? "Sending…" : "Send report"}
+            {busy ? t("reporting.sending") : t("reporting.sendReport")}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -270,7 +268,7 @@ export function ReportPersonRow({ person, conversationId }: { person: Person; co
       className="flex min-h-12 w-full items-center gap-4 border-t px-5 py-3 text-left text-sm font-medium text-destructive outline-none hover:bg-up-row focus-visible:bg-up-row"
     >
       <Flag className="h-5 w-5 shrink-0" aria-hidden />
-      Report {personName(person)}
+      {t("reporting.report", { name: personName(person) })}
     </button>
   );
 }
@@ -318,7 +316,7 @@ export function ReportsQueue() {
     setBusy(report.id);
     const result = await wrap(() => client.messaging.resolveReport(org.id, report.id, { state }));
     setBusy(null);
-    if (!result.ok) toast({ kind: "error", title: "Could not update the report", description: result.error.message });
+    if (!result.ok) toast({ kind: "error", title: t("reporting.couldNotUpdateTheReport"), description: result.error.message });
     await load();
   };
 
@@ -326,23 +324,23 @@ export function ReportsQueue() {
     // The directory lists people by account; removal goes by membership, which owners can list.
     const members = await wrap(async () => (await client.memberships.listMembers(org.id)).members);
     if (!members.ok) {
-      toast({ kind: "error", title: "Could not remove them", description: members.error.message });
+      toast({ kind: "error", title: t("reporting.couldNotRemoveThem"), description: members.error.message });
       return;
     }
     const reportedUserId = report.reportedUserId;
     const memberId = members.data.find((member) => member.subjectId === reportedUserId)?.id;
     if (!memberId) {
-      toast({ kind: "error", title: "Could not remove them", description: "They are no longer in this workspace." });
+      toast({ kind: "error", title: t("reporting.couldNotRemoveThem"), description: t("reporting.theyAreNoLongerInThis") });
       await qc.invalidateQueries({ queryKey: peopleKey(org.id) });
       return;
     }
     const removed = await wrap(() => client.memberships.removeMember(org.id, memberId));
     if (!removed.ok) {
-      toast({ kind: "error", title: "Could not remove them", description: removed.error.message });
+      toast({ kind: "error", title: t("reporting.couldNotRemoveThem"), description: removed.error.message });
       return;
     }
     await qc.invalidateQueries({ queryKey: peopleKey(org.id) });
-    toast({ kind: "success", title: reportedUserId ? `${personName(personFor(reportedUserId))} was removed from ${org.name}` : `They were removed from ${org.name}` });
+    toast({ kind: "success", title: reportedUserId ? t("reporting.wasRemovedFrom", { name: personName(personFor(reportedUserId)), name2: org.name }) : t("reporting.theyWereRemovedFrom", { name: org.name }) });
     await resolve(report, "acted");
   };
 
@@ -353,7 +351,7 @@ export function ReportsQueue() {
     if (report.reportedBotUsername) {
       const found = await wrap(() => client.bots.byUsername(report.reportedBotUsername!));
       if (found.ok && found.data.bot.id !== report.reportedBotId) {
-        toast({ kind: "error", title: "This report does not match a bot", description: `${name} is a different bot from the one reported. Nothing was changed.` });
+        toast({ kind: "error", title: t("reporting.thisReportDoesNotMatchA"), description: t("reporting.isADifferentBotFromThe", { name }) });
         return;
       }
     }
@@ -362,12 +360,12 @@ export function ReportsQueue() {
       const outside = (done.error.details as { reason?: string } | undefined)?.reason === "bot_owner_not_a_member";
       toast({
         kind: "error",
-        title: `Could not suspend ${name}`,
-        description: outside ? "It belongs to someone outside this workspace. Up's team has this report and can suspend it." : done.error.message,
+        title: t("reporting.couldNotSuspend", { name }),
+        description: outside ? t("reporting.outsideWorkspaceBot") : done.error.message,
       });
       return;
     }
-    toast({ kind: "success", title: `${name} is suspended`, description: "Its chats refuse it until an owner of this workspace lifts the suspension." });
+    toast({ kind: "success", title: t("reporting.isSuspended", { name }), description: t("reporting.itsChatsRefuseItUntilAn") });
     await resolve(report, "acted");
   };
 
@@ -381,12 +379,12 @@ export function ReportsQueue() {
       const notOurs = (done.error.details as { reason?: string } | undefined)?.reason === "not_suspended_by_this_workspace";
       toast({
         kind: "error",
-        title: `Could not lift the suspension of ${name}`,
-        description: notOurs ? "It is not suspended by this workspace (it may already be lifted, or Up's team suspended it)." : done.error.message,
+        title: t("reporting.couldNotLiftTheSuspensionOf", { name }),
+        description: notOurs ? t("reporting.itIsNotSuspendedByThis") : done.error.message,
       });
       return;
     }
-    toast({ kind: "success", title: `${name} is working again` });
+    toast({ kind: "success", title: t("reporting.isWorkingAgain", { name }) });
   };
 
   const open = (reports ?? []).filter((report) => report.state === "open");
@@ -394,17 +392,16 @@ export function ReportsQueue() {
 
   return (
     <section className="rounded-xl border bg-up-pane p-4" data-testid="reports-queue">
-      <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Reports</h3>
+      <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t("reporting.reports")}</h3>
       <p className="mb-3 text-xs leading-relaxed text-muted-foreground">
-        What members have reported to the owners. Only owners see this. A report is kept for {REPORT_LIMITS.retentionDays} days;
-        dismissing one deletes its note and attached messages at once. The person reported is not told who reported them.
+        {t("reporting.whatMembersHaveReportedToThe", { days: REPORT_LIMITS.retentionDays })}
       </p>
       {reports === null ? (
         failed ? (
           <p className="text-sm text-muted-foreground" data-testid="reports-error">
-            The reports could not be loaded.{" "}
+            {t("reporting.theReportsCouldNotBeLoaded")}{" "}
             <button type="button" className="font-medium text-up-accent hover:underline" onClick={() => void load()}>
-              Try again
+              {t("common.tryAgain")}
             </button>
           </p>
         ) : (
@@ -412,7 +409,7 @@ export function ReportsQueue() {
         )
       ) : open.length === 0 && closed.length === 0 ? (
         <p className="text-sm text-muted-foreground" data-testid="reports-empty">
-          No reports.
+          {t("reporting.noReports")}
         </p>
       ) : (
         <ul className="space-y-3">
@@ -435,21 +432,21 @@ export function ReportsQueue() {
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-semibold" data-testid="report-row-subject">
                       {subjectName}
-                      {!reported && <span className="font-normal text-muted-foreground"> (a bot)</span>}
+                      {!reported && <span className="font-normal text-muted-foreground"> {t("reporting.aBot")}</span>}
                     </p>
                     <p className="truncate text-xs text-muted-foreground">
-                      {reportReasonLabel(report.reason)} · reported by {personName(reporter)} · {when(report.createdAt)}
+                      {t("reporting.reportedBy", { reason: reportReasonLabel(report.reason), name: personName(reporter), when: when(report.createdAt) })}
                     </p>
                   </div>
                   {report.state !== "open" && (
                     <span className="shrink-0 rounded-full bg-up-row px-2 py-0.5 text-xs text-muted-foreground" data-testid="report-state">
-                      {report.state === "dismissed" ? "Dismissed" : "Acted on"}
+                      {report.state === "dismissed" ? t("reporting.dismissed") : t("reporting.actedOn")}
                     </span>
                   )}
                 </div>
                 {report.textUnavailable && (
                   <p className="mt-2 text-xs text-muted-foreground" data-testid="report-row-unavailable">
-                    What the reporter wrote or attached could not be opened.
+                    {t("reporting.whatTheReporterWroteOrAttached")}
                   </p>
                 )}
                 {report.note && (
@@ -460,7 +457,7 @@ export function ReportsQueue() {
                 {report.messages.length > 0 && (
                   <div className="mt-2" data-testid="report-row-messages">
                     <p className="text-xs text-muted-foreground">
-                      Attached by {personName(reporter)} from their own device. Up cannot confirm these are the messages as sent.
+                      {t("reporting.attachedByFromTheirOwnDevice", { name: personName(reporter) })}
                     </p>
                     <ul className="mt-1 space-y-1">
                       {report.messages.map((message, index) => (
@@ -476,35 +473,34 @@ export function ReportsQueue() {
                 )}
                 {!reported && report.state === "open" && (
                   <p className="mt-2 text-xs leading-relaxed text-muted-foreground" data-testid="report-row-bot-note">
-                    You can suspend a bot that one of this workspace&apos;s members made, and lift that suspension later. Anyone
-                    else&apos;s bot is for Up&apos;s team, who have this report too. Members can block a bot from its chat.
+                    {t("reporting.youCanSuspendABotThat")}
                   </p>
                 )}
                 {!reported && report.reportedBotId && report.state === "acted" && (
                   <div className="mt-3">
                     <Button size="sm" variant="outline" disabled={busy === report.id} data-testid="report-lift-suspension" onClick={() => void liftSuspension(report)}>
-                      Lift suspension
+                      {t("reporting.liftSuspension")}
                     </Button>
                   </div>
                 )}
                 {report.state === "open" && (
                   <div className="mt-3 flex flex-wrap gap-2">
                     <Button size="sm" variant="outline" disabled={busy === report.id} data-testid="report-dismiss" onClick={() => void resolve(report, "dismissed")}>
-                      Dismiss
+                      {t("reporting.dismiss")}
                     </Button>
                     {stillMember && report.reportedUserId !== user.id && (
                       <Button size="sm" variant="destructive" disabled={busy === report.id} data-testid="report-remove-member" onClick={() => setRemoving(report)}>
-                        Remove from workspace
+                        {t("reporting.removeFromWorkspace")}
                       </Button>
                     )}
                     {!reported && report.reportedBotId && (
                       <Button size="sm" variant="destructive" disabled={busy === report.id} data-testid="report-suspend-bot" onClick={() => setSuspending(report)}>
-                        Suspend bot
+                        {t("reporting.suspendBot")}
                       </Button>
                     )}
                     {reported && !stillMember && (
                       <Button size="sm" variant="outline" disabled={busy === report.id} data-testid="report-mark-acted" onClick={() => void resolve(report, "acted")}>
-                        Mark as dealt with
+                        {t("reporting.markAsDealtWith")}
                       </Button>
                     )}
                   </div>
@@ -517,9 +513,9 @@ export function ReportsQueue() {
       <ConfirmDialog
         open={suspending !== null}
         onOpenChange={(next) => !next && setSuspending(null)}
-        title={suspending ? `Suspend @${suspending.reportedBotUsername ?? "this bot"}?` : ""}
-        description="The bot stops working for everyone who uses it, in every workspace, until an owner of this workspace lifts the suspension. It is written in this workspace's audit trail with your name."
-        confirmLabel="Suspend"
+        title={suspending ? (suspending.reportedBotUsername ? t("reporting.suspendBotNamed", { username: suspending.reportedBotUsername }) : t("reporting.suspendThisBot")) : ""}
+        description={t("reporting.theBotStopsWorkingForEveryone")}
+        confirmLabel={t("reporting.suspend")}
         onConfirm={async () => {
           if (suspending) await suspendBot(suspending);
           setSuspending(null);
@@ -528,9 +524,9 @@ export function ReportsQueue() {
       <ConfirmDialog
         open={removing !== null}
         onOpenChange={(next) => !next && setRemoving(null)}
-        title={removing?.reportedUserId ? `Remove ${personName(personFor(removing.reportedUserId))} from ${org.name}?` : ""}
-        description="They lose access to this workspace and its chats at once, and need a new invitation to come back. Their account and their other workspaces are not affected."
-        confirmLabel="Remove"
+        title={removing?.reportedUserId ? t("reporting.removeFrom", { name: personName(personFor(removing.reportedUserId)), name2: org.name }) : ""}
+        description={t("reporting.theyLoseAccessToThisWorkspace")}
+        confirmLabel={t("common.remove")}
         onConfirm={async () => {
           if (removing) await removeMember(removing);
           setRemoving(null);

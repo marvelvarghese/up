@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import { socketPath, socketProtocols } from "@saas/sdk";
 import { useSession } from "@/lib/session";
@@ -70,7 +71,7 @@ export function MessengerProvider({ children }: { children: React.ReactNode }) {
   const people = usePeople(org.id);
   const clientRef = React.useRef(client);
   clientRef.current = client;
-  const namesRef = React.useRef<(userId: string) => string>(() => "Someone");
+  const namesRef = React.useRef<(userId: string) => string>(() => t("common.someone"));
   namesRef.current = (userId: string) => {
     const person = people.data?.people.find((candidate) => candidate.userId === userId);
     return person ? personName(person) : personName({ userId, displayName: null, email: null });

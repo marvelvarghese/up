@@ -5,6 +5,7 @@
  * and the dialogs the attach menu opens. The cards are drawn with spans,
  * links and buttons only: they sit in the bubble's text paragraph.
  */
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import Link from "next/link";
 import { MapPin, Search, UserRound } from "lucide-react";
@@ -35,16 +36,16 @@ export function LocationCard({ location }: { location: SharedLocation }) {
       <span className="flex items-center gap-1.5 font-medium">
         <MapPin className="h-4 w-4 shrink-0 text-up-accent" aria-hidden />
         <span className="min-w-0 break-words [overflow-wrap:anywhere]" data-testid="location-label">
-          {location.label || "Location"}
+          {location.label || t("share.location")}
         </span>
       </span>
       <span className="block text-xs text-muted-foreground" data-testid="location-coordinates">
         {coordinates}
-        {location.accuracyMeters !== undefined && ` · within ${Math.max(1, Math.round(location.accuracyMeters))} m`}
+        {location.accuracyMeters !== undefined && ` ${t("share.withinM", { metres: Math.max(1, Math.round(location.accuracyMeters)) })}`}
       </span>
       <span className="mt-1.5 flex flex-wrap gap-1.5">
         <a href={mapsLink(location, mapsPlatform())} target="_blank" rel="noreferrer noopener" data-testid="location-open" className={CHIP}>
-          Open in Maps
+          {t("share.openInMaps")}
         </a>
         <button
           type="button"
@@ -55,7 +56,7 @@ export function LocationCard({ location }: { location: SharedLocation }) {
             setCopied(true);
           }}
         >
-          {copied ? "Copied" : "Copy coordinates"}
+          {copied ? t("common.copied") : t("share.copyCoordinates")}
         </button>
       </span>
     </span>
@@ -77,13 +78,13 @@ export function ContactCard({ contact }: { contact: SharedContact }) {
           <span className="block truncate font-medium" data-testid="contact-card-name">
             {person ? personName(person) : contact.name}
           </span>
-          <span className="block text-xs text-muted-foreground">{person ? "Contact" : "No longer in this workspace"}</span>
+          <span className="block text-xs text-muted-foreground">{person ? t("share.contact") : t("share.noLongerInThisWorkspace")}</span>
         </span>
       </span>
       {person && (
         <span className="mt-1.5 flex">
           <Link href={chatPanelPath(org.slug, person.userId, "info")} data-testid="contact-open" className={CHIP}>
-            View profile
+            {t("share.viewProfile")}
           </Link>
         </span>
       )}
@@ -102,7 +103,7 @@ export function LocationDialog({ conversationId, onClose }: { conversationId: st
 
   const locate = () => {
     if (typeof navigator === "undefined" || !navigator.geolocation) {
-      setState({ phase: "error", text: "This device cannot tell Up where it is." });
+      setState({ phase: "error", text: t("share.thisDeviceCannotTellUpWhere") });
       return;
     }
     setState({ phase: "locating" });
@@ -128,7 +129,7 @@ export function LocationDialog({ conversationId, onClose }: { conversationId: st
       await sendLocation(messenger, conversationId, { ...state.fix, ...(label.trim() ? { label: label.trim() } : {}) });
       onClose();
     } catch (failure) {
-      setState({ phase: "error", text: failure instanceof Error ? failure.message : "The location could not be sent." });
+      setState({ phase: "error", text: failure instanceof Error ? failure.message : t("share.theLocationCouldNotBeSent") });
       setSending(false);
     }
   };
@@ -137,9 +138,9 @@ export function LocationDialog({ conversationId, onClose }: { conversationId: st
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-md gap-3 p-4" data-testid="location-dialog">
         <DialogHeader className="px-1">
-          <DialogTitle>Share your location</DialogTitle>
+          <DialogTitle>{t("share.shareYourLocation")}</DialogTitle>
           <DialogDescription>
-            Up reads where this device is once, when you ask, and sends that one point to this chat, end-to-end encrypted. It does not follow you afterwards.
+            {t("share.upReadsWhereThisDeviceIs")}
           </DialogDescription>
         </DialogHeader>
         {state.phase === "found" ? (
@@ -147,15 +148,15 @@ export function LocationDialog({ conversationId, onClose }: { conversationId: st
             <p className="rounded-lg bg-up-row px-3 py-2 text-sm" data-testid="location-found">
               <MapPin className="mr-1 inline h-4 w-4 align-[-3px] text-up-accent" aria-hidden />
               {formatCoordinates(state.fix)}
-              {state.fix.accuracyMeters !== undefined && <span className="text-muted-foreground"> · within {Math.max(1, Math.round(state.fix.accuracyMeters))} m</span>}
+              {state.fix.accuracyMeters !== undefined && <span className="text-muted-foreground"> {t("share.withinM", { metres: Math.max(1, Math.round(state.fix.accuracyMeters)) })}</span>}
             </p>
             <label className="block">
-              <span className="mb-1 block px-1 text-xs font-medium text-muted-foreground">Name this place (optional)</span>
+              <span className="mb-1 block px-1 text-xs font-medium text-muted-foreground">{t("share.nameThisPlaceOptional")}</span>
               <input
                 value={label}
                 maxLength={LOCATION_MAX_LABEL_LENGTH}
                 onChange={(event) => setLabel(event.target.value)}
-                placeholder="The north quay"
+                placeholder={t("share.theNorthQuay")}
                 data-testid="location-label-input"
                 className="h-11 w-full rounded-lg border border-transparent bg-up-row px-3 text-[16px] outline-none placeholder:text-muted-foreground focus-visible:border-up-accent wide:h-10 wide:text-sm"
               />
@@ -167,20 +168,20 @@ export function LocationDialog({ conversationId, onClose }: { conversationId: st
           </p>
         ) : (
           <p className="px-1 text-sm text-muted-foreground" data-testid="location-waiting">
-            {state.phase === "locating" ? "Finding where this device is…" : "Your device will ask whether Up may use your location."}
+            {state.phase === "locating" ? t("share.findingWhereThisDeviceIs") : t("share.yourDeviceWillAskWhetherUp")}
           </p>
         )}
         <DialogFooter className="gap-2">
           <Button type="button" variant="ghost" onClick={onClose}>
-            Cancel
+            {t("common.cancel")}
           </Button>
           {state.phase === "found" ? (
             <Button type="button" onClick={() => void send()} disabled={sending || !messenger} data-testid="location-send">
-              Send location
+              {t("share.sendLocation")}
             </Button>
           ) : (
             <Button type="button" onClick={locate} disabled={state.phase === "locating"} data-testid="location-locate">
-              {state.phase === "error" ? "Try again" : "Use my location"}
+              {state.phase === "error" ? t("common.tryAgain") : t("share.useMyLocation")}
             </Button>
           )}
         </DialogFooter>
@@ -211,7 +212,7 @@ export function ContactDialog({ conversationId, onClose }: { conversationId: str
       await sendContact(messenger, conversationId, { userId, name });
       onClose();
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "The contact could not be sent.");
+      setError(failure instanceof Error ? failure.message : t("share.theContactCouldNotBeSent"));
       setSending(false);
     }
   };
@@ -220,21 +221,21 @@ export function ContactDialog({ conversationId, onClose }: { conversationId: str
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-md gap-3 p-4" data-testid="contact-dialog">
         <DialogHeader className="px-1">
-          <DialogTitle>Share a contact</DialogTitle>
-          <DialogDescription>Choose someone in {org.name}. Their card opens their profile.</DialogDescription>
+          <DialogTitle>{t("share.shareAContact")}</DialogTitle>
+          <DialogDescription>{t("share.chooseSomeoneInTheirCardOpens", { name: org.name })}</DialogDescription>
         </DialogHeader>
         <label className="relative block">
-          <span className="sr-only">Search people</span>
+          <span className="sr-only">{t("common.searchPeople")}</span>
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
           <input
             type="search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search people"
+            placeholder={t("common.searchPeople")}
             className="h-9 w-full rounded-full border border-transparent bg-up-row pl-9 pr-3 text-[16px] outline-none placeholder:text-muted-foreground focus-visible:border-up-accent wide:text-sm"
           />
         </label>
-        <ul className="scrollbar-thin -mx-1 max-h-[45dvh] overflow-y-auto" aria-label="People">
+        <ul className="scrollbar-thin -mx-1 max-h-[45dvh] overflow-y-auto" aria-label={t("share.people")}>
           {rows.map(({ person, name }) => (
             <li key={person.userId}>
               <button
@@ -251,7 +252,7 @@ export function ContactDialog({ conversationId, onClose }: { conversationId: str
               </button>
             </li>
           ))}
-          {rows.length === 0 && <li className="px-3 py-6 text-center text-xs text-muted-foreground">No one matches.</li>}
+          {rows.length === 0 && <li className="px-3 py-6 text-center text-xs text-muted-foreground">{t("share.noOneMatches")}</li>}
         </ul>
         {error && (
           <p role="alert" className="px-1 text-xs text-destructive">

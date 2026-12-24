@@ -1,5 +1,7 @@
 "use client";
 
+import { rich } from "@/lib/i18n/rich";
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Check, Copy } from "lucide-react";
@@ -78,7 +80,7 @@ export function InviteDialog({ open, onOpenChange }: { open: boolean; onOpenChan
     if (!result.ok) {
       setError(
         result.error.code === "not_found" || result.error.code === "forbidden"
-          ? "Only this workspace's owners and admins can invite people."
+          ? t("inviteDialog.onlyThisWorkspacesOwnersAndAdmins")
           : result.error.message,
       );
       return;
@@ -105,50 +107,41 @@ export function InviteDialog({ open, onOpenChange }: { open: boolean; onOpenChan
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent data-testid="invite-dialog">
         <DialogHeader>
-          <DialogTitle>Invite people</DialogTitle>
+          <DialogTitle>{t("inviteDialog.invitePeople")}</DialogTitle>
           <DialogDescription>
-            They join {org.name} as a member: they can message everyone here and see who is in the workspace.
+            {t("inviteDialog.theyJoinAsAMemberThey", { name: org.name })}
           </DialogDescription>
         </DialogHeader>
         {sent ? (
           <div className="space-y-3" data-testid="invite-sent">
             <p className="text-sm">
-              {sent.byPhone ? (
-                <>
-                  Invited <strong>{sent.email}</strong>. Send them the link below; when they sign in to Up with that
-                  number, the invitation is waiting for them too.
-                </>
-              ) : (
-                <>
-                  Invitation sent to <strong>{sent.email}</strong>. They sign in with that address to join.
-                </>
-              )}
+              {rich(sent.byPhone ? "inviteDialog.invitedByPhone" : "inviteDialog.invitedByEmail", { b: (words) => <strong>{words}</strong> }, { to: sent.email })}
             </p>
             {sent.link && (
               <div className="space-y-1.5">
-                <Label htmlFor="invite-link">{sent.byPhone ? "Send them this link" : "Or send them this link yourself"}</Label>
+                <Label htmlFor="invite-link">{sent.byPhone ? t("inviteDialog.sendThemThisLink") : t("inviteDialog.orSendThemThisLinkYourself")}</Label>
                 <div className="flex gap-2">
                   <Input id="invite-link" readOnly value={sent.link} data-testid="invite-link" className="font-mono text-xs" />
                   <Button type="button" variant="outline" onClick={() => void copy(sent.link!)}>
                     {copied ? <Check /> : <Copy />}
-                    {copied ? "Copied" : "Copy"}
+                    {copied ? t("common.copied") : t("common.copy")}
                   </Button>
                 </div>
-                <p className="text-xs text-muted-foreground">The link works once.</p>
+                <p className="text-xs text-muted-foreground">{t("inviteDialog.theLinkWorksOnce")}</p>
               </div>
             )}
             <DialogFooter>
               <Button type="button" variant="ghost" onClick={() => setSent(null)}>
-                Invite someone else
+                {t("inviteDialog.inviteSomeoneElse")}
               </Button>
               <Button type="button" onClick={() => onOpenChange(false)}>
-                Done
+                {t("common.done")}
               </Button>
             </DialogFooter>
           </div>
         ) : (
           <form onSubmit={(event) => void submit(event)} className="space-y-4" noValidate>
-            <div className="flex gap-1 rounded-full bg-muted p-1 text-sm" role="tablist" aria-label="Invite by">
+            <div className="flex gap-1 rounded-full bg-muted p-1 text-sm" role="tablist" aria-label={t("inviteDialog.inviteBy")}>
               {(["phone", "email"] as const).map((option) => (
                 <button
                   key={option}
@@ -163,16 +156,16 @@ export function InviteDialog({ open, onOpenChange }: { open: boolean; onOpenChan
                       : "flex-1 rounded-full px-3 py-1.5 text-muted-foreground"
                   }
                 >
-                  {option === "phone" ? "Phone number" : "Email"}
+                  {option === "phone" ? t("inviteDialog.phoneNumber") : t("inviteDialog.email")}
                 </button>
               ))}
             </div>
             {by === "phone" ? (
               <div className="space-y-1.5">
-                <Label htmlFor="invite-phone">Mobile number</Label>
+                <Label htmlFor="invite-phone">{t("inviteDialog.mobileNumber")}</Label>
                 <div className="flex gap-2">
                   <select
-                    aria-label="Country"
+                    aria-label={t("inviteDialog.country")}
                     value={country}
                     onChange={(event) => setCountry(event.currentTarget.value)}
                     data-testid="invite-country"
@@ -187,7 +180,7 @@ export function InviteDialog({ open, onOpenChange }: { open: boolean; onOpenChan
                     type="tel"
                     inputMode="tel"
                     autoComplete="off"
-                    placeholder="Phone number"
+                    placeholder={t("inviteDialog.phoneNumber")}
                     value={number}
                     onChange={(event) => setNumber(event.target.value)}
                     data-testid="invite-phone"
@@ -196,7 +189,7 @@ export function InviteDialog({ open, onOpenChange }: { open: boolean; onOpenChan
               </div>
             ) : (
               <div className="space-y-1.5">
-                <Label htmlFor="invite-email">Email address</Label>
+                <Label htmlFor="invite-email">{t("inviteDialog.emailAddress")}</Label>
                 <Input
                   id="invite-email"
                   type="email"
@@ -215,10 +208,10 @@ export function InviteDialog({ open, onOpenChange }: { open: boolean; onOpenChan
             )}
             <DialogFooter>
               <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
-                Cancel
+                {t("common.cancel")}
               </Button>
               <Button type="submit" loading={busy} disabled={!valid} data-testid="invite-submit">
-                Send invitation
+                {t("inviteDialog.sendInvitation")}
               </Button>
             </DialogFooter>
           </form>

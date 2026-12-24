@@ -8,6 +8,7 @@
  * The geometry is pure and tested under Node; the canvas at the bottom is the
  * browser's.
  */
+import { t } from "../../i18n";
 
 /** A photo's longer side as sent, in pixels (the epic's decision 2). */
 export const PHOTO_MAX_SIDE = 2048;
@@ -164,7 +165,7 @@ export function drawEdited(image: CanvasImageSource, imageWidth: number, imageHe
   canvas.width = g.width;
   canvas.height = g.height;
   const context = canvas.getContext("2d");
-  if (!context) throw new Error("This browser cannot draw pictures.");
+  if (!context) throw new Error(t("photo.thisBrowserCannotDrawPictures"));
   context.imageSmoothingQuality = "high";
   // A JPEG has no transparency: what was clear becomes white, not black.
   context.fillStyle = "#ffffff";
@@ -177,6 +178,6 @@ export function drawEdited(image: CanvasImageSource, imageWidth: number, imageHe
 
 export function canvasBlob(canvas: HTMLCanvasElement, type: string, quality: number): Promise<Blob> {
   return new Promise((resolve, reject) =>
-    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("The picture could not be encoded."))), type, quality),
+    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error(t("photo.thePictureCouldNotBeEncoded")))), type, quality),
   );
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { locale, t } from "@/lib/i18n";
 import * as React from "react";
 import Link from "next/link";
 import { ChevronRight, Images, Link2, Play, X } from "lucide-react";
@@ -18,8 +19,8 @@ export function ChatMediaRow({ href }: { href: string }) {
     <Link href={href} data-testid="chat-media-row" className="flex items-center gap-4 px-5 py-3.5 outline-none hover:bg-up-row focus-visible:bg-up-row">
       <Images className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden />
       <span className="min-w-0 flex-1">
-        <span className="block text-sm font-medium">Media, links and files</span>
-        <span className="block text-xs text-muted-foreground">What has been shared in this chat, from the history on this device.</span>
+        <span className="block text-sm font-medium">{t("chatMedia.mediaLinksAndFiles")}</span>
+        <span className="block text-xs text-muted-foreground">{t("chatMedia.whatHasBeenSharedInThis")}</span>
       </span>
       <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
     </Link>
@@ -28,12 +29,12 @@ export function ChatMediaRow({ href }: { href: string }) {
 
 type Tab = "media" | "links" | "files";
 const TABS: { id: Tab; label: string }[] = [
-  { id: "media", label: "Media" },
-  { id: "links", label: "Links" },
-  { id: "files", label: "Files" },
+  { id: "media", get label() { return t("chatMedia.media"); } },
+  { id: "links", get label() { return t("chatMedia.links"); } },
+  { id: "files", get label() { return t("chatMedia.files"); } },
 ];
 
-const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+const day = (iso: string) => new Date(iso).toLocaleDateString(locale(), { day: "numeric", month: "short", year: "numeric" });
 
 /**
  * A chat's photos and videos, links, and files and voice notes (up-media
@@ -67,7 +68,7 @@ export function ChatMediaPanel({ conversationId, nameOf }: { conversationId: str
   const counts: Record<Tab, number> = { media: found?.media.length ?? 0, links: found?.links.length ?? 0, files: found?.files.length ?? 0 };
   return (
     <div data-testid="chat-media" data-ready={done ? "true" : "false"}>
-      <div role="tablist" aria-label="Media, links and files" className="sticky top-0 z-10 flex border-b bg-up-pane">
+      <div role="tablist" aria-label={t("chatMedia.mediaLinksAndFiles")} className="sticky top-0 z-10 flex border-b bg-up-pane">
         {TABS.map(({ id, label }) => (
           <button
             key={id}
@@ -93,11 +94,11 @@ export function ChatMediaPanel({ conversationId, nameOf }: { conversationId: str
       <div role="tabpanel" id={`chat-media-panel-${tab}`} aria-labelledby={`chat-media-tab-${tab}`} className="p-3">
         {!found ? (
           <p className="p-6 text-center text-sm text-muted-foreground" role="status">
-            Looking through this chat…
+            {t("chatMedia.lookingThroughThisChat")}
           </p>
         ) : counts[tab] === 0 ? (
           <p className="p-6 text-center text-sm text-muted-foreground" data-testid="chat-media-empty">
-            {tab === "media" ? "No photos or videos in this chat yet." : tab === "links" ? "No links in this chat yet." : "No files or voice notes in this chat yet."}
+            {tab === "media" ? t("chatMedia.noPhotosOrVideosInThis") : tab === "links" ? t("chatMedia.noLinksInThisChatYet") : t("chatMedia.noFilesOrVoiceNotesIn")}
           </p>
         ) : tab === "media" ? (
           <MediaGrid items={found.media} />
@@ -113,7 +114,7 @@ export function ChatMediaPanel({ conversationId, nameOf }: { conversationId: str
               <li key={item.messageId} data-testid="chat-media-file">
                 <AttachmentView attachment={item.attachment} />
                 <p className="px-1 text-[11px] text-muted-foreground">
-                  {item.mine ? "You" : nameOf(item.senderUserId)} · {day(item.at)}
+                  {item.mine ? t("common.you") : nameOf(item.senderUserId)} · {day(item.at)}
                 </p>
               </li>
             ))}
@@ -143,13 +144,13 @@ function MediaGrid({ items }: { items: readonly MediaItem[] }) {
       </ul>
       {photo !== null && photo >= 0 && <PhotoViewer photos={photos.map((item) => item.attachment)} start={photo} onClose={() => setPhoto(null)} />}
       {video && (
-        <div role="dialog" aria-modal="true" aria-label="Video" className="fixed inset-0 z-50 grid place-items-center bg-black/90 p-4" data-testid="chat-media-video" onClick={() => setVideo(null)}>
+        <div role="dialog" aria-modal="true" aria-label={t("common.video")} className="fixed inset-0 z-50 grid place-items-center bg-black/90 p-4" data-testid="chat-media-video" onClick={() => setVideo(null)}>
           <div onClick={(event) => event.stopPropagation()}>
             <VideoAttachment attachment={video.attachment} />
           </div>
           <button
             type="button"
-            aria-label="Close"
+            aria-label={t("common.close")}
             onClick={() => setVideo(null)}
             className="absolute right-3 top-[calc(env(safe-area-inset-top)+0.75rem)] grid h-11 w-11 place-items-center rounded-full bg-black/50 text-white outline-none hover:bg-black/70 focus-visible:ring-2 focus-visible:ring-white"
           >
@@ -165,7 +166,7 @@ function VideoTile({ item, onOpen }: { item: MediaItem; onOpen: () => void }) {
   const poster = item.attachment.thumbnail ? thumbnailUrl(item.attachment.thumbnail) : null;
   const length = item.attachment.video?.durationMs;
   return (
-    <button type="button" onClick={onOpen} aria-label={`Open video${length ? `, ${formatDuration(length)}` : ""}`} className="relative block h-full w-full bg-neutral-900 outline-none focus-visible:ring-2 focus-visible:ring-up-accent">
+    <button type="button" onClick={onOpen} aria-label={length ? t("chatMedia.openVideoLength", { length: formatDuration(length) }) : t("chatMedia.openVideo")} className="relative block h-full w-full bg-neutral-900 outline-none focus-visible:ring-2 focus-visible:ring-up-accent">
       {poster && <img src={poster} alt="" className="h-full w-full object-cover" />}
       <span className="absolute inset-0 grid place-items-center">
         <span className="grid h-9 w-9 place-items-center rounded-full bg-black/60 text-white">

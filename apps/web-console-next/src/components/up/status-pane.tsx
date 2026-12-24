@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import { Overlay } from "./a11y/overlay";
 import Link from "next/link";
@@ -85,19 +86,19 @@ export function StatusListPane() {
       <header className="flex h-14 shrink-0 items-center gap-2 px-3">
         <Link
           href={settingsPath(org.slug)}
-          aria-label="Settings"
-          title="Settings"
+          aria-label={t("common.settings")}
+          title={t("common.settings")}
           className="rounded-full outline-none ring-offset-2 ring-offset-up-pane focus-visible:ring-2 focus-visible:ring-ring"
         >
           <PersonAvatar person={self} size="sm" />
         </Link>
         <h1 className="min-w-0 flex-1 truncate text-[15px] font-semibold tracking-tight" data-testid="status-title">
-          Status
+          {t("status.status")}
         </h1>
-        <IconButton label="Text status" data-testid="status-new-text" className="hidden wide:grid" onClick={() => setComposing("text")}>
+        <IconButton label={t("status.textStatus")} data-testid="status-new-text" className="hidden wide:grid" onClick={() => setComposing("text")}>
           <Pencil />
         </IconButton>
-        <IconButton label="Photo status" data-testid="status-new-image" className="hidden wide:grid" onClick={pickImage}>
+        <IconButton label={t("status.photoStatus")} data-testid="status-new-image" className="hidden wide:grid" onClick={pickImage}>
           <ImagePlus />
         </IconButton>
       </header>
@@ -137,36 +138,36 @@ export function StatusListPane() {
             </span>
           )}
           <span className="min-w-0 flex-1">
-            <span className="block text-[15px] font-medium leading-5">My status</span>
+            <span className="block text-[15px] font-medium leading-5">{t("status.myStatus")}</span>
             <span className="block truncate text-[13px] leading-5 text-muted-foreground" data-testid="my-status-hint">
               {mine.length
-                ? `${mine.length} update${mine.length === 1 ? "" : "s"} · ${statusTimeAgo(mine[mine.length - 1]!.createdAt, now)}`
-                : "Tap to add a status update"}
+                ? t("status.updates", { when: statusTimeAgo(mine[mine.length - 1]!.createdAt, now), count: mine.length })
+                : t("status.tapToAddAStatusUpdate")}
             </span>
           </span>
         </button>
 
         <StatusPrivacy setting={status.audience} people={people.data?.people ?? []} selfId={user.id} onSave={status.setAudience} />
 
-        {!board && !status.error && <p className="px-4 py-6 text-xs text-muted-foreground">Loading…</p>}
+        {!board && !status.error && <p className="px-4 py-6 text-xs text-muted-foreground">{t("common.loading2")}</p>}
         {status.error && !board && (
           <p className="px-4 py-6 text-xs text-destructive" role="alert" data-testid="status-error">
-            Couldn&apos;t load Status: {status.error}
+            {t("status.couldntLoadStatus", { error: status.error })}
           </p>
         )}
         {board && (
           <>
-            <AuthorSection title="Recent updates" authors={board.recent} personFor={personFor} now={now} onOpen={openAuthor} testid="status-recent" />
-            <AuthorSection title="Viewed updates" authors={board.viewed} personFor={personFor} now={now} onOpen={openAuthor} testid="status-viewed" />
+            <AuthorSection title={t("status.recentUpdates")} authors={board.recent} personFor={personFor} now={now} onOpen={openAuthor} testid="status-recent" />
+            <AuthorSection title={t("status.viewedUpdates")} authors={board.viewed} personFor={personFor} now={now} onOpen={openAuthor} testid="status-viewed" />
             {board.recent.length + board.viewed.length === 0 && (
               <p className="px-6 py-8 text-center text-xs leading-relaxed text-muted-foreground" data-testid="status-empty">
-                No updates from others yet. Status updates disappear after 24 hours.
+                {t("status.noUpdatesFromOthersYetStatus")}
               </p>
             )}
           </>
         )}
         <p className="flex items-center justify-center gap-1.5 px-6 pt-4 text-center text-[11px] text-muted-foreground">
-          <LockKeyhole className="h-3 w-3" aria-hidden /> Status updates are end-to-end encrypted.
+          <LockKeyhole className="h-3 w-3" aria-hidden /> {t("status.statusUpdatesAreEndToEnd")}
         </p>
       </div>
 
@@ -174,7 +175,7 @@ export function StatusListPane() {
       <div className="absolute bottom-[calc(env(safe-area-inset-bottom)+6rem)] right-5 flex flex-col items-center gap-3 wide:hidden">
         <button
           type="button"
-          aria-label="Text status"
+          aria-label={t("status.textStatus")}
           data-testid="status-fab-text"
           onClick={() => setComposing("text")}
           className="grid h-11 w-11 place-items-center rounded-2xl bg-up-row text-foreground shadow-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -183,7 +184,7 @@ export function StatusListPane() {
         </button>
         <button
           type="button"
-          aria-label="Photo status"
+          aria-label={t("status.photoStatus")}
           data-testid="status-fab-image"
           onClick={pickImage}
           className="grid h-14 w-14 place-items-center rounded-2xl bg-up-accent text-up-accent-foreground shadow-lg outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
@@ -273,12 +274,12 @@ export function StatusDetail() {
         <span className="mx-auto mb-5 grid h-16 w-16 place-items-center rounded-full bg-up-accent-soft text-up-accent">
           <Camera className="h-7 w-7" aria-hidden />
         </span>
-        <p className="text-sm font-medium">Share status updates</p>
+        <p className="text-sm font-medium">{t("status.shareStatusUpdates")}</p>
         <p className="mt-1 text-sm text-muted-foreground">
-          Share text and photos that disappear after 24 hours. Tap someone in the list to see theirs.
+          {t("status.shareTextAndPhotosThatDisappear")}
         </p>
         <p className="mt-4 flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
-          <LockKeyhole className="h-3.5 w-3.5" aria-hidden /> Your status updates are end-to-end encrypted.
+          <LockKeyhole className="h-3.5 w-3.5" aria-hidden /> {t("status.yourStatusUpdatesAreEndTo")}
         </p>
       </div>
     </div>
@@ -401,7 +402,7 @@ function StatusViewer({
       if (entries.length <= 1) onClose();
       else setIndex((i) => Math.min(i, entries.length - 2));
     } catch (error) {
-      toast({ kind: "error", title: "Couldn't delete it", description: error instanceof Error ? error.message : String(error) });
+      toast({ kind: "error", title: t("status.couldntDeleteIt"), description: error instanceof Error ? error.message : String(error) });
     } finally {
       setDeleting(false);
     }
@@ -409,7 +410,7 @@ function StatusViewer({
 
   return (
     <Overlay
-      label={`${personName(person)}'s status`}
+      label={t("status.sStatus", { name: personName(person) })}
       onClose={onClose}
       data-testid="status-viewer"
       data-status-id={entry.id}
@@ -432,13 +433,13 @@ function StatusViewer({
           ))}
         </div>
         <div className="flex items-center gap-3 px-3 py-2">
-          <button type="button" aria-label="Back" className="grid h-11 w-11 place-items-center rounded-full wide:h-9 wide:w-9 hover:bg-white/10 wide:hidden" onClick={onClose}>
+          <button type="button" aria-label={t("common.back")} className="grid h-11 w-11 place-items-center rounded-full wide:h-9 wide:w-9 hover:bg-white/10 wide:hidden" onClick={onClose}>
             <ArrowLeft className="h-5 w-5" />
           </button>
           <PersonAvatar person={person} size="sm" className="h-9 w-9" />
           <div className="min-w-0 flex-1">
             <div className="truncate text-sm font-medium" data-testid="status-viewer-name">
-              {mine ? "My status" : personName(person)}
+              {mine ? t("status.myStatus") : personName(person)}
             </div>
             <div className="text-xs text-white/70">
               {statusTimeAgo(entry.createdAt, now)}
@@ -448,7 +449,7 @@ function StatusViewer({
           {mine && (
             <button
               type="button"
-              aria-label="Delete this update"
+              aria-label={t("status.deleteThisUpdate")}
               data-testid="status-delete"
               disabled={deleting}
               className="grid h-11 w-11 place-items-center rounded-full wide:h-9 wide:w-9 hover:bg-white/10 disabled:opacity-50"
@@ -457,7 +458,7 @@ function StatusViewer({
               <Trash2 className="h-5 w-5" />
             </button>
           )}
-          <button type="button" aria-label="Close" data-testid="status-close" className="grid h-11 w-11 place-items-center rounded-full wide:h-9 wide:w-9 hover:bg-white/10" onClick={onClose}>
+          <button type="button" aria-label={t("common.close")} data-testid="status-close" className="grid h-11 w-11 place-items-center rounded-full wide:h-9 wide:w-9 hover:bg-white/10" onClick={onClose}>
             <X className="h-5 w-5" />
           </button>
         </div>
@@ -498,16 +499,16 @@ function StatusViewer({
             <div className="grid h-full place-items-center px-8 text-center" data-testid="status-waiting">
               <div>
                 <LockKeyhole className="mx-auto mb-3 h-8 w-8 text-white/60" aria-hidden />
-                <p className="text-sm font-medium">Waiting for this update</p>
-                <p className="mt-1 text-xs text-white/60">Its key hasn&apos;t reached this device yet. It opens as soon as it does.</p>
+                <p className="text-sm font-medium">{t("status.waitingForThisUpdate")}</p>
+                <p className="mt-1 text-xs text-white/60">{t("status.itsKeyHasntReachedThisDevice")}</p>
               </div>
             </div>
           ) : failed ? (
             <div className="grid h-full place-items-center px-8 text-center text-sm text-white/70" data-testid="status-failed">
-              This update couldn&apos;t be opened.
+              {t("status.thisUpdateCouldntBeOpened")}
             </div>
           ) : !content ? (
-            <div className="grid h-full place-items-center text-xs text-white/60">Opening…</div>
+            <div className="grid h-full place-items-center text-xs text-white/60">{t("status.opening")}</div>
           ) : content.type === "text" ? (
             <div className="grid h-full place-items-center px-8 text-center" data-testid="status-text">
               <p className="whitespace-pre-wrap break-words font-medium leading-snug" style={{ fontSize: statusFontSize(content.text) }}>
@@ -547,7 +548,7 @@ function StatusViewer({
             >
               <ChevronUp className="h-4 w-4" aria-hidden />
               <span className="inline-flex items-center gap-1.5">
-                <Eye className="h-4 w-4" aria-hidden /> Viewed by {viewers.length}
+                <Eye className="h-4 w-4" aria-hidden /> {t("status.viewedBy", { count: viewers.length })}
               </span>
             </button>
           </div>
@@ -557,13 +558,13 @@ function StatusViewer({
       {sheet && mine && (
         <div className="absolute inset-x-0 bottom-0 z-10 mx-auto max-h-[60%] w-full max-w-[520px] overflow-y-auto rounded-t-2xl bg-up-pane pb-[env(safe-area-inset-bottom)] text-foreground shadow-2xl" data-testid="status-viewers-sheet">
           <div className="flex items-center justify-between border-b px-4 py-3">
-            <span className="text-sm font-semibold">Viewed by {viewers.length}</span>
-            <button type="button" aria-label="Close" className="grid h-8 w-8 place-items-center rounded-full hover:bg-up-row" onClick={() => setSheet(false)}>
+            <span className="text-sm font-semibold">{t("status.viewedBy", { count: viewers.length })}</span>
+            <button type="button" aria-label={t("common.close")} className="grid h-8 w-8 place-items-center rounded-full hover:bg-up-row" onClick={() => setSheet(false)}>
               <X className="h-4 w-4" />
             </button>
           </div>
           {viewers.length === 0 ? (
-            <p className="px-4 py-6 text-center text-xs text-muted-foreground">No views yet.</p>
+            <p className="px-4 py-6 text-center text-xs text-muted-foreground">{t("status.noViewsYet")}</p>
           ) : (
             <ul>
               {viewers.map((viewer) => {
@@ -640,7 +641,7 @@ function StatusComposer({ mode, image, onClose }: { mode: "text" | "image"; imag
       await status.post(content);
       onClose();
     } catch (error) {
-      toast({ kind: "error", title: "Couldn't post your status", description: error instanceof Error ? error.message : String(error) });
+      toast({ kind: "error", title: t("status.couldntPostYourStatus"), description: error instanceof Error ? error.message : String(error) });
     } finally {
       setBusy(false);
     }
@@ -648,26 +649,26 @@ function StatusComposer({ mode, image, onClose }: { mode: "text" | "image"; imag
 
   return (
     <Overlay
-      label={mode === "text" ? "Text status" : "Photo status"}
+      label={mode === "text" ? t("status.textStatus") : t("status.photoStatus")}
       onClose={onClose}
       data-testid="status-composer"
       className="fixed inset-0 z-50 flex flex-col text-white"
       style={{ backgroundColor: mode === "text" ? colour : "#000" }}
     >
       <div className="flex items-center gap-2 px-3 pt-[calc(env(safe-area-inset-top)+0.5rem)]">
-        <button type="button" aria-label="Close" className="grid h-11 w-11 place-items-center rounded-full wide:h-10 wide:w-10 hover:bg-white/15" onClick={onClose}>
+        <button type="button" aria-label={t("common.close")} className="grid h-11 w-11 place-items-center rounded-full wide:h-10 wide:w-10 hover:bg-white/15" onClick={onClose}>
           <X className="h-6 w-6" />
         </button>
         <div className="flex-1" />
         {mode === "text" && (
-          <div className="flex gap-1.5" role="radiogroup" aria-label="Background colour" data-testid="status-colours">
+          <div className="flex gap-1.5" role="radiogroup" aria-label={t("status.backgroundColour")} data-testid="status-colours">
             {STATUS_COLOURS.map((c) => (
               <button
                 key={c}
                 type="button"
                 role="radio"
                 aria-checked={colour === c}
-                aria-label={`Colour ${c}`}
+                aria-label={t("status.colour", { colour: c })}
                 onClick={() => setColour(c)}
                 className={cn("h-7 w-7 rounded-full border-2", colour === c ? "border-white" : "border-white/30")}
                 style={{ backgroundColor: c }}
@@ -684,8 +685,8 @@ function StatusComposer({ mode, image, onClose }: { mode: "text" | "image"; imag
             value={text}
             maxLength={STATUS_TEXT_MAX}
             onChange={(event) => setText(event.target.value)}
-            placeholder="Type a status"
-            aria-label="Status text"
+            placeholder={t("status.typeAStatus")}
+            aria-label={t("status.statusText")}
             data-testid="status-text-input"
             rows={4}
             className="w-full max-w-xl resize-none bg-transparent text-center font-medium leading-snug text-white outline-none placeholder:text-white/60"
@@ -704,20 +705,20 @@ function StatusComposer({ mode, image, onClose }: { mode: "text" | "image"; imag
             value={caption}
             maxLength={STATUS_CAPTION_MAX}
             onChange={(event) => setCaption(event.target.value)}
-            placeholder="Add a caption…"
-            aria-label="Caption"
+            placeholder={t("status.addACaption")}
+            aria-label={t("common.caption")}
             data-testid="status-caption-input"
             className="h-11 min-w-0 flex-1 rounded-full bg-white/15 px-4 text-[15px] text-white outline-none placeholder:text-white/60"
           />
         ) : (
           <p className="flex-1 text-xs text-white/75">
             <LockKeyhole className="mr-1 inline h-3 w-3" aria-hidden />
-            End-to-end encrypted · disappears after 24 hours
+            {t("status.endToEndEncryptedDisappearsAfter")}
           </p>
         )}
         <Button
           size="icon"
-          aria-label="Post status"
+          aria-label={t("status.postStatus")}
           data-testid="status-send"
           disabled={!canSend}
           loading={busy}

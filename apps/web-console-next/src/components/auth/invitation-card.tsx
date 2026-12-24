@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
@@ -39,10 +40,10 @@ export function WorkspaceAvatar({ name, size = "lg" }: { name: string | null; si
 export function invitationLine(inviter: string | null | undefined, workspace: string | null | undefined): string {
   const who = inviter?.trim();
   const where = workspace?.trim();
-  if (who && where) return `${who} invited you to ${where}`;
-  if (where) return `You're invited to ${where}`;
-  if (who) return `${who} invited you to a workspace on Up`;
-  return "You're invited to a workspace on Up";
+  if (who && where) return t("invitationCard.invitedYouTo", { who, where });
+  if (where) return t("invitationCard.youreInvitedTo", { where });
+  if (who) return t("invitationCard.invitedYouToAWorkspaceOn", { who });
+  return t("invitationCard.youreInvitedToAWorkspaceOn");
 }
 
 /**
@@ -93,7 +94,7 @@ export function InvitationCards() {
   return (
     <section data-testid="pending-invitations" aria-labelledby="invitations-title" className="space-y-3">
       <h2 id="invitations-title" className="sr-only">
-        Invitations
+        {t("invitationCard.invitations")}
       </h2>
       <ul className="space-y-3">
         {rows.map((invitation) => (
@@ -106,7 +107,7 @@ export function InvitationCards() {
             <p className="mt-4 text-balance text-[17px] font-semibold leading-snug tracking-tight">
               {invitationLine(invitation.invitedBy.displayName, invitation.organization.name)}
             </p>
-            <p className="mt-1 text-sm text-muted-foreground">You&apos;ll join as {roleLabel(invitation.role).toLowerCase()}.</p>
+            <p className="mt-1 text-sm text-muted-foreground">{t("invitationCard.youllJoinAs", { role: roleLabel(invitation.role).toLowerCase() })}</p>
             <PillButton
               type="button"
               className="mt-5 wide:w-full wide:max-w-xs"
@@ -115,7 +116,7 @@ export function InvitationCards() {
               onClick={() => void accept(invitation)}
               data-testid="invitation-join"
             >
-              Join
+              {t("invitationCard.join")}
             </PillButton>
             <button
               type="button"
@@ -124,7 +125,7 @@ export function InvitationCards() {
               className="mt-2 h-9 rounded-full px-4 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-up-accent disabled:opacity-50"
               data-testid="invitation-decline"
             >
-              Decline
+              {t("invitationCard.decline")}
             </button>
           </li>
         ))}

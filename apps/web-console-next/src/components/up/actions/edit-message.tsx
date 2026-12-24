@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -34,7 +35,7 @@ export function EditMessageDialog({
       await editMessage(messenger.actions, conversationId, message.id, value);
       onClose();
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "The message could not be edited.");
+      setError(failure instanceof Error ? failure.message : t("editMessage.theMessageCouldNotBeEdited"));
       setSaving(false);
     }
   };
@@ -43,15 +44,15 @@ export function EditMessageDialog({
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-md gap-3 p-4" data-testid="edit-dialog">
         <DialogHeader className="px-1">
-          <DialogTitle>Edit message</DialogTitle>
-          <DialogDescription>Everyone in the chat sees the new text, marked edited.</DialogDescription>
+          <DialogTitle>{t("editMessage.editMessage")}</DialogTitle>
+          <DialogDescription>{t("editMessage.everyoneInTheChatSeesThe")}</DialogDescription>
         </DialogHeader>
         <textarea
           value={text}
           rows={4}
           maxLength={MAX_TEXT_LENGTH}
           autoFocus
-          aria-label="Message text"
+          aria-label={t("editMessage.messageText")}
           data-testid="edit-input"
           onChange={(event) => setText(event.target.value)}
           onKeyDown={(event) => {
@@ -69,10 +70,10 @@ export function EditMessageDialog({
         )}
         <DialogFooter className="gap-2">
           <Button type="button" variant="ghost" onClick={onClose} data-testid="edit-cancel">
-            Cancel
+            {t("common.cancel")}
           </Button>
           <Button type="button" onClick={() => void save()} disabled={!canSave} data-testid="edit-save">
-            Save
+            {t("common.save")}
           </Button>
         </DialogFooter>
       </DialogContent>

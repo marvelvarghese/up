@@ -15,20 +15,21 @@
  * on the right. Phones show one: the list until a detail is open, then the
  * detail with a back arrow that returns to the list.
  */
+import { t } from "../i18n";
 
 export const SETTINGS_SECTIONS = [
-  { id: "profile", label: "Profile", hint: "Name, photo and about" },
-  { id: "devices", label: "Linked devices", hint: "Link a browser, sign devices out" },
-  { id: "notifications", label: "Notifications", hint: "Wake-up alerts and install" },
-  { id: "privacy", label: "Privacy", hint: "App lock, screen security, blocked people" },
-  { id: "starred", label: "Starred messages", hint: "Messages you marked to find again" },
-  { id: "backup", label: "Chat backup", hint: "Back up and restore your chats" },
-  { id: "storage", label: "Storage", hint: "What is kept on this device, and what downloads" },
-  { id: "workspace", label: "Workspace", hint: "People and invitations" },
-  { id: "mesh", label: "Mesh", hint: "Nearby messaging with no internet" },
-  { id: "appearance", label: "Appearance", hint: "Light, dark or system" },
-  { id: "shortcuts", label: "Keyboard shortcuts", hint: "Keys for the common actions" },
-  { id: "about", label: "About", hint: "Version, source and licence" },
+  { id: "profile", get label() { return t("routes.profile"); }, get hint() { return t("routes.namePhotoAndAbout"); } },
+  { id: "devices", get label() { return t("routes.linkedDevices"); }, get hint() { return t("routes.linkABrowserSignDevicesOut"); } },
+  { id: "notifications", get label() { return t("routes.notifications"); }, get hint() { return t("routes.wakeUpAlertsAndInstall"); } },
+  { id: "privacy", get label() { return t("routes.privacy"); }, get hint() { return t("routes.privacyHint"); } },
+  { id: "starred", get label() { return t("routes.starredMessages"); }, get hint() { return t("routes.messagesYouMarkedToFindAgain"); } },
+  { id: "backup", get label() { return t("routes.chatBackup"); }, get hint() { return t("routes.backUpAndRestoreYourChats"); } },
+  { id: "storage", get label() { return t("routes.storage"); }, get hint() { return t("routes.whatIsKeptOnThisDevice"); } },
+  { id: "workspace", get label() { return t("routes.workspace"); }, get hint() { return t("routes.peopleAndInvitations"); } },
+  { id: "mesh", get label() { return t("routes.mesh"); }, get hint() { return t("routes.nearbyMessagingWithNoInternet"); } },
+  { id: "appearance", get label() { return t("routes.appearance"); }, get hint() { return t("routes.lightDarkOrSystem"); } },
+  { id: "shortcuts", get label() { return t("routes.keyboardShortcuts"); }, get hint() { return t("routes.keysForTheCommonActions"); } },
+  { id: "about", get label() { return t("routes.about"); }, get hint() { return t("routes.versionSourceAndLicence"); } },
 ] as const;
 
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number]["id"];

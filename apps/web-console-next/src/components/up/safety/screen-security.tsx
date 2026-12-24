@@ -7,6 +7,7 @@
  * holds; it is on unless the person turned it off.
  */
 
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/components/ui/toast";
@@ -46,7 +47,7 @@ export function ScreenSecuritySettings() {
     try {
       setOn((await plugin.setScreenSecurity({ on: next })).on);
     } catch {
-      toast({ kind: "error", title: "Screen security was not changed", description: "Try again." });
+      toast({ kind: "error", title: t("screenSecurity.screenSecurityWasNotChanged"), description: t("screenSecurity.tryAgain") });
     } finally {
       setBusy(false);
     }
@@ -55,12 +56,12 @@ export function ScreenSecuritySettings() {
   return (
     <div className="flex items-start justify-between gap-3" data-testid="screen-security-settings" data-on={on === null ? "unknown" : on ? "true" : "false"}>
       <div className="min-w-0 flex-1">
-        <p className="text-sm font-medium">{on === null ? "…" : on ? "On" : "Off"}</p>
+        <p className="text-sm font-medium">{on === null ? "…" : on ? t("common.on") : t("common.off")}</p>
         <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">{screenSecurityDescription(platform)}</p>
       </div>
       <Switch
         data-testid="screen-security-switch"
-        aria-label="Screen security"
+        aria-label={t("screenSecurity.screenSecurity")}
         checked={on ?? true}
         disabled={on === null || busy}
         onCheckedChange={(next) => void change(next)}

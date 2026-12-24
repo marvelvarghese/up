@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import { cn } from "@/lib/cn";
 import { CODE_LENGTH, backspaceAt, isComplete, pasteAt, typeAt, type CodeDigits } from "@/lib/auth/sign-in";
@@ -62,7 +63,7 @@ export function CodeInput({
               refs.current[i] = el;
             }}
             data-testid={`code-digit-${i + 1}`}
-            aria-label={`Digit ${i + 1} of ${CODE_LENGTH}`}
+            aria-label={t("codeInput.digitOf", { number: i + 1, total: CODE_LENGTH })}
             aria-invalid={invalid || undefined}
             inputMode="numeric"
             pattern="[0-9]*"

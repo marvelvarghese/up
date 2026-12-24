@@ -13,6 +13,7 @@
  * Browser-only (it decodes with an <img> and draws on a canvas).
  */
 
+import { t } from "../../i18n";
 import { ATTACHMENT_MAX_BYTES, cleanMime, cleanName, formatBytes, makeThumbnail, type AttachmentAlbum } from "../attachments";
 import { canvasEncoder, loadImage } from "../image";
 import { canvasBlob, drawEdited, NO_EDITS, photoName, PHOTO_MAX_SIDE, PHOTO_QUALITY, PHOTO_TYPE, type PhotoEdits } from "./photo";
@@ -57,20 +58,20 @@ export interface PickedItem {
   posterUrl?: string;
 }
 
-export const TOO_LARGE = "Files can be at most 25 MB.";
+export const tooLargeText = () => t("prepare.filesCanBeAtMost25");
 
 /** Why a file is left out, with its size: said before anything is uploaded. */
 export function tooLarge(file: { size: number; type: string }): string {
   return /^video\//i.test(file.type)
-    ? `${formatBytes(file.size)}. A video can be at most 25 MB: Up sends videos as they are and does not shrink them.`
-    : `${formatBytes(file.size)}. Files can be at most 25 MB.`;
+    ? t("prepare.aVideoCanBeAtMost", { size: formatBytes(file.size) })
+    : t("prepare.filesCanBeAtMost252", { size: formatBytes(file.size) });
 }
 
 let counter = 0;
 
 /** Look at one picked file: is it a photo this browser can show? Throws for an empty file. */
 export async function inspectPicked(file: File): Promise<PickedItem> {
-  if (file.size === 0) throw new Error("That file is empty.");
+  if (file.size === 0) throw new Error(t("prepare.thatFileIsEmpty"));
   const key = `picked-${++counter}`;
   const type = file.type.toLowerCase();
   if (/^video\//.test(type)) {
@@ -110,7 +111,7 @@ export async function inspectPicked(file: File): Promise<PickedItem> {
 }
 
 async function asFile(file: File): Promise<AttachInput> {
-  if (file.size > ATTACHMENT_MAX_BYTES) throw new Error(TOO_LARGE);
+  if (file.size > ATTACHMENT_MAX_BYTES) throw new Error(tooLargeText());
   const name = cleanName(file.name);
   return {
     bytes: new Uint8Array(await file.arrayBuffer()),
@@ -158,8 +159,8 @@ export async function prepareItem(item: PickedItem, options: { edits?: PhotoEdit
 
   const canvas = drawEdited(item.image, width, height, options.edits ?? NO_EDITS, PHOTO_MAX_SIDE);
   const blob = await canvasBlob(canvas, PHOTO_TYPE, PHOTO_QUALITY);
-  if (blob.type !== PHOTO_TYPE) throw new Error("This browser cannot encode the picture.");
-  if (blob.size > ATTACHMENT_MAX_BYTES) throw new Error(TOO_LARGE);
+  if (blob.type !== PHOTO_TYPE) throw new Error(t("prepare.thisBrowserCannotEncodeThePicture"));
+  if (blob.size > ATTACHMENT_MAX_BYTES) throw new Error(tooLargeText());
   const thumbnail = await makeThumbnail(canvasEncoder(canvas, { sx: 0, sy: 0, width: canvas.width, height: canvas.height }));
   const name = photoName(cleanName(item.file.name));
   return {

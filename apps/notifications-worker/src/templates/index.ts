@@ -14,6 +14,14 @@
  * instead of delivering an empty message.
  */
 
+import { formatMessage, type MessageValues } from "@saas/contracts/i18n";
+import en from "./catalogues/en.json";
+
+/** A sentence of the emails' catalogue (up-reach RC-1). The emails are in English: no request says which language its reader has. */
+function t(key: keyof typeof en, values?: MessageValues): string {
+  return formatMessage("en", en[key], values);
+}
+
 export interface RenderedEmail {
   subject: string;
   html: string;
@@ -81,27 +89,27 @@ const renderMagicLink: TemplateRenderer = (data, opts) => {
   const code = str(data, "code");
   const expires = formatTimestamp(str(data, "expiresAt"));
   const brand = opts.brandName ?? "";
-  const subject = brand ? `Your ${brand} login code` : "Your login code";
-  const expiryLineText = expires ? `This code expires at ${expires}.` : "This code expires shortly.";
+  const subject = brand ? t("signIn.subjectBrand", { brand }) : t("signIn.subject");
+  const expiryLineText = expires ? t("signIn.expires", { time: expires }) : t("signIn.expiresSoon");
 
   const text = [
-    "Use this code to finish signing in:",
+    t("signIn.useCode"),
     "",
     code,
     "",
     expiryLineText,
-    "If you did not request this code, you can safely ignore this email.",
+    t("signIn.ignore"),
   ].join("\n");
 
   const html = htmlShell(
-    "Finish signing in",
+    escapeHtml(t("signIn.title")),
     [
-      '<p style="margin:0 0 16px;font-size:14px;">Use this code to finish signing in:</p>',
+      `<p style="margin:0 0 16px;font-size:14px;">${escapeHtml(t("signIn.useCode"))}</p>`,
       `<p style="margin:0 0 16px;font-size:28px;font-weight:700;letter-spacing:4px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;">${escapeHtml(code)}</p>`,
       `<p style="margin:0 0 8px;font-size:13px;color:#6b6b80;">${escapeHtml(expiryLineText)}</p>`,
-      '<p style="margin:0;font-size:13px;color:#6b6b80;">If you did not request this code, you can safely ignore this email.</p>',
+      `<p style="margin:0;font-size:13px;color:#6b6b80;">${escapeHtml(t("signIn.ignore"))}</p>`,
     ].join(""),
-    escapeHtml(brand ? `Sent by ${brand}` : "This is an automated security email."),
+    escapeHtml(brand ? t("footer.brand", { brand }) : t("footer.security")),
   );
 
   return { subject, html, text };
@@ -119,7 +127,7 @@ function safeLink(raw: string): string | null {
 const renderInvitationCreated: TemplateRenderer = (data, opts) => {
   // Up calls the baseline's `viewer` role a member; the others keep their names.
   const rawRole = str(data, "role");
-  const role = rawRole === "viewer" ? "member" : rawRole;
+  const role = rawRole === "viewer" ? t("role.member") : rawRole;
   const expires = formatTimestamp(str(data, "expiresAt"));
   const brand = opts.brandName ?? "";
   const orgName = str(data, "orgName").trim();
@@ -127,44 +135,44 @@ const renderInvitationCreated: TemplateRenderer = (data, opts) => {
   // stored nowhere, because it carries the invitation token (in its fragment).
   const joinUrl = safeLink(str(data, "joinUrl"));
 
-  const where = orgName || "an organization";
-  const subject = brand ? `You have been invited to ${where} on ${brand}` : `You have been invited to ${where}`;
+  const where = orgName || t("invited.anOrganization");
+  const subject = brand ? t("invited.subjectBrand", { where, brand }) : t("invited.subject", { where });
   const roleLineText = role
-    ? `You have been invited to join ${where} as ${role}.`
-    : `You have been invited to join ${where}.`;
-  const expiryLineText = expires ? `The invitation expires at ${expires}.` : "";
+    ? t("invited.joinAs", { where, role })
+    : t("invited.join", { where });
+  const expiryLineText = expires ? t("invited.expires", { time: expires }) : "";
   const signInLineText = joinUrl
-    ? "Or sign in with this email address: the invitation will be waiting for you."
-    : "Sign in with this email address to view and accept the invitation.";
+    ? t("invited.orSignIn")
+    : t("invited.signIn");
 
   const text = [
     roleLineText,
-    joinUrl ? `Open this link to join:\n${joinUrl}` : "",
-    joinUrl ? "The link is yours alone. Do not forward it." : "",
+    joinUrl ? `${t("invited.openLink")}\n${joinUrl}` : "",
+    joinUrl ? t("invited.linkIsYours") : "",
     signInLineText,
     expiryLineText,
-    "If you were not expecting this invitation, you can safely ignore this email.",
+    t("invited.ignore"),
   ]
     .filter((line) => line.length > 0)
     .join("\n\n");
 
   const html = htmlShell(
-    "You have been invited",
+    escapeHtml(t("invited.title")),
     [
       `<p style="margin:0 0 16px;font-size:14px;">${escapeHtml(roleLineText)}</p>`,
       joinUrl
-        ? `<p style="margin:0 0 16px;"><a href="${escapeHtml(joinUrl)}" style="display:inline-block;padding:10px 18px;border-radius:6px;background:#4f46e5;color:#ffffff;font-size:14px;font-weight:600;text-decoration:none;">Join ${escapeHtml(orgName || "the workspace")}</a></p>`
+        ? `<p style="margin:0 0 16px;"><a href="${escapeHtml(joinUrl)}" style="display:inline-block;padding:10px 18px;border-radius:6px;background:#4f46e5;color:#ffffff;font-size:14px;font-weight:600;text-decoration:none;">${escapeHtml(orgName ? t("invited.button", { where: orgName }) : t("invited.buttonWorkspace"))}</a></p>`
         : "",
       joinUrl
-        ? '<p style="margin:0 0 16px;font-size:13px;color:#6b6b80;">The link is yours alone. Do not forward it.</p>'
+        ? `<p style="margin:0 0 16px;font-size:13px;color:#6b6b80;">${escapeHtml(t("invited.linkIsYours"))}</p>`
         : "",
       `<p style="margin:0 0 8px;font-size:14px;">${escapeHtml(signInLineText)}</p>`,
       expiryLineText
         ? `<p style="margin:0 0 16px;font-size:13px;color:#6b6b80;">${escapeHtml(expiryLineText)}</p>`
         : "",
-      '<p style="margin:0;font-size:13px;color:#6b6b80;">If you were not expecting this invitation, you can safely ignore this email.</p>',
+      `<p style="margin:0;font-size:13px;color:#6b6b80;">${escapeHtml(t("invited.ignore"))}</p>`,
     ].join(""),
-    escapeHtml(brand ? `Sent by ${brand}` : "This is an automated email."),
+    escapeHtml(brand ? t("footer.brand", { brand }) : t("footer.automated")),
   );
 
   return { subject, html, text };
@@ -173,23 +181,23 @@ const renderInvitationCreated: TemplateRenderer = (data, opts) => {
 const renderInvitationAccepted: TemplateRenderer = (data, opts) => {
   const role = str(data, "role");
   const brand = opts.brandName ?? "";
-  const subject = brand ? `You have joined an organization on ${brand}` : "You have joined an organization";
+  const subject = brand ? t("accepted.subjectBrand", { brand }) : t("accepted.subject");
   const bodyLineText = role
-    ? `Your invitation was accepted and you are now a member with the ${role} role.`
-    : "Your invitation was accepted and you are now a member of the organization.";
+    ? t("accepted.withRole", { role })
+    : t("accepted.member");
 
   const text = [
     bodyLineText,
-    "If this was not you, contact your organization administrator.",
+    t("accepted.notYou"),
   ].join("\n\n");
 
   const html = htmlShell(
-    "Welcome aboard",
+    escapeHtml(t("accepted.title")),
     [
       `<p style="margin:0 0 16px;font-size:14px;">${escapeHtml(bodyLineText)}</p>`,
-      '<p style="margin:0;font-size:13px;color:#6b6b80;">If this was not you, contact your organization administrator.</p>',
+      `<p style="margin:0;font-size:13px;color:#6b6b80;">${escapeHtml(t("accepted.notYou"))}</p>`,
     ].join(""),
-    escapeHtml(brand ? `Sent by ${brand}` : "This is an automated email."),
+    escapeHtml(brand ? t("footer.brand", { brand }) : t("footer.automated")),
   );
 
   return { subject, html, text };

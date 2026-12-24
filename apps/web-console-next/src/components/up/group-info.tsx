@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -83,7 +84,7 @@ export function GroupInfo({ conversation }: { conversation: ConversationRecord }
       await messenger.updateGroupInfo(conversation.id, { name: nameInput.trim() });
       setEditingName(false);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not rename the group.");
+      setError(cause instanceof Error ? cause.message : t("groupInfo.couldNotRenameTheGroup"));
     } finally {
       setBusy(false);
     }
@@ -96,7 +97,7 @@ export function GroupInfo({ conversation }: { conversation: ConversationRecord }
     try {
       await messenger.updateGroupInfo(conversation.id, { photo: null });
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not remove the group photo.");
+      setError(cause instanceof Error ? cause.message : t("groupInfo.couldNotRemoveTheGroupPhoto"));
     } finally {
       setBusy(false);
     }
@@ -110,7 +111,7 @@ export function GroupInfo({ conversation }: { conversation: ConversationRecord }
     onLeft: () => router.push(workspacePath(org.slug)),
   });
 
-  const groupName = conversation.groupName || "Group";
+  const groupName = conversation.groupName || t("common.group");
 
   return (
     <div data-testid="group-info">
@@ -123,7 +124,7 @@ export function GroupInfo({ conversation }: { conversation: ConversationRecord }
               type="button"
               onClick={picker.pick}
               disabled={busy}
-              aria-label="Change group photo"
+              aria-label={t("groupInfo.changeGroupPhoto")}
               data-testid="group-change-photo"
               className="absolute bottom-1 right-1 grid h-9 w-9 place-items-center rounded-full bg-up-accent text-up-accent-foreground shadow-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
@@ -139,7 +140,7 @@ export function GroupInfo({ conversation }: { conversation: ConversationRecord }
             data-testid="group-remove-photo"
             className="mt-2 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-destructive"
           >
-            <Trash2 className="h-3.5 w-3.5" /> Remove photo
+            <Trash2 className="h-3.5 w-3.5" /> {t("groupInfo.removePhoto")}
           </button>
         )}
 
@@ -162,7 +163,7 @@ export function GroupInfo({ conversation }: { conversation: ConversationRecord }
               className="h-9 min-w-0 flex-1 rounded-lg border bg-up-row px-3 text-sm outline-none focus-visible:border-up-accent"
             />
             <Button size="sm" data-testid="group-rename-save" loading={busy} disabled={!nameInput.trim()} onClick={() => void saveName()}>
-              Save
+              {t("common.save")}
             </Button>
             <Button
               size="sm"
@@ -184,7 +185,7 @@ export function GroupInfo({ conversation }: { conversation: ConversationRecord }
             {canEdit && (
               <button
                 type="button"
-                aria-label="Edit group name"
+                aria-label={t("groupInfo.editGroupName")}
                 data-testid="group-rename-button"
                 onClick={() => setEditingName(true)}
                 className="grid h-7 w-7 place-items-center rounded-full text-muted-foreground hover:bg-up-row hover:text-foreground"
@@ -195,7 +196,7 @@ export function GroupInfo({ conversation }: { conversation: ConversationRecord }
           </div>
         )}
         <p className="mt-1 text-sm text-muted-foreground" data-testid="group-member-count">
-          Group · {conversation.memberIds.length} {conversation.memberIds.length === 1 ? "member" : "members"}
+          {t("groupInfo.groupMembers", { count: conversation.memberIds.length })}
         </p>
       </div>
 
@@ -214,8 +215,8 @@ export function GroupInfo({ conversation }: { conversation: ConversationRecord }
         <div className="flex items-start gap-3 px-5 py-3.5">
           <LockKeyhole className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
           <div className="text-xs text-muted-foreground">
-            <p className="font-medium text-foreground">End-to-end encrypted</p>
-            <p className="mt-0.5">Messages, group name, photo and description are encrypted with sender keys. Only group members can read them.</p>
+            <p className="font-medium text-foreground">{t("groupInfo.endToEndEncrypted")}</p>
+            <p className="mt-0.5">{t("groupInfo.messagesGroupNamePhotoAndDescription")}</p>
           </div>
         </div>
         {!conversation.left && (
@@ -223,7 +224,7 @@ export function GroupInfo({ conversation }: { conversation: ConversationRecord }
             <Timer className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
             <div className="min-w-0 flex-1">
               <label htmlFor="group-disappearing-select" className="block text-sm font-medium">
-                Disappearing messages
+                {t("groupInfo.disappearingMessages")}
               </label>
               <p className="text-xs text-muted-foreground">
                 {formatDisappearingDuration(conversation.disappearingSeconds ?? 0)}
@@ -236,12 +237,12 @@ export function GroupInfo({ conversation }: { conversation: ConversationRecord }
               onChange={(event) => void messenger?.setDisappearing(conversation.id, Number(event.target.value))}
               className="h-8 rounded-md border bg-background px-2 text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <option value="0">Off</option>
-              <option value="30">30 seconds</option>
-              <option value="300">5 minutes</option>
-              <option value="3600">1 hour</option>
-              <option value="86400">24 hours</option>
-              <option value="604800">7 days</option>
+              <option value="0">{t("common.off")}</option>
+              <option value="30">{t("groupInfo.n30Seconds")}</option>
+              <option value="300">{t("groupInfo.n5Minutes")}</option>
+              <option value="3600">{t("groupInfo.n1Hour")}</option>
+              <option value="86400">{t("groupInfo.n24Hours")}</option>
+              <option value="604800">{t("groupInfo.n7Days")}</option>
             </select>
           </div>
         )}
@@ -254,7 +255,7 @@ export function GroupInfo({ conversation }: { conversation: ConversationRecord }
       <div className="border-y bg-up-pane">
         <div className="flex items-center justify-between px-5 pb-2 pt-3">
           <span className="text-xs font-medium text-muted-foreground">
-            {conversation.memberIds.length} {conversation.memberIds.length === 1 ? "member" : "members"}
+            {conversation.memberIds.length} {t("groupInfo.members", { count: conversation.memberIds.length })}
           </span>
           {canManage && (
             <button
@@ -264,7 +265,7 @@ export function GroupInfo({ conversation }: { conversation: ConversationRecord }
               disabled={busy || addable.length === 0}
               className="inline-flex items-center gap-1 text-xs font-medium text-up-accent hover:underline disabled:opacity-50"
             >
-              <UserPlus className="h-3.5 w-3.5" /> Add members
+              <UserPlus className="h-3.5 w-3.5" /> {t("groupInfo.addMembers")}
             </button>
           )}
         </div>
@@ -284,7 +285,7 @@ export function GroupInfo({ conversation }: { conversation: ConversationRecord }
                   <div className="flex min-w-0 flex-1 items-center gap-3">
                     <PersonAvatar person={person} size="sm" />
                     <div className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-medium">You</span>
+                      <span className="block truncate text-sm font-medium">{t("common.you")}</span>
                       {person.email && <span className="block truncate text-xs text-muted-foreground">{person.email}</span>}
                     </div>
                   </div>
@@ -302,7 +303,7 @@ export function GroupInfo({ conversation }: { conversation: ConversationRecord }
                     className="rounded-full bg-up-accent-soft px-2 py-0.5 text-[11px] font-medium text-up-accent"
                     data-testid="admin-badge"
                   >
-                    Admin
+                    {t("groupInfo.admin")}
                   </span>
                 )}
                 {(!isSelf || memberIsAdmin) && memberActions.menuFor(memberId)}
@@ -322,7 +323,7 @@ export function GroupInfo({ conversation }: { conversation: ConversationRecord }
             data-testid="leave-group"
             onClick={memberActions.askLeave}
           >
-            <LogOut className="h-4 w-4" /> Leave group
+            <LogOut className="h-4 w-4" /> {t("groupInfo.leaveGroup")}
           </Button>
         </div>
       )}
@@ -343,8 +344,8 @@ export function GroupInfo({ conversation }: { conversation: ConversationRecord }
         file={cropFile}
         maxBytes={MAX_GROUP_PHOTO_BYTES}
         sizes={GROUP_PHOTO_SIZES}
-        title="Crop group photo"
-        description="Drag to move it, zoom to fit. Only members of this group can see it."
+        title={t("groupInfo.cropGroupPhoto")}
+        description={t("groupInfo.dragToMoveItZoomTo")}
         onCancel={() => setCropFile(null)}
         onDone={async (encoded) => {
           if (!messenger) return;
@@ -399,7 +400,7 @@ function AddMembersDialog({
       await onAdd(selected);
       onOpenChange(false);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not add members.");
+      setError(cause instanceof Error ? cause.message : t("groupInfo.couldNotAddMembers"));
     } finally {
       setBusy(false);
     }
@@ -409,17 +410,17 @@ function AddMembersDialog({
     <Dialog open={open} onOpenChange={(next) => !busy && onOpenChange(next)}>
       <DialogContent className="max-w-md gap-3 p-4" data-testid="add-members-dialog">
         <DialogHeader className="px-1">
-          <DialogTitle>Add members</DialogTitle>
-          <DialogDescription>Choose people to add to this group.</DialogDescription>
+          <DialogTitle>{t("groupInfo.addMembers")}</DialogTitle>
+          <DialogDescription>{t("groupInfo.choosePeopleToAddToThis")}</DialogDescription>
         </DialogHeader>
         <label className="relative block">
-          <span className="sr-only">Search people</span>
+          <span className="sr-only">{t("common.searchPeople")}</span>
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
           <input
             type="search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search people"
+            placeholder={t("common.searchPeople")}
             className="h-9 w-full rounded-full border border-transparent bg-up-row pl-9 pr-3 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-up-accent"
           />
         </label>
@@ -456,7 +457,7 @@ function AddMembersDialog({
             );
           })}
           {rows.length === 0 && (
-            <p className="px-3 py-6 text-center text-xs text-muted-foreground">Everyone in this workspace is already in the group.</p>
+            <p className="px-3 py-6 text-center text-xs text-muted-foreground">{t("groupInfo.everyoneInThisWorkspaceIsAlready")}</p>
           )}
         </div>
         {error && (
@@ -466,10 +467,10 @@ function AddMembersDialog({
         )}
         <DialogFooter className="pt-1">
           <Button variant="outline" disabled={busy} onClick={() => onOpenChange(false)}>
-            Cancel
+            {t("common.cancel")}
           </Button>
           <Button data-testid="add-members-submit" loading={busy} disabled={selected.length === 0} onClick={() => void submit()}>
-            Add
+            {t("groupInfo.add")}
           </Button>
         </DialogFooter>
       </DialogContent>

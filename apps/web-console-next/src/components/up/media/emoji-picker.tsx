@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { Loader2, Search, X } from "lucide-react";
@@ -124,20 +125,20 @@ export const EmojiPicker = React.forwardRef<HTMLDivElement, { onPick: (emoji: st
             type="search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search emoji"
-            aria-label="Search emoji"
+            placeholder={t("emojiPicker.searchEmoji")}
+            aria-label={t("emojiPicker.searchEmoji")}
             data-testid="emoji-search"
             className="h-9 min-w-0 flex-1 bg-transparent text-[16px] outline-none placeholder:text-muted-foreground wide:text-sm"
           />
           {query && (
-            <button type="button" aria-label="Clear search" onClick={() => setQuery("")} className="grid h-8 w-8 place-items-center rounded-full text-muted-foreground outline-none hover:bg-up-row focus-visible:ring-2 focus-visible:ring-ring">
+            <button type="button" aria-label={t("emojiPicker.clearSearch")} onClick={() => setQuery("")} className="grid h-8 w-8 place-items-center rounded-full text-muted-foreground outline-none hover:bg-up-row focus-visible:ring-2 focus-visible:ring-ring">
               <X className="h-4 w-4" />
             </button>
           )}
         </div>
 
         {!results && (
-          <div role="tablist" aria-label="Emoji categories" className="flex shrink-0 border-b px-1">
+          <div role="tablist" aria-label={t("emojiPicker.emojiCategories")} className="flex shrink-0 border-b px-1">
             {(categories ?? []).map((candidate) => (
               <button
                 key={candidate.id}
@@ -165,12 +166,12 @@ export const EmojiPicker = React.forwardRef<HTMLDivElement, { onPick: (emoji: st
         <div ref={grid} className="scrollbar-thin min-h-0 flex-1 overflow-y-auto px-1.5 pb-1.5" data-testid="emoji-grid">
           {failed ? (
             <p className="p-6 text-center text-sm text-muted-foreground" role="alert">
-              The emoji could not be loaded.
+              {t("emojiPicker.theEmojiCouldNotBeLoaded")}
             </p>
           ) : results ? (
             results.length === 0 ? (
               <p className="p-6 text-center text-sm text-muted-foreground" data-testid="emoji-no-results">
-                No emoji by that name.
+                {t("emojiPicker.noEmojiByThatName")}
               </p>
             ) : (
               section("Results", "emoji-results", results.map((emoji) => cell(emoji, applyTone(emoji, tone), emoji.char)))
@@ -190,16 +191,16 @@ export const EmojiPicker = React.forwardRef<HTMLDivElement, { onPick: (emoji: st
                 section(CATEGORY_LABELS[current.id]?.label ?? current.id, "emoji-category", current.emoji.map((emoji) => cell(emoji, applyTone(emoji, tone), emoji.char)))
               ) : (
                 <p className="grid place-items-center p-4 text-muted-foreground" role="status">
-                  <Loader2 className="h-5 w-5 animate-spin" aria-label="Loading emoji" />
+                  <Loader2 className="h-5 w-5 animate-spin" aria-label={t("emojiPicker.loadingEmoji")} />
                 </p>
               )}
             </>
           )}
         </div>
 
-        <div role="radiogroup" aria-label="Skin tone" className="flex shrink-0 items-center justify-end gap-1 border-t px-2 py-1.5" data-testid="emoji-tones">
+        <div role="radiogroup" aria-label={t("emojiPicker.skinTone")} className="flex shrink-0 items-center justify-end gap-1 border-t px-2 py-1.5" data-testid="emoji-tones">
           <span className="mr-auto text-[11px] text-muted-foreground" aria-hidden>
-            Skin tone
+            {t("emojiPicker.skinTone")}
           </span>
           {SKIN_TONES.map((value) => (
             <button

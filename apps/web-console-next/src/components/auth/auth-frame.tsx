@@ -1,3 +1,4 @@
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import Link from "next/link";
 import { Lock } from "lucide-react";
@@ -40,7 +41,7 @@ export function AuthFrame({
           )}
         >
           {aside && (
-            <aside className="hidden border-r px-12 py-14 lg:block" aria-label="How to use Up on this computer">
+            <aside className="hidden border-r px-12 py-14 lg:block" aria-label={t("authFrame.howToUseUpOnThis")}>
               {aside}
             </aside>
           )}
@@ -48,11 +49,11 @@ export function AuthFrame({
         </div>
         <p className="mt-6 hidden items-center justify-center gap-1.5 text-xs text-muted-foreground wide:flex">
           <Lock className="h-3.5 w-3.5" aria-hidden />
-          Your messages are end-to-end encrypted. Only the people you message can read them.
+          {t("authFrame.yourMessagesAreEndToEnd")}
         </p>
         <p className="pb-4 pt-2 text-center text-xs text-muted-foreground wide:pb-0 wide:pt-3">
-          <Link href="/privacy" className="hover:text-foreground">Privacy</Link> ·{" "}
-          <Link href="/terms" className="hover:text-foreground">Terms</Link>
+          <Link href="/privacy" className="hover:text-foreground">{t("authFrame.privacy")}</Link> ·{" "}
+          <Link href="/terms" className="hover:text-foreground">{t("authFrame.terms")}</Link>
         </p>
       </main>
     </div>
@@ -62,14 +63,14 @@ export function AuthFrame({
 /** "How to use Up on this computer": the three steps beside the sign-in card. */
 export function HowToPanel({ current }: { current: 1 | 2 | 3 }) {
   const steps = [
-    { title: "Enter your email", body: "The address your invitation was sent to." },
-    { title: "Type the 6-digit code we email you", body: "There's no password to remember." },
-    { title: "This computer makes your keys", body: "Messages are encrypted here, before they leave." },
+    { title: t("authFrame.enterYourEmail"), body: t("authFrame.theAddressYourInvitationWasSent") },
+    { title: t("authFrame.typeThe6DigitCodeWe"), body: t("authFrame.theresNoPasswordToRemember") },
+    { title: t("authFrame.thisComputerMakesYourKeys"), body: t("authFrame.messagesAreEncryptedHereBeforeThey") },
   ];
   return (
     <div data-testid="how-to-panel">
       <h2 className="text-[22px] font-light leading-snug tracking-tight text-foreground/90">
-        How to use Up on this computer
+        {t("authFrame.howToUseUpOnThis")}
       </h2>
       <ol className="mt-8 space-y-6">
         {steps.map((step, i) => {
@@ -96,7 +97,7 @@ export function HowToPanel({ current }: { current: 1 | 2 | 3 }) {
         })}
       </ol>
       <p className="mt-10 text-sm text-muted-foreground">
-        Use the same email on your phone and here: each browser you sign in with becomes one of your devices.
+        {t("authFrame.useTheSameEmailOnYour")}
       </p>
     </div>
   );

@@ -1,3 +1,4 @@
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import type { ConnectionState } from "@/lib/up/mailbox-socket";
 import type { MeshStatus } from "@/lib/up/mesh/mesh-runtime";
@@ -24,24 +25,24 @@ export function describeLink(connection: ConnectionState, mesh: Pick<MeshStatus,
   if (connection === "open") {
     return {
       tone: "online",
-      label: "Online",
-      detail: nearby > 0 ? `${nearby} ${nearby === 1 ? "person" : "people"} nearby on the mesh too` : null,
+      label: t("linkState.online"),
+      detail: nearby > 0 ? t("linkState.peopleNearbyOnTheMeshToo", { nearby }) : null,
     };
   }
   if (nearby > 0) {
     return {
       tone: "mesh",
-      label: "Nearby mesh",
-      detail: `No internet. Messages go through ${nearby} ${nearby === 1 ? "person" : "people"} nearby.`,
+      label: t("linkState.nearbyMesh"),
+      detail: t("linkState.noInternetMessagesGoThroughPeople", { nearby }),
     };
   }
   if (connection === "connecting" || connection === "stopped") {
-    return { tone: "connecting", label: "Connecting", detail: null };
+    return { tone: "connecting", label: t("linkState.connecting"), detail: null };
   }
   return {
     tone: "waiting",
-    label: "Offline",
-    detail: meshOn ? "No one nearby yet. Messages wait and send when someone is in reach." : "Messages wait and send when you're back online.",
+    label: t("linkState.offline"),
+    detail: meshOn ? t("linkState.noOneNearbyYetMessagesWait") : t("linkState.messagesWaitAndSendWhenYoure"),
   };
 }
 

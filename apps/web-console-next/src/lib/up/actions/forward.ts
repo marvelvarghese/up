@@ -8,6 +8,7 @@
  * ciphertext, so nothing is uploaded again. It does not say who wrote the
  * original, and does not carry its reply quote or reactions.
  */
+import { locale as deviceLocale } from "../../i18n";
 import type { AttachmentRef } from "../attachments";
 import type { StoredMessage } from "../message-store";
 import type { Messenger } from "../messenger";
@@ -75,7 +76,7 @@ export async function forwardMessages(
  * Several messages as text for the clipboard. One message is its text alone;
  * more are one line each, "[23/12/2026, 10:42] Asha Rao: text".
  */
-export function messagesAsText(messages: readonly StoredMessage[], nameOf: (userId: string) => string, locale?: string): string {
+export function messagesAsText(messages: readonly StoredMessage[], nameOf: (userId: string) => string, locale: string = deviceLocale()): string {
   const items = messages.filter(canCopy);
   if (items.length === 1) return items[0]!.body ?? "";
   return items

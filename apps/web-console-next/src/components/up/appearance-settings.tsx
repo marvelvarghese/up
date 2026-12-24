@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import { Check } from "lucide-react";
 import { useTheme } from "next-themes";
@@ -57,8 +58,8 @@ export function AppearanceChoices() {
   const ready = stored !== null;
   return (
     <>
-      <Section title="Text size" hint="Default follows this device's own text size. The other sizes are smaller or larger than that.">
-        <div className="grid grid-cols-2 gap-2 wide:grid-cols-4" role="radiogroup" aria-label="Text size">
+      <Section title={t("appearanceSettings.textSize")} hint={t("appearanceSettings.defaultFollowsThisDevicesOwnText")}>
+        <div className="grid grid-cols-2 gap-2 wide:grid-cols-4" role="radiogroup" aria-label={t("appearanceSettings.textSize")}>
           {TEXT_SIZES.map((size) => {
             const selected = ready && appearance.textSize === size.id;
             return (
@@ -76,7 +77,7 @@ export function AppearanceChoices() {
               >
                 {/* Each choice is written at its own size: the sample is in em, so it shows the difference whatever is chosen now. */}
                 <span aria-hidden className="font-semibold leading-none" style={{ fontSize: `${size.percent / 100}em` }}>
-                  Aa
+                  {t("appearanceSettings.aa")}
                 </span>
                 <span className="text-sm">{size.label}</span>
               </button>
@@ -87,14 +88,14 @@ export function AppearanceChoices() {
       {(["light", "dark"] as const).map((theme) => (
         <Section
           key={theme}
-          title={theme === "light" ? "Chat background in the light theme" : "Chat background in the dark theme"}
+          title={theme === "light" ? t("appearanceSettings.chatBackgroundInTheLightTheme") : t("appearanceSettings.chatBackgroundInTheDarkTheme")}
           hint={
             ready && resolvedTheme && resolvedTheme !== theme
-              ? `You will see this one when Up is in its ${theme} theme.`
-              : "What is behind the messages in every chat on this device."
+              ? t("appearanceSettings.youWillSeeThisOneWhen", { theme })
+              : t("appearanceSettings.whatIsBehindTheMessagesIn")
           }
         >
-          <div className="grid grid-cols-3 gap-2 wide:grid-cols-6" role="radiogroup" aria-label={`Chat background, ${theme} theme`}>
+          <div className="grid grid-cols-3 gap-2 wide:grid-cols-6" role="radiogroup" aria-label={t("appearanceSettings.chatBackgroundTheme", { theme })}>
             {CHAT_BACKGROUNDS[theme].map((option) => {
               const selected = ready && appearance.background[theme] === option.id;
               return (

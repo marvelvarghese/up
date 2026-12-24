@@ -7,6 +7,7 @@
  * falling back to the device passcode). Android: the system's biometric
  * prompt allowing the device credential.
  */
+import { t } from "../../i18n";
 
 export interface LockAvailability {
   /** The device has a screen lock the prompt can use. False: app lock cannot be turned on. */
@@ -67,19 +68,10 @@ export async function nativeLockPlugin(): Promise<UpLockPlugin | null> {
 /** What screen security does on this platform, in one sentence for the settings page. */
 export function screenSecurityDescription(platform: "ios" | "android"): string {
   return platform === "android"
-    ? "Keeps Up out of screenshots and screen recordings, and shows a blank card for it in the recent apps screen."
-    : "Covers Up in the app switcher, so its picture there shows no chat. An iPhone does not let an app stop screenshots.";
+    ? t("lockPlugin.keepsUpOutOfScreenshotsAnd")
+    : t("lockPlugin.coversUpInTheAppSwitcher");
 }
 
-export function lockKindLabel(kind: LockAvailability["kind"]): string {
-  switch (kind) {
-    case "face":
-      return "Face ID";
-    case "fingerprint":
-      return "your fingerprint";
-    case "passcode":
-      return "this phone's passcode";
-    default:
-      return "your face, fingerprint or this phone's passcode";
-  }
+export function lockAsksFor(kind: LockAvailability["kind"]): string {
+  return t("lockPlugin.asksFor", { kind });
 }

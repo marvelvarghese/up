@@ -7,6 +7,7 @@
  * ISO code and the calling code live here. The server checks the E.164 shape
  * again; it is the real judge.
  */
+import { locale as deviceLocale, t } from "../i18n";
 
 /** ISO 3166-1 alpha-2 → calling code (without "+"). Countries that share a code each have their own row. */
 const CODES =
@@ -38,7 +39,7 @@ function displayNames(locale: string | undefined): (iso: string) => string {
 }
 
 /** Every country, sorted by its name in the person's language. */
-export function countries(locale?: string): Country[] {
+export function countries(locale: string = deviceLocale()): Country[] {
   const name = displayNames(locale);
   const list = Object.entries(DIALS).map(([iso, dial]) => ({ iso, dial, name: name(iso), flag: flagOf(iso) }));
   return list.sort((a, b) => a.name.localeCompare(b.name, locale));
@@ -79,20 +80,20 @@ export interface ParsedPhone {
  */
 export function parsePhone(iso: string, typed: string): ParsedPhone | { problem: string } {
   const raw = typed.trim();
-  if (!raw) return { problem: "Enter your mobile number." };
+  if (!raw) return { problem: t("phone.enterYourMobileNumber") };
   let digits = raw.replace(/[^\d+]/g, "");
   let dial = dialOf(iso);
   if (digits.startsWith("+") || digits.startsWith("00")) {
     digits = digits.replace(/^(\+|00)/, "");
-    if (!/^[1-9]\d{7,14}$/.test(digits)) return { problem: "That doesn't look like a mobile number. Check it and try again." };
+    if (!/^[1-9]\d{7,14}$/.test(digits)) return { problem: t("phone.thatDoesntLookLikeAMobile") };
     return { e164: `+${digits}`, display: `+${digits}` };
   }
-  if (!dial) return { problem: "Choose your country." };
+  if (!dial) return { problem: t("phone.chooseYourCountry") };
   digits = digits.replace(/\D/g, "");
   if (iso.toUpperCase() !== "IT") digits = digits.replace(/^0+/, "");
   const e164 = `+${dial}${digits}`;
   if (digits.length < 4 || !/^\+[1-9]\d{7,14}$/.test(e164)) {
-    return { problem: "That doesn't look like a mobile number. Check it and try again." };
+    return { problem: t("phone.thatDoesntLookLikeAMobile") };
   }
   return { e164, display: `+${dial} ${groupDigits(digits)}` };
 }
@@ -107,24 +108,24 @@ export function groupDigits(digits: string): string {
 export function phoneErrorMessage(code: string, retryAfterSeconds?: number): string {
   switch (code) {
     case "invalid_phone":
-      return "That doesn't look like a mobile number. Check it and try again.";
+      return t("phone.thatDoesntLookLikeAMobile");
     case "rate_limited":
       return retryAfterSeconds && retryAfterSeconds < 120
-        ? `Too many codes asked for. Try again in ${retryAfterSeconds} seconds.`
-        : "Too many codes asked for this number. Try again later.";
+        ? t("phone.tooManyCodesAskedForTry", { seconds: retryAfterSeconds })
+        : t("phone.tooManyCodesAskedForThis");
     case "sms_unavailable":
-      return "Texting codes isn't set up on this server yet.";
+      return t("phone.textingCodesIsntSetUpOn");
     case "sms_failed":
-      return "We couldn't text that number. Check it and try again.";
+      return t("phone.weCouldntTextThatNumberCheck");
     case "invalid_code":
-      return "That code isn't right. Check the text we sent and try again.";
+      return t("phone.thatCodeIsntRightCheckThe");
     case "code_expired":
-      return "That code has expired. Tap Resend code for a new one.";
+      return t("phone.thatCodeHasExpiredTapResend");
     case "too_many_attempts":
-      return "Too many wrong codes. Tap Resend code for a new one.";
+      return t("phone.tooManyWrongCodesTapResend");
     case "phone_in_use":
-      return "That number is already on another account.";
+      return t("phone.thatNumberIsAlreadyOnAnother");
     default:
-      return "Something went wrong. Try again.";
+      return t("phone.somethingWentWrongTryAgain");
   }
 }

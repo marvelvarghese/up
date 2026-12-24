@@ -9,18 +9,19 @@
  * it sends anything.
  */
 
+import { t } from "../../i18n";
 import { REPORT_LIMITS, type ReportReason, type ReportedMessage } from "@saas/contracts/messaging";
 import type { StoredMessage } from "../message-store";
 
 export const REPORT_REASON_CHOICES: readonly { id: ReportReason; label: string }[] = [
-  { id: "spam", label: "Spam or a scam" },
-  { id: "harassment", label: "Harassment or threats" },
-  { id: "illegal", label: "Something illegal" },
-  { id: "other", label: "Something else" },
+  { id: "spam", get label() { return t("reports.spamOrAScam"); } },
+  { id: "harassment", get label() { return t("reports.harassmentOrThreats"); } },
+  { id: "illegal", get label() { return t("reports.somethingIllegal"); } },
+  { id: "other", get label() { return t("reports.somethingElse"); } },
 ];
 
 export function reportReasonLabel(reason: ReportReason): string {
-  return REPORT_REASON_CHOICES.find((choice) => choice.id === reason)?.label ?? "Something else";
+  return REPORT_REASON_CHOICES.find((choice) => choice.id === reason)?.label ?? t("reports.somethingElse");
 }
 
 /** How many of a person's latest messages are offered when the report starts from their contact info. */

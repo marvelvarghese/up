@@ -9,6 +9,7 @@
  * what the admin's device called the group when it drew the link, shown to
  * the person before they join and replaced by the real state after.
  */
+import { t } from "../../i18n";
 import type { ConversationResponse } from "@saas/contracts/messaging";
 import type { ConversationRecord } from "../message-store";
 import type { GroupHost } from "./host";
@@ -134,7 +135,7 @@ function safeStorage(): Storage | undefined {
  * group's real state.
  */
 export async function joinGroupByLink(host: GroupHost, invite: GroupInvite): Promise<ConversationRecord> {
-  if (!host.invites) throw new Error("Joining a group by link is not supported.");
+  if (!host.invites) throw new Error(t("invite.joiningAGroupByLinkIs"));
   const { conversation: fromServer }: ConversationResponse = await host.invites.join(invite.conversationId, invite.token);
   const queued = await host.serial(async () => {
     const existing = host.store.conversation(fromServer.id);

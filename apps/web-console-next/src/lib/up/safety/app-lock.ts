@@ -17,12 +17,13 @@
  * Everything here is per device and never leaves it. This file is the rules
  * (no DOM); the screens are components/up/safety/app-lock.tsx.
  */
+import { t } from "../../i18n";
 
 export const LOCK_DELAYS = [0, 1, 5, 30] as const;
 export type LockDelay = (typeof LOCK_DELAYS)[number];
 
 export function lockDelayLabel(minutes: LockDelay): string {
-  return minutes === 0 ? "At once" : minutes === 1 ? "After 1 minute" : `After ${minutes} minutes`;
+  return minutes === 0 ? t("appLock.atOnce") : t("appLock.afterMinutes", { minutes });
 }
 
 /** A passcode as it is kept: never the passcode. */
@@ -49,11 +50,11 @@ export const PBKDF2_ITERATIONS = 310_000;
 
 /** Why a passcode cannot be used, or null if it can. */
 export function passcodeProblem(passcode: string): string | null {
-  if (!/^\d*$/.test(passcode)) return "Use digits only.";
-  if (passcode.length < PASSCODE_MIN_DIGITS) return `Use at least ${PASSCODE_MIN_DIGITS} digits.`;
-  if (passcode.length > PASSCODE_MAX_DIGITS) return `Use at most ${PASSCODE_MAX_DIGITS} digits.`;
-  if (/^(\d)\1+$/.test(passcode)) return "Do not use one digit repeated.";
-  if ("01234567890123456789".includes(passcode) || "98765432109876543210".includes(passcode)) return "Do not use digits in a row.";
+  if (!/^\d*$/.test(passcode)) return t("appLock.useDigitsOnly");
+  if (passcode.length < PASSCODE_MIN_DIGITS) return t("appLock.useAtLeastDigits", { min: PASSCODE_MIN_DIGITS });
+  if (passcode.length > PASSCODE_MAX_DIGITS) return t("appLock.useAtMostDigits", { max: PASSCODE_MAX_DIGITS });
+  if (/^(\d)\1+$/.test(passcode)) return t("appLock.doNotUseOneDigitRepeated");
+  if ("01234567890123456789".includes(passcode) || "98765432109876543210".includes(passcode)) return t("appLock.doNotUseDigitsInA");
   return null;
 }
 

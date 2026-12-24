@@ -6,8 +6,8 @@ the code departed from the README and `design.md`.
 | Task | State | PR |
 |---|---|---|
 | RC-4: Accessible to everyone | Merged | #108 |
-| RC-5: Text size and chat background | Built; in review | (this pull request) |
-| RC-1: A catalogue for every string | Not started | |
+| RC-5: Text size and chat background | Merged | #118 |
+| RC-1: A catalogue for every string | Built; in review | #119 |
 | RC-2: Hindi, Malayalam, Spanish and Arabic | Not started | |
 | RC-3: Right-to-left | Not started | |
 
@@ -123,3 +123,52 @@ the code departed from the README and `design.md`.
   changed.
 - Inline styles with pixel font sizes (none were found in the chat screens)
   are not converted by the build step.
+
+## RC-1: a catalogue for every string
+
+**What shipped**
+
+- **The wording** (`packages/contracts/src/i18n.ts`): a small ICU
+  MessageFormat (values, `plural`, `select`), with `Intl.PluralRules` and
+  `Intl.NumberFormat`. No new dependency.
+- **Three catalogues**, plain JSON, keyed by component:
+  `apps/web-console-next/src/lib/i18n/catalogues/en.json` (the messenger,
+  sign-in, the landing page), `apps/bot-studio/src/catalogues/en.json` and
+  `apps/notifications-worker/src/templates/catalogues/en.json` (the emails).
+  `t(key, values)` words a sentence; `rich` draws one with marked words in it
+  (`<b>…</b>`), so no sentence is cut around a link or a bold word. A key that
+  does not exist is a type error.
+- **Dates, times, sizes, numbers, country names and lists of names** take
+  the app's language, in the device's own regional form of it.
+- **Notices are data.** A disappearing-messages notice stores what the timer
+  was set to instead of its sentence; group and call notices already did. The
+  chat list's last message keeps what a notice or an attachment is worded from
+  (`LastMessage.words`, optional), so the row is worded when it is drawn. A
+  record from before keeps the sentence it was stored with.
+- **The guard** (`tests/web-console-next/src/up/reach-strings.test.ts`): reads
+  the syntax of every converted source and fails on words written in it, on a
+  sentence given other values than it takes, and on a sentence nothing shows.
+  A string that is not words is listed there with its reason.
+
+**Departures**
+
+- **The lanes' string modules** (`FLOW_STRINGS`, `GROUP_STRINGS`,
+  `CALL_STRINGS`) are not proxies over their own English, as the design had
+  it: each entry now reads the catalogue, so all English is in one file.
+  Their call sites did not change.
+- **An attachment's label on the wire stays English** ("📷 Photo", the body
+  an older client shows). It is compared with when a message is drawn, so it
+  has to be one fixed text; what a person sees is worded separately.
+- **The emails are in English only.** Their words are in a catalogue, but
+  nothing tells notifications-worker which language the reader has: that
+  would be a server change, which this epic was not to make.
+
+**Not converted**
+
+- The baseline's admin console (`/orgs`, `/account` and the components only
+  they use), the legal pages (out of scope), and the `/demo` page.
+- Sentences the API writes in an error (`error.message`) are shown as they
+  come, in English. The common ones are already worded in the app by code.
+- The emoji's names, which the picker searches: Unicode's English ones.
+- The service worker's one notification ("You may have new messages") and its
+  no-network answer: RC-2.

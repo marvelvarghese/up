@@ -5,6 +5,7 @@
  * device has received and takes a press as a vote, and the dialog that asks
  * a chat a question.
  */
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import { Check, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -44,7 +45,7 @@ export function PollView({ message, conversationId, canVote }: { message: Stored
       <span className="block font-medium" data-testid="poll-question">
         {poll.question}
       </span>
-      <span className="mb-1.5 block text-xs text-muted-foreground">{poll.multiple ? "Choose one or more" : "Choose one"}</span>
+      <span className="mb-1.5 block text-xs text-muted-foreground">{poll.multiple ? t("poll.chooseOneOrMore") : t("poll.chooseOne")}</span>
       {poll.options.map((option, index) => {
         const chosen = tally.mine.includes(index);
         const count = tally.counts[index] ?? 0;
@@ -84,7 +85,7 @@ export function PollView({ message, conversationId, canVote }: { message: Stored
         );
       })}
       <span className="mt-1.5 block text-xs text-muted-foreground" data-testid="poll-total">
-        {tally.voters === 0 ? "No votes yet" : tally.voters === 1 ? "1 person voted" : `${tally.voters} people voted`}
+        {tally.voters === 0 ? t("poll.noVotesYet") : t("poll.peopleVoted", { count: tally.voters })}
       </span>
     </span>
   );
@@ -110,7 +111,7 @@ export function PollDialog({ conversationId, onClose }: { conversationId: string
       await sendPoll(messenger, conversationId, poll);
       onClose();
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "The poll could not be sent.");
+      setError(failure instanceof Error ? failure.message : t("poll.thePollCouldNotBeSent"));
       setSending(false);
     }
   };
@@ -121,38 +122,38 @@ export function PollDialog({ conversationId, onClose }: { conversationId: string
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-md gap-3 p-4" data-testid="poll-dialog">
         <DialogHeader className="px-1">
-          <DialogTitle>New poll</DialogTitle>
-          <DialogDescription>Everyone in the chat can vote and see the result.</DialogDescription>
+          <DialogTitle>{t("poll.newPoll")}</DialogTitle>
+          <DialogDescription>{t("poll.everyoneInTheChatCanVote")}</DialogDescription>
         </DialogHeader>
         <label className="block">
-          <span className="mb-1 block px-1 text-xs font-medium text-muted-foreground">Question</span>
+          <span className="mb-1 block px-1 text-xs font-medium text-muted-foreground">{t("poll.question")}</span>
           <input
             value={question}
             maxLength={POLL_MAX_QUESTION_LENGTH}
             onChange={(event) => setQuestion(event.target.value)}
-            placeholder="Ask a question"
+            placeholder={t("poll.askAQuestion")}
             autoFocus
             data-testid="poll-question-input"
             className={field}
           />
         </label>
         <fieldset className="scrollbar-thin max-h-[40dvh] space-y-1.5 overflow-y-auto">
-          <legend className="mb-1 px-1 text-xs font-medium text-muted-foreground">Options</legend>
+          <legend className="mb-1 px-1 text-xs font-medium text-muted-foreground">{t("poll.options")}</legend>
           {options.map((option, index) => (
             <div key={index} className="flex items-center gap-1">
               <input
                 value={option}
                 maxLength={POLL_MAX_OPTION_LENGTH}
                 onChange={(event) => setOptions((current) => current.map((value, at) => (at === index ? event.target.value : value)))}
-                placeholder={`Option ${index + 1}`}
-                aria-label={`Option ${index + 1}`}
+                placeholder={t("poll.option", { number: index + 1 })}
+                aria-label={t("poll.option", { number: index + 1 })}
                 data-testid="poll-option-input"
                 className={field}
               />
               {options.length > POLL_MIN_OPTIONS && (
                 <button
                   type="button"
-                  aria-label={`Remove option ${index + 1}`}
+                  aria-label={t("poll.removeOption", { number: index + 1 })}
                   data-testid="poll-option-remove"
                   onClick={() => setOptions((current) => current.filter((_, at) => at !== index))}
                   className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-muted-foreground outline-none hover:bg-up-row hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring wide:h-9 wide:w-9"
@@ -169,7 +170,7 @@ export function PollDialog({ conversationId, onClose }: { conversationId: string
               onClick={() => setOptions((current) => [...current, ""])}
               className="flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm font-medium text-up-accent outline-none hover:bg-up-row focus-visible:ring-2 focus-visible:ring-ring wide:min-h-9"
             >
-              <Plus className="h-4 w-4" aria-hidden /> Add an option
+              <Plus className="h-4 w-4" aria-hidden /> {t("poll.addAnOption")}
             </button>
           )}
         </fieldset>
@@ -181,19 +182,19 @@ export function PollDialog({ conversationId, onClose }: { conversationId: string
             data-testid="poll-multiple"
             className="h-4 w-4 accent-[hsl(var(--up-accent))]"
           />
-          Allow several answers
+          {t("poll.allowSeveralAnswers")}
         </label>
         {(error || repeated) && (
           <p role="alert" className="px-1 text-xs text-destructive" data-testid="poll-error">
-            {error ?? "Two options are the same."}
+            {error ?? t("poll.twoOptionsAreTheSame")}
           </p>
         )}
         <DialogFooter className="gap-2">
           <Button type="button" variant="ghost" onClick={onClose}>
-            Cancel
+            {t("common.cancel")}
           </Button>
           <Button type="button" onClick={() => void send()} disabled={!poll || sending || !messenger} data-testid="poll-send">
-            Send poll
+            {t("poll.sendPoll")}
           </Button>
         </DialogFooter>
       </DialogContent>

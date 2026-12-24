@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { Camera, Check, Search, Trash2, Users, X } from "lucide-react";
@@ -73,7 +74,7 @@ export function NewGroupDialog({
       onOpenChange(false);
       router.push(chatPath(org.slug, conversation.id));
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not create the group.");
+      setError(cause instanceof Error ? cause.message : t("newGroupDialog.couldNotCreateTheGroup"));
     } finally {
       setBusy(false);
     }
@@ -84,11 +85,11 @@ export function NewGroupDialog({
       <Dialog open={open} onOpenChange={(next) => !busy && onOpenChange(next)}>
         <DialogContent className="max-w-md gap-3 p-4" data-testid="new-group-dialog">
           <DialogHeader className="px-1">
-            <DialogTitle>{step === "members" ? "New group" : "Group details"}</DialogTitle>
+            <DialogTitle>{step === "members" ? t("newGroupDialog.newGroup") : t("newGroupDialog.groupDetails")}</DialogTitle>
             <DialogDescription>
               {step === "members"
-                ? "Choose who to add. Messages, group name and photo are end-to-end encrypted."
-                : `${selected.length + 1} members, you included.`}
+                ? t("newGroupDialog.chooseWhoToAddMessagesGroup")
+                : t("newGroupDialog.membersYouIncluded", { number: selected.length + 1 })}
             </DialogDescription>
           </DialogHeader>
 
@@ -106,7 +107,7 @@ export function NewGroupDialog({
                         {person ? personName(person) : id}
                         <button
                           type="button"
-                          aria-label={`Remove ${person ? personName(person) : id}`}
+                          aria-label={t("newGroupDialog.remove", { name: person ? personName(person) : id })}
                           onClick={() => toggle(id)}
                           className="rounded-full p-0.5 hover:bg-up-accent/15"
                         >
@@ -119,13 +120,13 @@ export function NewGroupDialog({
               )}
 
               <label className="relative block">
-                <span className="sr-only">Search people</span>
+                <span className="sr-only">{t("common.searchPeople")}</span>
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
                 <input
                   type="search"
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
-                  placeholder="Search people"
+                  placeholder={t("common.searchPeople")}
                   className="h-9 w-full rounded-full border border-transparent bg-up-row pl-9 pr-3 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-up-accent"
                 />
               </label>
@@ -166,17 +167,17 @@ export function NewGroupDialog({
                 })}
                 {rows.length === 0 && (
                   <p className="px-3 py-6 text-center text-xs text-muted-foreground">
-                    {people.length === 0 ? "Nobody else is in this workspace yet." : "No one matches."}
+                    {people.length === 0 ? t("newGroupDialog.nobodyElseIsInThisWorkspace") : t("newGroupDialog.noOneMatches")}
                   </p>
                 )}
               </div>
 
               <DialogFooter className="pt-1">
                 <Button variant="outline" onClick={() => onOpenChange(false)}>
-                  Cancel
+                  {t("common.cancel")}
                 </Button>
                 <Button data-testid="group-next" disabled={selected.length === 0} onClick={() => setStep("details")}>
-                  Next
+                  {t("common.next")}
                 </Button>
               </DialogFooter>
             </>
@@ -188,7 +189,7 @@ export function NewGroupDialog({
                   <button
                     type="button"
                     onClick={picker.pick}
-                    aria-label="Choose group photo"
+                    aria-label={t("newGroupDialog.chooseGroupPhoto")}
                     data-testid="group-photo-pick"
                     className="group relative rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
@@ -200,7 +201,7 @@ export function NewGroupDialog({
                   {photo && (
                     <button
                       type="button"
-                      aria-label="Remove group photo"
+                      aria-label={t("newGroupDialog.removeGroupPhoto")}
                       onClick={() => setPhoto(null)}
                       className="absolute -bottom-1 -right-1 grid h-6 w-6 place-items-center rounded-full border bg-up-pane text-muted-foreground shadow-sm hover:text-destructive"
                     >
@@ -210,7 +211,7 @@ export function NewGroupDialog({
                 </div>
                 <div className="min-w-0 flex-1">
                   <label className="block">
-                    <span className="sr-only">Group name</span>
+                    <span className="sr-only">{t("newGroupDialog.groupName")}</span>
                     <input
                       type="text"
                       value={name}
@@ -221,12 +222,12 @@ export function NewGroupDialog({
                       onKeyDown={(event) => {
                         if (event.key === "Enter" && name.trim() && !busy) void create();
                       }}
-                      placeholder="Group name"
+                      placeholder={t("newGroupDialog.groupName")}
                       className="h-10 w-full rounded-lg border bg-up-row px-3 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-up-accent"
                     />
                   </label>
                   <p className="mt-1 text-[11px] text-muted-foreground">
-                    Optional photo — stays encrypted in the group.
+                    {t("newGroupDialog.optionalPhotoStaysEncryptedInThe")}
                   </p>
                 </div>
               </div>
@@ -239,7 +240,7 @@ export function NewGroupDialog({
 
               <DialogFooter className="pt-1">
                 <Button variant="outline" disabled={busy} onClick={() => setStep("members")}>
-                  Back
+                  {t("common.back")}
                 </Button>
                 <Button
                   data-testid="create-group-submit"
@@ -247,7 +248,7 @@ export function NewGroupDialog({
                   disabled={!name.trim() || !messenger}
                   onClick={() => void create()}
                 >
-                  <Users className="h-4 w-4" /> Create group
+                  <Users className="h-4 w-4" /> {t("newGroupDialog.createGroup")}
                 </Button>
               </DialogFooter>
             </>
@@ -259,8 +260,8 @@ export function NewGroupDialog({
         file={cropFile}
         maxBytes={MAX_GROUP_PHOTO_BYTES}
         sizes={GROUP_PHOTO_SIZES}
-        title="Crop group photo"
-        description="Drag to move it, zoom to fit. Only members of this group can see it."
+        title={t("newGroupDialog.cropGroupPhoto")}
+        description={t("newGroupDialog.dragToMoveItZoomTo")}
         onCancel={() => setCropFile(null)}
         onDone={async (encoded) => {
           const bytes = new Uint8Array(await encoded.blob.arrayBuffer());

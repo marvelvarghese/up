@@ -12,6 +12,7 @@
  * that arrives twice, or late after a newer one, changes nothing, and
  * nobody is counted twice. There is no server tally and no closing.
  */
+import { t } from "../../i18n";
 import type { StoredMessage } from "../message-store";
 import type { Messenger } from "../messenger";
 import type { ActionHost, ActionOutcome, ReceivedAction } from "./host";
@@ -31,7 +32,7 @@ export function draftPoll(question: string, options: readonly string[], multiple
 /** Ask a chat a question. Resolves once the poll is stored and queued. */
 export async function sendPoll(messenger: Pick<Messenger, "sendText">, conversationId: string, poll: Poll): Promise<StoredMessage> {
   const valid = validPoll(poll);
-  if (!valid) throw new Error("A poll needs a question and 2 to 12 different options.");
+  if (!valid) throw new Error(t("poll.aPollNeedsAQuestionAnd"));
   return messenger.sendText(conversationId, pollBody(valid), { extras: { poll: valid } });
 }
 

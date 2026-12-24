@@ -7,6 +7,7 @@
  * the member's other devices; `muteSynced: false` on the record means the
  * server has not confirmed it yet, and it is told again until it has.
  */
+import { locale as deviceLocale } from "../../i18n";
 import type { ConversationRecord } from "../message-store";
 import { chatMuted } from "./chat-actions";
 import { FLOW_STRINGS } from "./strings";
@@ -40,7 +41,7 @@ export function effectiveMute(conversation: Pick<ConversationRecord, "mutedUntil
 }
 
 /** "Muted" or "Muted until 17:30" / "Muted until Tue 17:30", or null when not muted. */
-export function muteDescription(conversation: Pick<ConversationRecord, "mutedUntil">, now: Date, locale?: string): string | null {
+export function muteDescription(conversation: Pick<ConversationRecord, "mutedUntil">, now: Date, locale: string = deviceLocale()): string | null {
   const until = effectiveMute(conversation, now.getTime());
   if (!until) return null;
   if (until === "forever") return FLOW_STRINGS.mutedAlways;

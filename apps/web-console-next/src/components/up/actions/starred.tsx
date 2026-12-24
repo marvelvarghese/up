@@ -5,10 +5,12 @@
  * and for a chat's info (that chat). Read from this device's encrypted
  * store; a row opens its chat at the message.
  */
+import { locale, t } from "@/lib/i18n";
 import * as React from "react";
 import Link from "next/link";
 import { Star } from "lucide-react";
 import { attachmentLabel } from "@/lib/up/attachments";
+import { attachmentText } from "@/lib/up/last-words";
 import { starredMessages } from "@/lib/up/actions/star";
 import type { StoredMessage } from "@/lib/up/message-store";
 import { personName } from "@/lib/up/people";
@@ -52,8 +54,8 @@ function when(iso: string): string {
   const today = new Date();
   const sameDay = date.toDateString() === today.toDateString();
   return sameDay
-    ? date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
-    : date.toLocaleDateString(undefined, { day: "numeric", month: "short", year: date.getFullYear() === today.getFullYear() ? undefined : "numeric" });
+    ? date.toLocaleTimeString(locale(), { hour: "numeric", minute: "2-digit" })
+    : date.toLocaleDateString(locale(), { day: "numeric", month: "short", year: date.getFullYear() === today.getFullYear() ? undefined : "numeric" });
 }
 
 /**
@@ -69,29 +71,29 @@ export function StarredList({ conversationId, emptyHint }: { conversationId?: st
   const selfId = messenger?.selfId ?? "";
 
   const nameOf = (userId: string) => {
-    if (userId === selfId) return "You";
+    if (userId === selfId) return t("common.you");
     const person = people.data?.people.find((candidate) => candidate.userId === userId);
     return personName(person ?? { userId, displayName: null, email: null });
   };
   const chatOf = (id: string) => {
     const conversation = conversations?.find((candidate) => candidate.id === id);
-    if (!conversation) return "Chat";
-    if (conversation.kind === "group") return conversation.groupName || "Group";
-    return conversation.peerUserId ? nameOf(conversation.peerUserId) : "Chat";
+    if (!conversation) return t("common.chat");
+    if (conversation.kind === "group") return conversation.groupName || t("common.group");
+    return conversation.peerUserId ? nameOf(conversation.peerUserId) : t("common.chat");
   };
 
-  if (messages === null) return <p className="px-5 py-4 text-xs text-muted-foreground">Loading…</p>;
+  if (messages === null) return <p className="px-5 py-4 text-xs text-muted-foreground">{t("common.loading2")}</p>;
   if (messages.length === 0) {
     return (
       <p className="px-5 py-4 text-xs text-muted-foreground" data-testid="starred-empty">
-        {emptyHint ?? "No starred messages. Star a message from its menu to find it here again."}
+        {emptyHint ?? t("starred.noStarredMessagesStarAMessage")}
       </p>
     );
   }
   return (
-    <ul data-testid="starred-list" aria-label="Starred messages">
+    <ul data-testid="starred-list" aria-label={t("starred.starredMessages")}>
       {messages.map((message, index) => {
-        const text = message.attachment && (!message.body || message.body === attachmentLabel(message.attachment)) ? attachmentLabel(message.attachment) : (message.body ?? "");
+        const text = message.attachment && (!message.body || message.body === attachmentLabel(message.attachment)) ? attachmentText(message.attachment) : (message.body ?? "");
         return (
           <li key={message.id} className={index > 0 ? "border-t" : undefined}>
             <Link
@@ -128,9 +130,9 @@ export function StarredInChat({ conversationId }: { conversationId: string }) {
   return (
     <section className="mb-4 border-y bg-up-pane" aria-labelledby="starred-heading" data-testid="starred-in-chat">
       <h3 id="starred-heading" className="flex items-center gap-2 px-5 pt-3.5 text-sm font-medium">
-        <Star className="h-4 w-4 text-muted-foreground" aria-hidden /> Starred messages
+        <Star className="h-4 w-4 text-muted-foreground" aria-hidden /> {t("starred.starredMessages")}
       </h3>
-      <StarredList conversationId={conversationId} emptyHint="No starred messages in this chat." />
+      <StarredList conversationId={conversationId} emptyHint={t("starred.noStarredMessagesInThisChat")} />
     </section>
   );
 }

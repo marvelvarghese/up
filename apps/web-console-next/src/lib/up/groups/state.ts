@@ -3,6 +3,7 @@
  * a `group-state` payload with the whole state and the event that made it,
  * queued with its notice in one transaction.
  */
+import { t } from "../../i18n";
 import type { ConversationRecord, StoredMessage } from "../message-store";
 import type { GroupEvent, GroupStatePayload } from "../wire";
 import type { GroupHost } from "./host";
@@ -61,7 +62,7 @@ export async function queueGroupState(
 ): Promise<QueuedState> {
   const now = new Date(host.now()).toISOString();
   const id = host.newId();
-  const name = conversation.groupName ?? "Group";
+  const name = conversation.groupName ?? t("common.group");
   const revision = event ? (conversation.groupStateRevision ?? 0) + 1 : Math.max(1, conversation.groupStateRevision ?? 1);
   let updated: ConversationRecord = { ...conversation, groupStateRevision: revision };
   let notice: StoredMessage | null = null;
@@ -108,7 +109,7 @@ function announce(host: GroupHost, queued: QueuedState): void {
 
 function openGroup(host: GroupHost, conversationId: string): ConversationRecord {
   const conversation = host.store.conversation(conversationId);
-  if (!conversation || conversation.kind !== "group" || conversation.left) throw new Error("That group is not open on this device.");
+  if (!conversation || conversation.kind !== "group" || conversation.left) throw new Error(t("state.thatGroupIsNotOpenOn"));
   return conversation;
 }
 
@@ -116,11 +117,11 @@ function openGroup(host: GroupHost, conversationId: string): ConversationRecord 
 export async function setGroupDescription(host: GroupHost, conversationId: string, text: string): Promise<void> {
   const description = text.trim();
   if (description.length > MAX_GROUP_DESCRIPTION_LENGTH) {
-    throw new Error(`A group description has at most ${MAX_GROUP_DESCRIPTION_LENGTH} characters.`);
+    throw new Error(t("state.aGroupDescriptionHasAtMost", { max: MAX_GROUP_DESCRIPTION_LENGTH }));
   }
   const queued = await host.serial(async () => {
     const conversation = openGroup(host, conversationId);
-    if (!mayEditGroup(conversation, host.userId)) throw new Error("Only group admins can edit the description.");
+    if (!mayEditGroup(conversation, host.userId)) throw new Error(t("state.onlyGroupAdminsCanEditThe"));
     if (description === (conversation.groupDescription ?? "")) return null;
     return queueGroupState(
       host,

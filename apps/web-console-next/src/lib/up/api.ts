@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { isPhonePlaceholderEmail } from "@saas/contracts/auth";
 /**
  * The messenger's own calls for routes `@saas/sdk` has no client for yet:
@@ -102,7 +103,7 @@ export async function fetchMyInvitations(transport: TransportPort): Promise<Pend
     const invitedBy = (r.invitedBy ?? {}) as Record<string, unknown>;
     invitations.push({
       id,
-      organization: { id: orgId, name: text(organization.name) ?? "A workspace" },
+      organization: { id: orgId, name: text(organization.name) ?? t("workspaces.unnamed") },
       role: text(r.role) ?? "viewer",
       invitedBy: { displayName: text(invitedBy.displayName) },
       expiresAt: text(r.expiresAt) ?? "",

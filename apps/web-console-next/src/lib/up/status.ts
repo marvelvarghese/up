@@ -16,6 +16,7 @@
  * `status-view` envelope. Nothing here logs, and nothing imports React.
  */
 
+import { t } from "../i18n";
 import type { StatusItemSummary } from "@saas/contracts/messaging";
 import { fromBase64, toBase64 } from "./base64";
 import type { StatusRecord } from "./message-store";
@@ -239,18 +240,18 @@ export function ringSegments(count: number, circumference: number): { length: nu
 /** "Just now", "12 minutes ago", "3 hours ago", "Yesterday" — as WhatsApp words Status times. */
 export function statusTimeAgo(iso: string, now: number): string {
   const minutes = Math.floor((now - Date.parse(iso)) / 60_000);
-  if (!Number.isFinite(minutes) || minutes < 1) return "Just now";
-  if (minutes < 60) return `${minutes} minute${minutes === 1 ? "" : "s"} ago`;
+  if (!Number.isFinite(minutes) || minutes < 1) return t("status.justNow");
+  if (minutes < 60) return t("status.minutesAgo", { minutes });
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours} hour${hours === 1 ? "" : "s"} ago`;
-  return "Yesterday";
+  if (hours < 24) return t("status.hoursAgo", { hours });
+  return t("status.yesterday");
 }
 
 /** "Disappears in 23 h" / "in 40 min". */
 export function expiresIn(iso: string, now: number): string {
   const minutes = Math.max(0, Math.ceil((Date.parse(iso) - now) / 60_000));
-  if (minutes >= 60) return `Disappears in ${Math.floor(minutes / 60)} h`;
-  return `Disappears in ${minutes} min`;
+  if (minutes >= 60) return t("status.disappearsInH", { hours: Math.floor(minutes / 60) });
+  return t("status.disappearsInMin", { minutes });
 }
 
 /**

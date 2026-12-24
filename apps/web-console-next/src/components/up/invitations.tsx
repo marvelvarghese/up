@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
@@ -93,15 +94,16 @@ export function PendingInvitations({ heading, onJoined }: { heading?: string; on
             <span className="min-w-0 flex-1">
               <span className="block truncate text-sm font-medium">{invitation.organization.name}</span>
               <span className="block truncate text-xs text-muted-foreground">
-                {invitation.invitedBy.displayName ? `${invitation.invitedBy.displayName} invited you` : "You were invited"} as{" "}
-                {roleLabel(invitation.role).toLowerCase()}
+                {invitation.invitedBy.displayName
+                  ? t("invitations.invitedYouAs", { name: invitation.invitedBy.displayName, role: roleLabel(invitation.role).toLowerCase() })
+                  : t("invitations.youWereInvitedAs", { role: roleLabel(invitation.role).toLowerCase() })}
               </span>
             </span>
             <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => void decline(invitation)}>
-              Decline
+              {t("invitations.decline")}
             </Button>
             <Button size="sm" loading={busy === invitation.id} disabled={busy !== null} onClick={() => void accept(invitation)}>
-              Join
+              {t("invitations.join")}
             </Button>
           </li>
         ))}

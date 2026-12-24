@@ -8,6 +8,7 @@
  * person's direct chat, with its own id and nothing that marks it as part
  * of a broadcast: a recipient cannot see the list or who else is on it.
  */
+import { t } from "../../i18n";
 import type { ConversationRecord, MessageStore, StoreChanges, StoredMessage } from "../message-store";
 
 export const MAX_BROADCAST_NAME_LENGTH = 80;
@@ -101,10 +102,10 @@ export interface BroadcastHost {
 
 function clean(name: string, memberIds: readonly string[], selfId: string): { name: string; memberIds: string[] } {
   const trimmed = name.trim();
-  if (!trimmed || trimmed.length > MAX_BROADCAST_NAME_LENGTH) throw new Error(`A list's name has 1 to ${MAX_BROADCAST_NAME_LENGTH} characters.`);
+  if (!trimmed || trimmed.length > MAX_BROADCAST_NAME_LENGTH) throw new Error(t("broadcast.aListsNameHas1To", { max: MAX_BROADCAST_NAME_LENGTH }));
   const ids = [...new Set(memberIds.filter((id) => id && id !== selfId))];
-  if (ids.length === 0) throw new Error("Choose at least one person for the list.");
-  if (ids.length > MAX_BROADCAST_MEMBERS) throw new Error(`A list has at most ${MAX_BROADCAST_MEMBERS} people.`);
+  if (ids.length === 0) throw new Error(t("broadcast.chooseAtLeastOnePersonFor"));
+  if (ids.length > MAX_BROADCAST_MEMBERS) throw new Error(t("broadcast.aListHasAtMostPeople", { max: MAX_BROADCAST_MEMBERS }));
   return { name: trimmed, memberIds: ids };
 }
 
@@ -112,7 +113,7 @@ function clean(name: string, memberIds: readonly string[], selfId: string): { na
 export async function saveBroadcastList(host: BroadcastHost, input: { id?: string; name: string; memberIds: readonly string[] }): Promise<BroadcastList> {
   const fields = clean(input.name, input.memberIds, host.userId);
   return host.serial(async () => {
-    if (input.id && !broadcastList(host.store, input.id)) throw new Error("That list is not on this device.");
+    if (input.id && !broadcastList(host.store, input.id)) throw new Error(t("broadcast.thatListIsNotOnThis"));
     const list: BroadcastList = { id: input.id ?? host.newId(), ...fields, updatedAt: new Date(host.now()).toISOString() };
     await host.store.commit({ settings: withList(host.store, list) });
     return list;
@@ -143,9 +144,9 @@ export interface BroadcastMessenger {
  */
 export async function sendBroadcast(host: BroadcastHost, messenger: BroadcastMessenger, listId: string, text: string): Promise<BroadcastSent> {
   const list = broadcastList(host.store, listId);
-  if (!list) throw new Error("That list is not on this device.");
+  if (!list) throw new Error(t("broadcast.thatListIsNotOnThis"));
   const body = text.trim();
-  if (!body) throw new Error("A message needs some text.");
+  if (!body) throw new Error(t("broadcast.aMessageNeedsSomeText"));
   const copies: BroadcastSent["copies"] = [];
   const failed: string[] = [];
   for (const userId of list.memberIds) {
@@ -157,7 +158,7 @@ export async function sendBroadcast(host: BroadcastHost, messenger: BroadcastMes
       failed.push(userId);
     }
   }
-  if (copies.length === 0) throw new Error("The message could not be sent to anyone on the list.");
+  if (copies.length === 0) throw new Error(t("broadcast.theMessageCouldNotBeSent"));
   const sent: BroadcastSent = { id: host.newId(), body, at: new Date(host.now()).toISOString(), copies, failed };
   await host.serial(async () => {
     // The list may have been deleted while the copies were being queued.

@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import { Link2, Loader2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -175,7 +176,7 @@ export function useComposerLinkPreview(text: string, enabled: boolean): { card: 
         <LinkPreviewCard preview={state.preview} className="mb-0 min-w-0 flex-1" />
         <button
           type="button"
-          aria-label="Send without the preview"
+          aria-label={t("linkPreview.sendWithoutThePreview")}
           data-testid="composer-link-preview-dismiss"
           onClick={() => setDismissed(url)}
           className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-muted-foreground outline-none hover:bg-up-row hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
@@ -185,7 +186,7 @@ export function useComposerLinkPreview(text: string, enabled: boolean): { card: 
       </div>
     ) : state?.status === "loading" ? (
       <div className="flex items-center gap-2 border-b bg-up-row/60 px-3 py-1.5 text-xs text-muted-foreground wide:px-4" data-testid="composer-link-preview-loading" role="status">
-        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Getting a preview of the link…
+        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> {t("linkPreview.gettingAPreviewOfTheLink")}
       </div>
     ) : null;
 
@@ -212,17 +213,15 @@ export function LinkPreviewsPanel() {
   return (
     <section className="rounded-xl border bg-up-pane p-4" data-testid="link-previews-panel">
       <div className="mb-3 flex items-center justify-between gap-2">
-        <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Link previews</h3>
+        <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t("linkPreview.linkPreviews")}</h3>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0 flex-1">
           <p className="text-sm font-medium text-foreground" data-testid="link-previews-state">
-            {on ? "On" : "Off"}
+            {on ? t("common.on") : t("common.off")}
           </p>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            Off unless you turn it on. When it is on and you type a link, this device asks Up&apos;s server for the page&apos;s title and picture and sends them inside your encrypted
-            message. The server keeps no record of the link, and nobody&apos;s device contacts the site. The page is fetched as you type,
-            before you send, so a link that works only once can be used up. While off, this device never asks.
+            {t("linkPreview.offUnlessYouTurnItOn")}
           </p>
         </div>
         <Button
@@ -234,7 +233,7 @@ export function LinkPreviewsPanel() {
             setOn(!on);
           }}
         >
-          {on ? "Turn off" : "Turn on"}
+          {on ? t("common.turnOff") : t("common.turnOn")}
         </Button>
       </div>
     </section>

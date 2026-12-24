@@ -1,15 +1,16 @@
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import { AlertCircle, Check, CheckCheck, Clock3, ShieldAlert } from "lucide-react";
 import { cn } from "@/lib/cn";
 import type { MessageStatus } from "@/lib/up/message-store";
 
 const LABEL: Record<MessageStatus, string> = {
-  pending: "Sending",
-  sent: "Sent",
-  delivered: "Delivered",
-  read: "Read",
-  failed: "Not sent",
-  blocked: "Waiting: security code changed",
+  get pending() { return t("ticks.sending"); },
+  get sent() { return t("ticks.sent"); },
+  get delivered() { return t("ticks.delivered"); },
+  get read() { return t("ticks.read"); },
+  get failed() { return t("ticks.notSent"); },
+  get blocked() { return t("ticks.waitingSecurityCodeChanged"); },
 };
 
 /**

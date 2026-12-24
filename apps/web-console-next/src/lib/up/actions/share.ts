@@ -9,6 +9,7 @@
  * the name as the sender saw it. The body of each says the same in plain
  * text for a client that does not know the field.
  */
+import { t } from "../../i18n";
 import type { StoredMessage } from "../message-store";
 import type { Messenger } from "../messenger";
 import { validContact, validLocation, type SharedContact, type SharedLocation } from "./wire";
@@ -29,7 +30,7 @@ export function contactBody(contact: SharedContact): string {
 /** Send a place to a chat. */
 export async function sendLocation(messenger: Pick<Messenger, "sendText">, conversationId: string, location: SharedLocation): Promise<StoredMessage> {
   const valid = validLocation({ ...location, ...(location.label !== undefined ? { label: location.label.trim() } : {}) });
-  if (!valid) throw new Error("That is not a place Up can send.");
+  if (!valid) throw new Error(t("share.thatIsNotAPlaceUp"));
   // Five places are kept: nothing finer leaves the device than the card shows.
   const rounded: SharedLocation = { ...valid, latitude: Number(valid.latitude.toFixed(5)), longitude: Number(valid.longitude.toFixed(5)) };
   if (rounded.accuracyMeters !== undefined) rounded.accuracyMeters = Math.round(rounded.accuracyMeters);
@@ -39,7 +40,7 @@ export async function sendLocation(messenger: Pick<Messenger, "sendText">, conve
 /** Send a member's contact card to a chat. */
 export async function sendContact(messenger: Pick<Messenger, "sendText">, conversationId: string, contact: SharedContact): Promise<StoredMessage> {
   const valid = validContact(contact);
-  if (!valid) throw new Error("That contact cannot be sent.");
+  if (!valid) throw new Error(t("share.thatContactCannotBeSent"));
   return messenger.sendText(conversationId, contactBody(valid), { extras: { contact: valid } });
 }
 
@@ -51,7 +52,7 @@ export async function sendContact(messenger: Pick<Messenger, "sendText">, conver
 export function mapsLink(location: SharedLocation, platform: "ios" | "android" | "other"): string {
   const point = `${location.latitude.toFixed(5)},${location.longitude.toFixed(5)}`;
   if (platform === "ios") {
-    const query = new URLSearchParams({ ll: point, q: location.label || "Shared location" });
+    const query = new URLSearchParams({ ll: point, q: location.label || t("share.sharedLocation") });
     return `https://maps.apple.com/?${query.toString()}`;
   }
   return `geo:${point}?q=${encodeURIComponent(location.label ? `${point}(${location.label})` : point)}`;
@@ -59,7 +60,7 @@ export function mapsLink(location: SharedLocation, platform: "ios" | "android" |
 
 /** What went wrong asking the device where it is, in words for the member. */
 export function locationErrorText(code: number | undefined): string {
-  if (code === 1) return "Up is not allowed to use your location. Allow it for this site or app in the device's settings, then try again.";
-  if (code === 3) return "The device took too long to find where it is. Try again, outdoors or near a window if you can.";
-  return "The device could not find where it is.";
+  if (code === 1) return t("share.upIsNotAllowedToUse");
+  if (code === 3) return t("share.theDeviceTookTooLongTo");
+  return t("share.theDeviceCouldNotFindWhere");
 }

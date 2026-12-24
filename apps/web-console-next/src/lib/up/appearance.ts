@@ -12,12 +12,13 @@
  * from a short list of plain colours that keep the text on them readable
  * (measured in the tests).
  */
+import { t } from "../i18n";
 
 export const TEXT_SIZES = [
-  { id: "small", label: "Small", percent: 90 },
-  { id: "default", label: "Default", percent: 100 },
-  { id: "large", label: "Large", percent: 115 },
-  { id: "larger", label: "Larger", percent: 130 },
+  { id: "small", get label() { return t("appearance.small"); }, percent: 90 },
+  { id: "default", get label() { return t("appearance.default"); }, percent: 100 },
+  { id: "large", get label() { return t("appearance.large"); }, percent: 115 },
+  { id: "larger", get label() { return t("appearance.larger"); }, percent: 130 },
 ] as const;
 export type TextSize = (typeof TEXT_SIZES)[number]["id"];
 
@@ -31,20 +32,20 @@ export interface ChatBackground {
 /** The first of each list is the theme's own (`--up-thread` in globals.css). */
 export const CHAT_BACKGROUNDS = {
   light: [
-    { id: "default", label: "Mist", hsl: "170 15% 94%" },
-    { id: "plain", label: "White", hsl: "0 0% 100%" },
-    { id: "sand", label: "Sand", hsl: "40 45% 93%" },
-    { id: "sky", label: "Sky", hsl: "205 50% 94%" },
-    { id: "rose", label: "Rose", hsl: "345 50% 95%" },
-    { id: "sage", label: "Sage", hsl: "110 22% 92%" },
+    { id: "default", get label() { return t("appearance.mist"); }, hsl: "170 15% 94%" },
+    { id: "plain", get label() { return t("appearance.white"); }, hsl: "0 0% 100%" },
+    { id: "sand", get label() { return t("appearance.sand"); }, hsl: "40 45% 93%" },
+    { id: "sky", get label() { return t("appearance.sky"); }, hsl: "205 50% 94%" },
+    { id: "rose", get label() { return t("appearance.rose"); }, hsl: "345 50% 95%" },
+    { id: "sage", get label() { return t("appearance.sage"); }, hsl: "110 22% 92%" },
   ],
   dark: [
-    { id: "default", label: "Deep", hsl: "195 18% 5%" },
-    { id: "plain", label: "Black", hsl: "0 0% 0%" },
-    { id: "ink", label: "Ink", hsl: "225 30% 8%" },
-    { id: "forest", label: "Forest", hsl: "150 25% 7%" },
-    { id: "plum", label: "Plum", hsl: "290 20% 8%" },
-    { id: "ember", label: "Ember", hsl: "20 25% 7%" },
+    { id: "default", get label() { return t("appearance.deep"); }, hsl: "195 18% 5%" },
+    { id: "plain", get label() { return t("appearance.black"); }, hsl: "0 0% 0%" },
+    { id: "ink", get label() { return t("appearance.ink"); }, hsl: "225 30% 8%" },
+    { id: "forest", get label() { return t("appearance.forest"); }, hsl: "150 25% 7%" },
+    { id: "plum", get label() { return t("appearance.plum"); }, hsl: "290 20% 8%" },
+    { id: "ember", get label() { return t("appearance.ember"); }, hsl: "20 25% 7%" },
   ],
 } as const satisfies Record<"light" | "dark", readonly ChatBackground[]>;
 

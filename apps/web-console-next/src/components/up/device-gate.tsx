@@ -1,5 +1,7 @@
 "use client";
 
+import { rich } from "@/lib/i18n/rich";
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { AppWindow, HardDrive, Link2, Loader2, MonitorSmartphone, ShieldAlert, ShieldCheck, TriangleAlert } from "lucide-react";
@@ -21,10 +23,10 @@ import { UpMark } from "./up-mark";
 import { useWorkspace } from "./workspace-context";
 
 const STEP_TEXT: Record<StartingStep, string> = {
-  opening: "Opening your keys…",
-  checking: "Checking this browser…",
-  generating: "Creating your keys…",
-  registering: "Registering this browser…",
+  get opening() { return t("deviceGate.openingYourKeys"); },
+  get checking() { return t("deviceGate.checkingThisBrowser"); },
+  get generating() { return t("deviceGate.creatingYourKeys"); },
+  get registering() { return t("deviceGate.registeringThisBrowser"); },
 };
 
 /**
@@ -59,34 +61,33 @@ export function DeviceGate({ children }: { children: React.ReactNode }) {
       ) : state.status === "no_storage" ? (
         <Screen
           icon={<HardDrive className="h-6 w-6" />}
-          title="This window can't keep your keys"
+          title={t("deviceGate.thisWindowCantKeepYourKeys")}
           actions={
             <>
-              <Button onClick={() => void session?.retry()}>Try again</Button>
+              <Button onClick={() => void session?.retry()}>{t("common.tryAgain")}</Button>
               <Button variant="ghost" onClick={signOut}>
-                Sign out
+                {t("common.signOut")}
               </Button>
             </>
           }
         >
           <p>
-            Up keeps your encryption keys and messages in this browser&apos;s own storage. This window won&apos;t let
-            it: private windows and browsers set to block site data often don&apos;t.
+            {t("deviceGate.upKeepsYourEncryptionKeysAnd")}
           </p>
-          <p>Open Up in an ordinary window, or allow site data for this site, and try again.</p>
+          <p>{t("deviceGate.openUpInAnOrdinaryWindow")}</p>
         </Screen>
       ) : state.status === "locked" ? (
         <Screen
           icon={<AppWindow className="h-6 w-6" />}
-          title={state.displaced ? "Up moved to another tab" : "Up is open in another tab"}
+          title={state.displaced ? t("deviceGate.upMovedToAnotherTab") : t("deviceGate.upIsOpenInAnotherTab")}
           actions={
             <Button data-testid="use-here" onClick={() => void session?.useHere()}>
-              Use here
+              {t("deviceGate.useHere")}
             </Button>
           }
         >
           <p>
-            Your keys can be used by one tab at a time. {state.displaced ? "You chose to use Up in another tab." : "Close the other tab, or carry on in this one."}
+            {state.displaced ? t("deviceGate.oneTabDisplaced") : t("deviceGate.oneTab")}
           </p>
         </Screen>
       ) : state.status === "identity_mismatch" ? (
@@ -97,56 +98,54 @@ export function DeviceGate({ children }: { children: React.ReactNode }) {
       ) : state.status === "revoked" ? (
         <Screen
           icon={<ShieldAlert className="h-6 w-6" />}
-          title="This browser was signed out"
+          title={t("deviceGate.thisBrowserWasSignedOut")}
           actions={
             <>
               <Button data-testid="register-again" onClick={() => void session?.registerAgain()}>
-                Register this browser again
+                {t("deviceGate.registerThisBrowserAgain")}
               </Button>
               <Button variant="ghost" onClick={signOut}>
-                Sign out
+                {t("common.signOut")}
               </Button>
             </>
           }
         >
           <p>
-            It is no longer one of your devices in this workspace. It was signed out from your device list, or you
-            started over in another browser.
+            {t("deviceGate.itIsNoLongerOneOf")}
           </p>
-          <p>Registering again makes this browser a device with fresh prekeys.</p>
+          <p>{t("deviceGate.registeringAgainMakesThisBrowserA")}</p>
         </Screen>
       ) : state.status === "device_limit" ? (
         <Screen
           icon={<TriangleAlert className="h-6 w-6" />}
-          title="You have too many devices"
+          title={t("deviceGate.youHaveTooManyDevices")}
           actions={
             <>
-              <Button onClick={() => void session?.retry()}>Try again</Button>
+              <Button onClick={() => void session?.retry()}>{t("common.tryAgain")}</Button>
               <Button variant="ghost" onClick={signOut}>
-                Sign out
+                {t("common.signOut")}
               </Button>
             </>
           }
         >
           <p>
-            You are signed in on the most devices a workspace allows. Sign one out from Settings → Devices on a device
-            you still use, then try again.
+            {t("deviceGate.youAreSignedInOnThe")}
           </p>
         </Screen>
       ) : (
         <Screen
           icon={<TriangleAlert className="h-6 w-6" />}
-          title="Couldn't set up this browser"
+          title={t("deviceGate.couldntSetUpThisBrowser")}
           actions={
             <>
-              <Button onClick={() => void session?.retry()}>Try again</Button>
+              <Button onClick={() => void session?.retry()}>{t("common.tryAgain")}</Button>
               <Button variant="ghost" onClick={signOut}>
-                Sign out
+                {t("common.signOut")}
               </Button>
             </>
           }
         >
-          <p>{state.status === "error" ? state.message : "Something went wrong."}</p>
+          <p>{state.status === "error" ? state.message : t("deviceGate.somethingWentWrong")}</p>
           {state.status === "error" && (
             <p className="font-mono text-[11px] text-muted-foreground/80" data-testid="device-error-code">
               {state.code}
@@ -158,14 +157,13 @@ export function DeviceGate({ children }: { children: React.ReactNode }) {
       <ConfirmDialog
         open={confirmStartOver}
         onOpenChange={setConfirmStartOver}
-        title="Start over on this browser?"
+        title={t("deviceGate.startOverOnThisBrowser")}
         description={
           <>
-            Your other devices will be signed out of this workspace, and the messages on them can no longer be read
-            there. People you chat with will see that your safety number changed. This cannot be undone.
+            {t("deviceGate.yourOtherDevicesWillBeSigned")}
           </>
         }
-        confirmLabel="Start over"
+        confirmLabel={t("deviceGate.startOver")}
         onConfirm={() => session?.startOver()}
       />
     </Frame>
@@ -193,7 +191,7 @@ function Frame({ status, children }: { status: DeviceState["status"]; children: 
 }
 
 function Starting({ state }: { state: DeviceState }) {
-  const text = state.status === "starting" ? STEP_TEXT[state.step] : "Signing out…";
+  const text = state.status === "starting" ? STEP_TEXT[state.step] : t("deviceGate.signingOut");
   return (
     <div className="flex flex-col items-center gap-4 text-center" role="status" aria-live="polite">
       <UpMark className="h-12 w-12" />
@@ -236,19 +234,19 @@ function FirstRunNotice({ persisted, onContinue }: { persisted: boolean; onConti
       <div className="mb-4 grid h-11 w-11 place-items-center rounded-full bg-up-accent-soft text-up-accent">
         <ShieldCheck className="h-6 w-6" />
       </div>
-      <h1 className="text-lg font-semibold tracking-tight">This browser is now your device</h1>
+      <h1 className="text-lg font-semibold tracking-tight">{t("deviceGate.thisBrowserIsNowYourDevice")}</h1>
       <div className="mt-2 space-y-2 text-sm leading-relaxed text-muted-foreground">
-        <p>Your encryption keys were made here, and they never leave this browser.</p>
+        <p>{t("deviceGate.yourEncryptionKeysWereMadeHere")}</p>
         <OnlyCopyWarning />
         <p data-testid="storage-persistence">
           {persisted
-            ? "This browser has agreed to keep Up's data until you remove it."
-            : "This browser has not promised to keep Up's data: it may clear it when the device runs short of space."}
+            ? t("deviceGate.thisBrowserHasAgreedToKeep")
+            : t("deviceGate.thisBrowserHasNotPromisedTo")}
         </p>
       </div>
       <div className="mt-5">
         <Button data-testid="first-run-continue" onClick={onContinue}>
-          Continue
+          {t("deviceGate.continue")}
         </Button>
       </div>
     </div>
@@ -259,8 +257,7 @@ function FirstRunNotice({ persisted, onContinue }: { persisted: boolean; onConti
 export function OnlyCopyWarning({ className }: { className?: string }) {
   return (
     <p className={className ?? "font-medium text-foreground"} data-testid="only-copy-warning">
-      Until you link a second device, this browser is the only copy of your keys and your messages. If its data is
-      cleared, or you sign this device out, they are gone. Nobody can restore them, including us.
+      {t("deviceGate.untilYouLinkASecondDevice")}
     </p>
   );
 }
@@ -298,7 +295,7 @@ function LinkDeviceScreen({
       });
       setLinking({ code: link.code, expiresAt: link.expiresAt, keyPair });
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not start device linking.");
+      setError(cause instanceof Error ? cause.message : t("deviceGate.couldNotStartDeviceLinking"));
     } finally {
       setBusy(false);
     }
@@ -331,7 +328,7 @@ function LinkDeviceScreen({
         const status = cause && typeof cause === "object" && "status" in cause ? (cause as { status: number }).status : 0;
         if (status === 404) {
           setLinking(null);
-          setError("That linking code expired. Generate a new one to try again.");
+          setError(t("deviceGate.thatLinkingCodeExpiredGenerateA"));
           return;
         }
       }
@@ -357,7 +354,7 @@ function LinkDeviceScreen({
     return (
       <Screen
         icon={<Link2 className="h-6 w-6" />}
-        title="Link this browser"
+        title={t("deviceGate.linkThisBrowser")}
         actions={
           <>
             <Button
@@ -367,17 +364,16 @@ function LinkDeviceScreen({
                 setLinking(null);
               }}
             >
-              Cancel
+              {t("common.cancel")}
             </Button>
             <Button variant="ghost" onClick={onSignOut}>
-              Sign out
+              {t("common.signOut")}
             </Button>
           </>
         }
       >
         <p>
-          On a device where you already use Up, open <strong>Settings → Linked devices → Link a device</strong> and
-          enter this code:
+          {rich("deviceGate.enterThisCode", { b: (words) => <strong>{words}</strong> })}
         </p>
         <div className="my-4 flex flex-col items-center gap-3">
           {qr && (
@@ -386,7 +382,7 @@ function LinkDeviceScreen({
               className="h-44 w-44 rounded-lg bg-white p-1 shadow-sm"
               shapeRendering="crispEdges"
               role="img"
-              aria-label="Device linking QR code"
+              aria-label={t("deviceGate.deviceLinkingQrCode")}
               data-testid="link-qr"
             >
               <path d={qrPath(qr)} fill="#000" />
@@ -400,7 +396,7 @@ function LinkDeviceScreen({
           </div>
           <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
             <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
-            Waiting for approval…
+            {t("deviceGate.waitingForApproval")}
           </p>
         </div>
       </Screen>
@@ -410,28 +406,26 @@ function LinkDeviceScreen({
   return (
     <Screen
       icon={<MonitorSmartphone className="h-6 w-6" />}
-      title="You already use Up somewhere else"
+      title={t("deviceGate.youAlreadyUseUpSomewhereElse")}
       actions={
         <>
           <Button data-testid="start-link" loading={busy} onClick={() => void startLinking()}>
-            <Link2 className="h-4 w-4" /> Link this browser
+            <Link2 className="h-4 w-4" /> {t("deviceGate.linkThisBrowser")}
           </Button>
           <Button variant="destructive" data-testid="start-over" onClick={onStartOver}>
-            Start over on this browser
+            {t("deviceGate.startOverOnThisBrowser2")}
           </Button>
           <Button variant="ghost" onClick={onSignOut}>
-            Sign out
+            {t("common.signOut")}
           </Button>
         </>
       }
     >
       <p>
-        This workspace already has a device for you, in another browser or on another computer. Link this browser to
-        receive new messages on both devices.
+        {t("deviceGate.thisWorkspaceAlreadyHasADevice")}
       </p>
       <p>
-        Or start over here: this browser gets new keys and becomes your only device (your other devices will be signed
-        out).
+        {t("deviceGate.orStartOverHereThisBrowser")}
       </p>
       {error && (
         <p className="text-xs text-destructive" role="alert" data-testid="link-error">

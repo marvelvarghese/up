@@ -14,6 +14,8 @@
  *     one, changes nothing).
  * Anything else is acked and changes nothing.
  */
+import { lastWords } from "../last-words";
+import { t } from "../../i18n";
 import { previewOf, type ConversationRecord, type StoredMessage } from "../message-store";
 import type { ActionHost, ActionOutcome, ReceivedAction } from "./host";
 import { unchanged } from "./host";
@@ -67,7 +69,7 @@ function withoutMentions(message: StoredMessage): StoredMessage {
 
 function withPreview(conversation: ConversationRecord, message: StoredMessage): ConversationRecord {
   if (conversation.last?.id !== message.id) return conversation;
-  return { ...conversation, last: { ...conversation.last, preview: previewOf(message, () => "") } };
+  return { ...conversation, last: { ...conversation.last, preview: previewOf(message, () => ""), ...lastWords(message) } };
 }
 
 /**
@@ -77,15 +79,15 @@ function withPreview(conversation: ConversationRecord, message: StoredMessage): 
  */
 export async function editMessage(host: ActionHost, conversationId: string, messageId: string, text: string): Promise<StoredMessage | null> {
   const body = text.trim();
-  if (!body) throw new Error("A message needs some text.");
-  if (body.length > MAX_TEXT_LENGTH) throw new Error("That message is too long.");
+  if (!body) throw new Error(t("actions.aMessageNeedsSomeText"));
+  if (body.length > MAX_TEXT_LENGTH) throw new Error(t("actions.thatMessageIsTooLong"));
   const changed = await host.serial(async () => {
     const conversation = host.store.conversation(conversationId);
     const message = await host.store.message(messageId);
-    if (!conversation || !message || message.conversationId !== conversationId) throw new Error("That message is no longer here.");
-    if (conversation.left) throw new Error("You are no longer a member of this group.");
+    if (!conversation || !message || message.conversationId !== conversationId) throw new Error(t("actions.thatMessageIsNoLongerHere"));
+    if (conversation.left) throw new Error(t("actions.youAreNoLongerAMember"));
     const nowMs = host.now();
-    if (!canEdit(message, nowMs)) throw new Error("A message can be edited for 24 hours after it is sent.");
+    if (!canEdit(message, nowMs)) throw new Error(t("actions.aMessageCanBeEditedFor"));
     if (message.body === body) return null;
     const now = new Date(nowMs).toISOString();
     // A message that never left (failed) is simply corrected: "Try again" sends the new text.

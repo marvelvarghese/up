@@ -7,6 +7,7 @@
  * longer be fetched by anyone who had not opened it yet. That is not an
  * error to retry: the bubble says the file is no longer available.
  */
+import { t } from "../../i18n";
 export class AttachmentGone extends Error {
   constructor() {
     super("attachment_gone");
@@ -24,4 +25,4 @@ export function isGone(error: unknown): boolean {
   return error instanceof AttachmentGone;
 }
 
-export const GONE_TEXT = "No longer available";
+export const goneText = () => t("actions.noLongerAvailable");
