@@ -11,6 +11,8 @@ export interface NativePushRecord {
   userId: string;
   platform: NativePushPlatform;
   token: string;
+  /** An iPhone's PushKit token for call pushes (up-calls CL-4); null when the device has sent none. */
+  voipToken: string | null;
   updatedAt: string;
 }
 
@@ -32,24 +34,50 @@ function map(row: SqlRow): NativePushRecord {
     userId: String(row.user_id),
     platform: String(row.platform) as NativePushPlatform,
     token: String(row.token),
+    voipToken: row.voip_token === null || row.voip_token === undefined ? null : String(row.voip_token),
     updatedAt: String(row.updated_at),
   };
 }
 
-const COLUMNS = "device_id, org_id, user_id, platform, token, updated_at";
+const COLUMNS = "device_id, org_id, user_id, platform, token, voip_token, updated_at";
+/**
+ * The table as it was before migration 400 (up-calls CL-4). A Worker can be
+ * live for some minutes before the migration that adds `voip_token` has run;
+ * until then every statement that names the column fails. Each statement
+ * below is tried with the column and, if that fails, as it was before: a
+ * device then has no call token, which is what it had anyway.
+ */
+const COLUMNS_BEFORE_400 = "device_id, org_id, user_id, platform, token, updated_at";
 
 export function createNativePushRepository(executor: SqlExecutor): NativePushRepository {
   return {
     async upsert(input) {
+      const base = [input.deviceId, input.orgId, input.userId, input.platform, input.token];
+      const now = input.now.toISOString();
       try {
         const res = await executor.execute(
           `INSERT INTO messaging_native_push (${COLUMNS})
+           VALUES ($1, $2, $3, $4, $5, $6, $7)
+           ON CONFLICT (device_id) DO UPDATE SET
+             org_id = excluded.org_id, user_id = excluded.user_id, platform = excluded.platform,
+             token = excluded.token, voip_token = excluded.voip_token, updated_at = excluded.updated_at
+           RETURNING ${COLUMNS}`,
+          [...base, input.voipToken, now],
+        );
+        const row = res.rows[0];
+        return row ? { ok: true, value: map(row) } : fail("Could not save the push token");
+      } catch {
+        // Before migration 400: save what the table can hold.
+      }
+      try {
+        const res = await executor.execute(
+          `INSERT INTO messaging_native_push (${COLUMNS_BEFORE_400})
            VALUES ($1, $2, $3, $4, $5, $6)
            ON CONFLICT (device_id) DO UPDATE SET
              org_id = excluded.org_id, user_id = excluded.user_id, platform = excluded.platform,
              token = excluded.token, updated_at = excluded.updated_at
-           RETURNING ${COLUMNS}`,
-          [input.deviceId, input.orgId, input.userId, input.platform, input.token, input.now.toISOString()],
+           RETURNING ${COLUMNS_BEFORE_400}`,
+          [...base, now],
         );
         const row = res.rows[0];
         return row ? { ok: true, value: map(row) } : fail("Could not save the push token");
@@ -60,13 +88,19 @@ export function createNativePushRepository(executor: SqlExecutor): NativePushRep
 
     async listForDevices(orgId, deviceIds) {
       if (deviceIds.length === 0) return { ok: true, value: [] };
+      // One JSON parameter, however many devices: D1 binds at most 100.
+      const read = (columns: string) =>
+        executor.execute(`SELECT ${columns} FROM messaging_native_push WHERE org_id = $1 AND device_id IN (SELECT value FROM json_each($2))`, [
+          orgId,
+          JSON.stringify(deviceIds),
+        ]);
       try {
-        // One JSON parameter, however many devices: D1 binds at most 100.
-        const res = await executor.execute(
-          `SELECT ${COLUMNS} FROM messaging_native_push WHERE org_id = $1 AND device_id IN (SELECT value FROM json_each($2))`,
-          [orgId, JSON.stringify(deviceIds)],
-        );
-        return { ok: true, value: res.rows.map(map) };
+        return { ok: true, value: (await read(COLUMNS)).rows.map(map) };
+      } catch {
+        // Before migration 400: the tokens there are, with no call token.
+      }
+      try {
+        return { ok: true, value: (await read(COLUMNS_BEFORE_400)).rows.map(map) };
       } catch {
         return fail("Could not read push tokens");
       }

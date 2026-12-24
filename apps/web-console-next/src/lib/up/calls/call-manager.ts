@@ -703,11 +703,13 @@ export class CallManager {
     active.view.remoteVideo = offer.media === "video";
     active.remoteFingerprint = offer.fingerprint;
     active.peerDeviceId = received.senderDeviceId;
-    this.emitCall(active);
-    void this.send(active, { type: "ringing" }).catch(() => undefined);
+    // The timer first: a listener may answer or decline the call the moment it hears of it (CL-4: the
+    // person already pressed Accept on the system's call screen), and that must find the timer to clear.
     active.ringTimer = this.setTimer(() => {
       if (this.isCurrent(active) && active.view.phase === "incoming") this.end(active, "missed", null);
     }, remaining + this.timings.ringGraceMs);
+    this.emitCall(active);
+    if (this.isCurrent(active)) void this.send(active, { type: "ringing" }).catch(() => undefined);
   }
 
   private mayRing(userId: string): boolean {

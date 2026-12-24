@@ -10,6 +10,7 @@ import { goneText } from "@/lib/up/actions/gone";
 import { noteProgress, voiceFileName, VoicePlayback, type PlaybackState } from "@/lib/up/media/voice-playback";
 import { waveformBars } from "@/lib/up/media/waveform";
 import { useAttachmentCache } from "../attachments";
+import { usePrefetch } from "./auto-load";
 
 let shared: VoicePlayback | null = null;
 
@@ -144,6 +145,8 @@ export function VoiceAttachment({ attachment }: { attachment: AttachmentRef }) {
   const durationMs = attachment.durationMs ?? 0;
   const latest = React.useRef({ attachment, cache });
   latest.current = { attachment, cache };
+  // Ahead of the first press, when the auto-download setting allows voice notes (MD-6).
+  usePrefetch(attachment);
 
   React.useEffect(
     () =>

@@ -98,6 +98,7 @@ describe("shellView", () => {
       "privacy",
       "starred",
       "backup",
+      "storage",
       "workspace",
       "mesh",
       "appearance",

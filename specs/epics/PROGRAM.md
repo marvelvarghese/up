@@ -85,7 +85,7 @@ These are not built around; they are recorded so nothing waits silently.
 | A sending domain verified in Cloudflare Email Service (LN-1) | email sign-in and invitations on prod |
 | The domain's zone in the Cloudflare account (LN-2) | Up on its own domain |
 | Twilio secrets on identity-worker | texted sign-in codes; then the phone-only switch |
-| Apple and Google developer accounts, signing secrets, APNs and FCM keys | the store builds, push to a closed app, calls that ring (CL-4) |
+| Apple and Google developer accounts, signing secrets, APNs and FCM keys | the store builds, push to a closed app, calls that ring (CL-4: built and inert until the keys exist; the steps are in `apps/mobile/docs/runbook.md`, "Calls that ring a closed app") |
 | A Cloudflare Realtime TURN key, set as `TURN_KEY_ID` and `TURN_KEY_API_TOKEN` on messaging-worker (its runbook, "Calls: the relay") | calls between networks with no direct path (CL-1). Without it the route answers "no relay" and the app says so |
 | VAPID keys on messaging-worker, if not yet set | Web Push |
 | Real phones | every "check on a phone" line in `up-mesh`, and the battery budget |

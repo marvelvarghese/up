@@ -88,29 +88,45 @@ function StreamVideo({ stream, label, testid, mirrored, className, videoRef }: {
       void element.play().catch(() => undefined);
     };
     show();
-    // Some engines now and then stop drawing a live stream after its first frames while its clock runs on
-    // (seen in WebKit). If a live picture has shown no new frame for a few seconds, attach the stream again.
+    // Some engines now and then stop drawing a live stream, after its first frames or before any, while its
+    // clock runs on (seen in WebKit). If a live picture has shown no new frame for a few seconds, attach the
+    // stream again. Frames are counted by the browser's own per-frame callback where there is one, so that a
+    // picture that never drew is told apart from an engine that keeps no count; where there is none, by the
+    // element's count, and an engine with neither is left alone.
+    type FrameCounting = HTMLVideoElement & {
+      requestVideoFrameCallback?: (callback: () => void) => number;
+      cancelVideoFrameCallback?: (handle: number) => void;
+    };
+    const counted = element as FrameCounting;
+    const byCallback = typeof counted.requestVideoFrameCallback === "function";
+    let drawn = 0;
+    let pending: number | null = null;
+    const onFrame = () => {
+      drawn += 1;
+      pending = counted.requestVideoFrameCallback!(onFrame);
+    };
+    if (byCallback) pending = counted.requestVideoFrameCallback!(onFrame);
     let seen = -1;
     let still = 0;
     const watch = setInterval(() => {
       const live = stream.getVideoTracks().some((track) => track.readyState === "live" && track.enabled && !track.muted);
-      const frames = element.getVideoPlaybackQuality?.().totalVideoFrames;
-      // An engine that counts no frames at all (Firefox, for a live stream) cannot be judged this way and is left alone.
-      if (!live || !frames || document.visibilityState !== "visible") {
+      const frames = byCallback ? drawn : (element.getVideoPlaybackQuality?.().totalVideoFrames ?? 0);
+      if (!live || (!byCallback && !frames) || document.visibilityState !== "visible") {
         still = 0;
+        seen = -1;
         return;
       }
       still = frames === seen ? still + 1 : 0;
       seen = frames;
       if (still >= STALLED_CHECKS) {
         still = 0;
-        seen = -1;
         element.srcObject = null;
         show();
       }
     }, STALL_CHECK_MS);
     return () => {
       clearInterval(watch);
+      if (pending !== null) counted.cancelVideoFrameCallback?.(pending);
       element.srcObject = null;
     };
   }, [ref, stream]);
@@ -186,6 +202,7 @@ export function CallScreen({
   audio,
   remoteStream,
   localVideo,
+  speaker,
   onClose,
 }: {
   call: CallView;
@@ -195,6 +212,8 @@ export function CallScreen({
   remoteStream: MediaStream | null;
   /** This side's camera, while it is on. */
   localVideo: { stream: MediaStream; facing: CameraFacing } | null;
+  /** The native apps' loudspeaker switch; null on the web. */
+  speaker: { on: boolean; set(on: boolean): void } | null;
   onClose: () => void;
 }) {
   const { org } = useWorkspace();
@@ -349,7 +368,18 @@ export function CallScreen({
                   <PictureInPicture2 aria-hidden />
                 </RoundButton>
               )}
-              {outputs.length > 0 && (
+              {speaker && (
+                <RoundButton
+                  label={speaker.on ? S.speakerOn : S.speaker}
+                  testid="call-loudspeaker"
+                  tone={speaker.on ? "active" : "neutral"}
+                  pressed={speaker.on}
+                  onClick={() => speaker.set(!speaker.on)}
+                >
+                  <Volume2 aria-hidden />
+                </RoundButton>
+              )}
+              {!speaker && outputs.length > 0 && (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <button

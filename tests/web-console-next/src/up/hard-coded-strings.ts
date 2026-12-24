@@ -106,17 +106,18 @@ export function hardCodedUnder(root: string, places: readonly string[]): HardCod
     .flatMap((file) => hardCodedIn(path.relative(root, file), readFileSync(file, "utf8")));
 }
 
-/** Each `t("key", { … })` and `rich("key", tags, { … })` in a source, with the names it gives; null when they are not written out. */
-export function valuesGiven(source: string): { key: string; names: string[] | null }[] {
+/** Each `t("key", { … })` and `rich("key", tags, { … })` in a source, with the names it gives; null when they are not written out. `more`: others are spread in, so these are only some. */
+export function valuesGiven(source: string): { key: string; names: string[] | null; more: boolean }[] {
   const tree = ts.createSourceFile("x.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-  const found: { key: string; names: string[] | null }[] = [];
+  const found: { key: string; names: string[] | null; more: boolean }[] = [];
   const visit = (node: ts.Node): void => {
     if (ts.isCallExpression(node) && /^(t|rich)$/.test(node.expression.getText())) {
       const [key, ...rest] = node.arguments;
       const values = node.expression.getText() === "t" ? rest[0] : rest[1];
-      const names = !values ? [] : ts.isObjectLiteralExpression(values) ? values.properties.map((p) => p.name?.getText() ?? "").sort() : null;
+      const names = !values ? [] : ts.isObjectLiteralExpression(values) ? values.properties.flatMap((p) => p.name?.getText() ?? []).sort() : null;
+      const more = values !== undefined && ts.isObjectLiteralExpression(values) && values.properties.some(ts.isSpreadAssignment);
       const keys = !key ? [] : ts.isConditionalExpression(key) ? [key.whenTrue, key.whenFalse] : [key];
-      for (const one of keys) if (ts.isStringLiteral(one)) found.push({ key: one.text, names });
+      for (const one of keys) if (ts.isStringLiteral(one)) found.push({ key: one.text, names, more });
     }
     ts.forEachChild(node, visit);
   };

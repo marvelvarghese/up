@@ -64,7 +64,7 @@ rest.
 | `messaging_devices` | each device's public identity key, name, number | while the account exists (a revoked device's row stays so its number is never reused) | account deletion |
 | `messaging_prekeys` | public prekeys | until 7 days after a one-time key is handed out; signed and last-resort keys while the device exists | sweep; account deletion |
 | `messaging_push_subscriptions` | a device's Web Push endpoint | while the device is active | revocation; account deletion |
-| `messaging_native_push` | a device's APNs or FCM push token (up-mesh) | while the device is active | revocation; account deletion |
+| `messaging_native_push` | a device's APNs or FCM push token (up-mesh) and, on an iPhone, its call push token (up-calls CL-4) | while the device is active | revocation; account deletion |
 | `messaging_mesh_credentials` | the mesh credential last issued to a device: its Noise static public key, signing key id, times (up-mesh) | until 1 day after it expires (14 days after issue) | sweep; account deletion |
 | `messaging_device_links` | a pending device link (ephemeral public keys, wrapped identity) | until it expires (minutes) | sweep; account deletion |
 | `messaging_conversations` | a conversation's id, kind and creator | while it has a member | account deletion of its last member |
@@ -75,6 +75,7 @@ rest.
 | `messaging_reports` | a member's report of another member, or of a bot, to the workspace's owners: who, whom, the reason and when; and, sealed with a key the server holds only for reports, the reporter's note and the messages the reporter chose to attach from their own device. This is the only place the server holds message content, and only what a reporter chose to send (up-safety) | reports of a person or a message, 90 days after they were made; the note and attached messages are deleted sooner if an owner dismisses the report | sweep; an owner dismissing it (note and messages); account deletion (of either person) |
 | `messaging_status_items` | Status ciphertext | 24 hours | sweep (and the Status sweep); account deletion |
 | Mailbox envelopes (Durable Object storage) | message ciphertext waiting for a device | until acknowledged, at most 30 days | the Mailbox; revocation and account deletion delete a device's whole Mailbox |
+| Mailbox call-push counts (Durable Object storage, `call_pushes`) | for each call push the Mailbox allowed: the caller's account id and the time (up-calls CL-4) | 10 minutes | the Mailbox, on the next call; revocation and account deletion delete a device's whole Mailbox |
 | Backup transfers (R2, `up-attachments-<env>`, under `transfers/`) | a chat backup sealed under a key only the person's two devices have (up-backup) | until taken, at most 15 minutes | taking it; cancelling; opening another; found expired; account deletion |
 | Attachments (R2, `up-attachments-<env>`) | attachment ciphertext, and its uploader's id in the object's metadata | while its message is kept | the uploader (`DELETE …/attachments/{id}`, sent by their device when their disappearing message expires); account deletion |
 | `messaging_attachments` | one row per attachment: its workspace, its id, who uploaded it and its size (no content, no key, no name) | while the attachment exists | with the attachment: the uploader's delete; account deletion |
@@ -98,14 +99,17 @@ and deletes on its uploader's word (up-messenger UP-20):
 The buckets have been bound in stage and prod since 2026-12-15 (up-messenger
 UP-15, #42).
 
-**Calls (up-calls) add no table and keep nothing.** A call's set-up travels
+**Calls (up-calls) add no database table and keep no record of a call.** A call's set-up travels
 as envelopes (the Mailbox rows above: the offer, the answer and the hang-up
 wait like a message, at most 30 days, and are deleted on the device's ack);
 the rest is never stored. `POST …/calls/relay-credentials` stores nothing and
 writes no audit event. The note of a call in a thread lives only on the
 member's devices. A relayed call's packets pass through Cloudflare Realtime
 TURN, which is not Up's storage: Cloudflare sees the two IP addresses, the
-times and the byte counts, under its own retention.
+times and the byte counts, under its own retention. To limit how often one
+person can make a closed app ring, a device's Mailbox counts the call pushes
+each caller caused in the last 10 minutes (the row above); the count names the
+caller's account and a time, never the call, and is not a call log.
 
 **Link previews keep nothing** (up-media MD-5). `POST /v1/link-preview` and
 `POST /v1/link-preview/image` are answered by the edge itself: it fetches the

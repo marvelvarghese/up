@@ -243,6 +243,11 @@ relayed call's packets. The others are T3, T5 and T6 above.
 | Make a member's device show a picture, or open its camera, from outside the call | T3 | Ringing opens no camera; the camera's on-and-off signal is taken only from the device the call is held to; a picture is attached only after the fingerprint check | `calls-video.test.ts` ("only the device in the call can say its camera is on", "Ringing opens no camera…") |
 | Ring someone who blocked you, or learn that they did | T3 | A blocked person's offer is dropped before anything rings; no notice, and no signal goes back, so it looks like a call nobody answered | **CL-3:** `calls-signalling.test.ts` ("a blocked person's call never rings…") |
 
+| Learn who is calling whom from a push service, or from a phone's lock screen before it is unlocked | T6, Apple, Google, a browser's push service | A call push says only that a call is ringing: no caller, no conversation, no call id. The system's call screen says "Up" until the page has decrypted the offer. iOS keeps Up's calls out of Recents (and so out of iCloud) | **CL-4:** `tests/messaging-worker/src/call-push.test.ts` ("rings an iPhone through PushKit…", "rings an Android phone…", "rings a browser…": each payload names nobody); `apps/mobile/test/shell.test.mjs` |
+| Make a closed phone ring without end | T3 | The Mailbox allows one caller 10 call pushes to a device in 10 minutes; a push expires after 30 s; a muted chat's calls wake nothing, nor does a call from someone the person blocked (the offer is never handed over, SF-1); only a member of the direct conversation can send there at all | `call-push.test.ts` ("lets one person ring a closed device only so often…", "a call in a chat the person muted sends no push…", "a call from someone the person blocked…") |
+| Ring someone with a send that is no call, or ring one's own devices | T3 | `call` is refused with `ephemeral` and `ownDevicesOnly`; it rings only devices of the other member; the device rings only for an offer it has decrypted and checked, so a marked send with no offer inside shows the system's screen for a few seconds at most and then takes it down | `call-push.test.ts` ("refuses a call hint…", "rings only the person called…"); `tests/web-console-next/src/up/calls-closed.test.ts` ("woken for a call that is no longer ringing…") |
+| Answer or end a call from the native side without the page's rules | T7 | The plugins hold no key and decide nothing: they pass the person's press to the page, where the manager's checks (fingerprints, the device the call is held to) apply as on the web | `calls-closed.test.ts` ("answered on the system's call screen before the page was running…") |
+
 ### Limits (calls)
 
 | What | Limit | Test |
@@ -251,6 +256,7 @@ relayed call's packets. The others are T3, T5 and T6 above.
 | Ring, connect, media-lost times | 60 s, 30 s, 15 s | `calls-signalling.test.ts` |
 | Rings from one person | 10 in 10 minutes | `calls-signalling.test.ts` |
 | A description; candidates | 20 000 characters; 32 a signal, 1 024 characters each | `calls-signalling.test.ts` (wire) |
+| Call pushes one caller can cause to a device | 10 in 10 minutes; each lives 30 s | `tests/messaging-worker/src/call-push.test.ts` |
 | Relay credential | 2 hours | `tests/messaging-worker/src/calls.test.ts` |
 | Relay credential requests | the `messaging` family of §4 (60 a minute per caller) | `tests/api-edge/src/hardening-limits.test.ts` |
 
@@ -274,6 +280,13 @@ relayed call's packets. The others are T3, T5 and T6 above.
   check binds a call to the Signal session with a device; a directory that
   handed out its own key for a contact nobody verified would be on the call
   as it would be in the chat.
+- **R19 — The server is told which send starts a call (CL-4).** To ring a
+  closed app the offer's send is marked `call: true`. R14 already let an
+  operator infer a call from its shape; this states it outright, for the
+  offer only. The push service (Apple, Google, the browser's) learns that a
+  call rang that device at that time, not from whom. A member who wants
+  neither can refuse notifications: calls then ring only an open app.
 - **R18 — Without a TURN key, calls connect only on a direct path**, and
-  until CL-4 a call rings only devices that have Up open. Neither is a
+  without push keys (stage and prod today) a call rings only devices that
+  have Up open. Neither is a
   security gap; both are stated to the member.

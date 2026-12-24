@@ -6,7 +6,9 @@ import { FileText, Download, Loader2, AlertTriangle, X } from "lucide-react";
 import { Overlay } from "./a11y/overlay";
 import { useSession } from "@/lib/session";
 import { AttachmentCache, formatBytes, isVideo, thumbnailUrl, type AttachmentRef } from "@/lib/up/attachments";
+import { indexedDbKeptMedia, verifiedKept } from "@/lib/up/media/kept-media";
 import { indexedDbPendingUploads, pendingUploadsDatabaseName } from "@/lib/up/media/pending-uploads";
+import { useAutoLoad } from "./media/auto-load";
 import { VideoAttachment } from "./media/video";
 import { VoiceAttachment } from "./media/voice";
 import { AttachmentGone, goneText, asGone, isGone } from "@/lib/up/actions/gone";
@@ -27,17 +29,24 @@ export function AttachmentProvider({ orgId, children }: { orgId: string; childre
   clientRef.current = client;
   const cache = React.useMemo(
     () =>
-      new AttachmentCache(async (id) => {
+      new AttachmentCache(async (id, ref) => {
         // This member's own attachment, still waiting to be uploaded (up-media MD-1): it is on this device.
         const pending = await indexedDbPendingUploads(pendingUploadsDatabaseName(orgId, user.id))
           .get(id)
           .catch(() => undefined);
         if (pending) return pending.ciphertext;
+        // Kept on this device from an earlier download (up-media MD-6): no request at all.
+        const kept = indexedDbKeptMedia(pendingUploadsDatabaseName(orgId, user.id));
+        const here = await verifiedKept(kept, id, ref.digest);
+        if (here) return here;
         const response = await clientRef.current.messaging.getAttachment(orgId, id).catch((error: unknown) => {
           throw asGone(error);
         });
         if (!response.bytes) throw new AttachmentGone();
-        return new Uint8Array(response.bytes);
+        const bytes = new Uint8Array(response.bytes);
+        // Kept as it came, ciphertext; a failure to keep it is not a failure to show it.
+        void kept.put(id, bytes).catch(() => undefined);
+        return bytes;
       }),
     [orgId, user.id],
   );
@@ -150,7 +159,8 @@ export function ImageAttachment({
 }) {
   const box = React.useRef<HTMLDivElement>(null);
   const seen = useSeen(box);
-  const state = useAttachmentUrl(attachment, seen);
+  const auto = useAutoLoad(attachment);
+  const state = useAttachmentUrl(attachment, seen && auto.enabled);
   const failed = state !== null && "error" in state;
   const gone = state !== null && "error" in state && state.gone === true;
   const url = state !== null && "url" in state ? state.url : null;
@@ -178,6 +188,19 @@ export function ImageAttachment({
         <div className={`absolute inset-0 grid place-items-center ${shown ? "" : "text-muted-foreground"}`}>
           {gone ? (
             <span className={`rounded-md px-2 py-1 text-xs ${shown ? "bg-black/60 text-white" : ""}`} data-testid="attachment-gone">{goneText()}</span>
+          ) : auto.held ? (
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                auto.want();
+              }}
+              aria-label={t("attachments.downloadPhoto", { size: formatBytes(attachment.size) })}
+              data-testid="attachment-download"
+              className="inline-flex items-center gap-1.5 rounded-full bg-black/60 px-3 py-1.5 text-xs font-medium text-white outline-none hover:bg-black/75 focus-visible:ring-2 focus-visible:ring-white"
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden /> {formatBytes(attachment.size)}
+            </button>
           ) : failed ? (
             <AlertTriangle className={`h-5 w-5 ${shown ? "rounded-full bg-black/50 p-0.5 text-white" : ""}`} aria-label={t("attachments.couldntOpenThisPhoto")} />
           ) : (
@@ -199,10 +222,19 @@ export function AttachmentView({ attachment, onOpenImage }: { attachment: Attach
 }
 
 function FileAttachment({ attachment }: { attachment: AttachmentRef }) {
-  const state = useAttachmentUrl(attachment);
+  const auto = useAutoLoad(attachment);
+  const state = useAttachmentUrl(attachment, auto.enabled);
   const failed = state !== null && "error" in state;
   const gone = state !== null && "error" in state && state.gone === true;
   const url = state !== null && "url" in state ? state.url : null;
+  // A file fetched because its download button was pressed is saved as soon as it is here.
+  const save = React.useRef<HTMLAnchorElement>(null);
+  const asked = React.useRef(false);
+  React.useEffect(() => {
+    if (!url || !asked.current) return;
+    asked.current = false;
+    save.current?.click();
+  }, [url]);
 
   const name = attachment.name ?? t("common.file");
   return (
@@ -213,9 +245,22 @@ function FileAttachment({ attachment }: { attachment: AttachmentRef }) {
         <p className="text-xs text-muted-foreground">{gone ? <span data-testid="attachment-gone">{goneText()}</span> : formatBytes(attachment.size)}</p>
       </div>
       {url ? (
-        <a href={url} download={name} aria-label={t("attachments.download", { name })} data-testid="bubble-file-download" className="grid h-8 w-8 place-items-center rounded-full hover:bg-black/10 dark:hover:bg-white/15">
+        <a ref={save} href={url} download={name} aria-label={t("attachments.download", { name })} data-testid="bubble-file-download" className="grid h-8 w-8 place-items-center rounded-full hover:bg-black/10 dark:hover:bg-white/15">
           <Download className="h-4 w-4" />
         </a>
+      ) : auto.held ? (
+        <button
+          type="button"
+          onClick={() => {
+            asked.current = true;
+            auto.want();
+          }}
+          aria-label={t("attachments.download2", { name, size: formatBytes(attachment.size) })}
+          data-testid="bubble-file-fetch"
+          className="grid h-8 w-8 place-items-center rounded-full outline-none hover:bg-black/10 focus-visible:ring-2 focus-visible:ring-ring dark:hover:bg-white/15"
+        >
+          <Download className="h-4 w-4" />
+        </button>
       ) : failed ? (
         <AlertTriangle className="h-4 w-4 text-muted-foreground" aria-label={t("attachments.couldntOpenThisFile")} />
       ) : (
