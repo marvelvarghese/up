@@ -977,6 +977,7 @@ function Bubble({
   };
 
   // A message reads in its own direction, whatever the app's (RC-3); its time sits where its last line ends.
+  // So the side is left or right by the text, and not `start` or `end`, which go by the app.
   const textDir = textDirection((albumText ?? message.body ?? "").trim()) ?? (rightToLeft() ? "rtl" : "ltr");
   return (
     <div className={cn("flex max-w-[min(80%,34rem)] flex-col", message.mine ? "items-end" : "items-start")}>
@@ -1067,7 +1068,7 @@ function Bubble({
           </>
         )}
         {actions.overlays}
-        <span className={cn("absolute bottom-1 flex items-center gap-0.5 text-[11px] leading-none", textDir === "rtl" ? "start-2" : "end-2", message.mine ? "text-up-bubble-own-meta" : "text-muted-foreground")}>
+        <span className={cn("absolute bottom-1 flex items-center gap-0.5 text-[11px] leading-none", textDir === "rtl" ? "left-2" : "right-2", message.mine ? "text-up-bubble-own-meta" : "text-muted-foreground")}>
           {message.road === "mesh" && (
             <span title={t("conversation.carriedOverTheOfflineMesh")} aria-label={t("conversation.overTheMesh")} data-testid="road-mesh">
               <Radio className="h-3 w-3" aria-hidden />
